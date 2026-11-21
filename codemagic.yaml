@@ -1,6 +1,6 @@
 workflows:
-  ios-simulator:
-    name: iOS Simulator Build
+  ios-sidestore:
+    name: iPhone IPA for SideStore
     max_build_duration: 120
     instance_type: mac_mini_m2
     environment:
@@ -11,15 +11,26 @@ workflows:
         script: npm ci
       - name: Prepare iOS project
         script: npm run ios:sync
-      - name: Build for iPhone Simulator
+      - name: Build unsigned iPhone app
         script: |
           xcodebuild \
             -project "$CM_BUILD_DIR/ios/App/App.xcodeproj" \
             -scheme App \
-            -sdk iphonesimulator \
-            -configuration Debug \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -derivedDataPath "$CM_BUILD_DIR/build/DerivedData" \
+            CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             build
+      - name: Package IPA for SideStore
+        script: |
+          APP_PATH="$CM_BUILD_DIR/build/DerivedData/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP_PATH"
+          mkdir -p "$CM_BUILD_DIR/build/Payload"
+          cp -R "$APP_PATH" "$CM_BUILD_DIR/build/Payload/"
+          cd "$CM_BUILD_DIR/build"
+          /usr/bin/zip -qry "$CM_BUILD_DIR/SubscriberManager-iOS.ipa" Payload
     artifacts:
-      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.app
+      - SubscriberManager-iOS.ipa
       - /tmp/xcodebuild_logs/*.log
