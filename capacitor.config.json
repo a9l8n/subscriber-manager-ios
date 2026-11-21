@@ -1,0 +1,11 @@
+{
+  "appId": "com.subscribermanager.app",
+  "appName": "إدارة المشتركين",
+  "webDir": "android-web",
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "never"
+  }
+}

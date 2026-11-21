@@ -1,0 +1,68 @@
+{
+  "name": "subscriber-manager-ar",
+  "version": "3.0.1",
+  "description": "تطبيق ويندوز عربي لإدارة المشتركين والاشتراكات",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis",
+    "android:web": "node scripts/build-android-web.js",
+    "android:sync": "npm run android:web && cap sync android",
+    "android:apk": "npm run android:sync && java -cp android\\\\gradle\\\\wrapper\\\\gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain -p android assembleDebug",
+    "web:pwa": "node scripts/build-web-pwa.js",
+    "ios:web": "node scripts/build-android-web.js",
+    "ios:sync": "npm run ios:web && cap sync ios"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.2",
+    "electron": "^45.3.3",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.28.2"
+  },
+  "build": {
+    "appId": "com.subscriber-manager.desktop",
+    "productName": "إدارة المشتركين",
+    "files": [
+      "main.js",
+      "preload.js",
+      "server.js",
+      "public/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "server.js"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "SubscriberManager-Setup-${version}.${ext}",
+      "icon": "assets/app-icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "إدارة المشتركين"
+    }
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.2",
+    "@capacitor/browser": "^8.0.5",
+    "@capacitor/core": "^8.6.2",
+    "@capacitor/filesystem": "^8.1.5",
+    "@capacitor/ios": "^8.6.2",
+    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/share": "^8.0.3"
+  }
+}
