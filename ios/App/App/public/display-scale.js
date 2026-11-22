@@ -1,23 +1,53 @@
 (() => {
-  if (window.LocalStore?.platform !== 'ios') return;
-
-  const migrationKey = 'subscriberManagerDisplayScaleMigration';
-  if (localStorage.getItem(migrationKey) !== 'ios-2026-11') {
-    const ui = Number(localStorage.getItem('subscriberManagerUiScale'));
-    const font = Number(localStorage.getItem('subscriberManagerFontScale'));
-    if (!ui || ui === 110) localStorage.setItem('subscriberManagerUiScale', '115');
-    if (!font || font === 105) localStorage.setItem('subscriberManagerFontScale', '110');
-    localStorage.setItem(migrationKey, 'ios-2026-11');
-    document.documentElement.style.setProperty('--ui-scale', String(Number(localStorage.getItem('subscriberManagerUiScale')) / 100));
-    document.documentElement.style.setProperty('--font-scale', String(Number(localStorage.getItem('subscriberManagerFontScale')) / 100));
-  }
+  const platform = window.LocalStore?.platform || document.documentElement.dataset.platform;
+  if (platform !== 'ios' && platform !== 'android') return;
 
   const roots = ['#app', '#authScreen'].map(selector => document.querySelector(selector)).filter(Boolean);
+  const originalFontStyles = new WeakMap();
+  const amountSelector = [
+    '.dash-v4-kpi > b',
+    '.stat-value'
+  ].join(',');
+  const mediumAmountSelector = [
+    '.dash-v4-latest .dash-v4-receipt > strong',
+    '.dash-v4-latest .dash-v4-debt-entry > strong',
+    '.transaction-card-amount',
+    '.report-mobile-amount'
+  ].join(',');
+
   const isTextSized = element => {
     if (!(element instanceof HTMLElement) || element.closest('svg')) return false;
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(element.tagName)) return true;
     return [...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.nodeValue.trim());
   };
+
+  const restoreOriginalFontSize = element => {
+    const original = originalFontStyles.get(element);
+    if (!original) return;
+    if (original.value) element.style.setProperty('font-size', original.value, original.priority);
+    else element.style.removeProperty('font-size');
+  };
+
+  const captureAndScale = element => {
+    if (!originalFontStyles.has(element)) {
+      originalFontStyles.set(element, {
+        value: element.style.getPropertyValue('font-size'),
+        priority: element.style.getPropertyPriority('font-size')
+      });
+    }
+
+    const computed = Number.parseFloat(getComputedStyle(element).fontSize);
+    if (!Number.isFinite(computed) || computed <= 0) return;
+
+    let base = Math.max(computed, 12);
+    if (element.matches(amountSelector)) base = Math.max(base, 25);
+    if (element.matches(mediumAmountSelector)) base = Math.max(base, 18);
+
+    element.style.setProperty('--live-font-base', `${Math.round(base * 100) / 100}px`);
+    element.style.setProperty('font-size', 'calc(var(--live-font-base, 16px) * var(--font-scale, 1))', 'important');
+    element.setAttribute('data-live-font-scale', '');
+  };
+
   const applyToAdded = nodes => {
     const candidates = [];
     for (const node of nodes) {
@@ -27,18 +57,14 @@
         if (isTextSized(element)) candidates.push(element);
       });
     }
+
     const fresh = candidates.filter(element => !element.hasAttribute('data-live-font-scale'));
     if (!fresh.length) return;
+
     const html = document.documentElement;
     const previous = html.style.getPropertyValue('--font-scale');
     html.style.setProperty('--font-scale', '1');
-    for (const element of fresh) {
-      const size = getComputedStyle(element).fontSize;
-      if (size && size !== '0px') {
-        element.style.setProperty('--live-font-base', size);
-        element.setAttribute('data-live-font-scale', '');
-      }
-    }
+    for (const element of fresh) captureAndScale(element);
     if (previous) html.style.setProperty('--font-scale', previous);
     else html.style.removeProperty('--font-scale');
   };
@@ -49,11 +75,12 @@
     for (const record of records) {
       for (const node of record.addedNodes) {
         if (node.nodeType === Node.ELEMENT_NODE) added.push(node);
+        else if (node.nodeType === Node.TEXT_NODE && record.target instanceof Element) added.push(record.target);
       }
     }
     if (added.length) applyToAdded(added);
   });
-  for (const root of roots) observer.observe(root, {childList: true, subtree: true});
+  for (const root of roots) observer.observe(root, { childList: true, subtree: true });
 
   window.addEventListener('resize', () => {
     const html = document.documentElement;
@@ -61,6 +88,7 @@
     html.style.setProperty('--font-scale', '1');
     for (const root of roots) {
       root.querySelectorAll('[data-live-font-scale]').forEach(element => {
+        restoreOriginalFontSize(element);
         element.removeAttribute('data-live-font-scale');
         element.style.removeProperty('--live-font-base');
       });
@@ -68,5 +96,5 @@
     applyToAdded(roots);
     if (previous) html.style.setProperty('--font-scale', previous);
     else html.style.removeProperty('--font-scale');
-  }, {passive: true});
+  }, { passive: true });
 })();
