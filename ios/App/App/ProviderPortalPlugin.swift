@@ -273,13 +273,11 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
             }
 
             let customerId = snapshot["customerId"] as? String ?? ""
-            if !customerId.isEmpty {
-                if customerId != self.currentCustomerId {
-                    self.currentCustomerId = customerId
-                    self.cachedFields.removeAll()
-                    self.cachedDetailsText = ""
-                    self.cachedDetails = false
-                }
+            if customerId != self.currentCustomerId {
+                self.currentCustomerId = customerId
+                self.cachedFields.removeAll()
+                self.cachedDetailsText = ""
+                self.cachedDetails = false
             }
 
             if let fields = snapshot["fields"] as? [String: Any],
