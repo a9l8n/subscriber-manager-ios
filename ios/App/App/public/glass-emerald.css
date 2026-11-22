@@ -1343,3 +1343,173 @@ body.dark #app .dashboard-v4 .dash-v4-followup-grid .dash-v4-alert .mini-meta.am
   color: #ff8f88 !important;
   -webkit-text-fill-color: #ff8f88 !important;
 }
+
+/* Readable native transaction and customer cards, with stable mobile alignment. */
+@media (max-width:680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="transactions"] #app .transaction-card {
+    grid-template-columns:minmax(0,1fr) max-content!important;
+    grid-template-areas:"main amount" "status status"!important;
+    align-items:start!important; gap:9px 12px!important; padding:13px 14px!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="transactions"] #app .transaction-card-main {
+    grid-area:main!important; min-width:0!important; width:100%!important; direction:rtl!important; text-align:right!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="transactions"] #app .transaction-card-main strong {
+    max-width:100%!important; text-align:right!important; overflow-wrap:break-word!important; word-break:normal!important;
+    line-height:1.5!important; font-size:clamp(13px,3.8vw,16px)!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="transactions"] #app .transaction-card-main small {
+    text-align:right!important; line-height:1.5!important; overflow-wrap:anywhere!important; word-break:normal!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="transactions"] #app .transaction-card-amount {
+    grid-area:amount!important; justify-self:stretch!important; align-self:start!important; width:100%!important; min-width:0!important;
+    max-width:38vw!important; margin:0!important; padding-top:1px!important; font-size:clamp(12px,3.4vw,15px)!important;
+    line-height:1.4!important; text-align:left!important; white-space:nowrap!important; overflow:visible!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="transactions"] #app .transaction-card-status {
+    grid-area:status!important; width:100%!important; min-width:0!important; text-align:right!important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows tr {
+    display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr))!important; align-items:stretch!important;
+    gap:8px 12px!important; padding:13px!important; border-radius:17px!important;
+    border:1px solid rgba(26,89,71,.20)!important; background:rgba(255,255,255,.94)!important;
+    box-shadow:0 5px 16px rgba(21,54,45,.08)!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows td {
+    min-width:0!important; padding:4px 2px!important; border:0!important; border-radius:0!important;
+    background:transparent!important; box-shadow:none!important; color:#193a33!important;
+    text-align:right!important; line-height:1.5!important; overflow-wrap:anywhere!important; word-break:normal!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows td::before {
+    color:#60776f!important; font-size:11px!important; line-height:1.4!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows td:nth-child(2) {
+    padding:7px 2px 9px!important; border-bottom:1px solid rgba(30,88,70,.15)!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows .person-cell b {
+    color:#123c32!important; font-size:16px!important; line-height:1.5!important; overflow-wrap:break-word!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows .person-cell small {
+    color:#60776f!important; font-size:12px!important; line-height:1.5!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows td:nth-child(4),
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows td:nth-child(5),
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows td:nth-child(6),
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows td:nth-child(7) {
+    min-height:49px!important; justify-content:center!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows td:last-child {
+    grid-column:1/-1!important; padding-top:8px!important; border-top:1px solid rgba(30,88,70,.15)!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows .actions {
+    display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr))!important; width:100%!important; gap:7px!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app #customerRows .tiny-button {
+    min-width:0!important; min-height:40px!important; padding:7px!important; border-radius:11px!important;
+    background:rgba(20,116,91,.07)!important; border:1px solid rgba(25,108,84,.20)!important; color:#174c3e!important;
+    font-size:12px!important; white-space:normal!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark #app #customerRows tr {
+    border-color:rgba(191,233,214,.3)!important;
+    background:linear-gradient(145deg,rgba(19,61,49,.88),rgba(10,37,30,.88))!important;
+    box-shadow:inset 0 1px rgba(255,255,255,.13),0 8px 20px rgba(0,0,0,.19)!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark #app #customerRows td { color:#e7f3ed!important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark #app #customerRows td::before,
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark #app #customerRows .person-cell small { color:#afc9be!important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark #app #customerRows .person-cell b { color:#f2fbf6!important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark #app #customerRows td:nth-child(2),
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark #app #customerRows td:last-child { border-color:rgba(202,239,222,.17)!important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark #app #customerRows .tiny-button {
+    color:#e4f4ec!important; background:rgba(207,239,224,.08)!important; border-color:rgba(196,232,214,.25)!important;
+  }
+}
+
+/* Give the WhatsApp-template actions real, separate icon and label slots. */
+.wa-template-footer .round-action { min-width:0; }
+.wa-template-footer .round-action .round-action-icon {
+  display:grid; flex:0 0 58px; width:58px; height:58px; place-items:center; border-radius:50%;
+  color:#fff; background:#0d6254; box-shadow:0 6px 16px rgba(13,98,84,.2);
+}
+.wa-template-footer .round-action .round-action-icon svg {
+  display:block; width:30px; height:30px; fill:none; stroke:currentColor; stroke-width:1.8;
+  stroke-linecap:round; stroke-linejoin:round;
+}
+.wa-template-footer .round-action .round-action-label { display:block; width:auto; height:auto; flex:0 1 auto; border-radius:0; color:inherit; background:transparent; box-shadow:none; font-size:inherit; text-align:center; line-height:1.4; }
+@media (max-width:680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) #app .wa-template-footer {
+    grid-template-columns:repeat(3,minmax(0,1fr))!important; align-items:stretch!important; gap:6px!important; margin-top:14px!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app .wa-template-footer .round-action {
+    display:flex!important; min-width:0!important; min-height:104px!important; flex-direction:column!important;
+    align-items:center!important; justify-content:flex-start!important; gap:7px!important; padding:7px 3px!important;
+    border:1px solid rgba(24,92,75,.16)!important; border-radius:15px!important; background:rgba(16,101,79,.045)!important;
+    color:#173b36!important; text-align:center!important; font-size:12px!important; line-height:1.35!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app .wa-template-footer .round-action .round-action-icon {
+    display:grid!important; flex:0 0 54px!important; width:54px!important; height:54px!important; place-items:center!important;
+    border-radius:50%!important; background:#0d6254!important; color:#fff!important; box-shadow:0 6px 16px rgba(13,98,84,.2)!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app .wa-template-footer .round-action .round-action-icon svg {
+    display:block!important; width:28px!important; height:28px!important; fill:none!important; stroke:currentColor!important;
+    stroke-width:1.8!important; stroke-linecap:round!important; stroke-linejoin:round!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #app .wa-template-footer .round-action .round-action-label {
+    display:block!important; width:100%!important; height:auto!important; flex:0 1 auto!important; border-radius:0!important;
+    color:inherit!important; background:transparent!important; box-shadow:none!important; font-size:12px!important;
+    line-height:1.4!important; white-space:normal!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark #app .wa-template-footer .round-action {
+    border-color:rgba(224,246,236,.18)!important; background:rgba(221,245,234,.035)!important; color:#eaf5f0!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark #app .wa-template-footer .round-action .round-action-icon {
+    background:#0b6d55!important; color:#f1fff9!important;
+  }
+}
+
+/* Put dialogs above the floating dock and keep their own content scrollable. */
+@media (max-width:680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) body.modal-open { overflow:hidden!important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.modal-open #app .sidebar {
+    visibility:hidden!important; pointer-events:none!important; transform:translateY(120%)!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #modal:not([hidden]) {
+    z-index:100!important; display:flex!important; align-items:flex-start!important; justify-content:center!important;
+    overflow-x:hidden!important; overflow-y:auto!important; padding:max(8px,env(safe-area-inset-top)) 10px max(8px,env(safe-area-inset-bottom))!important;
+    -webkit-overflow-scrolling:touch!important; overscroll-behavior:contain!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #modal:not([hidden]) > .modal {
+    flex:0 0 auto!important; margin:auto 0!important; max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px)!important;
+    overflow-x:hidden!important; overflow-y:auto!important; -webkit-overflow-scrolling:touch!important; overscroll-behavior:contain!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #modal.portal-review-modal:not([hidden]) > .modal {
+    width:min(620px,calc(100vw - 20px))!important; max-width:620px!important;
+    max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px)!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #modal.portal-review-modal .portal-import-grid { gap:9px 8px!important; }
+  html:is([data-platform="ios"],[data-platform="android"]) #modal.portal-review-modal .portal-import-grid input,
+  html:is([data-platform="ios"],[data-platform="android"]) #modal.portal-review-modal .portal-import-grid select {
+    width:100%!important; min-width:0!important; max-width:100%!important; min-height:42px!important; height:42px!important;
+    padding:7px 9px!important; font-size:16px!important; line-height:1.3!important; box-sizing:border-box!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) #modal.portal-review-modal .portal-import-grid input[type="date"] {
+    display:block!important; -webkit-appearance:none!important; appearance:none!important; min-inline-size:0!important;
+    width:100%!important; max-width:100%!important; padding-inline:5px!important; text-align:center!important;
+  }
+}
+
+/* Keep upload notices visible above the dock; avoid iOS focus-zoom. */
+@media (max-width:680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) #toast {
+    z-index:120!important; left:max(12px,env(safe-area-inset-left))!important; right:max(12px,env(safe-area-inset-right))!important;
+    bottom:calc(82px + env(safe-area-inset-bottom))!important; width:auto!important; max-width:calc(100vw - 24px)!important;
+    text-align:center!important; line-height:1.5!important; overflow-wrap:anywhere!important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.modal-open #toast { bottom:calc(14px + env(safe-area-inset-bottom))!important; }
+}
+@media (max-width:680px) and (hover:none) {
+  html[data-platform="ios"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  html[data-platform="ios"] select,
+  html[data-platform="ios"] textarea { font-size:max(16px,1rem)!important; }
+}

@@ -60,6 +60,9 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
     private var cachedWalletText = ""
     private var pendingPortalCredentials: (username: String, password: String)?
     private var savedCredentialsThisSession = false
+    private var successDetectedAt: Date?
+    private var pendingSuccessSnapshot: JSObject?
+    private var successWalletBaseline: NSNumber?
     private var messageHandlerProxy: WeakScriptMessageHandler?
 
     private static let portalURL = URL(string: "https://admin.ftth.iq/auth/login")!
@@ -100,6 +103,10 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        configuration.defaultWebpagePreferences.preferredContentMode = .mobile
+        // Keep the native WebKit engine and append current Safari compatibility tokens
+        // for portals that reject WKWebView's default, reduced user-agent string.
+        configuration.applicationNameForUserAgent = "Version/\(UIDevice.current.systemVersion) Safari/604.1"
         let contentController = WKUserContentController()
         let proxy = WeakScriptMessageHandler(target: self)
         messageHandlerProxy = proxy
@@ -112,8 +119,6 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
                                                      forMainFrameOnly: true))
         configuration.userContentController = contentController
         webView = WKWebView(frame: .zero, configuration: configuration)
-        // Keep WKWebView's native user agent. A hard-coded Safari token becomes stale
-        // and the provider portal warns that the embedded browser is out of date.
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -211,7 +216,7 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
         readSnapshot { [weak self] snapshot in
             guard let self else { return }
             guard var snapshot else {
-                self.showMessage("افتح تفاصيل المشترك في البوابة أولًا ثم اضغط «التقاط البيانات».")
+                self.showMessage("افتح تفاصيل المشترك في البوابة أولًا ثم اضغط «استيراد البيانات».")
                 return
             }
             let url = URL(string: snapshot["url"] as? String ?? "")
@@ -256,19 +261,54 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
         guard !finished else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.finished else { return }
+            let walletBalanceBeforePoll = self.latestSnapshot["walletBalance"] as? NSNumber
             self.readSnapshot { [weak self] snapshot in
                 guard let self, !self.finished else { return }
                 if let snapshot,
                    snapshot["success"] as? Bool == true,
                    snapshot["details"] as? Bool == true {
-                    self.finish(snapshot, mode: "success")
+                    if self.successDetectedAt == nil {
+                        self.successDetectedAt = Date()
+                        self.successWalletBaseline = walletBalanceBeforePoll
+                    }
+                    self.pendingSuccessSnapshot = snapshot
+                    if let detectedAt = self.successDetectedAt,
+                       Date().timeIntervalSince(detectedAt) >= 0.9,
+                       self.walletBalanceChanged(in: snapshot) || Date().timeIntervalSince(detectedAt) >= 2.0 {
+                        self.finish(snapshot, mode: "success")
+                    } else {
+                        self.schedulePoll(after: 0.3)
+                    }
+                } else if let detectedAt = self.successDetectedAt,
+                          Date().timeIntervalSince(detectedAt) >= 2.0,
+                          let pending = self.pendingSuccessSnapshot {
+                    // Keep polling briefly after the success toast disappears so the
+                    // portal has time to refresh its wallet before this screen closes.
+                    var finalSnapshot = snapshot ?? pending
+                    finalSnapshot["success"] = true
+                    finalSnapshot["details"] = true
+                    if (finalSnapshot["operationType"] as? String ?? "").isEmpty,
+                       let operationType = pending["operationType"] as? String {
+                        finalSnapshot["operationType"] = operationType
+                    }
+                    if (finalSnapshot["operationText"] as? String ?? "").isEmpty,
+                       let operationText = pending["operationText"] as? String {
+                        finalSnapshot["operationText"] = operationText
+                    }
+                    self.finish(finalSnapshot, mode: "success")
                 } else {
-                    self.schedulePoll()
+                    self.schedulePoll(after: self.successDetectedAt == nil ? 0.4 : 0.3)
                 }
             }
         }
         pollWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func walletBalanceChanged(in snapshot: JSObject) -> Bool {
+        guard let baseline = successWalletBaseline?.doubleValue,
+              let current = snapshot["walletBalance"] as? NSNumber else { return false }
+        return abs(current.doubleValue - baseline) > 0.0001
     }
 
     private func readSnapshot(completion: @escaping (JSObject?) -> Void) {
@@ -343,10 +383,14 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
             if let balance = snapshot["walletBalance"] as? NSNumber, balance.doubleValue >= 0 {
                 self.cachedWalletBalance = balance
                 self.cachedWalletText = snapshot["walletText"] as? String ?? self.cachedWalletText
-            } else if let balance = self.cachedWalletBalance {
+            } else if snapshot["success"] as? Bool != true,
+                      self.successDetectedAt == nil,
+                      let balance = self.cachedWalletBalance {
                 snapshot["walletBalance"] = balance
             }
-            if !self.cachedWalletText.isEmpty {
+            if self.successDetectedAt == nil,
+               snapshot["success"] as? Bool != true,
+               !self.cachedWalletText.isEmpty {
                 let currentWalletText = snapshot["walletText"] as? String ?? ""
                 if !currentWalletText.contains(self.cachedWalletText) {
                     snapshot["walletText"] = [currentWalletText, self.cachedWalletText]

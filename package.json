@@ -1,6 +1,6 @@
 {
   "name": "subscriber-manager-ar",
-  "version": "3.0.15",
+  "version": "3.0.16",
   "description": "تطبيق ويندوز عربي لإدارة المشتركين والاشتراكات",
   "main": "main.js",
   "scripts": {

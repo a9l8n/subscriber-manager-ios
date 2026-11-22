@@ -1,5 +1,5 @@
 @media (max-width: 760px) and (hover: none) {
-  html[data-platform="ios"] #pageContent {
+  html:is([data-platform="ios"],[data-platform="android"]) #pageContent {
     zoom: var(--ui-scale, 1);
     width: calc(100% / var(--ui-scale, 1));
   }

@@ -9,10 +9,12 @@
     .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
     .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
     .replace(/[٬،]/g, ',').replace(/٫/g, '.');
-  const walletLabel = /(?:رصيد(?:\s*(?:محفظة|المحفظة|الوكيل|البوابة|بوابة الوكيل|الصفحة|الحساب|الوكلاء))?|الرصيد\s*(?:(?:في\s*)?(?:المحفظة|الوكيل|البوابة|الحساب)|المتاح|المتوفر|الحالي|المالي)?|المبلغ\s*(?:المتاح|المتوفر)|المحفظة|wallet(?:[-_\s]*(?:balance|amount))?|balance)/i;
+  const walletLabel = /(?:الرصيد\s*(?:(?:في\s*)?(?:المحفظة|الوكيل|البوابة|الحساب)|المتاح|المتوفر|الحالي|المالي)?|رصيد(?:\s*(?:محفظة|المحفظة|الوكيل|البوابة|بوابة الوكيل|الصفحة|الحساب|الوكلاء))?|المبلغ\s*(?:المتاح|المتوفر)|المحفظة|wallet(?:[-_\s]*(?:balance|amount))?|balance)/i;
+  const nonWalletLabel = /رصيد\s*المشترك|الرصيد\s*(?:المتبقي|المستحق|عليه)|رصيد\s*الدين|(?:الدين|المتبقي|المستحق)\s*(?:على\s*)?المشترك/i;
   const numberFrom = value => {
     const normalized = normalize(value).replace(/\u00a0/g, ' ').trim();
     const currency = normalized.match(/([0-9][0-9,.\s]*(?:[٫][0-9]+)?)\s*(?:د\.?\s*ع|ع\.?\s*د|دينار(?:\s*عراقي)?|IQD)|(?:د\.?\s*ع|ع\.?\s*د|دينار(?:\s*عراقي)?|IQD)\s*([0-9][0-9,.\s]*(?:[٫][0-9]+)?)/i);
+    if (!currency && /\b\d{1,4}[./-]\d{1,2}[./-]\d{2,4}\b/.test(normalized)) return null;
     const plain = normalized.match(/^([0-9][0-9,.\s]*(?:[٫][0-9]+)?)$/);
     const number = currency ? (currency[1] || currency[2]) : (plain || [])[1];
     if (!number) return null;
@@ -25,11 +27,12 @@
   const walletAmountInText = value => {
     const candidates = String(value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     for (let index = 0; index < candidates.length; index++) {
-      if (!walletLabel.test(candidates[index])) continue;
+      if (!walletLabel.test(candidates[index]) || nonWalletLabel.test(candidates[index])) continue;
       const tail = candidates[index].replace(walletLabel, '').replace(/^[\s:：\-–]+/, '');
       const inlineAmount = numberFrom(tail);
       if (inlineAmount !== null) return inlineAmount;
-      for (let next = index; next < Math.min(candidates.length, index + 5); next++) {
+      for (let next = index; next < Math.min(candidates.length, index + 3); next++) {
+        if (next > index && (walletLabel.test(candidates[next]) || nonWalletLabel.test(candidates[next]))) break;
         const amount = numberFrom(candidates[next]);
         if (amount !== null) return amount;
       }
@@ -71,7 +74,7 @@
       if (/(يوزر الاشتراك|اسم المستخدم|اسم اليوزر|اسم الدخول|username|user name|login|pppoe)/i.test(raw)) fields.subscriptionName = value;
       if (/(اسم الجهاز|device|ont)/i.test(raw)) fields.deviceName = value;
       if (/(بطاقة تعريف|رقم الاشتراك|subscription id)/i.test(raw)) fields.portalSubscriptionId = value;
-      if (/(الباقة|الخطة|السرعة|نوع الاشتراك|اسم الاشتراك|package|plan|speed)/i.test(raw)) fields.package = value;
+      if (/(الباقة|الخدمات|الخدمة|الخطة|السرعة|نوع الاشتراك|اسم الاشتراك|package|plan|speed|service)/i.test(raw)) fields.package = value;
       if (/(السعر الشهري|سعر الاشتراك|monthly price|price)/i.test(raw)) fields.price = value;
       if (/(مبلغ العملية|مبلغ الدفعة|المبلغ|amount)/i.test(raw)) fields.amount = value;
       if (/(تاريخ التفعيل|تاريخ البدء|تاريخ البداية|activation|start date)/i.test(raw)) fields.activationDate = value;
@@ -84,7 +87,7 @@
   fields.portalSubscriptionId = fields.portalSubscriptionId || labelValue(['بطاقة تعريف','رقم الاشتراك','subscription id']);
   fields.deviceName = fields.deviceName || labelValue(['اسم الجهاز','device name','ont']);
   fields.subscriptionName = fields.subscriptionName || labelValue(['يوزر الاشتراك','اسم المستخدم','اسم اليوزر','اسم الدخول','username','pppoe']);
-  fields.package = fields.package || labelValue(['اسم الباقة','الباقة الحالية','الباقة','الخطة','السرعة','نوع الاشتراك','package','plan','speed']);
+  fields.package = fields.package || labelValue(['اسم الباقة','الباقة الحالية','الباقة','الخدمات','الخدمة','الخطة','السرعة','نوع الاشتراك','package','plan','speed','service']);
   fields.price = fields.price || labelValue(['السعر الشهري','سعر الاشتراك','monthly price']);
   fields.amount = fields.amount || labelValue(['مبلغ العملية','مبلغ الدفعة','المبلغ المستلم','المبلغ','amount']);
   fields.activationDate = fields.activationDate || labelValue(['تاريخ التفعيل','تاريخ البدء','تاريخ البداية','activation date']);
@@ -151,8 +154,10 @@
   const hasCustomerFields = !!fields.name && !!fields.phone && !!(fields.subscriptionName || fields.package || fields.portalSubscriptionId);
   const details = routeDetails || (markerCount >= 2 && !!(fields.name || fields.portalSubscriptionId)) || (success && hasCustomerFields);
   const passwordVisible = Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
-  const loginPage = /\/(?:auth\/)?login\/?$/i.test(path) || /تسجيل الدخول|login/i.test(base.slice(0, 900));
-  const authenticated = location.hostname === 'admin.ftth.iq' && !passwordVisible && !loginPage && /(الاشتراكات|الاشتراك|رصيد الوكيل|صفحة وكيل|لوحة التحكم)/.test(base);
+  const loggedInMarker = /(?:الاشتراكات|الاشتراك|رصيد الوكيل|الرصيد|المحفظة|صفحة وكيل|لوحة التحكم|تسجيل الخروج|logout|dashboard|subscriptions|wallet|balance)/i.test(base);
+  const loginPage = /\/(?:auth\/)?login\/?$/i.test(path) || passwordVisible ||
+    (/تسجيل الدخول|sign\s*in|login/i.test(base.slice(0, 900)) && !loggedInMarker);
+  const authenticated = location.hostname === 'admin.ftth.iq' && !loginPage && loggedInMarker;
 
   const walletContexts = [base];
   const walletNodes = [];
@@ -162,7 +167,7 @@
       .filter(element => {
         const text = [element.innerText, element.getAttribute('aria-label'), element.getAttribute('title'),
           element.getAttribute('data-balance'), element.getAttribute('data-wallet-balance'), element.className].join(' ');
-        return text.length <= 180 && walletLabel.test(text);
+        return text.length <= 180 && walletLabel.test(text) && !nonWalletLabel.test(text);
       }));
     for (const node of walletNodes) {
       for (const attribute of ['data-balance', 'data-wallet-balance', 'aria-label', 'title']) {
