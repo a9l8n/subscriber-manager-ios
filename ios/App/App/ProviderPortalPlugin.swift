@@ -56,7 +56,7 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
     private var cachedDetailsText = ""
     private var cachedDetails = false
     private var latestSnapshot: JSObject = [:]
-    private var cachedWalletBalance: Any?
+    private var cachedWalletBalance: NSNumber?
     private var cachedWalletText = ""
     private var pendingPortalCredentials: (username: String, password: String)?
     private var savedCredentialsThisSession = false
