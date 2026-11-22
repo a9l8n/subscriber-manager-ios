@@ -9,3 +9,23 @@
 #authScreen [data-live-font-scale] {
   font-size: calc(var(--live-font-base, 16px) * var(--font-scale, 1)) !important;
 }
+
+/* Give key financial amounts a larger mobile baseline while keeping the font
+   preference live, so long values remain readable without leaving their cards. */
+@media (max-width: 760px) and (hover: none) {
+  html[data-platform="ios"] #app .dash-v4-kpi > b,
+  html[data-platform="ios"] #app .stat-value {
+    font-size: calc(max(var(--live-font-base, 16px), 25px) * var(--font-scale, 1)) !important;
+    line-height: 1.2 !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+
+  html[data-platform="ios"] #app .dash-v4-latest .dash-v4-receipt > strong,
+  html[data-platform="ios"] #app .dash-v4-latest .dash-v4-debt-entry > strong,
+  html[data-platform="ios"] #app .transaction-card-amount,
+  html[data-platform="ios"] #app .report-mobile-amount {
+    font-size: calc(max(var(--live-font-base, 16px), 18px) * var(--font-scale, 1)) !important;
+    line-height: 1.25 !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+}

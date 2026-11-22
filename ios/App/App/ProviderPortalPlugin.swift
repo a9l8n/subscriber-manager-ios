@@ -266,7 +266,8 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
             guard let self,
                   let string = value as? String,
                   let data = string.data(using: .utf8),
-                  var snapshot = (try? JSONSerialization.jsonObject(with: data)) as? JSObject else {
+                  let jsonObject = (try? JSONSerialization.jsonObject(with: data)) as? NSDictionary,
+                  var snapshot = JSTypes.coerceDictionaryToJSObject(jsonObject) else {
                 completion(nil)
                 return
             }

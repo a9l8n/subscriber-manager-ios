@@ -135,7 +135,7 @@
     const parsed = Number(number.replace(/,/g, ''));
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
   };
-  const walletLabel = /(?:رصيد\s*(?:محفظة|المحفظة|الوكيل|البوابة|بوابة الوكيل)|الرصيد\s*(?:(?:في\s*)?(?:المحفظة|الوكيل|البوابة)|المتاح|المتوفر|الحالي)|wallet\s*(?:balance|amount))/i;
+  const walletLabel = /(?:رصيد(?:\s*(?:محفظة|المحفظة|الوكيل|البوابة|بوابة الوكيل|الصفحة))?|الرصيد\s*(?:(?:في\s*)?(?:المحفظة|الوكيل|البوابة)|المتاح|المتوفر|الحالي)?|wallet\s*(?:balance|amount))/i;
   let walletBalance = null;
   for (let index = 0; index < lines.length; index++) {
     if (!walletLabel.test(lines[index])) continue;
