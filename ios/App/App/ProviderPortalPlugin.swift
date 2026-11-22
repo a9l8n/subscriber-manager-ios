@@ -44,7 +44,7 @@ public class ProviderPortalPlugin: CAPPlugin, CAPBridgedPlugin {
 }
 
 private final class ProviderPortalViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
-    private typealias Finish = (JSObject) -> Void
+    typealias Finish = (JSObject) -> Void
 
     private let finishCall: Finish
     private var webView: WKWebView!
@@ -348,7 +348,9 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
                    !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
                 fields[key] = value
             }
-            snapshot["fields"] = fields
+            if let jsFields = JSTypes.coerceDictionaryToJSObject(fields as NSDictionary) {
+                snapshot["fields"] = jsFields
+            }
             if !self.cachedDetailsText.isEmpty {
                 let currentText = snapshot["text"] as? String ?? ""
                 snapshot["text"] = [currentText, self.cachedDetailsText]
