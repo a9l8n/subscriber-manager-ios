@@ -1,8 +1,6 @@
 (() => {
-  const platform = window.LocalStore?.platform || document.documentElement.dataset.platform;
-  if (platform !== 'ios' && platform !== 'android') return;
-
   const roots = ['#app', '#authScreen'].map(selector => document.querySelector(selector)).filter(Boolean);
+  if (!roots.length) return;
   const originalFontStyles = new WeakMap();
   const amountSelector = [
     '.dash-v4-kpi > b',

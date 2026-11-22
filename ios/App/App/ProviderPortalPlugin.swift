@@ -112,11 +112,8 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
                                                      forMainFrameOnly: true))
         configuration.userContentController = contentController
         webView = WKWebView(frame: .zero, configuration: configuration)
-        let osVersion = UIDevice.current.systemVersion
-        let safariDevice = UIDevice.current.userInterfaceIdiom == .pad
-            ? "iPad; CPU OS \(osVersion.replacingOccurrences(of: ".", with: "_")) like Mac OS X"
-            : "iPhone; CPU iPhone OS \(osVersion.replacingOccurrences(of: ".", with: "_")) like Mac OS X"
-        webView.customUserAgent = "Mozilla/5.0 (\(safariDevice)) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(osVersion) Mobile/15E148 Safari/604.1"
+        // Keep WKWebView's native user agent. A hard-coded Safari token becomes stale
+        // and the provider portal warns that the embedded browser is out of date.
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -213,10 +210,23 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
     @objc private func captureCurrentCustomer() {
         readSnapshot { [weak self] snapshot in
             guard let self else { return }
-            guard let snapshot, snapshot["details"] as? Bool == true else {
+            guard var snapshot else {
                 self.showMessage("افتح تفاصيل المشترك في البوابة أولًا ثم اضغط «التقاط البيانات».")
                 return
             }
+            let url = URL(string: snapshot["url"] as? String ?? "")
+            let fields = snapshot["fields"] as? [String: Any] ?? [:]
+            let usefulFields = ["name", "phone", "subscriptionName", "package", "portalSubscriptionId", "renewalDate"]
+                .filter { key in
+                    guard let value = fields[key] as? String else { return false }
+                    return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+            guard url?.host == "admin.ftth.iq",
+                  ((snapshot["details"] as? Bool == true) || usefulFields.count >= 2) else {
+                self.showMessage("افتح صفحة تفاصيل المشترك أو الاشتراك في البوابة أولًا، ثم اضغط «استيراد البيانات».")
+                return
+            }
+            snapshot["manualCapture"] = true
             self.finish(snapshot, mode: "capture")
         }
     }
@@ -230,12 +240,13 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
         alert.addAction(UIAlertAction(title: "ابقَ هنا", style: .cancel))
         alert.addAction(UIAlertAction(title: "رجوع للتطبيق", style: .destructive) { [weak self] _ in
             guard let self else { return }
-            var result: JSObject = ["cancelled": true]
-            if let walletText = self.latestSnapshot["walletText"] { result["walletText"] = walletText }
-            if let text = self.latestSnapshot["text"] { result["text"] = text }
-            if let walletBalance = self.latestSnapshot["walletBalance"] { result["walletBalance"] = walletBalance }
-            if self.savedCredentialsThisSession { result["credentialsSaved"] = true }
-            self.finish(result, mode: "cancelled")
+            self.readSnapshot { [weak self] freshSnapshot in
+                guard let self else { return }
+                var result = freshSnapshot ?? self.latestSnapshot
+                result["cancelled"] = true
+                if self.savedCredentialsThisSession { result["credentialsSaved"] = true }
+                self.finish(result, mode: "cancelled")
+            }
         })
         present(alert, animated: true)
     }
@@ -274,10 +285,18 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
 
             let customerId = snapshot["customerId"] as? String ?? ""
             if customerId != self.currentCustomerId {
+                // Keep the last detail page while the portal navigates to its
+                // success/receipt screen, which often no longer has an ID in its URL.
+                let isSuccessScreen = snapshot["success"] as? Bool == true
+                let shouldClearPreviousCustomer =
+                    (!customerId.isEmpty && (!self.cachedFields.isEmpty || self.cachedDetails || !self.cachedDetailsText.isEmpty)) ||
+                    (customerId.isEmpty && !isSuccessScreen)
+                if shouldClearPreviousCustomer {
+                    self.cachedFields.removeAll()
+                    self.cachedDetailsText = ""
+                    self.cachedDetails = false
+                }
                 self.currentCustomerId = customerId
-                self.cachedFields.removeAll()
-                self.cachedDetailsText = ""
-                self.cachedDetails = false
             }
 
             if let fields = snapshot["fields"] as? [String: Any],

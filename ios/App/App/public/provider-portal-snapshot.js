@@ -9,14 +9,17 @@
     .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
     .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
     .replace(/[٬،]/g, ',').replace(/٫/g, '.');
-  const walletLabel = /(?:رصيد(?:\s*(?:محفظة|المحفظة|الوكيل|البوابة|بوابة الوكيل|الصفحة|الحساب))?|الرصيد\s*(?:(?:في\s*)?(?:المحفظة|الوكيل|البوابة|الحساب)|المتاح|المتوفر|الحالي)?|المحفظة|wallet\s*(?:balance|amount))/i;
+  const walletLabel = /(?:رصيد(?:\s*(?:محفظة|المحفظة|الوكيل|البوابة|بوابة الوكيل|الصفحة|الحساب|الوكلاء))?|الرصيد\s*(?:(?:في\s*)?(?:المحفظة|الوكيل|البوابة|الحساب)|المتاح|المتوفر|الحالي|المالي)?|المبلغ\s*(?:المتاح|المتوفر)|المحفظة|wallet(?:[-_\s]*(?:balance|amount))?|balance)/i;
   const numberFrom = value => {
     const normalized = normalize(value).replace(/\u00a0/g, ' ').trim();
-    const currency = normalized.match(/([0-9][0-9,\s]*(?:\.[0-9]+)?)\s*(?:د\.?\s*ع|ع\.?\s*د|IQD)|(?:د\.?\s*ع|ع\.?\s*د|IQD)\s*([0-9][0-9,\s]*(?:\.[0-9]+)?)/i);
-    const plain = normalized.match(/^([0-9][0-9,\s]*(?:\.[0-9]+)?)$/);
+    const currency = normalized.match(/([0-9][0-9,.\s]*(?:[٫][0-9]+)?)\s*(?:د\.?\s*ع|ع\.?\s*د|دينار(?:\s*عراقي)?|IQD)|(?:د\.?\s*ع|ع\.?\s*د|دينار(?:\s*عراقي)?|IQD)\s*([0-9][0-9,.\s]*(?:[٫][0-9]+)?)/i);
+    const plain = normalized.match(/^([0-9][0-9,.\s]*(?:[٫][0-9]+)?)$/);
     const number = currency ? (currency[1] || currency[2]) : (plain || [])[1];
     if (!number) return null;
-    const parsed = Number(number.replace(/[\s,]/g, ''));
+    let compact = number.replace(/[\s,]/g, '').replace(/٫/g, '.');
+    const dots = (compact.match(/\./g) || []).length;
+    if (dots > 1 || (dots === 1 && /\.\d{3}$/.test(compact))) compact = compact.replace(/\./g, '');
+    const parsed = Number(compact);
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
   };
   const walletAmountInText = value => {
@@ -152,15 +155,24 @@
   const authenticated = location.hostname === 'admin.ftth.iq' && !passwordVisible && !loginPage && /(الاشتراكات|الاشتراك|رصيد الوكيل|صفحة وكيل|لوحة التحكم)/.test(base);
 
   const walletContexts = [base];
+  const walletNodes = [];
   try {
-    const walletNodes = Array.from(document.querySelectorAll('[aria-label],[title],[class*="wallet"],[class*="balance"],[class*="credit"]'))
+    walletNodes.push(...Array.from(document.querySelectorAll('[aria-label],[title],[class*="wallet"],[class*="balance"],[class*="credit"],[data-balance],[data-wallet-balance]'))
       .filter(visible)
-      .filter(element => walletLabel.test([element.innerText, element.getAttribute('aria-label'), element.getAttribute('title'), element.className].join(' ')));
+      .filter(element => {
+        const text = [element.innerText, element.getAttribute('aria-label'), element.getAttribute('title'),
+          element.getAttribute('data-balance'), element.getAttribute('data-wallet-balance'), element.className].join(' ');
+        return text.length <= 180 && walletLabel.test(text);
+      }));
     for (const node of walletNodes) {
+      for (const attribute of ['data-balance', 'data-wallet-balance', 'aria-label', 'title']) {
+        const value = node.getAttribute(attribute);
+        if (value) walletContexts.push(value);
+      }
       let element = node;
-      for (let depth = 0; element && depth < 4; depth++, element = element.parentElement) {
+      for (let depth = 0; element && depth < 5; depth++, element = element.parentElement) {
         const text = element.innerText || element.textContent || '';
-        if (text.length <= 300 && walletLabel.test(text)) walletContexts.push(text);
+        if (text.length <= 500 && walletLabel.test(text)) walletContexts.push(text);
       }
     }
   } catch {}
@@ -168,6 +180,14 @@
   for (const context of walletContexts) {
     walletBalance = walletAmountInText(context);
     if (walletBalance !== null) break;
+  }
+  if (walletBalance === null) {
+    for (const node of walletNodes) {
+      const raw = node.value || node.getAttribute('data-balance') || node.getAttribute('data-wallet-balance');
+      if (raw == null) continue;
+      walletBalance = numberFrom(raw);
+      if (walletBalance !== null) break;
+    }
   }
   if (!operationType) operationType = /extend-subscription|extend|extension/i.test(path) ? 'extension' :
     /renew-subscription|renew|renewal/i.test(path) ? 'renewal' : 'activation';
