@@ -267,14 +267,14 @@ th,.hint,.footnote,.person small,.mini-meta small,.badge{font-size:calc(10px * v
 .login-success-mark{width:58px;height:58px;display:grid;place-items:center;border-radius:50%;background:linear-gradient(145deg,#43b889,#16855f);color:#fff;font-size:34px;font-weight:800;box-shadow:0 8px 18px rgba(22,150,106,.24);animation:loginCheckPop .42s cubic-bezier(.2,.8,.25,1) both}
 @keyframes loginCheckPop{0%{opacity:0;transform:scale(.4) rotate(-16deg)}70%{opacity:1;transform:scale(1.14) rotate(4deg)}100%{transform:scale(1) rotate(0)}}
 @media(prefers-reduced-motion:reduce){.login-success,.login-success-card,.login-success-mark{transition:none;animation:none}}
-.settings-tabs{grid-template-columns:repeat(5,minmax(0,1fr))}
+.settings-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
 .about-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:15px}
 .about-details>div{display:grid;gap:5px;padding:13px;border:1px solid var(--line);border-radius:11px;background:color-mix(in srgb,var(--surface) 90%,var(--blue-light))}
 .about-details span{font-size:11px;color:var(--muted)}
 .about-details b{font-size:14px;color:var(--ink)}
 .about-private{margin-top:14px;padding:13px;border-radius:10px;background:var(--blue-light);color:var(--blue);font-size:13px;font-weight:700;text-align:center}
 @media(max-width:680px){.settings-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.about-details{grid-template-columns:1fr}.about-details b{font-size:13px}}
-.settings-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:0 0 16px;max-width:920px}
+.settings-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:0 0 16px;max-width:920px}
 .settings-tab{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--muted);font-weight:650;transition:transform .16s ease,border-color .18s ease,background .18s ease,color .18s ease}
 .settings-tab span{font-size:17px;color:var(--blue)}
 .settings-tab.active{color:var(--blue);border-color:color-mix(in srgb,var(--blue) 44%,var(--line));background:var(--blue-light);box-shadow:0 4px 12px color-mix(in srgb,var(--blue) 10%,transparent)}

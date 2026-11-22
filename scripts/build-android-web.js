@@ -16,9 +16,12 @@ function copyTree(from,to){
 copyTree(source,target);
 const indexPath=path.join(target,'index.html');
 let html=fs.readFileSync(indexPath,'utf8');
-const tag='<script src="/app.js" defer></script>';
-if(!html.includes(tag))throw new Error('Could not find app.js script tag in public/index.html');
-html=html.replace(tag,'<script src="/local-api.js" defer></script><script src="/drive-sync.js" defer></script><script src="/device-notifications.js" defer></script>'+tag);
+const tag='<script src="/drive-sync.js" defer></script>';
+if(!html.includes(tag))throw new Error('Could not find drive-sync.js script tag in public/index.html');
+for(const file of ['local-api.js','icloud-sync.js','device-notifications.js']){
+  const script=`<script src="/${file}" defer></script>`;
+  if(!html.includes(script))html=html.replace(tag,script+tag);
+}
 fs.writeFileSync(indexPath,html,'utf8');
 esbuild.buildSync({entryPoints:[path.join(source,'local-api-source.js')],bundle:true,platform:'browser',format:'iife',target:['es2020'],outfile:path.join(target,'local-api.js'),minify:true});
 esbuild.buildSync({entryPoints:[path.join(source,'local-notifications-bridge.js')],bundle:true,platform:'browser',format:'iife',target:['es2020'],outfile:path.join(target,'device-notifications.js'),minify:true});

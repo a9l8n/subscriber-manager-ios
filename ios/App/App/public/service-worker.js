@@ -1,5 +1,5 @@
-const CACHE_NAME = 'subscriber-manager-pwa-v3';
-const CORE = ['/', '/index.html', '/style.css', '/network-tools.css', '/app.js', '/network-tools.js', '/local-api.js', '/drive-sync.js', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE_NAME = 'subscriber-manager-pwa-v10';
+const CORE = ['/', '/index.html', '/style.css', '/fonts.css', '/fonts/ibm-plex-sans-arabic-400.woff2', '/fonts/ibm-plex-sans-arabic-500.woff2', '/fonts/ibm-plex-sans-arabic-600.woff2', '/fonts/ibm-plex-sans-arabic-700.woff2', '/network-tools.css', '/dashboard-layout-v3.css', '/reference-design-v3.css', '/native-mobile-fixes.css', '/glass-emerald.css', '/app.js', '/glass-interactions.js', '/network-tools.js', '/local-api.js', '/drive-sync.js', '/manifest.webmanifest', '/icons/icon-192.png', '/brand-mark.svg'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(CORE)).then(() => self.skipWaiting()));
 });

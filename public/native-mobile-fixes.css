@@ -1,0 +1,1240 @@
+/* Mobile WebView layout and scrolling fixes. */
+html, body {
+  font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+}
+
+html:is([data-platform="ios"],[data-platform="android"]),
+html:is([data-platform="ios"],[data-platform="android"]) body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+@media (max-width: 680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) #app {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow-x: clip !important;
+  }
+}
+
+/* iPhone navigation and viewport spacing match the supplied glass dock. */
+@media (max-width: 680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar {
+    position: fixed !important;
+    top: auto !important;
+    z-index: 50 !important;
+    right: max(12px, env(safe-area-inset-right)) !important;
+    left: max(12px, env(safe-area-inset-left)) !important;
+    bottom: max(9px, env(safe-area-inset-bottom)) !important;
+    width: auto !important;
+    height: 68px !important;
+    padding: 4px 7px !important;
+    display: flex !important;
+    flex-direction: row !important;
+    border: 1px solid rgba(184, 224, 209, .22) !important;
+    border-radius: 999px !important;
+    background: rgba(25, 42, 38, .84) !important;
+    backdrop-filter: blur(22px) saturate(145%);
+    -webkit-backdrop-filter: blur(22px) saturate(145%);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, .28), inset 0 1px rgba(255,255,255,.12) !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar .brand,
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar .side-foot {
+    display: none !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav {
+    display: flex !important;
+    width: 100% !important;
+    height: 100% !important;
+    align-items: stretch !important;
+    justify-content: space-around !important;
+    gap: 2px !important;
+    overflow: hidden !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item {
+    display: flex !important;
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 1px !important;
+    padding: 3px 1px !important;
+    font-size: 9px !important;
+    line-height: 1.1 !important;
+    white-space: nowrap !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item:not([data-page="dashboard"]):not([data-page="customers"]):not([data-page="activation"]):not([data-page="speedtest"]):not([data-page="settings"]) {
+    display: none !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .main {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding-bottom: calc(105px + env(safe-area-inset-bottom)) !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-followup {
+    padding: 10px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dashboard-v4 {
+    gap: 8px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-kpi {
+    min-height: 90px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-quick {
+    padding: 10px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-quick .dash-v4-section-head {
+    margin-bottom: 6px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-actions button {
+    min-height: 58px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-followup .dash-v4-section-head {
+    margin-bottom: 8px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-alert {
+    padding: 9px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-alert-rows .mini-row:not(:first-child),
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-followup-grid .dash-v4-alert:nth-child(2) .dash-v4-alert-rows,
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-followup-grid .dash-v4-alert:nth-child(2) .dash-v4-debt-actions {
+    display: none !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="dashboard"],
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="customers"],
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="activation"],
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="speedtest"],
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="settings"] {
+    display: flex !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="transactions"] {
+    display: none !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="pingtest"] {
+    display: none !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item.active {
+    border-radius: 999px !important;
+    background: rgba(52, 211, 153, .15) !important;
+    color: #65e1b5 !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item .nav-icon {
+    width: 30px !important;
+    height: 30px !important;
+    border-radius: 50% !important;
+    background: transparent !important;
+    border-color: transparent !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar {
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: auto !important;
+    width: min(320px, 86vw) !important;
+    height: auto !important;
+    padding: max(18px, env(safe-area-inset-top)) 14px 18px !important;
+    border: 0 !important;
+    border-left: 1px solid rgba(184, 224, 209, .2) !important;
+    border-radius: 0 0 0 20px !important;
+    background: #0b211c !important;
+    transform: none !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar nav .nav-item {
+    display: flex !important;
+  }
+}
+
+/* Landscape iPad and Android tablets use the compact dock from the reference. */
+@media (min-width: 681px) and (max-width: 1366px) {
+  html:is([data-platform="ios"],[data-platform="android"]) .main {
+    width: 100% !important;
+    max-width: 1320px !important;
+    margin: 0 auto !important;
+    padding: max(24px, env(safe-area-inset-top)) 30px calc(112px + env(safe-area-inset-bottom)) !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar {
+    position: fixed !important;
+    top: auto !important;
+    right: 50% !important;
+    bottom: max(12px, env(safe-area-inset-bottom)) !important;
+    left: auto !important;
+    z-index: 20 !important;
+    width: min(610px, calc(100vw - 48px)) !important;
+    height: 68px !important;
+    padding: 5px 10px !important;
+    border: 1px solid rgba(184, 224, 209, .22) !important;
+    border-radius: 999px !important;
+    background: rgba(25, 42, 38, .86) !important;
+    backdrop-filter: blur(22px) saturate(145%);
+    -webkit-backdrop-filter: blur(22px) saturate(145%);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, .28), inset 0 1px rgba(255,255,255,.12) !important;
+    transform: translateX(50%);
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar .brand,
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar .side-foot {
+    display: none !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav {
+    display: flex !important;
+    width: 100% !important;
+    height: 100% !important;
+    align-items: stretch !important;
+    justify-content: space-between !important;
+    gap: 4px !important;
+    overflow: hidden !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="dashboard"],
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="customers"],
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="activation"],
+ html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="transactions"],
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="settings"] {
+    display: flex !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="speedtest"],
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="pingtest"],
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="reports"],
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item[data-page="reminders"] {
+    display: none !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item {
+    display: flex !important;
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 1px !important;
+    padding: 4px 2px !important;
+    border-radius: 999px !important;
+    color: #b9c9c2 !important;
+    font-size: 10px !important;
+    line-height: 1.15 !important;
+    white-space: nowrap !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item.active {
+    background: rgba(52, 211, 153, .15) !important;
+    color: #65e1b5 !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item .nav-icon {
+    display: grid !important;
+    width: 33px !important;
+    height: 31px !important;
+    flex: 0 0 31px !important;
+    border-radius: 50% !important;
+    background: transparent !important;
+    border-color: transparent !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .mobile-menu-toggle {
+    position: fixed !important;
+    top: max(16px, env(safe-area-inset-top)) !important;
+    right: auto !important;
+    left: 18px !important;
+    z-index: 22 !important;
+    display: grid !important;
+    width: 42px !important;
+    height: 42px !important;
+    border: 1px solid rgba(184, 224, 209, .18) !important;
+    border-radius: 14px !important;
+    background: rgba(20, 54, 44, .72) !important;
+    color: #e9f5ef !important;
+    transform: none !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open::before {
+    position: fixed;
+    z-index: 19;
+    inset: 0;
+    content: "";
+    background: rgba(2, 13, 11, .66);
+    backdrop-filter: blur(3px);
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar {
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: auto !important;
+    z-index: 21 !important;
+    width: min(320px, 78vw) !important;
+    height: auto !important;
+    padding: max(18px, env(safe-area-inset-top)) 14px 18px !important;
+    border: 0 !important;
+    border-left: 1px solid rgba(184, 224, 209, .2) !important;
+    border-radius: 0 0 0 20px !important;
+    background: #0b211c !important;
+    transform: none !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar .brand,
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar .side-foot {
+    display: flex !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar nav {
+    height: auto !important;
+    flex: 1 1 auto !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    overflow-y: auto !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar nav .nav-item {
+    flex: 0 0 44px !important;
+    flex-direction: row !important;
+    justify-content: flex-start !important;
+    gap: 10px !important;
+    height: 44px !important;
+    padding: 5px 9px !important;
+    font-size: 13px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar nav .nav-item[data-page="speedtest"],
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar nav .nav-item[data-page="pingtest"],
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar nav .nav-item[data-page="activation"],
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar nav .nav-item[data-page="transactions"],
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar nav .nav-item[data-page="reports"],
+  html:is([data-platform="ios"],[data-platform="android"]) body.mobile-menu-open .sidebar nav .nav-item[data-page="reminders"] {
+    display: flex !important;
+  }
+}
+
+html:is([data-platform="ios"],[data-platform="android"]) *,
+html:is([data-platform="ios"],[data-platform="android"]) *::before,
+html:is([data-platform="ios"],[data-platform="android"]) *::after {
+  box-sizing: border-box;
+  scrollbar-width: none;
+}
+
+html:is([data-platform="ios"],[data-platform="android"]) *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+@media (max-width: 680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) .main,
+  html:is([data-platform="ios"],[data-platform="android"]) #pageContent {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .main {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) #pageContent > *,
+  html:is([data-platform="ios"],[data-platform="android"]) .settings-group,
+  html:is([data-platform="ios"],[data-platform="android"]) .settings-card,
+  html:is([data-platform="ios"],[data-platform="android"]) .dashboard-v3,
+  html:is([data-platform="ios"],[data-platform="android"]) .dashboard-v3 > *,
+  html:is([data-platform="ios"],[data-platform="android"]) .stats-grid,
+  html:is([data-platform="ios"],[data-platform="android"]) .dashboard-grid,
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-kpi-grid {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .settings-tabs {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex-wrap: wrap !important;
+    overflow: visible !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .settings-tab {
+    min-width: 0;
+    padding: 10px 8px;
+    white-space: normal;
+    line-height: 1.35;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .settings-card,
+  html:is([data-platform="ios"],[data-platform="android"]) .notice,
+  html:is([data-platform="ios"],[data-platform="android"]) .footnote {
+    overflow-wrap: anywhere;
+  }
+
+  html[data-platform="ios"] [data-action="google-link"] {
+    display: none !important;
+  }
+
+  /* Keep the title and quick controls in the compact header shown in the reference. */
+  html:is([data-platform="ios"],[data-platform="android"]) .topbar {
+    position: relative !important;
+    min-height: 58px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .topbar > div:not(.top-actions) {
+    position: absolute !important;
+    top: 0 !important;
+    right: 52px !important;
+    left: 92px !important;
+    display: flex !important;
+    height: 100% !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    width: auto !important;
+    min-width: 0 !important;
+    pointer-events: none !important;
+    transform: none !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .topbar h1 {
+    width: 100% !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+    color: #f0f7f4 !important;
+    font-size: clamp(15px, 4.1vw, 18px) !important;
+    line-height: 1.25 !important;
+    text-align: right !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+
+  /* Phone dock follows the reference order: settings, speed test, provider, customers, home. */
+  html:is([data-platform="ios"],[data-platform="android"]) .dashboard-v4 {
+    gap: 8px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-kpis {
+    gap: 7px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-kpi {
+    min-height: 78px !important;
+    padding: 8px 10px !important;
+    gap: 3px !important;
+    border-radius: 15px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-kpi-top {
+    font-size: 9px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-kpi-top i {
+    width: 21px !important;
+    height: 21px !important;
+    border-radius: 7px !important;
+    font-size: 11px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-kpi > b {
+    font-size: 17px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-kpi > small {
+    font-size: 8px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-followup {
+    padding: 9px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-followup .dash-v4-section-head {
+    margin-bottom: 5px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-section-head h2 {
+    font-size: 15px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-followup-grid {
+    gap: 6px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-alert {
+    padding: 7px !important;
+    border-radius: 13px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-alert-head {
+    gap: 6px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-alert-head b {
+    font-size: 11px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-alert-head small {
+    font-size: 8px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-alert-head > button {
+    padding: 5px 7px !important;
+    font-size: 8px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-avatar {
+    width: 25px !important;
+    height: 25px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-alert-rows .mini-row {
+    padding: 5px 0 !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-quick {
+    padding: 9px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-quick .dash-v4-section-head {
+    margin-bottom: 5px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-actions {
+    gap: 5px !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-actions button {
+    flex-direction: row !important;
+    gap: 4px !important;
+    min-height: 44px !important;
+    padding: 6px 4px !important;
+    border-radius: 12px !important;
+    font-size: 9px !important;
+    white-space: nowrap !important;
+  }
+
+  html:is([data-platform="ios"],[data-platform="android"]) .dash-v4-actions i {
+    font-size: 15px !important;
+  }
+}
+
+/* Context headers and reference screen behavior on phone sized devices. */
+@media (max-width: 680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page]:not([data-current-page="dashboard"]) .main { padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page]:not([data-current-page="dashboard"]) .mobile-menu-toggle { display: none !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page]:not([data-current-page="dashboard"]) .topbar { justify-content: center !important; margin-bottom: 14px !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page]:not([data-current-page="dashboard"]) .topbar > div:not(.top-actions) { right: 56px !important; left: 56px !important; justify-content: center !important; text-align: center !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page]:not([data-current-page="dashboard"]) .topbar h1 { text-align: center !important; font-size: 17px !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page]:not([data-current-page="dashboard"]) .top-actions { position: absolute !important; inset: 0 !important; width: 100% !important; display: block !important; pointer-events: none !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page]:not([data-current-page="dashboard"]) .top-actions > button { pointer-events: auto !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page]:not([data-current-page="dashboard"]) #backButton:not([hidden]) { display: grid !important; position: absolute !important; top: 50% !important; right: 0 !important; width: 38px !important; height: 38px !important; padding: 0 !important; transform: translateY(-50%) !important; border-radius: 50% !important; font-size: 0 !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page]:not([data-current-page="dashboard"]) #backButton::after { content: "←"; font-size: 21px; line-height: 1; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page]:not([data-current-page="dashboard"]) #notificationsQuickNav { display: none !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="transactions"] #settingsQuickNav,
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="transactions"] #userAvatar { display: none !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="transactions"] #financeFilterNav { display: grid !important; position: absolute !important; top: 50% !important; left: 0 !important; width: 38px !important; height: 38px !important; place-items: center !important; padding: 8px !important; transform: translateY(-50%) !important; border: 1px solid rgba(184,224,209,.2) !important; border-radius: 50% !important; background: rgba(20,54,44,.72) !important; color: #eaf5f0 !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) #financeFilterNav svg { width: 21px !important; height: 21px !important; fill: none !important; stroke: currentColor !important; stroke-width: 1.8 !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="transactions"] .transactions-page-head { display: none !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="transactions"] .transaction-section-title { margin-top: 13px !important; margin-bottom: 8px !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="speedtest"] #settingsQuickNav { display: grid !important; position: absolute !important; top: 50% !important; left: 46px !important; transform: translateY(-50%) !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="settings"] #settingsQuickNav { display: none !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="settings"] #userAvatar,
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="speedtest"] #userAvatar { display: grid !important; position: absolute !important; top: 50% !important; left: 0 !important; transform: translateY(-50%) !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item { background: transparent !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) .sidebar nav .nav-item .nav-icon { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+}
+.finance-filter-button { display: none; }
+
+/* Dashboard header and translucent glass navigation from the approved reference. */
+@media (max-width: 680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] .topbar {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    min-height: 50px !important;
+    margin: 0 0 12px !important;
+    padding: 0 2px 7px !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] .mobile-menu-toggle { display: none !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] .topbar > div:not(.top-actions) {
+    position: static !important;
+    display: block !important;
+    flex: 1 1 auto !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    text-align: right !important;
+    pointer-events: auto !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] .topbar h1 {
+    margin: 0 !important;
+    color: #f2f8f5 !important;
+    text-align: right !important;
+    font-size: 20px !important;
+    font-weight: 700 !important;
+    line-height: 1.35 !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] .top-actions {
+    position: static !important;
+    display: flex !important;
+    flex: 0 0 auto !important;
+    align-items: center !important;
+    gap: 7px !important;
+    width: auto !important;
+    margin: 0 !important;
+    pointer-events: auto !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] #backButton,
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] #settingsQuickNav,
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] #financeFilterNav { display: none !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] #userAvatar,
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] #notificationsQuickNav {
+    position: static !important;
+    display: grid !important;
+    place-items: center !important;
+    flex: 0 0 36px !important;
+    width: 36px !important;
+    height: 36px !important;
+    padding: 0 !important;
+    border: 1px solid rgba(220, 245, 235, .18) !important;
+    border-radius: 50% !important;
+    background: rgba(148, 177, 164, .16) !important;
+    color: #eff8f3 !important;
+    box-shadow: inset 0 1px rgba(255,255,255,.1) !important;
+    backdrop-filter: blur(12px) saturate(150%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(150%) !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] #notificationsQuickNav svg { width: 19px !important; height: 19px !important; stroke: currentColor !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] .sidebar {
+    right: 50% !important;
+    left: auto !important;
+    bottom: max(12px, env(safe-area-inset-bottom)) !important;
+    width: min(540px, calc(100vw - 48px)) !important;
+    height: 62px !important;
+    padding: 4px 8px !important;
+    border: 1px solid rgba(226, 243, 236, .32) !important;
+    border-radius: 999px !important;
+    background: rgba(180, 195, 188, .24) !important;
+    box-shadow: inset 0 1px rgba(255,255,255,.20), 0 10px 26px rgba(0,0,0,.25) !important;
+    backdrop-filter: blur(24px) saturate(155%) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(155%) !important;
+    transform: translateX(50%) !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] .sidebar nav { gap: 3px !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] .sidebar nav .nav-item {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    padding: 3px 1px !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    color: rgba(242, 248, 245, .78) !important;
+    font-size: 9px !important;
+    line-height: 1.1 !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] .sidebar nav .nav-item.active {
+    background: rgba(222, 239, 232, .20) !important;
+    color: #49d4aa !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] .sidebar nav .nav-item.active .nav-icon { color: #37cda0 !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body[data-current-page="dashboard"] .sidebar nav .nav-icon {
+    width: 30px !important;
+    height: 28px !important;
+    flex: 0 0 28px !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+}
+/* Strong translucent glass finish and exact dashboard header placement. */
+@media (max-width: 680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page] .topbar {
+    position: relative !important;
+    display: flex !important;
+    flex-direction: row !important;
+    direction: rtl !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] .topbar > div:not(.top-actions) {
+    position: static !important;
+    right: auto !important;
+    left: auto !important;
+    flex: 1 1 auto !important;
+    margin: 0 !important;
+    text-align: right !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] .topbar h1 { text-align: right !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] .top-actions {
+    position: absolute !important;
+    top: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: 0 !important;
+    display: flex !important;
+    flex-direction: row !important;
+    direction: rtl !important;
+    transform: translateY(-50%) !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] .topbar > div:not(.top-actions) { margin-left: 86px !important; }
+
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar {
+    width: min(530px, calc(100vw - 64px)) !important;
+    height: 72px !important;
+    padding: 4px 7px !important;
+    background: rgba(186, 202, 195, .22) !important;
+    border: 1px solid rgba(230, 246, 239, .36) !important;
+    box-shadow: inset 0 1px rgba(255,255,255,.24), 0 10px 28px rgba(0,0,0,.24) !important;
+    backdrop-filter: blur(28px) saturate(165%) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(165%) !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item,
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item:not([data-page="dashboard"]):not([data-page="customers"]):not([data-page="activation"]):not([data-page="speedtest"]):not([data-page="settings"]) {
+    display: flex !important;
+    background: transparent !important;
+    color: rgba(246, 250, 248, .82) !important;
+    font-size: 10px !important;
+    line-height: 1.2 !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item.active {
+    background: rgba(234, 246, 241, .18) !important;
+    color: #50d7ae !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item .nav-icon {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    color: inherit !important;
+  }
+}
+
+/* Translucent dashboard, finance, network, and settings surfaces. */
+body.dark .dashboard-v4 .dash-v4-kpi,
+body.dark .dashboard-v4 .dash-v4-followup,
+body.dark .dashboard-v4 .dash-v4-quick,
+body.dark .dashboard-v4 .dash-v4-latest,
+body.dark .dashboard-v4 .dash-v4-alert,
+body.dark .transaction-month-summary,
+body.dark .transaction-filter-card,
+body.dark .transaction-card,
+body.dark .transaction-type-chip,
+body.dark .speed-connection-card,
+body.dark .speed-gauge-card,
+body.dark .wa-templates-section,
+body.dark .wa-template-card,
+body.dark .settings-overview-card {
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+}
+body.dark .dashboard-v4 .dash-v4-kpi.cash { background: linear-gradient(145deg,rgba(34,160,120,.30),rgba(8,48,38,.48)); }
+body.dark .dashboard-v4 .dash-v4-kpi.debt { background: linear-gradient(145deg,rgba(128,102,94,.30),rgba(30,29,27,.52)); }
+body.dark .dashboard-v4 .dash-v4-kpi.wallet { background: linear-gradient(145deg,rgba(174,145,65,.26),rgba(39,39,28,.50)); }
+body.dark .dashboard-v4 .dash-v4-kpi.paid { background: linear-gradient(145deg,rgba(33,116,88,.30),rgba(8,43,36,.52)); }
+body.dark .dashboard-v4 .dash-v4-followup { background: linear-gradient(145deg,rgba(115,88,48,.30),rgba(22,40,31,.50)); }
+body.dark .dashboard-v4 .dash-v4-quick,
+body.dark .dashboard-v4 .dash-v4-latest,
+body.dark .dashboard-v4 .dash-v4-alert { background: linear-gradient(145deg,rgba(29,69,56,.38),rgba(8,34,28,.48)); }
+body.dark .transaction-month-summary,
+body.dark .transaction-filter-card,
+body.dark .transaction-card,
+body.dark .speed-connection-card,
+body.dark .speed-gauge-card,
+body.dark .wa-template-card,
+body.dark .settings-overview-card { background-color: rgba(12, 42, 34, .48); }
+body.dark .transaction-month-summary > div:nth-child(2) strong,
+body.dark .transaction-card-amount:not(.negative) { color: #55dcae !important; }
+body.dark .transaction-month-summary .expense-value,
+body.dark .transaction-card-amount.negative { color: #ff8d86 !important; }
+/* Final glass pass: five reference tabs, translucent surfaces, and financial tones. */
+@media (max-width: 680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark {
+    background-color: #041712 !important;
+    background-image:
+      radial-gradient(ellipse at 88% 12%, rgba(20, 112, 82, .22), transparent 38%),
+      radial-gradient(ellipse at 12% 46%, rgba(37, 93, 75, .16), transparent 36%),
+      radial-gradient(ellipse at 82% 84%, rgba(17, 83, 64, .18), transparent 40%) !important;
+    background-attachment: fixed !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item:not([data-page="dashboard"]):not([data-page="customers"]):not([data-page="activation"]):not([data-page="speedtest"]):not([data-page="settings"]) { display: none !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item[data-page="dashboard"],
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item[data-page="customers"],
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item[data-page="activation"],
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item[data-page="speedtest"],
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item[data-page="settings"] { display: flex !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item {
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 1px !important;
+    padding: 3px 1px !important;
+    white-space: nowrap !important;
+    font-size: 9px !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item.active { background: rgba(235, 249, 243, .16) !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar {
+    background: rgba(185, 207, 198, .16) !important;
+    border-color: rgba(231, 248, 240, .34) !important;
+    box-shadow: inset 0 1px rgba(255,255,255,.24), 0 10px 28px rgba(0,0,0,.24) !important;
+    backdrop-filter: blur(30px) saturate(175%) !important;
+    -webkit-backdrop-filter: blur(30px) saturate(175%) !important;
+  }
+}
+body.dark #app .transaction-month-summary > div:nth-child(2) strong,
+body.dark #app .transaction-card-amount:not(.negative),
+body.dark #app .dash-v4-kpi.paid > b,
+body.dark #app .dash-v4-kpi.cash > b { color: #58ddb0 !important; }
+body.dark #app .transaction-month-summary .expense-value,
+body.dark #app .transaction-card-amount.negative,
+body.dark #app .dash-v4-kpi.debt > b { color: #ff8f88 !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi,
+body.dark #app .dashboard-v4 .dash-v4-followup,
+body.dark #app .dashboard-v4 .dash-v4-quick,
+body.dark #app .dashboard-v4 .dash-v4-latest,
+body.dark #app .dashboard-v4 .dash-v4-alert,
+body.dark #app .transaction-month-summary,
+body.dark #app .transaction-filter-card,
+body.dark #app .transaction-card,
+body.dark #app .speed-connection-card,
+body.dark #app .speed-gauge-card,
+body.dark #app .settings-overview-card,
+body.dark #app .wa-template-card {
+  border-color: rgba(176, 225, 207, .20) !important;
+  backdrop-filter: blur(22px) saturate(155%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(155%) !important;
+}
+body.dark #app .dashboard-v4 .dash-v4-kpi.cash { background: linear-gradient(145deg,rgba(34,160,120,.20),rgba(8,48,38,.28)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.debt { background: linear-gradient(145deg,rgba(128,102,94,.18),rgba(30,29,27,.30)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.wallet { background: linear-gradient(145deg,rgba(174,145,65,.16),rgba(39,39,28,.30)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.paid { background: linear-gradient(145deg,rgba(33,116,88,.20),rgba(8,43,36,.30)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-followup { background: linear-gradient(145deg,rgba(115,88,48,.18),rgba(22,40,31,.30)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-quick,
+body.dark #app .dashboard-v4 .dash-v4-latest,
+body.dark #app .dashboard-v4 .dash-v4-alert { background: linear-gradient(145deg,rgba(29,69,56,.24),rgba(8,34,28,.30)) !important; }
+body.dark #app .transaction-month-summary,
+body.dark #app .transaction-filter-card,
+body.dark #app .transaction-card,
+body.dark #app .speed-connection-card,
+body.dark #app .speed-gauge-card,
+body.dark #app .settings-overview-card,
+body.dark #app .wa-template-card { background-color: rgba(12,42,34,.30) !important; }
+
+/* Financial colors outrank the dark-theme universal text reset. */
+body.dark #app .transaction-card-amount:not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar):not(.negative),
+body.dark #app .transaction-month-summary > div:nth-child(2) strong:not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar),
+body.dark #app .dash-v4-kpi.paid > b:not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar),
+body.dark #app .dash-v4-kpi.cash > b:not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar),
+body.dark #app .dash-v4-receipt > strong:not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar) { color: #58ddb0 !important; }
+body.dark #app .transaction-card-amount.negative:not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar),
+body.dark #app .transaction-month-summary .expense-value:not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar),
+body.dark #app .dash-v4-kpi.debt > b:not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar) { color: #ff8f88 !important; }
+body.dark #app .transaction-month-summary .net-value.positive:not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar),
+body.dark #app .transaction-month-summary .net-value:not(.negative):not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar) { color: #58ddb0 !important; }
+body.dark #app .transaction-month-summary .net-value.negative:not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar),
+body.dark #app .transaction-filter-card strong:not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar) { color: #ff8f88 !important; }
+
+/* Visible frosted glass material with a dimensional emerald backdrop. */
+body.dark {
+  background-color: #03140f !important;
+  background-image:
+    radial-gradient(ellipse at 14% 18%, rgba(0, 177, 126, .38), transparent 42%),
+    radial-gradient(ellipse at 88% 28%, rgba(35, 123, 96, .34), transparent 40%),
+    radial-gradient(ellipse at 74% 82%, rgba(27, 105, 126, .24), transparent 44%),
+    linear-gradient(145deg, #061a14, #03110d 60%, #071a15) !important;
+  background-attachment: fixed !important;
+}
+body.dark #app .dashboard-v4 .dash-v4-kpi,
+body.dark #app .dashboard-v4 .dash-v4-followup,
+body.dark #app .dashboard-v4 .dash-v4-quick,
+body.dark #app .dashboard-v4 .dash-v4-latest,
+body.dark #app .dashboard-v4 .dash-v4-alert,
+body.dark #app .transaction-month-summary,
+body.dark #app .transaction-filter-card,
+body.dark #app .transaction-card,
+body.dark #app .speed-connection-card,
+body.dark #app .speed-gauge-card,
+body.dark #app .settings-overview-card,
+body.dark #app .wa-template-card {
+  background: linear-gradient(135deg, rgba(204, 244, 228, .12), rgba(73, 151, 120, .075) 48%, rgba(4, 27, 21, .13)) !important;
+  border: 1px solid rgba(218, 246, 235, .25) !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.28), inset 0 0 0 1px rgba(214,245,232,.035), 0 12px 32px rgba(0,0,0,.19) !important;
+  backdrop-filter: blur(28px) saturate(175%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(175%) !important;
+}
+body.dark #app .dashboard-v4 .dash-v4-kpi.cash { background: linear-gradient(135deg,rgba(30,210,156,.20),rgba(166,238,216,.07) 54%,rgba(5,37,29,.15)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.debt { background: linear-gradient(135deg,rgba(255,148,139,.17),rgba(206,211,204,.065) 54%,rgba(41,22,25,.14)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.wallet { background: linear-gradient(135deg,rgba(245,210,116,.16),rgba(204,230,205,.06) 54%,rgba(39,36,20,.13)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.paid { background: linear-gradient(135deg,rgba(47,202,149,.18),rgba(178,238,221,.065) 54%,rgba(5,37,29,.14)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-followup { background: linear-gradient(135deg,rgba(243,194,112,.16),rgba(198,231,211,.075) 55%,rgba(35,32,22,.13)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-alert { background: rgba(220,245,234,.065) !important; }
+body.dark #app .dashboard-v4 .dash-v4-actions button:not(.add) { background: rgba(220,245,234,.075) !important; border-color: rgba(221,247,237,.22) !important; backdrop-filter: blur(18px) !important; -webkit-backdrop-filter: blur(18px) !important; }
+body.dark #app .sidebar { background: rgba(213,234,226,.16) !important; border-color: rgba(237,250,245,.38) !important; backdrop-filter: blur(34px) saturate(185%) !important; -webkit-backdrop-filter: blur(34px) saturate(185%) !important; box-shadow: inset 0 1px rgba(255,255,255,.34), 0 12px 32px rgba(0,0,0,.2) !important; }
+
+/* Smart Bento: content modules take different spans as the viewport grows or narrows. */
+@media (min-width: 1000px) {
+  body.dark #app .dashboard-v4 { grid-template-columns: repeat(4,minmax(0,1fr)) !important; align-items: stretch !important; }
+  body.dark #app .dash-v4-kpis, body.dark #app .dash-v4-latest, body.dark #app .dash-v4-subscriber-counts { grid-column: 1 / -1 !important; }
+  body.dark #app .dash-v4-followup { grid-column: span 3 !important; }
+  body.dark #app .dash-v4-quick { grid-column: span 1 !important; }
+  body.dark #app .dash-v4-quick .dash-v4-actions { grid-template-columns: 1fr !important; }
+  body.dark #app .dash-v4-quick .dash-v4-actions button { min-height: 48px !important; flex-direction: row !important; }
+}
+@media (min-width: 681px) and (max-width: 999px) {
+  body.dark #app .dashboard-v4 { grid-template-columns: repeat(2,minmax(0,1fr)) !important; align-items: stretch !important; }
+  body.dark #app .dash-v4-kpis, body.dark #app .dash-v4-followup, body.dark #app .dash-v4-subscriber-counts { grid-column: 1 / -1 !important; }
+  body.dark #app .dash-v4-quick, body.dark #app .dash-v4-latest { grid-column: span 1 !important; }
+  body.dark #app .dash-v4-quick .dash-v4-actions { grid-template-columns: 1fr !important; }
+  body.dark #app .dash-v4-quick .dash-v4-actions button { min-height: 48px !important; flex-direction: row !important; }
+}
+@media (max-width: 680px) {
+  body.dark #app .dashboard-v4 { display: grid !important; grid-template-columns: minmax(0,1fr) !important; align-items: stretch !important; gap: 12px !important; }
+  body.dark #app .dash-v4-kpis { grid-column: 1 / -1 !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; }
+  body.dark #app .dash-v4-followup,
+  body.dark #app .dash-v4-quick,
+  body.dark #app .dash-v4-latest,
+  body.dark #app .dash-v4-subscriber-counts { grid-column: 1 / -1 !important; min-width: 0 !important; }
+  body.dark #app .dash-v4-quick,
+  body.dark #app .dash-v4-latest { padding: 14px !important; }
+  body.dark #app .dash-v4-quick .dash-v4-section-head h2,
+  body.dark #app .dash-v4-latest .dash-v4-section-head h2 { font-size: 16px !important; line-height: 1.45 !important; }
+  body.dark #app .dash-v4-quick .dash-v4-section-head { margin-bottom: 8px !important; }
+  body.dark #app .dash-v4-quick .dash-v4-actions { grid-template-columns: repeat(3,minmax(0,1fr)) !important; gap: 7px !important; }
+  body.dark #app .dash-v4-quick .dash-v4-actions button { min-height: 58px !important; flex-direction: column !important; justify-content: center !important; gap: 4px !important; padding: 7px 4px !important; font-size: 11px !important; }
+  body.dark #app .dash-v4-quick .dash-v4-actions i { font-size: 18px !important; }
+  body.dark #app .dash-v4-latest .dash-v4-section-head { align-items: center !important; gap: 8px !important; flex-direction: row !important; margin-bottom: 8px !important; }
+  body.dark #app .dash-v4-latest .dash-v4-link { font-size: 11px !important; padding: 0 !important; }
+  body.dark #app .dash-v4-latest .dash-v4-receipt { align-items: center !important; flex-direction: row !important; gap: 8px 10px !important; padding: 10px 0 !important; }
+  body.dark #app .dash-v4-latest .dash-v4-receipt b { font-size: 13px !important; line-height: 1.45 !important; }
+  body.dark #app .dash-v4-latest .dash-v4-receipt small { font-size: 10px !important; }
+  body.dark #app .dash-v4-latest .dash-v4-receipt strong { font-size: 13px !important; white-space: nowrap !important; }
+}
+@media (max-width: 390px) {
+  body.dark #app .dashboard-v4 { grid-template-columns: 1fr !important; }
+  body.dark #app .dash-v4-kpis, body.dark #app .dash-v4-followup, body.dark #app .dash-v4-quick, body.dark #app .dash-v4-latest, body.dark #app .dash-v4-subscriber-counts { grid-column: 1 !important; }
+  body.dark #app .dash-v4-quick .dash-v4-actions { grid-template-columns: repeat(3,minmax(0,1fr)) !important; }
+  body.dark #app .dash-v4-quick .dash-v4-actions button { flex-direction: column !important; min-height: 56px !important; justify-content: center !important; }
+}
+
+/* Stronger emerald light under the frosted layer so translucency reads clearly. */
+@media (max-width: 680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark {
+    background-color: #03140f !important;
+    background-image:
+      radial-gradient(ellipse at 12% 17%, rgba(0, 205, 142, .52), transparent 46%),
+      radial-gradient(ellipse at 90% 33%, rgba(42, 153, 114, .42), transparent 43%),
+      radial-gradient(ellipse at 76% 83%, rgba(35, 126, 145, .30), transparent 48%),
+      linear-gradient(145deg, #071d15, #03110d 58%, #081c16) !important;
+    background-attachment: fixed !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark #app .sidebar {
+    background: rgba(228, 243, 237, .11) !important;
+    border-color: rgba(239, 250, 245, .44) !important;
+    backdrop-filter: blur(38px) saturate(190%) !important;
+    -webkit-backdrop-filter: blur(38px) saturate(190%) !important;
+    box-shadow: inset 0 1px rgba(255,255,255,.42), 0 13px 34px rgba(0,0,0,.22) !important;
+  }
+}
+
+/* Tone the emerald haze to the reference's dark green while keeping the glass visible. */
+@media (max-width: 680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark {
+    background-image:
+      radial-gradient(ellipse at 12% 17%, rgba(0, 166, 116, .30), transparent 46%),
+      radial-gradient(ellipse at 90% 33%, rgba(34, 126, 91, .24), transparent 43%),
+      radial-gradient(ellipse at 76% 83%, rgba(28, 101, 117, .17), transparent 48%),
+      linear-gradient(145deg, #061912, #03110d 58%, #071a14) !important;
+  }
+}
+body.dark #app .dashboard-v4 .dash-v4-kpi,
+body.dark #app .dashboard-v4 .dash-v4-followup,
+body.dark #app .dashboard-v4 .dash-v4-quick,
+body.dark #app .dashboard-v4 .dash-v4-latest,
+body.dark #app .dashboard-v4 .dash-v4-alert,
+body.dark #app .transaction-month-summary,
+body.dark #app .transaction-filter-card,
+body.dark #app .transaction-card,
+body.dark #app .speed-connection-card,
+body.dark #app .speed-gauge-card,
+body.dark #app .settings-overview-card,
+body.dark #app .wa-template-card {
+  border-color: rgba(218, 246, 235, .19) !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.22), 0 10px 28px rgba(0,0,0,.18) !important;
+}
+body.dark #app .dashboard-v4 .dash-v4-kpi.cash { background: linear-gradient(135deg,rgba(30,190,139,.15),rgba(166,238,216,.045) 54%,rgba(5,37,29,.11)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.debt { background: linear-gradient(135deg,rgba(255,148,139,.12),rgba(206,211,204,.04) 54%,rgba(41,22,25,.11)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.wallet { background: linear-gradient(135deg,rgba(245,210,116,.11),rgba(204,230,205,.04) 54%,rgba(39,36,20,.10)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.paid { background: linear-gradient(135deg,rgba(47,187,138,.13),rgba(178,238,221,.04) 54%,rgba(5,37,29,.10)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-followup { background: linear-gradient(135deg,rgba(219,170,94,.10),rgba(198,231,211,.05) 55%,rgba(35,32,22,.10)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-alert { background: rgba(220,245,234,.045) !important; }
+body.dark #app .transaction-month-summary,
+body.dark #app .transaction-filter-card,
+body.dark #app .transaction-card,
+body.dark #app .speed-connection-card,
+body.dark #app .speed-gauge-card,
+body.dark #app .settings-overview-card,
+body.dark #app .wa-template-card { background-color: rgba(12,42,34,.20) !important; }
+body.dark #app .transaction-type-chip { background: rgba(222,242,233,.075) !important; border-color: rgba(224,246,237,.19) !important; backdrop-filter: blur(18px) saturate(160%) !important; -webkit-backdrop-filter: blur(18px) saturate(160%) !important; }
+body.dark #app .transaction-type-chip.selected { background: rgba(18,143,108,.34) !important; border-color: rgba(101,226,188,.42) !important; }
+
+/* Frosted backdrop has visible soft light fields behind translucent cards. */
+body.dark { position: relative !important; isolation: isolate; }
+body.dark::before {
+  content: "";
+  position: fixed;
+  inset: -12%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 12% 17%, rgba(27, 171, 124, .42) 0 9%, transparent 35%),
+    radial-gradient(circle at 84% 36%, rgba(53, 137, 109, .30) 0 10%, transparent 36%),
+    radial-gradient(circle at 68% 88%, rgba(43, 112, 137, .22) 0 8%, transparent 34%);
+  filter: blur(46px);
+  opacity: .78;
+}
+body.dark #app { position: relative; z-index: 1; background: transparent !important; }
+body.dark #app .dash-v4-kpi,
+body.dark #app .dash-v4-followup,
+body.dark #app .dash-v4-quick,
+body.dark #app .dash-v4-latest,
+body.dark #app .dash-v4-alert,
+body.dark #app .transaction-month-summary,
+body.dark #app .transaction-filter-card,
+body.dark #app .transaction-card,
+body.dark #app .settings-overview-card,
+body.dark #app .speed-connection-card,
+body.dark #app .speed-gauge-card {
+  -webkit-backdrop-filter: blur(32px) saturate(185%) !important;
+  backdrop-filter: blur(32px) saturate(185%) !important;
+}
+@media (min-width: 681px) and (max-width: 999px) {
+  body.dark #app .dashboard-v4 { grid-template-columns: repeat(5,minmax(0,1fr)) !important; }
+  body.dark #app .dash-v4-quick { grid-column: span 2 !important; }
+  body.dark #app .dash-v4-latest { grid-column: span 3 !important; }
+}
+@media (max-width: 680px) {
+  body.dark #app .dashboard-v4 { grid-template-columns: repeat(5,minmax(0,1fr)) !important; }
+  body.dark #app .dash-v4-quick { grid-column: span 2 !important; }
+  body.dark #app .dash-v4-latest { grid-column: span 3 !important; }
+}
+@media (max-width: 390px) {
+  body.dark #app .dashboard-v4 { grid-template-columns: 1fr !important; }
+  body.dark #app .dash-v4-kpis, body.dark #app .dash-v4-followup, body.dark #app .dash-v4-quick, body.dark #app .dash-v4-latest, body.dark #app .dash-v4-subscriber-counts { grid-column: 1 !important; }
+}
+
+/* Full app glass material and the requested five icon dock. */
+body.dark { background-color: #03120e !important; }
+body.dark::before {
+  content: ""; position: fixed; inset: -12%; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(ellipse at 8% 18%, rgba(24,178,128,.48) 0 9%, transparent 35%),
+    radial-gradient(ellipse at 84% 31%, rgba(55,133,109,.38) 0 10%, transparent 37%),
+    radial-gradient(ellipse at 58% 78%, rgba(43,118,142,.30) 0 8%, transparent 34%),
+    radial-gradient(ellipse at 28% 62%, rgba(89,151,127,.20) 0 7%, transparent 30%);
+  filter: blur(48px); opacity: .82;
+}
+body.dark #app { position: relative; z-index: 1; background: transparent !important; }
+body.dark #app .panel,
+body.dark #app .stat-card,
+body.dark #app .table-card,
+body.dark #app .settings-card,
+body.dark #app .customer-details-card,
+body.dark #app .monthly-net-panel,
+body.dark #app .monthly-net-values>div,
+body.dark #app .monthly-net-comparison>div,
+body.dark #app .activation-ledger-card,
+body.dark #app .activation-ledger-totals>div,
+body.dark #app .expense-summary-card,
+body.dark #app .dashboard-v4 .dash-v4-kpi,
+body.dark #app .dashboard-v4 .dash-v4-followup,
+body.dark #app .dashboard-v4 .dash-v4-quick,
+body.dark #app .dashboard-v4 .dash-v4-latest,
+body.dark #app .dashboard-v4 .dash-v4-alert,
+body.dark #app .transaction-month-summary,
+body.dark #app .transaction-filter-card,
+body.dark #app .transaction-card,
+body.dark #app .transaction-type-chip,
+body.dark #app .speed-connection-card,
+body.dark #app .speed-gauge-card,
+body.dark #app .settings-overview-card,
+body.dark #app .wa-templates-section,
+body.dark #app .wa-template-card {
+  background: linear-gradient(135deg,rgba(235,250,244,.14),rgba(228,247,238,.045) 45%,rgba(129,214,184,.09)) !important;
+  border-color: rgba(239,251,246,.25) !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.34), inset 0 0 22px rgba(219,248,235,.055), 0 12px 34px rgba(0,0,0,.19) !important;
+  backdrop-filter: blur(30px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(30px) saturate(180%) !important;
+}
+body.dark #app .dashboard-v4 .dash-v4-kpi.cash { background: linear-gradient(135deg,rgba(80,222,174,.16),rgba(230,248,240,.045) 52%,rgba(17,58,45,.12)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.debt { background: linear-gradient(135deg,rgba(255,155,146,.12),rgba(235,245,240,.045) 52%,rgba(64,37,38,.11)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.wallet { background: linear-gradient(135deg,rgba(241,211,134,.11),rgba(235,245,240,.04) 52%,rgba(53,46,29,.10)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.paid { background: linear-gradient(135deg,rgba(65,209,157,.13),rgba(235,248,242,.045) 52%,rgba(14,52,40,.10)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-followup { background: linear-gradient(135deg,rgba(241,219,166,.105),rgba(235,248,242,.05) 52%,rgba(63,53,36,.09)) !important; }
+body.dark #app input:not([type="checkbox"]):not([type="radio"]),
+body.dark #app select,
+body.dark #app textarea {
+  background-color: rgba(226,244,236,.075) !important;
+  border-color: rgba(233,249,242,.23) !important;
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+}
+body.dark #app .secondary,
+body.dark #app .icon-button,
+body.dark #app .dash-v4-debt-actions button,
+body.dark #app .transaction-type-chip:not(.selected) {
+  background: rgba(228,245,237,.09) !important;
+  border-color: rgba(235,249,242,.22) !important;
+  backdrop-filter: blur(20px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(160%) !important;
+}
+body.dark #app .primary,
+body.dark #app .dash-v4-actions button.add { background: linear-gradient(125deg,rgba(55,218,168,.92),rgba(12,151,118,.86)) !important; border-color: rgba(192,255,231,.55) !important; box-shadow: inset 0 1px rgba(255,255,255,.34),0 8px 22px rgba(9,130,98,.25) !important; }
+
+@media (max-width: 680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar {
+    width: min(530px,calc(100vw - 64px)) !important; height: 70px !important; padding: 4px 7px !important;
+    background: rgba(214,229,222,.16) !important; border: 1px solid rgba(241,251,247,.38) !important;
+    border-radius: 999px !important; box-shadow: inset 0 1px rgba(255,255,255,.38),0 12px 30px rgba(0,0,0,.22) !important;
+    backdrop-filter: blur(36px) saturate(185%) !important; -webkit-backdrop-filter: blur(36px) saturate(185%) !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav { display:flex !important; justify-content:space-around !important; gap:3px !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item {
+    flex:1 1 0 !important; min-width:0 !important; flex-direction:column !important; justify-content:center !important; gap:1px !important;
+    padding:3px 1px !important; border-radius:999px !important; background:transparent !important;
+    color:rgba(236,245,240,.78) !important; font-size:10px !important; font-weight:500 !important; line-height:1.2 !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item.active {
+    background:rgba(230,241,236,.17) !important; color:rgba(247,251,249,.96) !important; box-shadow:inset 0 1px rgba(255,255,255,.20) !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-icon {
+    width:28px !important; height:27px !important; flex:0 0 27px !important; background:transparent !important; border:0 !important; box-shadow:none !important; color:inherit !important;
+  }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-icon svg { width:23px !important; height:23px !important; fill:none !important; stroke:currentColor !important; stroke-width:1.7 !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item.active .nav-icon { color:#38d4a3 !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item[data-page="dashboard"] .home-solid { display:none !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item[data-page="dashboard"].active .home-outline { display:none !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item[data-page="dashboard"].active .home-solid { display:block !important; fill:currentColor !important; stroke:none !important; }
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar nav .nav-item:not([data-page="dashboard"]):not([data-page="customers"]):not([data-page="activation"]):not([data-page="speedtest"]):not([data-page="settings"]) { display:none !important; }
+}
+
+/* Glass pass: lower surface opacity lets the blurred ambient light show through. */
+body.dark {
+  background-color: #020c09 !important;
+  background-image:
+    radial-gradient(ellipse at 8% 16%, rgba(19,119,87,.22), transparent 43%),
+    radial-gradient(ellipse at 92% 34%, rgba(30,91,88,.18), transparent 40%),
+    radial-gradient(ellipse at 60% 88%, rgba(30,103,78,.15), transparent 43%),
+    linear-gradient(150deg,#061a13,#020c09 62%,#06140f) !important;
+}
+body.dark::before {
+  background:
+    radial-gradient(ellipse at 12% 18%,rgba(54,181,139,.32) 0 7%,transparent 34%),
+    radial-gradient(ellipse at 85% 31%,rgba(97,157,148,.25) 0 8%,transparent 35%),
+    radial-gradient(ellipse at 66% 83%,rgba(59,155,119,.22) 0 7%,transparent 33%),
+    radial-gradient(ellipse at 28% 60%,rgba(138,181,162,.12) 0 5%,transparent 30%) !important;
+  filter: blur(58px) !important;
+  opacity: .9 !important;
+}
+body.dark #app .panel,
+body.dark #app .stat-card,
+body.dark #app .table-card,
+body.dark #app .settings-card,
+body.dark #app .customer-details-card,
+body.dark #app .monthly-net-panel,
+body.dark #app .monthly-net-values>div,
+body.dark #app .monthly-net-comparison>div,
+body.dark #app .activation-ledger-card,
+body.dark #app .activation-ledger-totals>div,
+body.dark #app .expense-summary-card,
+body.dark #app .dashboard-v4 .dash-v4-kpi,
+body.dark #app .dashboard-v4 .dash-v4-followup,
+body.dark #app .dashboard-v4 .dash-v4-quick,
+body.dark #app .dashboard-v4 .dash-v4-latest,
+body.dark #app .dashboard-v4 .dash-v4-alert,
+body.dark #app .transaction-month-summary,
+body.dark #app .transaction-filter-card,
+body.dark #app .transaction-card,
+body.dark #app .speed-connection-card,
+body.dark #app .speed-gauge-card,
+body.dark #app .settings-overview-card,
+body.dark #app .wa-templates-section,
+body.dark #app .wa-template-card {
+  background: linear-gradient(145deg,rgba(223,241,233,.10),rgba(190,220,208,.025) 43%,rgba(36,78,63,.055)) !important;
+  border-color: rgba(231,251,241,.34) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.48),inset 0 0 0 1px rgba(235,255,246,.06),inset 0 0 24px rgba(204,243,226,.045),0 14px 32px rgba(0,0,0,.24) !important;
+  -webkit-backdrop-filter: blur(34px) saturate(175%) !important;
+  backdrop-filter: blur(34px) saturate(175%) !important;
+}
+body.dark #app .dashboard-v4 .dash-v4-kpi.cash { background: linear-gradient(145deg,rgba(39,190,139,.075),rgba(225,245,237,.025) 52%,rgba(10,48,36,.06)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.debt { background: linear-gradient(145deg,rgba(211,93,90,.075),rgba(229,241,235,.025) 52%,rgba(54,27,30,.055)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.wallet { background: linear-gradient(145deg,rgba(202,166,82,.065),rgba(229,241,235,.025) 52%,rgba(47,42,27,.05)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-kpi.paid { background: linear-gradient(145deg,rgba(38,175,127,.065),rgba(229,241,235,.025) 52%,rgba(10,48,36,.05)) !important; }
+body.dark #app .dashboard-v4 .dash-v4-followup { background: linear-gradient(145deg,rgba(181,142,74,.075),rgba(229,241,235,.03) 52%,rgba(45,40,28,.055)) !important; }
+body.dark #app input:not([type="checkbox"]):not([type="radio"]),
+body.dark #app select,
+body.dark #app textarea {
+  background: rgba(207,231,219,.065) !important;
+  border-color: rgba(225,245,235,.28) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(165%) !important;
+  backdrop-filter: blur(22px) saturate(165%) !important;
+}
+@media (max-width: 680px) {
+  html:is([data-platform="ios"],[data-platform="android"]) body.dark[data-current-page="dashboard"] #app .sidebar {
+    background: rgba(211,227,219,.13) !important;
+    border-color: rgba(242,252,247,.52) !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.56),inset 0 0 0 1px rgba(237,255,247,.08),0 14px 36px rgba(0,0,0,.28) !important;
+    -webkit-backdrop-filter: blur(42px) saturate(205%) !important;
+    backdrop-filter: blur(42px) saturate(205%) !important;
+  }
+}
+
+html:is([data-platform="ios"],[data-platform="android"]) body.dark {
+  background-color:#020c09 !important;
+  background-image:
+    radial-gradient(ellipse at 8% 16%,rgba(19,119,87,.22),transparent 43%),
+    radial-gradient(ellipse at 92% 34%,rgba(30,91,88,.18),transparent 40%),
+    radial-gradient(ellipse at 60% 88%,rgba(30,103,78,.15),transparent 43%),
+    linear-gradient(150deg,#061a13,#020c09 62%,#06140f) !important;
+}
+html:is([data-platform="ios"],[data-platform="android"]) body.dark::before {
+  background:
+    radial-gradient(ellipse at 12% 18%,rgba(54,181,139,.32) 0 7%,transparent 34%),
+    radial-gradient(ellipse at 85% 31%,rgba(97,157,148,.25) 0 8%,transparent 35%),
+    radial-gradient(ellipse at 66% 83%,rgba(59,155,119,.22) 0 7%,transparent 33%),
+    radial-gradient(ellipse at 28% 60%,rgba(138,181,162,.12) 0 5%,transparent 30%) !important;
+  filter:blur(58px) !important;
+  opacity:.9 !important;
+}

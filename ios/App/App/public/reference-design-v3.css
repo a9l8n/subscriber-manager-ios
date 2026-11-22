@@ -258,11 +258,9 @@ body.dark #pageContent :is(.page-head h2,.page-head p,.panel-title h3,.panel-tit
 body:not(.dark) #pageContent :is(.page-head h2,.page-head p,.panel-title h3,.panel-title p,.dash-section-heading h2,.dash-section-heading .dash-eyebrow,.dash-kpi .stat-top,.dash-kpi .stat-note,.customer-name-link,.person small,.mini-meta,.link-button,th,td,.settings-card h3,.settings-card p,.customer-detail-row>span,.form-grid label,.empty) { color:#111 !important; }
 
 
-/* تباين النص حسب الثيم: أبيض بالداكن وأسود بالفاتح. */
-body.dark #app :not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar),
-body.dark #modal :not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar) { color: #f8fafc !important; }
-body:not(.dark) #app :not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar),
-body:not(.dark) #modal :not(svg):not(img):not(.nav-icon):not(.stat-icon):not(.dash-action-icon):not(.theme-heading-icon):not(.brand-profile-avatar) { color: #111827 !important; }
+/* Provide an inherited fallback only; a blanket !important color breaks component themes. */
+body.dark #app, body.dark #modal { color: #f8fafc; }
+body:not(.dark) #app, body:not(.dark) #modal { color: #111827; }
 
 /* Respect iPhone notch, side insets, and home indicator without double insetting. */
 @supports (padding: max(0px, env(safe-area-inset-top))) {

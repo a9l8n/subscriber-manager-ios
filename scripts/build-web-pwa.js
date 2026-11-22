@@ -5,7 +5,7 @@ const esbuild = require('esbuild');
 const root = path.resolve(__dirname, '..');
 const source = path.join(root, 'public');
 const target = path.join(root, 'release', 'web-pwa');
-const iconSource = path.join(root, 'android', 'app', 'src', 'main', 'res', 'mipmap-xxxhdpi', 'ic_launcher.png');
+const iconSource = path.join(root, 'android', 'app', 'src', 'main', 'res', 'drawable-nodpi', 'app_icon.png');
 
 function copyTree(from, to) {
   fs.mkdirSync(to, { recursive: true });

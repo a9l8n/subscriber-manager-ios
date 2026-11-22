@@ -71,7 +71,14 @@
       acceptToken(response);
       return response;
     }
-    if (window.LocalStore?.native && window.GoogleDriveAuth?.authorize) {
+    if (window.LocalStore?.platform === 'ios' && window.GoogleDriveAuth?.authorize) {
+      const response = prompt === 'none'
+        ? await window.GoogleDriveAuth.refresh({ clientId })
+        : await window.GoogleDriveAuth.authorize({ clientId });
+      acceptToken(response);
+      return response;
+    }
+    if (window.LocalStore?.platform === 'android' && window.GoogleDriveAuth?.authorize) {
       const response = await window.GoogleDriveAuth.authorize();
       acceptToken(response);
       return response;
@@ -109,7 +116,7 @@
 
   async function renewSilently() {
     if (refreshPromise) return refreshPromise;
-    const nativeAndroid = window.LocalStore?.native && window.GoogleDriveAuth?.authorize && !window.desktopApp?.authorizeGoogleDrive;
+    const nativeAndroid = window.LocalStore?.platform === 'android' && window.GoogleDriveAuth?.authorize && !window.desktopApp?.authorizeGoogleDrive;
     if ((!clientId && !nativeAndroid) || !localStorage.getItem(ENABLED_KEY)) throw new Error('اربط Google Drive مجددًا');
     refreshPromise = requestToken('none')
       .then(() => {
@@ -240,9 +247,10 @@
   }
 
   async function connect(value, clientSecret = '') {
-    const nativeAndroid = window.LocalStore?.native && window.GoogleDriveAuth?.authorize && !window.desktopApp?.authorizeGoogleDrive;
+    const nativeAndroid = window.LocalStore?.platform === 'android' && window.GoogleDriveAuth?.authorize && !window.desktopApp?.authorizeGoogleDrive;
+    const nativeIOS = window.LocalStore?.platform === 'ios' && window.GoogleDriveAuth?.authorize;
     clientId = nativeAndroid ? '' : String(value || clientId).trim();
-    if (!clientId && !nativeAndroid) throw new Error('أدخل Google OAuth Client ID أولًا');
+    if (!clientId && !nativeAndroid) throw new Error(nativeIOS ? 'أدخل OAuth Client ID من نوع iOS لهذا التطبيق' : 'أدخل Google OAuth Client ID أولًا');
     if (clientId) localStorage.setItem(CLIENT_KEY, clientId); else localStorage.removeItem(CLIENT_KEY);
     await requestToken('', clientSecret);
     localStorage.setItem(ENABLED_KEY, '1');
@@ -272,7 +280,7 @@
   }
 
   async function autoResume() {
-    const nativeAndroid = window.LocalStore?.native && window.GoogleDriveAuth?.authorize && !window.desktopApp?.authorizeGoogleDrive;
+    const nativeAndroid = window.LocalStore?.platform === 'android' && window.GoogleDriveAuth?.authorize && !window.desktopApp?.authorizeGoogleDrive;
     if ((!clientId && !nativeAndroid) || !localStorage.getItem(ENABLED_KEY) || !localStorage.getItem(ARMED_KEY)) return false;
     if (token && tokenExpires > Date.now() + MIN_TOKEN_LIFE_MS) {
       syncArmed = true;
