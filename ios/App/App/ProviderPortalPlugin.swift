@@ -1,6 +1,7 @@
 import Capacitor
 import UIKit
 import WebKit
+import Security
 
 @objc(ProviderPortalPlugin)
 public class ProviderPortalPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -43,7 +44,7 @@ public class ProviderPortalPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
-private final class ProviderPortalViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+private final class ProviderPortalViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     typealias Finish = (JSObject) -> Void
 
     private let finishCall: Finish
@@ -55,100 +56,21 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
     private var cachedDetailsText = ""
     private var cachedDetails = false
     private var latestSnapshot: JSObject = [:]
+    private var cachedWalletBalance: Any?
+    private var cachedWalletText = ""
+    private var pendingPortalCredentials: (username: String, password: String)?
+    private var savedCredentialsThisSession = false
+    private var messageHandlerProxy: WeakScriptMessageHandler?
 
     private static let portalURL = URL(string: "https://admin.ftth.iq/auth/login")!
 
-    private static let snapshotScript = #"""
-    (() => {
-      const url = location.href;
-      const base = (document.body && document.body.innerText) ||
-        (document.documentElement && document.documentElement.innerText) || '';
-      const fields = {};
-      const has = (value, labels) => labels.some(label => value.includes(label));
-      const extra = Array.from(document.querySelectorAll('input,select,textarea'))
-        .filter(element => element.getClientRects().length > 0)
-        .map(element => {
-          const refs = (element.getAttribute('aria-labelledby') || '').split(/\s+/)
-            .map(id => document.getElementById(id)?.innerText || '').join(' ');
-          const box = element.closest('.mat-mdc-form-field,.mat-form-field');
-          const nearbyLabels = box ? Array.from(box.querySelectorAll('mat-label,.mat-mdc-form-field-label,.mdc-floating-label'))
-            .filter(label => !label.contains(element))
-            .map(label => label.innerText || '')
-            .join(' ') : '';
-          const label = [...(element.labels || [])].map(item => item.innerText || '').join(' ') + ' ' +
-            refs + ' ' + nearbyLabels + ' ' +
-            (element.getAttribute('aria-label') || '') + ' ' + (element.placeholder || '') + ' ' +
-            (element.name || '') + ' ' + (element.id || '');
-          const raw = label.toLowerCase();
-          const value = String(element.value || '').trim();
-          if (!value) return '';
-          if (has(raw, ['اسم المشترك الثلاثي','الاسم الثلاثي','اسم المشترك','اسم العميل','اسم الزبون','customer name','full name','subscriber name'])) fields.name = value;
-          if (has(raw, ['رقم الهاتف','رقم الموبايل','الهاتف','الموبايل','phone','mobile'])) fields.phone = value;
-          if (has(raw, ['يوزر الاشتراك','اسم المستخدم','اسم اليوزر','اسم الدخول','username','user name','user_name','login','pppoe'])) fields.subscriptionName = value;
-          if (has(raw, ['اسم الجهاز','device','ont','بطاقة تعريف'])) fields.deviceName = value;
-          if (has(raw, ['بطاقة تعريف','رقم الاشتراك','subscription id'])) fields.portalSubscriptionId = value;
-          if (has(raw, ['الباقة','الخطة','السرعة','نوع الاشتراك','اسم الاشتراك','package','plan','speed'])) fields.package = value;
-          if (has(raw, ['السعر الشهري','سعر الاشتراك','monthly price','price'])) fields.price = value;
-          if (has(raw, ['مبلغ العملية','مبلغ الدفعة','المبلغ','amount'])) fields.amount = value;
-          if (has(raw, ['تاريخ التفعيل','تاريخ البدء','تاريخ البداية','activation','start date','start_date'])) fields.activationDate = value;
-          if (has(raw, ['تاريخ الانتهاء','تاريخ التجديد','موعد التجديد','expiration','expiry','renewal','end_date'])) fields.renewalDate = value;
-          return label.trim() ? label.trim() + ': ' + value : '';
-        }).filter(Boolean).join('\n');
-      const text = base + '\n' + extra;
-      const actions = [
-        ['extension', ['تم تمديد اشتراك','تمديد اشتراك','تمديد الاشتراك','تم تمديد الاشتراك','تم التمديد','تم بنجاح تمديد','تمديد الاشتراك بنجاح','تمديد الخدمة','تم تمديد الخدمة','subscription extended','extension successful']],
-        ['renewal', ['تم تجديد اشتراك','تجديد اشتراك','تجديد الاشتراك','تم تجديد الاشتراك','تم التجديد','تم بنجاح تجديد','تجديد الاشتراك بنجاح','تم تجديد الخدمة','subscription renewed','renewal successful']],
-        ['activation', ['تم تفعيل اشتراك','تفعيل اشتراك','تفعيل الاشتراك','تم تفعيل الاشتراك','تم التفعيل','تم إضافة المشترك','تمت إضافة المشترك','تم إنشاء الاشتراك','تفعيل الاشتراك بنجاح','تم تنفيذ التفعيل','subscription activated','activation successful']]
-      ];
-      let success = false;
-      let operationType = '';
-      let operationText = '';
-      const searchable = base.toLowerCase();
-      for (const [kind, phrases] of actions) {
-        for (const phrase of phrases) {
-          let from = 0;
-          let index;
-          while ((index = searchable.indexOf(phrase.toLowerCase(), from)) >= 0) {
-            const tail = base.slice(index, index + 450);
-            if (tail.includes('بنجاح') || /successfully|successful/i.test(tail)) {
-              success = true;
-              operationType = kind;
-              operationText = base.slice(Math.max(0, index - 120), Math.min(base.length, index + 450));
-              break;
-            }
-            from = index + phrase.length;
-          }
-          if (success) break;
+    private static let snapshotScript: String = {
+        guard let url = Bundle.main.url(forResource: "provider-portal-snapshot", withExtension: "js", subdirectory: "public"),
+              let script = try? String(contentsOf: url, encoding: .utf8) else {
+            return "JSON.stringify({url:location.href,text:document.body?.innerText||'',walletText:document.body?.innerText||''})"
         }
-        if (success) break;
-      }
-      if (!success) {
-        const notices = Array.from(document.querySelectorAll('[role="alert"],[role="status"],[class*="toast"],[class*="snack"],[class*="alert"],[class*="notification"]'))
-          .filter(element => element.getClientRects().length > 0)
-          .map(element => element.innerText || '')
-          .join('\n');
-        const message = notices.toLowerCase();
-        if (/(?:بنجاح|نجحت العملية|تمت العملية|تم تنفيذ العملية|operation (?:completed|successful)|request (?:completed|successful))/i.test(message)) {
-          success = true;
-          const context = message + ' ' + location.pathname;
-          operationType = /تمديد|extend/i.test(context) ? 'extension' : /تجديد|renew/i.test(context) ? 'renewal' : 'activation';
-          operationText = notices;
-        }
-      }
-      const path = location.pathname || '';
-      const details = /\/(?:customer-details|extend-subscription|renew-subscription)\/[^/?#]+/.test(path) ||
-        (success && !!fields.name && !!fields.phone && !!(fields.subscriptionName || fields.package || fields.portalSubscriptionId));
-      const idMatch = path.match(/\/(?:customer-details|extend-subscription|renew-subscription)\/([^/?#]+)/);
-      const customerId = idMatch ? idMatch[1] : '';
-      if (!operationType) {
-        operationType = /extend-subscription|extend|extension/i.test(path) ? 'extension' :
-          /renew-subscription|renew|renewal/i.test(path) ? 'renewal' : 'activation';
-      }
-      return JSON.stringify({url, text, walletText: base, fields, customerId, details,
-        success, operationType, operationText});
-    })()
-    """#
-
+        return script
+    }()
     init(finish: @escaping Finish) {
         self.finishCall = finish
         super.init(nibName: nil, bundle: nil)
@@ -178,7 +100,23 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let contentController = WKUserContentController()
+        let proxy = WeakScriptMessageHandler(target: self)
+        messageHandlerProxy = proxy
+        contentController.add(proxy, name: "portalLogin")
+        let savedCredentials = Self.loadPortalCredentials() ?? [:]
+        let credentialScript = Self.portalCredentialScript(username: savedCredentials["username"] ?? "",
+                                                            password: savedCredentials["password"] ?? "")
+        contentController.addUserScript(WKUserScript(source: credentialScript,
+                                                     injectionTime: .atDocumentEnd,
+                                                     forMainFrameOnly: true))
+        configuration.userContentController = contentController
         webView = WKWebView(frame: .zero, configuration: configuration)
+        let osVersion = UIDevice.current.systemVersion
+        let safariDevice = UIDevice.current.userInterfaceIdiom == .pad
+            ? "iPad; CPU OS \(osVersion.replacingOccurrences(of: ".", with: "_")) like Mac OS X"
+            : "iPhone; CPU iPhone OS \(osVersion.replacingOccurrences(of: ".", with: "_")) like Mac OS X"
+        webView.customUserAgent = "Mozilla/5.0 (\(safariDevice)) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(osVersion) Mobile/15E148 Safari/604.1"
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -209,6 +147,18 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         schedulePoll(after: 0.7)
+    }
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) {
+        guard message.name == "portalLogin",
+              let values = message.body as? [String: Any],
+              let rawUsername = values["username"] as? String,
+              let password = values["password"] as? String,
+              !rawUsername.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !password.isEmpty else { return }
+        let username = rawUsername.trimmingCharacters(in: .whitespacesAndNewlines)
+        pendingPortalCredentials = (username, password)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -284,12 +234,13 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
             if let walletText = self.latestSnapshot["walletText"] { result["walletText"] = walletText }
             if let text = self.latestSnapshot["text"] { result["text"] = text }
             if let walletBalance = self.latestSnapshot["walletBalance"] { result["walletBalance"] = walletBalance }
+            if self.savedCredentialsThisSession { result["credentialsSaved"] = true }
             self.finish(result, mode: "cancelled")
         })
         present(alert, animated: true)
     }
 
-    private func schedulePoll(after delay: TimeInterval = 0.8) {
+    private func schedulePoll(after delay: TimeInterval = 0.4) {
         pollWork?.cancel()
         guard !finished else { return }
         let work = DispatchWorkItem { [weak self] in
@@ -328,11 +279,21 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
                     self.cachedDetailsText = ""
                     self.cachedDetails = false
                 }
-                if let fields = snapshot["fields"] as? [String: Any] {
-                    for (key, value) in fields where key != "deviceName" {
-                        if let text = value as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            self.cachedFields[key] = value
-                        }
+            }
+
+            if let fields = snapshot["fields"] as? [String: Any],
+               snapshot["details"] as? Bool == true {
+                if let newName = fields["name"] as? String,
+                   let oldName = self.cachedFields["name"] as? String,
+                   !oldName.isEmpty, !newName.isEmpty,
+                   oldName.localizedCaseInsensitiveCompare(newName) != .orderedSame {
+                    self.cachedFields.removeAll()
+                    self.cachedDetailsText = ""
+                    self.cachedDetails = false
+                }
+                for (key, value) in fields where key != "deviceName" {
+                    if let text = value as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        self.cachedFields[key] = value
                     }
                 }
             }
@@ -361,6 +322,24 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
                 snapshot["customerId"] = self.currentCustomerId
             }
             if self.cachedDetails { snapshot["details"] = true }
+            if let balance = snapshot["walletBalance"] as? NSNumber, balance.doubleValue >= 0 {
+                self.cachedWalletBalance = balance
+                self.cachedWalletText = snapshot["walletText"] as? String ?? self.cachedWalletText
+            } else if let balance = self.cachedWalletBalance {
+                snapshot["walletBalance"] = balance
+            }
+            if !self.cachedWalletText.isEmpty {
+                let currentWalletText = snapshot["walletText"] as? String ?? ""
+                if !currentWalletText.contains(self.cachedWalletText) {
+                    snapshot["walletText"] = [currentWalletText, self.cachedWalletText]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: "\n")
+                }
+            }
+            if snapshot["authenticated"] as? Bool == true {
+                self.savePendingPortalCredentials()
+                if self.savedCredentialsThisSession { snapshot["credentialsSaved"] = true }
+            }
             snapshot["mode"] = (snapshot["success"] as? Bool == true) ? "success" : "capture"
             self.latestSnapshot = snapshot
             completion(snapshot)
@@ -383,5 +362,112 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
         let alert = UIAlertController(title: "بوابة الوكيل", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "حسنًا", style: .default))
         present(alert, animated: true)
+    }
+
+    private func savePendingPortalCredentials() {
+        guard let credentials = pendingPortalCredentials else { return }
+        if Self.savePortalCredentials(username: credentials.username, password: credentials.password) {
+            pendingPortalCredentials = nil
+            savedCredentialsThisSession = true
+        }
+    }
+
+    private static let portalKeychainService = "com.subscribermanager.app.provider-portal"
+
+    private static func loadPortalCredentials() -> [String: String]? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: portalKeychainService,
+            kSecAttrAccount as String: "admin.ftth.iq",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data,
+              let value = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return nil }
+        return value
+    }
+
+    private static func savePortalCredentials(username: String, password: String) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: ["username": username, "password": password]) else { return false }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: portalKeychainService,
+            kSecAttrAccount as String: "admin.ftth.iq"
+        ]
+        let attributes: [String: Any] = [kSecValueData as String: data]
+        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = query
+            item[kSecValueData as String] = data
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+        }
+        return status == errSecSuccess
+    }
+
+    private static func portalCredentialScript(username: String, password: String) -> String {
+        let credentials: [String: String] = ["username": username, "password": password]
+        guard let data = try? JSONSerialization.data(withJSONObject: credentials),
+              let json = String(data: data, encoding: .utf8) else { return "" }
+        return #"""
+        (() => {
+          const credentials = \#(json);
+          if (location.hostname !== 'admin.ftth.iq') return;
+          const visible = element => !!element && element.getClientRects().length > 0;
+          const usernameField = root => {
+            const inputs = Array.from((root || document).querySelectorAll('input:not([type="password"]):not([type="hidden"]):not([type="submit"]):not([type="button"])')).filter(visible);
+            return inputs.find(input => /user|email|login|account|اسم|بريد|هاتف|phone/i.test([input.type,input.name,input.id,input.placeholder,input.autocomplete].join(' '))) || inputs[0] || null;
+          };
+          const setValue = (input, value) => {
+            if (!input || !value || input.value === value) return;
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+            if (setter) setter.call(input, value); else input.value = value;
+            input.dispatchEvent(new Event('input', {bubbles:true}));
+            input.dispatchEvent(new Event('change', {bubbles:true}));
+          };
+          const capture = root => {
+            const scope = root && root.querySelectorAll ? root : document;
+            const password = Array.from(scope.querySelectorAll('input[type="password"]')).find(visible);
+            const user = usernameField(password?.form || scope);
+            if (!password || !user || !user.value || !password.value) return;
+            try { window.webkit.messageHandlers.portalLogin.postMessage({username:user.value.trim(), password:password.value}); } catch (_) {}
+          };
+          const enhance = () => {
+            if (location.hostname !== 'admin.ftth.iq') return;
+            const passwords = Array.from(document.querySelectorAll('input[type="password"]')).filter(visible);
+            const password = passwords[0];
+            if (!password) return;
+            password.setAttribute('autocomplete', 'current-password');
+            const user = usernameField(password.form || document);
+            if (user) user.setAttribute('autocomplete', 'username');
+            if (credentials.username && credentials.password && user && password) {
+              if (!user.value) setValue(user, credentials.username);
+              if (!password.value && (!user.value || user.value.trim() === credentials.username)) setValue(password, credentials.password);
+            }
+          };
+          document.addEventListener('submit', event => capture(event.target), true);
+          document.addEventListener('click', event => {
+            const button = event.target.closest?.('button,input[type="submit"]');
+            if (button) setTimeout(() => capture(button.form || button.closest('form') || document), 0);
+          }, true);
+          enhance();
+          new MutationObserver(enhance).observe(document.documentElement, {childList:true,subtree:true});
+          setInterval(enhance, 900);
+        })();
+        """#
+    }
+}
+
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+
+    init(target: WKScriptMessageHandler) {
+        self.target = target
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(userContentController, didReceive: message)
     }
 }

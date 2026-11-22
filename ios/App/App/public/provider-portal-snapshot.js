@@ -2,78 +2,106 @@
   const url = location.href;
   const base = (document.body && document.body.innerText) ||
     (document.documentElement && document.documentElement.innerText) || '';
+  const lines = base.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const fields = {};
-  const has = (value, labels) => labels.some(label => value.includes(label));
-  const extra = Array.from(document.querySelectorAll('input,select,textarea'))
-    .filter(element => element.getClientRects().length > 0)
+  const visible = element => !!element && element.getClientRects().length > 0;
+  const normalize = value => String(value || '')
+    .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+    .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+    .replace(/[٬،]/g, ',').replace(/٫/g, '.');
+  const labelValue = labels => {
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
+      const label = labels.find(item => line.toLocaleLowerCase().includes(item.toLocaleLowerCase()));
+      if (!label) continue;
+      const at = line.toLocaleLowerCase().indexOf(label.toLocaleLowerCase());
+      const tail = line.slice(at + label.length).replace(/^\s*[:：\-–]?\s*/, '').trim();
+      if (tail && tail !== ':' && tail !== '：') return tail;
+      for (let next = index + 1; next < Math.min(lines.length, index + 4); next++) {
+        const candidate = lines[next];
+        if (!candidate || labels.some(item => candidate.toLocaleLowerCase().startsWith(item.toLocaleLowerCase()))) break;
+        if (!/^(?:عرض|تعديل|حذف|إغلاق|رجوع|استيراد|الاشتراكات|التفاصيل)$/i.test(candidate)) return candidate;
+      }
+    }
+    return '';
+  };
+  const inputExtra = Array.from(document.querySelectorAll('input,select,textarea'))
+    .filter(element => visible(element) && element.type !== 'password' && element.type !== 'hidden')
     .map(element => {
       const refs = (element.getAttribute('aria-labelledby') || '').split(/\s+/)
         .map(id => document.getElementById(id)?.innerText || '').join(' ');
       const box = element.closest('.mat-mdc-form-field,.mat-form-field');
       const nearbyLabels = box ? Array.from(box.querySelectorAll('mat-label,.mat-mdc-form-field-label,.mdc-floating-label'))
-        .filter(label => !label.contains(element))
-        .map(label => label.innerText || '')
-        .join(' ') : '';
+        .filter(label => !label.contains(element)).map(label => label.innerText || '').join(' ') : '';
       const label = [...(element.labels || [])].map(item => item.innerText || '').join(' ') + ' ' +
-        refs + ' ' + nearbyLabels + ' ' +
-        (element.getAttribute('aria-label') || '') + ' ' + (element.placeholder || '') + ' ' +
-        (element.name || '') + ' ' + (element.id || '');
+        refs + ' ' + nearbyLabels + ' ' + (element.getAttribute('aria-label') || '') + ' ' +
+        (element.placeholder || '') + ' ' + (element.name || '') + ' ' + (element.id || '');
       const raw = label.toLowerCase();
       const value = String(element.value || '').trim();
       if (!value) return '';
-      if (has(raw, ['اسم المشترك الثلاثي','الاسم الثلاثي','اسم المشترك','اسم العميل','اسم الزبون','customer name','full name','subscriber name'])) fields.name = value;
-      if (has(raw, ['رقم الهاتف','رقم الموبايل','الهاتف','الموبايل','phone','mobile'])) fields.phone = value;
-      if (has(raw, ['يوزر الاشتراك','اسم المستخدم','اسم اليوزر','اسم الدخول','username','user name','user_name','login','pppoe'])) fields.subscriptionName = value;
-      if (has(raw, ['اسم الجهاز','device','ont','بطاقة تعريف'])) fields.deviceName = value;
-      if (has(raw, ['بطاقة تعريف','رقم الاشتراك','subscription id'])) fields.portalSubscriptionId = value;
-      if (has(raw, ['الباقة','الخطة','السرعة','نوع الاشتراك','اسم الاشتراك','package','plan','speed'])) fields.package = value;
-      if (has(raw, ['السعر الشهري','سعر الاشتراك','monthly price','price'])) fields.price = value;
-      if (has(raw, ['مبلغ العملية','مبلغ الدفعة','المبلغ','amount'])) fields.amount = value;
-      if (has(raw, ['تاريخ التفعيل','تاريخ البدء','تاريخ البداية','activation','start date','start_date'])) fields.activationDate = value;
-      if (has(raw, ['تاريخ الانتهاء','تاريخ التجديد','موعد التجديد','expiration','expiry','renewal','end_date'])) fields.renewalDate = value;
+      if (/(اسم المشترك|الاسم الثلاثي|customer name|full name|subscriber name)/i.test(raw)) fields.name = value;
+      if (/(رقم الهاتف|رقم الموبايل|الهاتف|الموبايل|phone|mobile)/i.test(raw)) fields.phone = value;
+      if (/(يوزر الاشتراك|اسم المستخدم|اسم اليوزر|اسم الدخول|username|user name|login|pppoe)/i.test(raw)) fields.subscriptionName = value;
+      if (/(اسم الجهاز|device|ont)/i.test(raw)) fields.deviceName = value;
+      if (/(بطاقة تعريف|رقم الاشتراك|subscription id)/i.test(raw)) fields.portalSubscriptionId = value;
+      if (/(الباقة|الخطة|السرعة|نوع الاشتراك|اسم الاشتراك|package|plan|speed)/i.test(raw)) fields.package = value;
+      if (/(السعر الشهري|سعر الاشتراك|monthly price|price)/i.test(raw)) fields.price = value;
+      if (/(مبلغ العملية|مبلغ الدفعة|المبلغ|amount)/i.test(raw)) fields.amount = value;
+      if (/(تاريخ التفعيل|تاريخ البدء|تاريخ البداية|activation|start date)/i.test(raw)) fields.activationDate = value;
+      if (/(تاريخ الانتهاء|تاريخ التجديد|موعد التجديد|expiration|expiry|renewal|end_date)/i.test(raw)) fields.renewalDate = value;
       return label.trim() ? label.trim() + ': ' + value : '';
     }).filter(Boolean).join('\n');
-  const normalize = value => String(value || '')
-    .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
-    .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
-    .replace(/[٬,]/g, '').replace(/٫/g, '.');
-  const lines = base.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-  const walletLabel = /(?:رصيد\s*(?:محفظة|المحفظة|الوكيل|البوابة|بوابة الوكيل)|الرصيد\s*(?:(?:في\s*)?(?:المحفظة|الوكيل|البوابة)|المتاح|المتوفر|الحالي)|wallet\s*(?:balance|amount))/i;
-  const numberFrom = value => {
-    const normalized = normalize(value);
-    const currency = normalized.match(/([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)\s*(?:د\.?\s*ع|ع\.?\s*د|IQD)|(?:د\.?\s*ع|ع\.?\s*د|IQD)\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)/i);
-    const number = currency ? (currency[1] || currency[2]) : (normalized.match(/[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?/) || [])[0];
-    if (!number) return null;
-    const parsed = Number(number.replace(/,/g, ''));
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-  };
-  let walletBalance = null;
-  for (let index = 0; index < lines.length; index++) {
-    if (!walletLabel.test(lines[index])) continue;
-    for (const candidate of [lines[index], lines[index + 1] || '', lines[index - 1] || '']) {
-      walletBalance = numberFrom(candidate);
-      if (walletBalance !== null) break;
-    }
-    if (walletBalance !== null) break;
+
+  fields.name = fields.name || labelValue(['اسم المشترك الثلاثي','الاسم الثلاثي','اسم المشترك','اسم العميل','اسم الزبون','customer name','full name']);
+  fields.phone = fields.phone || labelValue(['رقم الهاتف','رقم الموبايل','الهاتف','الموبايل','phone','mobile']);
+  fields.portalSubscriptionId = fields.portalSubscriptionId || labelValue(['بطاقة تعريف','رقم الاشتراك','subscription id']);
+  fields.deviceName = fields.deviceName || labelValue(['اسم الجهاز','device name','ont']);
+  fields.subscriptionName = fields.subscriptionName || labelValue(['يوزر الاشتراك','اسم المستخدم','اسم اليوزر','اسم الدخول','username','pppoe']);
+  fields.package = fields.package || labelValue(['اسم الباقة','الباقة الحالية','الباقة','الخطة','السرعة','نوع الاشتراك','package','plan','speed']);
+  fields.price = fields.price || labelValue(['السعر الشهري','سعر الاشتراك','monthly price']);
+  fields.amount = fields.amount || labelValue(['مبلغ العملية','مبلغ الدفعة','المبلغ المستلم','المبلغ','amount']);
+  fields.activationDate = fields.activationDate || labelValue(['تاريخ التفعيل','تاريخ البدء','تاريخ البداية','activation date']);
+  fields.renewalDate = fields.renewalDate || labelValue(['تاريخ انتهاء الصلاحية','تاريخ انتهاء الاشتراك','تاريخ الانتهاء','تاريخ نهاية الصلاحية','تاريخ التجديد','موعد التجديد','تاريخ الصلاحية','expiry date']);
+
+  if (!fields.name) {
+    const headings = Array.from(document.querySelectorAll('h1,h2,h3,[role="heading"]')).filter(visible).map(element => (element.innerText || '').trim());
+    fields.name = headings.find(value => /^[\u0600-\u06ff\s]{8,}$/.test(value) && value.trim().split(/\s+/).length >= 3 && !/(الاشتراكات|لوحة التحكم|صفحة وكيل|بوابة الوكيل)/.test(value)) || '';
   }
-  const actions = [
+  if (!fields.name) {
+    fields.name = lines.find(value => /^[\u0600-\u06ff\s]{10,}$/.test(value) && value.trim().split(/\s+/).length >= 3 && !/(الاشتراكات|لوحة التحكم|صفحة وكيل|بوابة الوكيل|تاريخ|المنطقة|طريقة الدفع|حالة|التفاصيل)/.test(value)) || '';
+  }
+  if (!fields.phone) {
+    const phones = [...new Set((normalize(base).match(/(?:00964|\+?964|0)7(?:[\s-]?\d){9}/g) || []).map(value => value.replace(/[\s+-]/g, '').replace(/^00964/, '0').replace(/^964/, '0')))];
+    if (phones.length === 1) fields.phone = phones[0];
+  }
+  if (fields.phone) {
+    let phone = normalize(fields.phone).replace(/\D/g, '');
+    if (phone.startsWith('00964')) phone = '0' + phone.slice(5);
+    else if (phone.startsWith('9647') && phone.length === 13) phone = '0' + phone.slice(3);
+    else if (phone.startsWith('7') && phone.length === 10) phone = '0' + phone;
+    fields.phone = phone;
+  }
+
+  const path = location.pathname || '';
+  const idMatch = path.match(/\/(?:customer-details|extend-subscription|renew-subscription)\/([^/?#]+)/);
+  const customerId = idMatch ? idMatch[1] : '';
+  const detailMarkers = ['بطاقة تعريف','مدة الالتزام','فترة الالتزام','تاريخ انتهاء الصلاحية','التجديد التلقائي','طريقة الدفع','المنطقة','اسم الجهاز'];
+  const markerCount = detailMarkers.filter(marker => base.includes(marker)).length;
+  const routeDetails = /\/(?:customer-details|extend-subscription|renew-subscription)\/[^/?#]+/.test(path);
+  const successPhrases = [
     ['extension', ['تم تمديد اشتراك','تمديد اشتراك','تمديد الاشتراك','تم تمديد الاشتراك','تم التمديد','تم بنجاح تمديد','تمديد الاشتراك بنجاح','تمديد الخدمة','تم تمديد الخدمة','subscription extended','extension successful']],
     ['renewal', ['تم تجديد اشتراك','تجديد اشتراك','تجديد الاشتراك','تم تجديد الاشتراك','تم التجديد','تم بنجاح تجديد','تجديد الاشتراك بنجاح','تم تجديد الخدمة','subscription renewed','renewal successful']],
     ['activation', ['تم تفعيل اشتراك','تفعيل اشتراك','تفعيل الاشتراك','تم تفعيل الاشتراك','تم التفعيل','تم إضافة المشترك','تمت إضافة المشترك','تم إنشاء الاشتراك','تفعيل الاشتراك بنجاح','تم تنفيذ التفعيل','subscription activated','activation successful']]
   ];
-  let success = false;
-  let operationType = '';
-  let operationText = '';
+  let success = false, operationType = '', operationText = '';
   const searchable = base.toLowerCase();
-  for (const [kind, phrases] of actions) {
+  for (const [kind, phrases] of successPhrases) {
     for (const phrase of phrases) {
-      let from = 0;
-      let index;
+      let from = 0, index;
       while ((index = searchable.indexOf(phrase.toLowerCase(), from)) >= 0) {
         const tail = base.slice(index, index + 450);
         if (tail.includes('بنجاح') || /successfully|successful/i.test(tail)) {
-          success = true;
-          operationType = kind;
+          success = true; operationType = kind;
           operationText = base.slice(Math.max(0, index - 120), Math.min(base.length, index + 450));
           break;
         }
@@ -85,24 +113,41 @@
   }
   if (!success) {
     const notices = Array.from(document.querySelectorAll('[role="alert"],[role="status"],[class*="toast"],[class*="snack"],[class*="alert"],[class*="notification"]'))
-      .filter(element => element.getClientRects().length > 0)
-      .map(element => element.innerText || '')
-      .join('\n');
-    const message = notices.toLowerCase();
-    if (/(?:بنجاح|نجحت العملية|تمت العملية|تم تنفيذ العملية|operation (?:completed|successful)|request (?:completed|successful))/i.test(message)) {
+      .filter(visible).map(element => element.innerText || '').join('\n');
+    if (/(?:بنجاح|نجحت العملية|تمت العملية|تم تنفيذ العملية|operation (?:completed|successful)|request (?:completed|successful))/i.test(notices)) {
       success = true;
-      const context = message + ' ' + location.pathname;
+      const context = notices + ' ' + path;
       operationType = /تمديد|extend/i.test(context) ? 'extension' : /تجديد|renew/i.test(context) ? 'renewal' : 'activation';
       operationText = notices;
     }
   }
-  const path = location.pathname || '';
-  const details = /\/(?:customer-details|extend-subscription|renew-subscription)\/[^/?#]+/.test(path) ||
-    (success && !!fields.name && !!fields.phone && !!(fields.subscriptionName || fields.package || fields.portalSubscriptionId));
-  const idMatch = path.match(/\/(?:customer-details|extend-subscription|renew-subscription)\/([^/?#]+)/);
-  const customerId = idMatch ? idMatch[1] : '';
+  const hasCustomerFields = !!fields.name && !!fields.phone && !!(fields.subscriptionName || fields.package || fields.portalSubscriptionId);
+  const details = routeDetails || (markerCount >= 2 && !!(fields.name || fields.portalSubscriptionId)) || (success && hasCustomerFields);
+  const passwordVisible = Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
+  const loginPage = /\/(?:auth\/)?login\/?$/i.test(path) || /تسجيل الدخول|login/i.test(base.slice(0, 900));
+  const authenticated = location.hostname === 'admin.ftth.iq' && !passwordVisible && !loginPage && /(الاشتراكات|الاشتراك|رصيد الوكيل|صفحة وكيل|لوحة التحكم)/.test(base);
+
+  const numberFrom = value => {
+    const normalized = normalize(value);
+    const currency = normalized.match(/([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:د\.?\s*ع|ع\.?\s*د|IQD)|(?:د\.?\s*ع|ع\.?\s*د|IQD)\s*([0-9][0-9,]*(?:\.[0-9]+)?)/i);
+    const number = currency ? (currency[1] || currency[2]) : (normalized.match(/[0-9][0-9,]*(?:\.[0-9]+)?/) || [])[0];
+    if (!number) return null;
+    const parsed = Number(number.replace(/,/g, ''));
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  };
+  const walletLabel = /(?:رصيد\s*(?:محفظة|المحفظة|الوكيل|البوابة|بوابة الوكيل)|الرصيد\s*(?:(?:في\s*)?(?:المحفظة|الوكيل|البوابة)|المتاح|المتوفر|الحالي)|wallet\s*(?:balance|amount))/i;
+  let walletBalance = null;
+  for (let index = 0; index < lines.length; index++) {
+    if (!walletLabel.test(lines[index])) continue;
+    for (const candidate of [lines[index], lines[index + 1] || '', lines[index + 2] || '']) {
+      walletBalance = numberFrom(candidate);
+      if (walletBalance !== null) break;
+    }
+    if (walletBalance !== null) break;
+  }
   if (!operationType) operationType = /extend-subscription|extend|extension/i.test(path) ? 'extension' :
     /renew-subscription|renew|renewal/i.test(path) ? 'renewal' : 'activation';
-  return JSON.stringify({url, text: base + '\n' + extra, walletText: base, walletBalance,
-    fields, customerId, details, success, operationType, operationText});
+  const text = base + '\n' + inputExtra;
+  return JSON.stringify({url, text, walletText: base, walletBalance, fields, customerId, details,
+    authenticated, success, operationType, operationText});
 })()

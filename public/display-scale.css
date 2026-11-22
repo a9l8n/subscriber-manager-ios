@@ -1,0 +1,11 @@
+@media (max-width: 760px) and (hover: none) {
+  html[data-platform="ios"] #pageContent {
+    zoom: var(--ui-scale, 1);
+    width: calc(100% / var(--ui-scale, 1));
+  }
+}
+
+#app [data-live-font-scale],
+#authScreen [data-live-font-scale] {
+  font-size: calc(var(--live-font-base, 16px) * var(--font-scale, 1)) !important;
+}
