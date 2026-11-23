@@ -55,6 +55,7 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
     private var cachedFields: [String: Any] = [:]
     private var cachedDetailsText = ""
     private var cachedDetails = false
+    private var preOperationExpiryDate = ""
     private var latestSnapshot: JSObject = [:]
     private var cachedWalletBalance: NSNumber?
     private var cachedWalletText = ""
@@ -221,7 +222,7 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
             }
             let url = URL(string: snapshot["url"] as? String ?? "")
             let fields = snapshot["fields"] as? [String: Any] ?? [:]
-            let usefulFields = ["name", "phone", "subscriptionName", "package", "portalSubscriptionId", "renewalDate"]
+            let usefulFields = ["name", "phone", "subscriptionName", "package", "portalSubscriptionId", "expiryDate", "renewalDate"]
                 .filter { key in
                     guard let value = fields[key] as? String else { return false }
                     return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -335,8 +336,24 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
                     self.cachedFields.removeAll()
                     self.cachedDetailsText = ""
                     self.cachedDetails = false
+                    self.preOperationExpiryDate = ""
                 }
                 self.currentCustomerId = customerId
+            }
+
+            let observedFields = snapshot["fields"] as? [String: Any] ?? [:]
+            snapshot["observedFields"] = observedFields
+            snapshot["observedText"] = snapshot["text"] as? String ?? ""
+            if snapshot["success"] as? Bool != true,
+               snapshot["details"] as? Bool == true {
+                let expiry = (observedFields["expiryDate"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let renewal = (observedFields["renewalDate"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !expiry.isEmpty || !renewal.isEmpty {
+                    self.preOperationExpiryDate = expiry.isEmpty ? renewal : expiry
+                }
+            }
+            if !self.preOperationExpiryDate.isEmpty {
+                snapshot["previousExpiryDate"] = self.preOperationExpiryDate
             }
 
             if let fields = snapshot["fields"] as? [String: Any],

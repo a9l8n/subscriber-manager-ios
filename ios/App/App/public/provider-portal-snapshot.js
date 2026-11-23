@@ -4,6 +4,8 @@
     (document.documentElement && document.documentElement.innerText) || '';
   const lines = base.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const fields = {};
+  const expiryDateLabel = /تاريخ\s*(?:الانتهاء|انتهاء|النهاية|نهاية)\s*(?:الصلاحية|الاشتراك)?|تاريخ\s*الصلاحية|expiry|expiration|end[_\s-]*date/i;
+  const renewalDateLabel = /تاريخ\s*التجديد|موعد\s*التجديد|renewal/i;
   const visible = element => !!element && element.getClientRects().length > 0;
   const normalize = value => String(value || '')
     .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
@@ -78,7 +80,8 @@
       if (/(السعر الشهري|سعر الاشتراك|monthly price|price)/i.test(raw)) fields.price = value;
       if (/(مبلغ العملية|مبلغ الدفعة|المبلغ|amount)/i.test(raw)) fields.amount = value;
       if (/(تاريخ التفعيل|تاريخ البدء|تاريخ البداية|activation|start date)/i.test(raw)) fields.activationDate = value;
-      if (/(تاريخ الانتهاء|تاريخ التجديد|موعد التجديد|expiration|expiry|renewal|end_date)/i.test(raw)) fields.renewalDate = value;
+      if (expiryDateLabel.test(raw)) fields.expiryDate = value;
+      else if (renewalDateLabel.test(raw)) fields.renewalDate = value;
       return label.trim() ? label.trim() + ': ' + value : '';
     }).filter(Boolean).join('\n');
 
@@ -91,7 +94,8 @@
   fields.price = fields.price || labelValue(['السعر الشهري','سعر الاشتراك','monthly price']);
   fields.amount = fields.amount || labelValue(['مبلغ العملية','مبلغ الدفعة','المبلغ المستلم','المبلغ','amount']);
   fields.activationDate = fields.activationDate || labelValue(['تاريخ التفعيل','تاريخ البدء','تاريخ البداية','activation date']);
-  fields.renewalDate = fields.renewalDate || labelValue(['تاريخ انتهاء الصلاحية','تاريخ انتهاء الاشتراك','تاريخ الانتهاء','تاريخ نهاية الصلاحية','تاريخ التجديد','موعد التجديد','تاريخ الصلاحية','expiry date']);
+  fields.expiryDate = fields.expiryDate || labelValue(['تاريخ انتهاء الصلاحية','تاريخ انتهاء الاشتراك','تاريخ الانتهاء','تاريخ نهاية الصلاحية','تاريخ الصلاحية','expiry date','expiration date','end date']);
+  fields.renewalDate = fields.renewalDate || labelValue(['تاريخ التجديد','موعد التجديد','renewal date']);
 
   if (!fields.name) {
     const headings = Array.from(document.querySelectorAll('h1,h2,h3,[role="heading"]')).filter(visible).map(element => (element.innerText || '').trim());
@@ -118,21 +122,30 @@
   const detailMarkers = ['بطاقة تعريف','رقم الاشتراك','مدة الالتزام','فترة الالتزام','تاريخ انتهاء الصلاحية','تاريخ انتهاء الاشتراك','التجديد التلقائي','طريقة الدفع','المنطقة','اسم الجهاز'];
   const markerCount = detailMarkers.filter(marker => base.includes(marker)).length;
   const routeDetails = !!customerId;
+  const noticeText = Array.from(document.querySelectorAll('[role="alert"],[role="status"],[aria-live="assertive"],[aria-live="polite"],[class*="toast"],[class*="snack"],[class*="alert"],[class*="notification"],.swal2-popup,.mat-mdc-snack-bar-container'))
+    .filter(visible).map(element => element.innerText || '').join('\n');
+  const noticeSucceeded = /(?:بنجاح|نجحت\s+العملية|اكتملت\s+العملية|تمت\s+العملية|تم\s+تنفيذ\s+العملية|تم\s+إتمام\s+العملية|operation\s+(?:completed|successful)|request\s+(?:completed|successful))/i.test(noticeText) ||
+    /(?:تم|تمت)\s+(?:تفعيل|تمديد|تجديد|إضافة|اضافة|إنشاء|انشاء|تسجيل|التمديد|التجديد|التفعيل)(?:\s+(?:اشتراك|الاشتراك|مشترك|المشترك|الخدمة|العملية))?(?:\s|$|[.!،])/i.test(noticeText);
   const successPhrases = [
     ['extension', ['تم تمديد اشتراك','تمديد اشتراك','تمديد الاشتراك','تم تمديد الاشتراك','تم التمديد','تم بنجاح تمديد','تمديد الاشتراك بنجاح','تمديد الخدمة','تم تمديد الخدمة','subscription extended','extension successful']],
     ['renewal', ['تم تجديد اشتراك','تجديد اشتراك','تجديد الاشتراك','تم تجديد الاشتراك','تم التجديد','تم بنجاح تجديد','تجديد الاشتراك بنجاح','تم تجديد الخدمة','subscription renewed','renewal successful']],
     ['activation', ['تم تفعيل اشتراك','تفعيل اشتراك','تفعيل الاشتراك','تم تفعيل الاشتراك','تم التفعيل','تم إضافة المشترك','تمت إضافة المشترك','تم إنشاء الاشتراك','تفعيل الاشتراك بنجاح','تم تنفيذ التفعيل','subscription activated','activation successful']]
   ];
-  let success = false, operationType = '', operationText = '';
-  const searchable = base.toLowerCase();
-  for (const [kind, phrases] of successPhrases) {
+  let success = noticeSucceeded, operationType = '', operationText = noticeSucceeded ? noticeText : '';
+  const successSource = noticeText || (/\/(?:success|receipt|completed|confirmation)(?:\/|$)/i.test(path) ? base.slice(0, 1400) : '');
+  const searchable = successSource.toLowerCase();
+  if (noticeSucceeded) {
+    const context = noticeText + ' ' + path;
+    operationType = /تمديد|extend/i.test(context) ? 'extension' : /تجديد|renew/i.test(context) ? 'renewal' : 'activation';
+  }
+  for (const [kind, phrases] of success ? [] : successPhrases) {
     for (const phrase of phrases) {
       let from = 0, index;
       while ((index = searchable.indexOf(phrase.toLowerCase(), from)) >= 0) {
-        const tail = base.slice(index, index + 450);
+        const tail = successSource.slice(index, index + 450);
         if (tail.includes('بنجاح') || /successfully|successful/i.test(tail)) {
           success = true; operationType = kind;
-          operationText = base.slice(Math.max(0, index - 120), Math.min(base.length, index + 450));
+          operationText = successSource.slice(Math.max(0, index - 120), Math.min(successSource.length, index + 450));
           break;
         }
         from = index + phrase.length;
@@ -141,15 +154,11 @@
     }
     if (success) break;
   }
-  if (!success) {
-    const notices = Array.from(document.querySelectorAll('[role="alert"],[role="status"],[class*="toast"],[class*="snack"],[class*="alert"],[class*="notification"]'))
-      .filter(visible).map(element => element.innerText || '').join('\n');
-    if (/(?:بنجاح|نجحت العملية|تمت العملية|تم تنفيذ العملية|operation (?:completed|successful)|request (?:completed|successful))/i.test(notices)) {
-      success = true;
-      const context = notices + ' ' + path;
-      operationType = /تمديد|extend/i.test(context) ? 'extension' : /تجديد|renew/i.test(context) ? 'renewal' : 'activation';
-      operationText = notices;
-    }
+  if (!success && /(?:بنجاح|نجحت\s+العملية|اكتملت\s+العملية|تمت\s+العملية|تم\s+تنفيذ\s+العملية|تم\s+إتمام\s+العملية|operation\s+(?:completed|successful)|request\s+(?:completed|successful)|(?:تم|تمت)\s+(?:تفعيل|تمديد|تجديد|إضافة|اضافة|إنشاء|انشاء|تسجيل|التمديد|التجديد|التفعيل))/i.test(successSource)) {
+    success = true;
+    const context = successSource + ' ' + path;
+    operationType = /تمديد|extend/i.test(context) ? 'extension' : /تجديد|renew/i.test(context) ? 'renewal' : 'activation';
+    operationText = successSource.slice(0, 900);
   }
   const hasCustomerFields = !!fields.name && !!fields.phone && !!(fields.subscriptionName || fields.package || fields.portalSubscriptionId);
   const details = routeDetails || (markerCount >= 2 && !!(fields.name || fields.portalSubscriptionId)) || (success && hasCustomerFields);
