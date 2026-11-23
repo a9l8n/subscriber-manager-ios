@@ -42,7 +42,11 @@
     if (element.matches(mediumAmountSelector)) base = Math.max(base, 18);
 
     element.style.setProperty('--live-font-base', `${Math.round(base * 100) / 100}px`);
-    element.style.setProperty('font-size', 'calc(var(--live-font-base, 16px) * var(--font-scale, 1))', 'important');
+    const isIOSNativeControl = document.documentElement.dataset.platform === 'ios'
+      && /^(INPUT|SELECT|TEXTAREA)$/.test(element.tagName)
+      && !element.matches('[type="checkbox"],[type="radio"],[type="range"]');
+    const scaledFont = 'calc(var(--live-font-base, 16px) * var(--font-scale, 1))';
+    element.style.setProperty('font-size', isIOSNativeControl ? `max(16px, ${scaledFont})` : scaledFont, 'important');
     element.setAttribute('data-live-font-scale', '');
   };
 

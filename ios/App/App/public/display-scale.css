@@ -1,13 +1,26 @@
+/* Keep the WebView at its native viewport scale. Component dimensions are
+   controlled by --ui-scale; zooming the whole page also scales the fixed dock
+   and causes horizontal clipping on iOS. */
 @media (max-width: 760px) and (hover: none) {
   html:is([data-platform="ios"],[data-platform="android"]) #pageContent {
-    zoom: var(--ui-scale, 1);
-    width: calc(100% / var(--ui-scale, 1));
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
   }
 }
 
 #app [data-live-font-scale],
 #authScreen [data-live-font-scale] {
   font-size: calc(var(--live-font-base, 16px) * var(--font-scale, 1)) !important;
+}
+
+/* iOS zooms the entire WebView when a focused text field is under 16px.
+   Keep every native text field at a readable minimum while retaining the
+   user's larger font preference. */
+html[data-platform="ios"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html[data-platform="ios"] select,
+html[data-platform="ios"] textarea {
+  font-size: max(16px, calc(16px * var(--font-scale, 1))) !important;
 }
 
 /* Give key financial amounts a larger mobile baseline while keeping the font

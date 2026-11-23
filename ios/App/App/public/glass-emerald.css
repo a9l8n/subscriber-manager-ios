@@ -1593,3 +1593,64 @@ body:not(.dark) .notification-popover-footer { border-top-color:rgba(19,73,57,.1
   .notification-popover { background:#102a25; }
   body:not(.dark) .notification-popover { background:#f7fcf9; }
 }
+
+/* Notification card arrangement follows the supplied activity preview. */
+.notification-popover {
+  border-radius: 28px;
+  background:
+    radial-gradient(ellipse at 88% 0%, rgba(16,185,129,.22), transparent 52%),
+    linear-gradient(145deg,rgba(7,37,30,.94),rgba(5,24,21,.93));
+  border-color: rgba(222,190,119,.55);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.17), 0 22px 54px rgba(0,0,0,.48), 0 0 26px rgba(234,179,84,.12);
+}
+.notification-popover-head { min-height:86px; padding:18px 20px 15px; }
+.notification-popover-head h2 { font-size:21px; }
+.notification-popover-head p { margin-top:4px; font-size:12px; }
+.notification-popover-eyebrow { font-size:12px; }
+.notification-popover-content { padding:13px 14px; }
+.notification-popover-section.recent { margin:0; padding:14px; border-radius:23px; border-color:rgba(255,255,255,.15); background:linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.035)); }
+.notification-popover-section-head { margin-bottom:11px; }
+.notification-popover-section-head b { font-size:14px; }
+.notification-popover-section-head > span { padding:5px 10px; border:1px solid rgba(234,179,84,.12); font-size:11px; }
+.notification-activity-card { display:grid; grid-template-columns:40px minmax(0,1fr) 52px; align-items:center; gap:10px; min-height:118px; padding:13px 12px; border:1px solid rgba(255,255,255,.14); border-radius:20px; background:linear-gradient(145deg,rgba(255,255,255,.07),rgba(4,18,16,.2)); box-shadow:inset 0 1px 0 rgba(255,255,255,.09); direction:rtl; }
+.notification-activity-whatsapp { display:grid; place-items:center; width:38px; height:38px; border:1px solid rgba(70,215,164,.24); border-radius:50%; color:#6de0b6; background:rgba(13,137,99,.16); }
+.notification-activity-whatsapp svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.notification-activity-copy { display:grid; gap:5px; min-width:0; }
+.notification-activity-customer { overflow:hidden; color:#f3faf7; font-size:17px; font-weight:850; text-overflow:ellipsis; white-space:nowrap; }
+.notification-activity-copy p { display:flex; align-items:center; flex-wrap:wrap; gap:5px; margin:0; color:rgba(221,240,231,.77); font-size:12px; line-height:1.45; }
+.notification-activity-type { display:inline-flex; align-items:center; padding:2px 7px; border-radius:999px; font-size:10px; font-weight:850; }
+.notification-activity-type.debt { color:#ffaaa9; background:rgba(176,57,62,.25); }
+.notification-activity-type.receipt { color:#6de0b6; background:rgba(13,137,99,.2); }
+.notification-activity-type.activation { color:#efd28c; background:rgba(234,179,84,.16); }
+.notification-activity-copy time { display:block; overflow-wrap:anywhere; color:rgba(219,238,230,.62); font-size:10px; line-height:1.45; }
+.notification-activity-copy time strong { color:#d5eee3; font-size:11px; }
+.notification-activity-copy time strong.amount-red { color:#ff9b9e; }
+.notification-activity-copy time strong.amount-green { color:#63d9ad; }
+.notification-activity-separator { opacity:.65; }
+.notification-activity-open { display:grid; place-items:center; width:52px; height:52px; padding:0; border:1px solid rgba(255,255,255,.17); border-radius:50%; color:#f0f8f4; background:rgba(255,255,255,.09); font:inherit; font-size:12px; font-weight:850; cursor:pointer; }
+.notification-activity-open:hover { color:#fff; border-color:rgba(85,218,173,.44); background:rgba(16,185,129,.2); }
+.notification-popover-footer { padding:12px 14px 14px; }
+.notification-popover-footer button { min-height:44px; border-radius:15px; font-size:13px; }
+.notification-popover-clear { border-color:rgba(251,113,133,.25); color:#ffaaa9; background:linear-gradient(135deg,rgba(115,48,48,.24),rgba(63,32,33,.3)); }
+.notification-popover-empty-state { padding:28px 14px; }
+.notification-popover-empty-state b { font-size:15px; }
+.notification-popover-empty-state small { font-size:12px; }
+body:not(.dark) .notification-popover { background:radial-gradient(ellipse at 88% 0%,rgba(16,185,129,.17),transparent 50%),rgba(237,248,242,.94); }
+body:not(.dark) .notification-popover-section.recent { border-color:rgba(19,73,57,.15); background:linear-gradient(145deg,rgba(255,255,255,.76),rgba(255,255,255,.48)); }
+body:not(.dark) .notification-activity-card { border-color:rgba(19,73,57,.13); background:linear-gradient(145deg,rgba(255,255,255,.84),rgba(225,240,232,.64)); }
+body:not(.dark) .notification-activity-customer { color:#17352d; }
+body:not(.dark) .notification-activity-copy p { color:rgba(23,53,45,.76); }
+body:not(.dark) .notification-activity-copy time { color:rgba(23,53,45,.61); }
+body:not(.dark) .notification-activity-copy time strong { color:#245d4b; }
+body:not(.dark) .notification-activity-open { border-color:rgba(19,73,57,.17); color:#21493e; background:rgba(19,73,57,.08); }
+@media (max-width:680px) {
+  .notification-popover { border-radius:27px; }
+  .notification-popover-head { min-height:78px; padding:15px 16px 12px; }
+  .notification-popover-content { padding:11px; }
+  .notification-popover-section.recent { padding:12px; border-radius:21px; }
+  .notification-activity-card { grid-template-columns:36px minmax(0,1fr) 48px; gap:8px; min-height:112px; padding:11px 9px; }
+  .notification-activity-whatsapp { width:35px; height:35px; }
+  .notification-activity-customer { font-size:15px; }
+  .notification-activity-copy p { font-size:11px; }
+  .notification-activity-open { width:47px; height:47px; }
+}

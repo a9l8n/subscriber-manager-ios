@@ -9,6 +9,8 @@ html:is([data-platform="ios"],[data-platform="android"]) body {
   max-width: 100%;
   overflow-x: hidden;
   scrollbar-width: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 @media (max-width: 680px) {
