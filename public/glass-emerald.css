@@ -1513,3 +1513,79 @@ body.dark #app .dashboard-v4 .dash-v4-followup-grid .dash-v4-alert .mini-meta.am
   html[data-platform="ios"] select,
   html[data-platform="ios"] textarea { font-size:max(16px,1rem)!important; }
 }
+
+/* Glass notification popover opened by the dashboard bell. */
+.notification-popover {
+  position: fixed !important;
+  z-index: 12000 !important;
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100vw - 24px);
+  min-width: min(280px, calc(100vw - 24px));
+  overflow: hidden;
+  color: #eef9f5;
+  background:
+    radial-gradient(ellipse at 88% 0%, rgba(16, 185, 129, .16), transparent 48%),
+    rgba(9, 27, 24, .84);
+  border: 1px solid rgba(222, 190, 119, .46);
+  border-radius: 23px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 18px 55px rgba(0,0,0,.42), 0 0 24px rgba(234,179,84,.12);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  backdrop-filter: blur(26px) saturate(170%);
+  transform-origin: top left;
+  animation: notification-popover-in .18s ease-out both;
+  pointer-events: auto;
+}
+.notification-popover[hidden] { display: none !important; }
+@keyframes notification-popover-in { from { opacity: 0; transform: translateY(-7px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.notification-popover-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:17px 18px 13px; border-bottom:1px solid rgba(255,255,255,.1); }
+.notification-popover-head h2 { margin:3px 0 1px; color:inherit; font-size:19px; font-weight:850; }
+.notification-popover-head p { margin:0; color:rgba(225,241,234,.68); font-size:11px; }
+.notification-popover-eyebrow { color:#dfc27c; font-size:11px; font-weight:800; }
+#notificationPopoverClose { display:grid; place-items:center; flex:0 0 35px; width:35px; height:35px; padding:0; border:1px solid rgba(255,255,255,.16); border-radius:50%; color:inherit; background:rgba(255,255,255,.08); font-size:23px; line-height:1; }
+.notification-popover-content { overflow-y:auto; overscroll-behavior:contain; padding:10px 12px; }
+.notification-popover-content::-webkit-scrollbar { display:none; }
+.notification-popover-section { margin:0 0 9px; padding:12px 12px 8px; border:1px solid rgba(255,255,255,.12); border-radius:17px; background:rgba(255,255,255,.055); }
+.notification-popover-section:last-child { margin-bottom:0; }
+.notification-popover-section.debt { border-color:rgba(244,104,111,.2); background:linear-gradient(145deg,rgba(105,42,45,.2),rgba(255,255,255,.035)); }
+.notification-popover-section.wallet { border-color:rgba(234,179,84,.24); }
+.notification-popover-section-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+.notification-popover-section-head b { font-size:13px; font-weight:850; }
+.notification-popover-section-head > span { padding:4px 8px; border-radius:999px; color:#f0d89c; background:rgba(234,179,84,.13); font-size:10px; white-space:nowrap; }
+.notification-popover-people { display:grid; gap:4px; }
+.notification-popover-person { display:flex; align-items:center; gap:9px; min-width:0; padding:8px 2px; border-top:1px solid rgba(255,255,255,.075); }
+.notification-popover-person:first-child { border-top:0; }
+.notification-popover-person > span:last-child { display:grid; gap:2px; min-width:0; }
+.notification-popover-person b { overflow:hidden; color:#f2faf7; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.notification-popover-person small,.notification-popover-person time { color:rgba(219,238,230,.63); font-size:10px; line-height:1.45; }
+.notification-popover-dot { display:grid; place-items:center; flex:0 0 29px; width:29px; height:29px; border:1px solid rgba(255,255,255,.1); border-radius:50%; color:#bce6d5; background:rgba(255,255,255,.07); font-size:13px; font-weight:900; }
+.notification-popover-dot.amber { color:#f2cf81; background:rgba(234,179,84,.12); }
+.notification-popover-dot.red { color:#ff9e9e; background:rgba(251,113,133,.13); }
+.notification-popover-debt-total { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 10px; border-radius:12px; color:rgba(234,244,239,.78); background:rgba(0,0,0,.12); font-size:11px; }
+.notification-popover-debt-total b { color:#ff9b9e; font-size:14px; }
+.notification-popover-section.debt .notification-popover-people { margin-top:4px; }
+.notification-popover-empty { margin:0; padding:8px 2px; color:rgba(225,241,234,.6); font-size:11px; text-align:center; }
+.notification-popover-empty-state { display:grid; justify-items:center; gap:5px; padding:24px 10px; color:rgba(225,241,234,.75); text-align:center; }
+.notification-popover-empty-state > span { display:grid; place-items:center; width:34px; height:34px; border:1px solid rgba(16,185,129,.25); border-radius:50%; color:#57d2a5; background:rgba(16,185,129,.1); font-weight:900; }
+.notification-popover-empty-state b { color:#f3faf7; font-size:13px; }
+.notification-popover-empty-state small { color:rgba(225,241,234,.6); font-size:10px; }
+.notification-popover-footer { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:11px 13px 13px; border-top:1px solid rgba(255,255,255,.1); }
+.notification-popover-footer button { min-height:38px; border-radius:12px; font:inherit; font-size:11px; font-weight:800; }
+.notification-popover-show-all { border:1px solid rgba(234,179,84,.26); color:#efd28c; background:rgba(234,179,84,.08); }
+.notification-popover-clear { border:1px solid rgba(251,113,133,.22); color:#ffaaaa; background:rgba(251,113,133,.09); }
+.notification-popover-clear:disabled { opacity:.48; }
+.notification-popover button:focus-visible { outline:2px solid #58d8ac; outline-offset:2px; }
+body:not(.dark) .notification-popover { color:#17352d; background:radial-gradient(ellipse at 88% 0%,rgba(16,185,129,.13),transparent 48%),rgba(247,252,249,.9); border-color:rgba(35,111,88,.28); box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 18px 50px rgba(13,42,32,.2),0 0 22px rgba(25,141,103,.08); }
+body:not(.dark) .notification-popover-head { border-bottom-color:rgba(19,73,57,.12); }
+body:not(.dark) .notification-popover-head p,body:not(.dark) .notification-popover-person small,body:not(.dark) .notification-popover-person time,body:not(.dark) .notification-popover-empty,body:not(.dark) .notification-popover-empty-state,body:not(.dark) .notification-popover-empty-state small { color:rgba(23,53,45,.62); }
+body:not(.dark) .notification-popover-eyebrow { color:#8a6b2a; }
+body:not(.dark) #notificationPopoverClose { color:#244b3f; border-color:rgba(19,73,57,.14); background:rgba(255,255,255,.55); }
+body:not(.dark) .notification-popover-section { border-color:rgba(19,73,57,.13); background:rgba(255,255,255,.48); }
+body:not(.dark) .notification-popover-person { border-top-color:rgba(19,73,57,.09); }
+body:not(.dark) .notification-popover-person b,body:not(.dark) .notification-popover-empty-state b { color:#17352d; }
+body:not(.dark) .notification-popover-debt-total { color:#34574d; background:rgba(19,73,57,.06); }
+body:not(.dark) .notification-popover-footer { border-top-color:rgba(19,73,57,.12); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .notification-popover { background:#102a25; }
+  body:not(.dark) .notification-popover { background:#f7fcf9; }
+}
