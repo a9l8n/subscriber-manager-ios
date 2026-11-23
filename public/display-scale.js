@@ -7,6 +7,7 @@
     '.stat-value'
   ].join(',');
   const mediumAmountSelector = [
+    '.dash-v4-subscriber-counts b',
     '.dash-v4-latest .dash-v4-receipt > strong',
     '.dash-v4-latest .dash-v4-debt-entry > strong',
     '.transaction-card-amount',
