@@ -29,7 +29,17 @@ const ICloudBackup = platform === 'ios' ? registerPlugin('ICloudBackup') : null;
   const fresh=()=>({version:1,users:[],customers:[],transactions:[],closedPeriods:[],settings:{...defaultSettings}});
   let openPromise;
   function openDb(){
-    if(!openPromise)openPromise=new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>req.result.createObjectStore(STORE);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('تعذر فتح قاعدة بيانات الهاتف'));});
+    if(!openPromise)openPromise=new Promise((resolve,reject)=>{
+      if(!window.indexedDB){openPromise=null;reject(new Error('تخزين بيانات الهاتف غير متاح'));return}
+      let settled=false;
+      const fail=error=>{if(settled)return;settled=true;openPromise=null;reject(error)};
+      let req;
+      try{req=indexedDB.open(DB_NAME,1)}catch(error){fail(error);return}
+      req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE)};
+      req.onsuccess=()=>{if(settled){req.result.close();return}settled=true;resolve(req.result)};
+      req.onerror=()=>fail(req.error||new Error('تعذر فتح قاعدة بيانات الهاتف'));
+      req.onblocked=()=>fail(new Error('قاعدة بيانات الهاتف مشغولة. أغلق التطبيق وافتحه مجددًا'));
+    });
     return openPromise;
   }
   async function readDb(){const idb=await openDb();return new Promise((resolve,reject)=>{const tx=idb.transaction(STORE,'readonly'),req=tx.objectStore(STORE).get('app');req.onsuccess=()=>{const d=req.result||fresh();d.settings={...defaultSettings,...(d.settings||{})};resolve(d)};req.onerror=()=>reject(req.error||new Error('تعذر قراءة البيانات'));});}

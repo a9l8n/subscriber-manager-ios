@@ -704,3 +704,6 @@ body.dark .dashboard-overview .stat-card:nth-child(6){background:#20251f;border-
 .debt-bulk-message-label{display:block;margin-top:12px}
 .debt-bulk-message-label textarea{display:block;width:100%;min-height:112px;margin-top:6px}
 @media(max-width:480px){.debt-bulk-list{max-height:31vh}.debt-bulk-row{gap:9px;padding:10px}.debt-bulk-amount{font-size:13px}.debt-bulk-summary{display:grid;gap:5px}}
+
+.startup-retry{position:relative;z-index:2;min-height:42px;padding:9px 18px;border:1px solid rgba(16,137,112,.28);border-radius:14px;background:rgba(14,132,105,.12);color:#08735e;font:inherit;font-weight:700;font-size:14px;cursor:pointer}
+.startup-retry[hidden]{display:none!important}
