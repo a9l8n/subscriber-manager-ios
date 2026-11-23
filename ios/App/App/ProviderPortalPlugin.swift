@@ -342,7 +342,7 @@ private final class ProviderPortalViewController: UIViewController, WKNavigation
             }
 
             let observedFields = snapshot["fields"] as? [String: Any] ?? [:]
-            snapshot["observedFields"] = observedFields
+            snapshot["observedFields"] = JSTypes.coerceDictionaryToJSObject(observedFields as NSDictionary) ?? [:]
             snapshot["observedText"] = snapshot["text"] as? String ?? ""
             if snapshot["success"] as? Bool != true,
                snapshot["details"] as? Bool == true {
