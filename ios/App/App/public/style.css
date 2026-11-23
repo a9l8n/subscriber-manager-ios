@@ -690,3 +690,17 @@ body.dark .dashboard-overview .stat-card:nth-child(6){background:#20251f;border-
 .dashboard-overview .overview-stats .stat-card:first-child .stat-icon{background:#f3efe7!important;color:#8c6e4a!important}
 .dashboard-overview .overview-stats .stat-card:first-child .stat-value{margin-top:12px!important;font-size:clamp(20px,2vw,27px)!important;color:#343833!important}
 @media(max-width:680px){.dashboard-overview .overview-stats .stat-card:first-child{grid-column:auto!important;min-height:102px!important;padding:11px!important}.dashboard-overview .overview-stats .stat-card:first-child .stat-value{font-size:19px!important;margin-top:9px!important}}
+
+.debt-bulk-list{max-height:min(34vh,360px);overflow:auto;display:grid;gap:7px;margin:10px 0;padding:2px}
+.debt-bulk-row{display:flex;align-items:center;gap:12px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--surface);cursor:pointer}
+.debt-bulk-row:hover{border-color:var(--green);background:var(--surface)}
+.debt-bulk-check{width:20px;height:20px;flex:0 0 20px;accent-color:var(--green)}
+.debt-bulk-info{display:grid;gap:3px;flex:1;min-width:0;color:var(--ink)}
+.debt-bulk-info b{overflow-wrap:anywhere}
+.debt-bulk-info small,.debt-bulk-amount small{color:var(--muted);font-size:11px}
+.debt-bulk-amount{display:grid;justify-items:start;gap:2px;color:var(--red);font-weight:700;white-space:nowrap;text-align:left}
+.debt-bulk-select-all{display:flex!important;align-items:center;gap:10px;width:100%;padding:11px 13px;margin:10px 0!important;border:1px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer}
+.debt-bulk-summary{display:flex;justify-content:space-between;gap:8px 18px;flex-wrap:wrap;padding:12px 14px;margin:10px 0;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+.debt-bulk-message-label{display:block;margin-top:12px}
+.debt-bulk-message-label textarea{display:block;width:100%;min-height:112px;margin-top:6px}
+@media(max-width:480px){.debt-bulk-list{max-height:31vh}.debt-bulk-row{gap:9px;padding:10px}.debt-bulk-amount{font-size:13px}.debt-bulk-summary{display:grid;gap:5px}}
