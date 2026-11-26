@@ -9,7 +9,8 @@ import 'shell.dart';
 import 'subscribers_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  final ValueChanged<bool> onOpenSubscribers;
+  final void Function(bool debtsOnly, String filter, String sort)
+      onOpenSubscribers;
   const HomeScreen({super.key, required this.onOpenSubscribers});
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -72,8 +73,11 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openSubscribers({bool debtsOnly = false}) =>
-      widget.onOpenSubscribers(debtsOnly);
+  void _openSubscribers(
+          {bool debtsOnly = false,
+          String filter = 'all',
+          String sort = 'name'}) =>
+      widget.onOpenSubscribers(debtsOnly, filter, sort);
 
   Map<String, dynamic>? _latestActivation(AppState state, String kind) {
     final events = state.transactions
@@ -540,7 +544,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       state.connected,
                       const [Color(0xFF21B77A), Color(0xFF49D59A)],
                       Icons.wifi_rounded,
-                      onTap: _openSubscribers,
+                      onTap: () => _openSubscribers(filter: 'online', sort: 'name'),
                     ),
                   ),
                   Expanded(
@@ -549,7 +553,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       state.disconnected,
                       const [Color(0xFF8994A3), Color(0xFFADB7C5)],
                       Icons.wifi_off_rounded,
-                      onTap: _openSubscribers,
+                      onTap: () => _openSubscribers(filter: 'offline', sort: 'name'),
                     ),
                   ),
                 ]),
@@ -560,7 +564,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       state.expired,
                       const [Color(0xFFEF5365), Color(0xFFFF7C91)],
                       Icons.event_busy_rounded,
-                      onTap: _openSubscribers,
+                      onTap: () => _openSubscribers(filter: 'expired', sort: 'days'),
                     ),
                   ),
                   Expanded(
@@ -569,7 +573,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       state.nearEnd,
                       const [Color(0xFFF19A32), Color(0xFFFFBD69)],
                       Icons.schedule_rounded,
-                      onTap: _openSubscribers,
+                      onTap: () => _openSubscribers(filter: 'nearEnd', sort: 'days'),
                     ),
                   ),
                 ]),

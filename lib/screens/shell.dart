@@ -3635,8 +3635,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   Widget _pageFor(int index) => switch (index) {
         0 => HomeScreen(
-            onOpenSubscribers: (debtsOnly) =>
-                _showSubscribersTab(debtsOnly: debtsOnly),
+            onOpenSubscribers: (debtsOnly, filter, sort) =>
+                _showSubscribersTab(
+                    debtsOnly: debtsOnly, filter: filter, sort: sort),
           ),
         1 => SubscribersScreen(
             key: ValueKey('subscribers-$_subscriberPageVersion'),
