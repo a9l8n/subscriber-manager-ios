@@ -476,7 +476,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                   Container(
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                        color: const Color(0xFFEAF5E9),
+                        color: Theme.of(context).colorScheme.surface,
                         borderRadius: BorderRadius.circular(17)),
                     child: Column(children: [
                       const Text('الدين المستحق',
@@ -620,7 +620,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
   Widget _paymentInput({required Widget child}) => Container(
         decoration: BoxDecoration(
-            color: Colors.white, borderRadius: BorderRadius.circular(15)),
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(15)),
         child: child,
       );
 
