@@ -513,7 +513,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final templates =
         saved is Map ? Map<String, dynamic>.from(saved) : <String, dynamic>{};
     final controller = TextEditingController(
-      text: '${templates[key] ?? defaultText}',
+      text: MessageTemplates.upgrade('${templates[key] ?? defaultText}'),
     );
     final result = await showDialog<String>(
       context: context,

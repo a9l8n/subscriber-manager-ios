@@ -15,43 +15,63 @@ class MessageTemplates {
   static const debtAdded = 'debtAdded';
   static const subscriptionRenewal = 'subscriptionRenewal';
 
+  static const _officeBlock = '🏢 {officeName}\n'
+      '📞 هاتف المكتب: {officePhone}\n'
+      '🕘 أوقات الدوام: من الساعة {officeOpen} حتى {officeClose}\n'
+      '📍 العنوان: {officeAddress}';
+
   static const defaults = <String, String>{
-    expiryReminder: 'مرحباً {name}\n'
-        'نذكّرك بأن اشتراكك ينتهي بتاريخ {endDate}\n'
-        'المتبقي: {remaining}\n'
-        '[[الدين السابق: {debt} د.ع]]\n'
-        'نرجو التجديد، شكراً لك.',
-    debtReminder: 'مرحباً {name}\n'
-        'تذكير بتسديد الدين المستحق عليك.\n'
-        'الدين الكلي: {debt} د.ع\n'
-        'نرجو التسديد في أقرب وقت، شكراً لك.',
-    debtPayment: 'اسم المشترك: {name}\n'
-        'تم تسديد مبلغ {amount} د.ع من الدين.\n'
-        'تاريخ الانتهاء: {endDate}\n'
-        'المتبقي: {remaining}\n'
-        'الدين الباقي: {debt} د.ع',
-    debtAdded: 'مرحباً {name}\n'
-        'تم إضافة مبلغ {amount} د.ع إلى الدين.\n'
-        'سعر الاشتراك الحالي: {subscriptionAmount} د.ع\n'
+    expiryReminder: 'تحية طيبة عزيزي المشترك {name},\n\n'
+        '📌 تذكير:\n'
+        'تاريخ انتهاء الاشتراك: {endDate}\n\n'
+        '⏳ المدة المتبقية:\n'
+        '{days} يومًا\n\n'
+        '🔔 لضمان استمرار الخدمة، يرجى إعادة تفعيل الاشتراك في أقرب وقت ممكن.\n\n'
+        '$_officeBlock\n\n'
+        '[[💰 ملاحظة: لديكم دين سابق مستحق قدره {debt} د.ع — يُرجى تسديده مع التجديد.]]',
+    debtReminder: 'مرحباً {name}\n\n'
+        '💰 نذكركم بأن لديكم مبلغ مستحق قدره: {debt} د.ع\n\n'
+        '🙏 نرجو منكم تسديد المبلغ في أقرب وقت ممكن.\n\n'
+        '✅ شكراً لتعاونكم معنا.\n\n'
+        '🏢 {officeName}\n'
+        '📞 هاتف المكتب: {officePhone}',
+    debtPayment: 'أسم المشترك : {name}\n'
+        'تم تسديد مبلغ {amount} دينار من الدين\n'
+        'سعر الاشتراك الحالي : {subscriptionAmount} دينار\n'
+        'تاريخ الاشتراك : {startDate}\n'
+        'تاريخ الانتهاء : {endDate}\n'
+        'المتبقي : {remaining}\n'
+        'الدين الباقي : {remainingDebt} دينار',
+    debtAdded: 'أسم المشترك : {name}\n'
+        'تم اضافة مبلغ {amount} دينار الى الدين\n'
+        'سعر الاشتراك الحالي : {subscriptionAmount} دينار\n'
+        'تاريخ الاشتراك : {startDate}\n'
+        'تاريخ الانتهاء : {endDate}\n'
+        'المتبقي : {remaining}\n'
+        'الدين الكلي : {totalDebt} دينار',
+    subscriptionRenewal: 'أسم المشترك: {name}\n'
+        'تم تجديد اشتراك بقيمة {amount} دينار\n'
         'تاريخ الاشتراك: {startDate}\n'
         'تاريخ الانتهاء: {endDate}\n'
-        'المتبقي: {remaining}\n'
-        'الدين الكلي: {debt} د.ع',
-    subscriptionRenewal: 'مرحباً {name}\n'
-        'تم تجديد اشتراكك.\n'
-        'مبلغ الاشتراك: {subscriptionAmount} د.ع\n'
-        'تاريخ الاشتراك: {startDate}\n'
-        'تاريخ الانتهاء: {endDate}\n'
-        '<<تم تسجيل المبلغ عليك ديناً.\nالدين الكلي: {debt} د.ع>>'
-        '((تم استلام المبلغ.\nالدين الباقي: {debt} د.ع))\n'
-        'شكراً لك.',
+        'الحالة: {status}\n'
+        'المتبقي: {remaining}\n\n'
+        '<<💰 الدين الكلي الحالي مع التفعيل:\n{totalDebt} د.ع>>'
+        '((💰 الدين الكلي الباقي: {totalDebt} د.ع))',
   };
 
   static const _commonVars =
       '{name} {phone} {startDate} {endDate} {days} {remaining} '
-      '{debt} {amount} {subscriptionAmount} {totalDebt}\n'
+      '{debt} {amount} {subscriptionAmount} {totalDebt} {status} {unpaid}\n'
       'بيانات المكتب: {officeName} {officePhone} {officeOpen} {officeClose} '
       '{officeHours} {officeAddress} {officeLocation}';
+
+  /// يحوّل بيانات المكتب المكتوبة حرفياً بالقوالب القديمة إلى متغيرات
+  static String upgrade(String text) => text
+      .replaceAll('مكتب علي لخدمات الإنترنت الوطني', '{officeName}')
+      .replaceAll('077000000000', '{officePhone}')
+      .replaceAll('من الساعة 9 صباحًا حتى 12 ليلًا',
+          'من الساعة {officeOpen} حتى {officeClose}')
+      .replaceAll('[يرجى إدخال العنوان هنا]', '{officeAddress}');
 
   /// متغيرات بيانات المكتب من الإعدادات (تُستبدل تلقائياً بكل الرسائل)
   static String applyOffice(String text) {
@@ -63,15 +83,26 @@ class MessageTemplates {
         ? 'من $open إلى $close'
         : (open.isNotEmpty ? open : close);
     final map = <String, String>{
-      'officeName': v('officeName'),
+      'officeName': v('officeName').isEmpty
+          ? 'مكتب علي لخدمات الإنترنت الوطني'
+          : v('officeName'),
       'officePhone': v('officePhone'),
-      'officeOpen': open,
-      'officeClose': close,
+      'officeOpen': open.isEmpty ? '9 صباحًا' : open,
+      'officeClose': close.isEmpty ? '12 ليلًا' : close,
       'officeHours': hours,
       'officeAddress': v('officeAddress'),
       'officeLocation': v('officeLocation'),
     };
     var t = text;
+    // سطر متغيره فارغ (مثل الهاتف أو العنوان غير المدخل) يُحذف بدل أن يظهر فارغاً
+    map.forEach((k, val) {
+      if (val.isEmpty) {
+        t = t
+            .split('\n')
+            .where((line) => !line.contains('{$k}'))
+            .join('\n');
+      }
+    });
     map.forEach((k, val) => t = t.replaceAll('{$k}', val));
     return t;
   }
@@ -105,7 +136,7 @@ class MessageTemplates {
   }) {
     final saved = AppState.i.settings['messageTemplates'];
     final custom = saved is Map ? '${saved[key] ?? ''}' : '';
-    var t = custom.trim().isNotEmpty ? custom : (defaults[key] ?? '');
+    var t = upgrade(custom.trim().isNotEmpty ? custom : (defaults[key] ?? ''));
 
     String cond(RegExp re, bool show) =>
         t = t.replaceAllMapped(re, (m) => show ? (m.group(1) ?? '') : '');
@@ -125,6 +156,8 @@ class MessageTemplates {
       'amount': _n(amount),
       'subscriptionAmount': _n(subscriptionAmount),
       'totalDebt': _n(AppState.i.totalDebt),
+      'status': (days < 0 || remaining == 'منتهي') ? 'منتهي' : 'فعال',
+      'unpaid': _n(unpaid ? amount : 0),
     };
     vars.forEach((k, v) => t = t.replaceAll('{$k}', v));
     t = applyOffice(t);
