@@ -12,6 +12,7 @@ import '../services/cloud_backup_service.dart';
 import '../services/local_auth.dart';
 import '../services/notification_service.dart';
 import 'link_panel_screen.dart';
+import 'month_archive_screen.dart';
 
 enum _ImportAction { merge, replace }
 
@@ -846,6 +847,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   'تفضيل محفوظ محلياً على هذا الجهاز',
                   'notifyDailyDebt',
                   settings['notifyDailyDebt'] == true,
+                ),
+              ]),
+              _section('إقفال الشهر والأرشيف', Icons.event_available_rounded, [
+                ListTile(
+                  leading: const Icon(Icons.lock_clock_rounded),
+                  title: const Text('إقفال الشهر'),
+                  subtitle: const Text(
+                      'يحفظ ملخص الشهر وحساب المالك، ويبقى المدينون بالأرشيف'),
+                  onTap: () => showCloseMonthDialog(context),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.inventory_2_rounded),
+                  title: const Text('أرشيف الشهور'),
+                  subtitle: Text(
+                      'الشهور المقفولة: ${AppState.i.closedPeriods.length}'),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const MonthArchiveScreen()),
+                  ),
                 ),
               ]),
               _section('الأمان', Icons.lock_outline_rounded, [

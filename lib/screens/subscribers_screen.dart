@@ -447,6 +447,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         mode: LaunchMode.externalApplication);
   }
 
+  String? _carried(Subscriber item) =>
+      AppState.i.carriedDebtFrom(item.id, item.debt);
+
   String? _suggestion(Subscriber item) {
     if (item.suspended) return null;
     if (item.status == SubStatus.expired && item.debt > 0) {
@@ -607,6 +610,20 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                           ),
                         ),
                       const SizedBox(height: 4),
+                      if (_carried(item) != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(
+                            '🚩 دين سابق من شهر ${_carried(item)} لم يُسدَّد',
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(
+                              color: Color(0xFFD93A3A),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ),
                       if (_suggestion(item) != null)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 3),

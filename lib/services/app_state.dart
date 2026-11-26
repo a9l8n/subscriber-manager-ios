@@ -1195,6 +1195,117 @@ class AppState extends ChangeNotifier {
   static String _norm(Object? value) => '$value'.trim().toLowerCase();
   static String _user(Map<String, dynamic> c) =>
       _norm(c['username'] ?? c['user'] ?? c['profile']);
+  // ───────── إقفال الشهر والأرشيف ─────────
+  List<Map<String, dynamic>> get closedPeriods =>
+      _list(localState['closedPeriods'])
+        ..sort((a, b) => '${b['month']}'.compareTo('${a['month']}'));
+
+  static String monthKey(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}';
+
+  bool _inMonth(Map<String, dynamic> t, String month) {
+    final created = DateTime.tryParse('${t['createdAt'] ?? ''}')?.toLocal();
+    if (created != null) return monthKey(created) == month;
+    return '${t['date'] ?? ''}'.startsWith(month);
+  }
+
+  /// قائمة المدينين الحالية (مفتاح المشترك = نفس id الظاهر بالقائمة)
+  List<Map<String, dynamic>> currentDebtors() {
+    final out = <Map<String, dynamic>>[];
+    for (final item in subs) {
+      final id = '${_map(item['self'])['id'] ?? ''}';
+      final debt = debtFor(id, username: '${item['username'] ?? ''}');
+      if (debt <= 0) continue;
+      out.add({
+        'id': id,
+        'name':
+            '${_map(item['customer'])['displayValue'] ?? item['username'] ?? ''}',
+        'phone': '${item['localPhone'] ?? ''}',
+        'debt': debt,
+      });
+    }
+    for (final customer in unmatchedCustomers) {
+      final debt = debtForCustomer(customer);
+      if (debt <= 0) continue;
+      out.add({
+        'id': 'local:${customer['id']}',
+        'name': '${customer['name'] ?? ''}',
+        'phone': '${customer['phone'] ?? ''}',
+        'debt': debt,
+      });
+    }
+    out.sort((a, b) => (b['debt'] as double).compareTo(a['debt'] as double));
+    return out;
+  }
+
+  Map<String, dynamic> monthSummary(String month) {
+    final tx = transactions.where((t) => _inMonth(t, month)).toList();
+    bool isAct(Map<String, dynamic> t) =>
+        t['type'] == 'activation' ||
+        t['type'] == 'renewal' ||
+        t['type'] == 'activation_paid' ||
+        t['type'] == 'activation_debt';
+    double sum(Iterable<Map<String, dynamic>> l) =>
+        l.fold<double>(0, (n, t) => n + _num(t['amount']));
+    final acts = tx.where(isAct).toList();
+    return {
+      'activations': acts.length,
+      'activationsAmount': sum(acts),
+      'collected': sum(tx.where((t) => t['type'] == 'income')),
+      'expenses': sum(tx.where((t) => t['type'] == 'expense')),
+    };
+  }
+
+  Future<void> closeMonth({
+    required String month,
+    required double ownerDue,
+    required double ownerPaid,
+    String note = '',
+  }) async {
+    final periods = _list(localState['closedPeriods'])
+        .where((p) => '${p['month']}' != month)
+        .toList();
+    final debtors = currentDebtors();
+    periods.add({
+      'id': 'month-$month',
+      'month': month,
+      'closedAt': DateTime.now().toUtc().toIso8601String(),
+      ...monthSummary(month),
+      'ownerDue': ownerDue,
+      'ownerPaid': ownerPaid,
+      'note': note.trim(),
+      'debtors': debtors,
+      'debtTotal': debtors.fold<double>(0, (n, d) => n + (d['debt'] as double)),
+    });
+    localState['closedPeriods'] = periods;
+    await _persist();
+    notifyListeners();
+  }
+
+  /// المتبقي الحالي لمدين مؤرشف (يتحدّث تلقائياً عند التسديد)
+  double remainingFor(String subscriberId) {
+    if (subscriberId.startsWith('local:')) {
+      final id = subscriberId.substring(6);
+      final c = customers.where((c) => '${c['id']}' == id).toList();
+      return c.isEmpty ? 0 : debtForCustomer(c.first);
+    }
+    final row = subs.where((s) => '${_map(s['self'])['id']}' == subscriberId);
+    if (row.isEmpty) return debts[subscriberId] ?? 0;
+    return debtFor(subscriberId, username: '${row.first['username'] ?? ''}');
+  }
+
+  /// إذا كان المشترك مدين من شهر مقفول ولم يسدّد، يرجع الشهر (yyyy-MM)
+  String? carriedDebtFrom(String subscriberId, double currentDebt) {
+    if (currentDebt <= 0) return null;
+    for (final p in closedPeriods) {
+      final debtors = _list(p['debtors']);
+      if (debtors.any((d) => '${d['id']}' == subscriberId)) {
+        return '${p['month']}';
+      }
+    }
+    return null;
+  }
+
   static String _date(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   bool _isExpired(Map<String, dynamic> c) {
