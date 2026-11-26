@@ -3804,6 +3804,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     ];
     final order = _navigationOrder();
     return Scaffold(
+      extendBody: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: _index == 2 ? const Color(0xFF0C1738) : null,
@@ -3834,10 +3835,31 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         index: _index,
         children: List.generate(_titles.length, _pageFor),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: order.indexOf(_index),
-        onDestinationSelected: (position) => _selectTab(order[position]),
-        destinations: order.map((index) => destinations[index]).toList(),
+      bottomNavigationBar: ClipRect(
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .outlineVariant
+                      .withOpacity(.35),
+                ),
+              ),
+            ),
+            child: NavigationBar(
+              backgroundColor:
+                  Theme.of(context).colorScheme.surface.withOpacity(.55),
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              selectedIndex: order.indexOf(_index),
+              onDestinationSelected: (position) => _selectTab(order[position]),
+              destinations: order.map((index) => destinations[index]).toList(),
+            ),
+          ),
+        ),
       ),
     );
   }
