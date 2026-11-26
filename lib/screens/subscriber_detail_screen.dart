@@ -955,47 +955,17 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final customerId = sub.raw['_legacy'] is Map
         ? '${(sub.raw['_legacy'] as Map)['id'] ?? ''}'
         : '';
-    final records = AppState.i.transactions
-        .where((entry) => '${entry['customerId'] ?? ''}' == customerId)
-        .toList()
-        .reversed
-        .take(30)
-        .toList();
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('سجل عمليات المشترك'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: records.isEmpty
-              ? const Text('لا توجد عمليات محلية مسجلة لهذا المشترك')
-              : ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: records.length,
-                  itemBuilder: (context, index) {
-                    final entry = records[index];
-                    final type = entry['type'] == 'income'
-                        ? 'تسديد'
-                        : entry['type'] == 'charge'
-                            ? 'إضافة دين'
-                            : '${entry['type'] ?? 'عملية'}';
-                    return ListTile(
-                      title: Text(
-                          '$type — ${_money((entry['amount'] as num?)?.toDouble() ?? 0)}'),
-                      subtitle: Text(
-                          '${entry['date'] ?? ''} ${entry['description'] ?? ''}'),
-                    );
-                  },
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إغلاق'),
-          ),
-        ],
-      ),
-    );
+    final records = <Map<String, dynamic>>[
+      ...AppState.i.portalHistory(sub.portalId),
+      if (customerId.isNotEmpty)
+        ...AppState.i.transactions
+            .where((e) => '${e['customerId'] ?? ''}' == customerId),
+    ]..sort((a, b) =>
+        '${b['createdAt'] ?? ''}'.compareTo('${a['createdAt'] ?? ''}'));
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) =>
+          _SubscriberHistoryScreen(name: sub.name, records: records),
+    ));
   }
 
   /// يبحث عن رقم الهاتف: من المشترك، ثم من اللوحة، ثم من سجلات التطبيق المحلية.
@@ -1186,4 +1156,83 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           children: [Icon(icon), const SizedBox(height: 4), Text(label)],
         ),
       );
+}
+
+
+class _SubscriberHistoryScreen extends StatelessWidget {
+  final String name;
+  final List<Map<String, dynamic>> records;
+  const _SubscriberHistoryScreen({required this.name, required this.records});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    String money(num v) => NumberFormat('#,###', 'en').format(v);
+    return Scaffold(
+      appBar: AppBar(title: Text('سجل $name', overflow: TextOverflow.ellipsis)),
+      body: records.isEmpty
+          ? const Center(child: Text('لا توجد حركات مسجلة لهذا المشترك بعد'))
+          : ListView.builder(
+              padding: const EdgeInsets.all(14),
+              itemCount: records.length,
+              itemBuilder: (context, i) {
+                final e = records[i];
+                final pay = e['type'] == 'income';
+                final amount = (e['amount'] as num?) ?? 0;
+                final color =
+                    pay ? const Color(0xFF2E9E6B) : const Color(0xFFE5484D);
+                final note = '${e['description'] ?? ''}'.trim();
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: color.withOpacity(.14),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                              pay
+                                  ? Icons.account_balance_wallet_rounded
+                                  : Icons.add_rounded,
+                              color: color),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                  '${pay ? 'تسديد' : 'إضافة دين'} ${money(amount)}',
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800)),
+                              if (e['remaining'] != null)
+                                Text('المتبقي : ${money(e['remaining'] as num)}',
+                                    style: TextStyle(
+                                        color: colors.onSurfaceVariant)),
+                              Text('التاريخ : ${e['date'] ?? ''}',
+                                  style: TextStyle(
+                                      color: colors.onSurfaceVariant,
+                                      fontSize: 12)),
+                              if (note.isNotEmpty)
+                                Text(note,
+                                    style: TextStyle(
+                                        color: colors.onSurfaceVariant,
+                                        fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
 }

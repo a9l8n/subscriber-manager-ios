@@ -406,6 +406,7 @@ class AppState extends ChangeNotifier {
     });
     if (local == null) {
       debts[id] = (debts[id] ?? 0) + amount;
+      _logPortal(id, 'charge', amount, note);
     } else {
       _addTransaction(local, 'charge', amount, note);
     }
@@ -426,6 +427,7 @@ class AppState extends ChangeNotifier {
     });
     if (local == null) {
       debts[id] = ((debts[id] ?? 0) - amount).clamp(0, double.infinity);
+      _logPortal(id, 'income', amount, note);
     } else {
       _addTransaction(local, 'income', amount, note);
     }
@@ -504,6 +506,30 @@ class AppState extends ChangeNotifier {
       ids.remove(subscriptionId);
     }
     await setSetting('suspendedSubscriptionIds', ids.toList()..sort());
+  }
+
+  /// سجل حركات المشتركين المرتبطين بالبوابة فقط (لا يوجد لهم عميل محلي).
+  List<Map<String, dynamic>> portalHistory(String id) => _list(
+          settings['ftthHistory'])
+      .where((e) => '${e['subId']}' == id)
+      .toList();
+
+  void _logPortal(String id, String type, double amount, String note) {
+    final now = DateTime.now();
+    final list = _list(settings['ftthHistory']);
+    list.add({
+      'id': now.microsecondsSinceEpoch.toString(),
+      'subId': id,
+      'type': type,
+      'amount': amount,
+      'remaining': debts[id] ?? 0,
+      'date': _date(now),
+      'createdAt': now.toUtc().toIso8601String(),
+      'description': note,
+    });
+    final saved = settings;
+    saved['ftthHistory'] = list;
+    localState['settings'] = saved;
   }
 
   void _addTransaction(
