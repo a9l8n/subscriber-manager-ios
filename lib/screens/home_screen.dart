@@ -347,7 +347,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return null;
   }
 
-  List<Map<String, dynamic>> _recentRows(AppState state, {required bool paid}) {
+  List<Map<String, dynamic>> _recentRows(AppState state,
+      {required bool paid, int limit = 5}) {
     final txs = state.transactions.where((t) {
       final type = _txType(t);
       final amount = double.tryParse('${t['amount'] ?? 0}') ?? 0;
@@ -384,7 +385,7 @@ class _HomeScreenState extends State<HomeScreen> {
         'amount': double.tryParse('${t['amount'] ?? 0}') ?? 0,
         'date': _activationDate(t),
       });
-      if (rows.length >= 5) break;
+      if (limit > 0 && rows.length >= limit) break;
     }
     return rows;
   }
@@ -466,6 +467,21 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// «عرض الكل»: قائمة كاملة بنفس النوع فقط (الواصل أو الديون)
+  void _openFullList(AppState state, {required bool paid}) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _FullRecentScreen(
+          title: paid ? 'كل الواصل' : 'كل الديون',
+          color: paid ? const Color(0xFF22A06B) : const Color(0xFFE5736B),
+          showPhone: !paid,
+          rows: _recentRows(state, paid: paid, limit: 0),
+        ),
+      ),
+    );
+  }
+
   Widget _recentLists(AppState state) => Column(children: [
         FadeSlideIn(
             index: 1,
@@ -475,7 +491,7 @@ class _HomeScreenState extends State<HomeScreen> {
           rows: _recentRows(state, paid: true),
           color: const Color(0xFF22A06B),
           showPhone: false,
-          onAll: _openSubscribers,
+          onAll: () => _openFullList(state, paid: true),
         )),
         const SizedBox(height: 12),
         FadeSlideIn(
@@ -486,7 +502,7 @@ class _HomeScreenState extends State<HomeScreen> {
           rows: _recentRows(state, paid: false),
           color: const Color(0xFFE5736B),
           showPhone: true,
-          onAll: () => _openSubscribers(debtsOnly: true),
+          onAll: () => _openFullList(state, paid: false),
         )),
       ]);
 
@@ -1165,6 +1181,71 @@ class _ActivationDetailScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+class _FullRecentScreen extends StatelessWidget {
+  final String title;
+  final Color color;
+  final bool showPhone;
+  final List<Map<String, dynamic>> rows;
+  const _FullRecentScreen({
+    required this.title,
+    required this.color,
+    required this.showPhone,
+    required this.rows,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final total =
+        rows.fold<double>(0, (n, r) => n + ((r['amount'] as num?) ?? 0));
+    return Scaffold(
+      appBar: AppBar(title: Text('$title (${rows.length})')),
+      body: rows.isEmpty
+          ? const Center(child: Text('لا توجد بيانات بعد'))
+          : ListView(
+              padding: const EdgeInsets.all(12),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'المجموع: ${NumberFormat('#,##0', 'en').format(total)} د.ع',
+                    style: TextStyle(
+                        color: color, fontWeight: FontWeight.w900),
+                  ),
+                ),
+                for (final r in rows)
+                  Card(
+                    child: ListTile(
+                      title: Text(
+                        '${r['name']}'.isEmpty ? 'غير معروف' : '${r['name']}',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(
+                        [
+                          if (showPhone && '${r['phone']}'.isNotEmpty)
+                            '${r['phone']}',
+                          DateFormat('yyyy/MM/dd · h:mm a', 'en')
+                              .format(r['date'] as DateTime)
+                              .replaceAll('AM', 'ص')
+                              .replaceAll('PM', 'م'),
+                        ].join(' · '),
+                        style: TextStyle(
+                            color: scheme.onSurfaceVariant, fontSize: 11),
+                      ),
+                      trailing: Text(
+                        '${NumberFormat('#,##0', 'en').format(r['amount'])} د.ع',
+                        style: TextStyle(
+                            color: color, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 }
