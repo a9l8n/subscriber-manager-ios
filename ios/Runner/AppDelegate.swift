@@ -63,14 +63,14 @@ private final class ICloudBackupPlugin: NSObject, FlutterPlugin {
               userInfo: [NSLocalizedDescriptionKey: "حاوية iCloud غير مفعّلة لهذا التطبيق"]
             )
           }
-          let directory = self.backupPath.dropLast().reduce(container) {
+          let directory = Self.backupPath.dropLast().reduce(container) {
             $0.appendingPathComponent($1, isDirectory: true)
           }
           try FileManager.default.createDirectory(
             at: directory,
             withIntermediateDirectories: true
           )
-          let file = self.backupPath.last!
+          let file = Self.backupPath.last!
           let destination = directory.appendingPathComponent(file)
           try Data(json.utf8).write(to: destination, options: .atomic)
           DispatchQueue.main.async { result(nil) }
@@ -96,8 +96,8 @@ private final class ICloudBackupPlugin: NSObject, FlutterPlugin {
               userInfo: [NSLocalizedDescriptionKey: "حاوية iCloud غير مفعّلة لهذا التطبيق"]
             )
           }
-          let file = self.backupPath.reduce(container) {
-            $0.appendingPathComponent($1, isDirectory: $1 != self.backupPath.last)
+          let file = Self.backupPath.reduce(container) {
+            $0.appendingPathComponent($1, isDirectory: $1 != Self.backupPath.last)
           }
           let json = try? String(contentsOf: file, encoding: .utf8)
           DispatchQueue.main.async { result(json) }
