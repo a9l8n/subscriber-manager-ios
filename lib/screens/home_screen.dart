@@ -1202,7 +1202,7 @@ class _FullRecentScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final total =
-        rows.fold<double>(0, (n, r) => n + ((r['amount'] as num?) ?? 0));
+        rows.fold<double>(0, (n, r) => n + ((r['amount'] as num?)?.toDouble() ?? 0));
     return Scaffold(
       appBar: AppBar(title: Text('$title (${rows.length})')),
       body: rows.isEmpty
