@@ -5,6 +5,8 @@ import '../services/app_state.dart';
 import '../widgets/fx.dart';
 import 'sync_progress_screen.dart';
 import 'link_panel_screen.dart';
+import 'shell.dart';
+import 'subscribers_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final ValueChanged<bool> onOpenSubscribers;
@@ -15,6 +17,65 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   bool _hideBalances = false;
+
+  Widget _quickActions() {
+    final scheme = Theme.of(context).colorScheme;
+    Widget btn(IconData icon, String label, VoidCallback onTap,
+            {bool primary = false}) =>
+        Expanded(
+          child: PressScale(
+            onTap: onTap,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              decoration: BoxDecoration(
+                color: primary
+                    ? scheme.primary
+                    : scheme.primary.withOpacity(.1),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Column(children: [
+                Icon(icon,
+                    color: primary ? Colors.white : scheme.primary, size: 26),
+                const SizedBox(height: 6),
+                Text(label,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: primary ? Colors.white : scheme.onSurface)),
+              ]),
+            ),
+          ),
+        );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('إجراءات سريعة',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 12),
+          Row(children: [
+            btn(
+                Icons.chat_rounded,
+                'تذكير واتساب',
+                () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const WhatsAppComposeScreen(debtors: true)))),
+            btn(
+                Icons.south_rounded,
+                'تسجيل واصل',
+                () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => Scaffold(
+                          appBar: AppBar(
+                              title: const Text('تسجيل واصل'),
+                              centerTitle: true),
+                          body: const SubscribersScreen(
+                              debtsOnly: true, payMode: true),
+                        ))),
+                primary: true),
+          ]),
+        ]),
+      ),
+    );
+  }
 
   void _openSubscribers({bool debtsOnly = false}) =>
       widget.onOpenSubscribers(debtsOnly);
@@ -493,6 +554,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ]),
                 const SizedBox(height: 8),
+                _quickActions(),
+                const SizedBox(height: 12),
                 _latestActivations(state),
                 const SizedBox(height: 12),
                 _recentLists(state),

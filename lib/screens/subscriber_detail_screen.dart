@@ -16,10 +16,12 @@ import 'renew_webview_screen.dart';
 class SubscriberDetailScreen extends StatefulWidget {
   final Subscriber sub;
   final ValueChanged<int>? onNavigate;
+  final bool autoPayment;
   const SubscriberDetailScreen({
     super.key,
     required this.sub,
     this.onNavigate,
+    this.autoPayment = false,
   });
 
   @override
@@ -41,6 +43,11 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     _refreshTechnical();
     _refreshSuspensionState();
     _refreshCustomerPhone();
+    if (widget.autoPayment) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _payment();
+      });
+    }
   }
 
   String _findPhone(Object? value) {

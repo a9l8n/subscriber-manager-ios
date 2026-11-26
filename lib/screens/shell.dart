@@ -2213,7 +2213,9 @@ class _WhatsAppSectionScreenState extends State<WhatsAppSectionScreen> {
 }
 
 class WhatsAppComposeScreen extends StatefulWidget {
-  const WhatsAppComposeScreen({super.key});
+  /// يفتح مباشرة على المديونين مع تحديد الكل.
+  final bool debtors;
+  const WhatsAppComposeScreen({super.key, this.debtors = false});
   @override
   State<WhatsAppComposeScreen> createState() => _WhatsAppComposeScreenState();
 }
@@ -2231,6 +2233,16 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
     super.initState();
     _message = TextEditingController(
         text: '${AppState.i.settings[_templateKey] ?? _defaultTemplate}');
+    if (widget.debtors) {
+      _segment = 'دين';
+      _selected = _whatsappRecipients()
+          .where((item) => _localAmount(item['debt']) > 0)
+          .map((item) => '${item['id']}')
+          .toSet();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _choose();
+      });
+    }
   }
 
   @override

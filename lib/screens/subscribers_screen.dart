@@ -20,8 +20,10 @@ class SubscribersScreen extends StatefulWidget {
   final String? initialFilter;
   final String? initialSort;
   final ValueChanged<int>? onNavigate;
+  final bool payMode;
   const SubscribersScreen({
     super.key,
+    this.payMode = false,
     this.debtsOnly = false,
     this.initialFilter,
     this.initialSort,
@@ -378,6 +380,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             builder: (_) => SubscriberDetailScreen(
               sub: item,
               onNavigate: widget.onNavigate,
+              autoPayment: widget.payMode,
             ),
           ),
         ),
