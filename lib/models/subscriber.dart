@@ -86,6 +86,23 @@ class Subscriber {
         end.day > lastDay ? lastDay : end.day, end.hour, end.minute);
   }
 
+  /// نهاية الدورة الجارية: إذا جُدِّد الاشتراك قبل انتهائه (مدفوع مقدماً)
+  /// فالدورة الجارية هي القديمة التي لم تنتهِ بعد، والتجديد يبدأ بعدها.
+  DateTime get periodEnd {
+    var e = end;
+    final now = DateTime.now();
+    while (true) {
+      final prev = periodStart(e);
+      if (prev.isAfter(now)) {
+        e = prev;
+      } else {
+        return e;
+      }
+    }
+  }
+
+  DateTime get periodBegin => periodStart(periodEnd);
+
   int get daysLeft {
     final today = DateTime.now();
     final endDay = DateTime(end.year, end.month, end.day);
