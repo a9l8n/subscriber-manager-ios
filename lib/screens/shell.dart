@@ -909,17 +909,17 @@ class ExpenseLedgerScreen extends StatefulWidget {
 
 class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
   static const _categories = <(String, IconData, Color)>[
-    ('نقل', Icons.directions_car_filled_outlined, Color(0xFF37A9D6)),
+    ('نقل', Icons.local_shipping_rounded, Color(0xFF37A9D6)),
     ('كهرباء', Icons.bolt_rounded, Color(0xFFF0AE24)),
-    ('إيجار', Icons.home_work_outlined, Color(0xFF568FE0)),
+    ('إيجار', Icons.apartment_rounded, Color(0xFF568FE0)),
     ('الكل', Icons.apps_rounded, Color(0xFF6654C7)),
-    ('أخرى', Icons.category_outlined, Color(0xFF299C91)),
-    ('رواتب', Icons.people_alt_outlined, Color(0xFFA94FC2)),
-    ('شراء الرصيد', Icons.account_balance_wallet_outlined, Color(0xFF208F7E)),
-    ('شراء مواد', Icons.shopping_cart_outlined, Color(0xFF59A86D)),
-    ('صيانة', Icons.build_outlined, Color(0xFFE68A38)),
+    ('أخرى', Icons.more_horiz_rounded, Color(0xFF299C91)),
+    ('رواتب', Icons.payments_rounded, Color(0xFFA94FC2)),
+    ('شراء الرصيد', Icons.add_card_rounded, Color(0xFF208F7E)),
+    ('شراء مواد', Icons.shopping_bag_rounded, Color(0xFF59A86D)),
+    ('صيانة', Icons.build_circle_rounded, Color(0xFFE68A38)),
     ('وير', Icons.cable_rounded, Color(0xFF7A6FD0)),
-    ('راوتر', Icons.router_outlined, Color(0xFF2E9BC4)),
+    ('راوتر', Icons.router_rounded, Color(0xFF2E9BC4)),
   ];
   String _category = 'الكل';
   String _period = 'الكل';
