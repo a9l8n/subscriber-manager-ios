@@ -1241,11 +1241,13 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
         : categoryStyle.first.$2;
     final card = Card(
         margin: EdgeInsets.zero,
-        color: color.withOpacity(.11),
-        elevation: 2,
+        color: Color.alphaBlend(color.withOpacity(.10),
+            Theme.of(context).colorScheme.surface),
+        elevation: 0,
+        shadowColor: Colors.transparent,
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
-            side: BorderSide(color: color.withOpacity(.2))),
+            side: BorderSide(color: color.withOpacity(.28))),
         child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
             child: Row(children: [
