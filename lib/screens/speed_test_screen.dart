@@ -218,7 +218,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       child: SafeArea(
         top: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 110),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 128),
           children: [
             _serverCard(),
             if (_phase == _Phase.done) ..._results() else ..._live(),

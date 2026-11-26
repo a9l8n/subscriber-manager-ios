@@ -199,7 +199,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           return RefreshIndicator(
             onRefresh: state.refresh,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 110),
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 128),
               children: [
                 Row(
                   children: [

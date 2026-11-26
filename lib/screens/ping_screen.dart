@@ -191,7 +191,7 @@ class _PingScreenState extends State<PingScreen> {
                 ])),
         Expanded(
             child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 128),
                 children: [
               Card(
                   elevation: 3,
