@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 /// دخول ناعم: يظهر العنصر بتلاشي وانزلاق بسيط، ومع [index] يصير الدخول متتابعاً.
@@ -88,4 +89,192 @@ class SoftPageTransitions extends PageTransitionsBuilder {
       ),
     );
   }
+}
+
+/// علامة صح متحركة تظهر لحظة نجاح عملية (تجديد، تسديد، دين) مع اهتزاز خفيف.
+Future<void> showSuccessCheck(BuildContext context, String message) async {
+  HapticFeedback.mediumImpact();
+  await showDialog<void>(
+    context: context,
+    barrierColor: Colors.black38,
+    builder: (ctx) {
+      Future<void>.delayed(const Duration(milliseconds: 1600), () {
+        if (ctx.mounted) Navigator.of(ctx).pop();
+      });
+      return Dialog(
+        backgroundColor: Theme.of(ctx).colorScheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(28, 26, 28, 22),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 700),
+              curve: Curves.elasticOut,
+              builder: (_, v, child) =>
+                  Transform.scale(scale: v.clamp(0.0, 1.2), child: child),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 650),
+                curve: Curves.easeOut,
+                builder: (_, p, __) => CustomPaint(
+                  size: const Size(84, 84),
+                  painter: _CheckPainter(p),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(message,
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          ]),
+        ),
+      );
+    },
+  );
+}
+
+class _CheckPainter extends CustomPainter {
+  final double progress;
+  _CheckPainter(this.progress);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    canvas.drawCircle(c, size.width / 2, Paint()..color = const Color(0xFF22A06B));
+    final path = Path()
+      ..moveTo(size.width * .27, size.height * .52)
+      ..lineTo(size.width * .44, size.height * .68)
+      ..lineTo(size.width * .74, size.height * .35);
+    final metric = path.computeMetrics().first;
+    canvas.drawPath(
+      metric.extractPath(0, metric.length * progress),
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 7
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CheckPainter old) => old.progress != progress;
+}
+
+/// مكان بيانات يلمع أثناء التحميل (بدل دائرة الدوران).
+class Shimmer extends StatefulWidget {
+  final double height;
+  final double radius;
+  const Shimmer({super.key, this.height = 80, this.radius = 20});
+  @override
+  State<Shimmer> createState() => _ShimmerState();
+}
+
+class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1400))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(context).colorScheme.onSurface;
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) => Container(
+        height: widget.height,
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(widget.radius),
+          gradient: LinearGradient(
+            colors: [
+              base.withOpacity(.05),
+              base.withOpacity(.14),
+              base.withOpacity(.05),
+            ],
+            stops: const [.25, .5, .75],
+            transform: _SlideGradient(-1 + 2 * _c.value),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SlideGradient extends GradientTransform {
+  final double p;
+  const _SlideGradient(this.p);
+  @override
+  Matrix4? transform(Rect bounds, {TextDirection? textDirection}) =>
+      Matrix4.translationValues(bounds.width * p, 0, 0);
+}
+
+/// سحب الصف: باتجاه يطلق [onStart] وبالاتجاه الثاني [onEnd]، والصف يرجع مكانه.
+class SwipeActions extends StatelessWidget {
+  final Object itemKey;
+  final Widget child;
+  final VoidCallback onStart;
+  final VoidCallback onEnd;
+  final String startLabel;
+  final String endLabel;
+  final IconData startIcon;
+  final IconData endIcon;
+  const SwipeActions({
+    super.key,
+    required this.itemKey,
+    required this.child,
+    required this.onStart,
+    required this.onEnd,
+    required this.startLabel,
+    required this.endLabel,
+    required this.startIcon,
+    required this.endIcon,
+  });
+
+  Widget _bg(Color color, IconData icon, String label, Alignment align) =>
+      Container(
+        margin: const EdgeInsets.only(bottom: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        alignment: align,
+        decoration: BoxDecoration(
+            color: color.withOpacity(.9),
+            borderRadius: BorderRadius.circular(21)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, color: Colors.white),
+          const SizedBox(width: 8),
+          Text(label,
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.w800)),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) => Dismissible(
+        key: ValueKey(itemKey),
+        direction: DismissDirection.horizontal,
+        dismissThresholds: const {
+          DismissDirection.startToEnd: .3,
+          DismissDirection.endToStart: .3,
+        },
+        background: _bg(const Color(0xFF25A244), startIcon, startLabel,
+            AlignmentDirectional.centerStart),
+        secondaryBackground: _bg(const Color(0xFF3B82C4), endIcon, endLabel,
+            AlignmentDirectional.centerEnd),
+        confirmDismiss: (dir) async {
+          HapticFeedback.selectionClick();
+          if (dir == DismissDirection.startToEnd) {
+            onStart();
+          } else {
+            onEnd();
+          }
+          return false;
+        },
+        child: child,
+      );
 }

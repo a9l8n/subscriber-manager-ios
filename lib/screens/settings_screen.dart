@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
 import '../services/cloud_backup_service.dart';
+import '../services/notification_service.dart';
 import 'link_panel_screen.dart';
 
 enum _ImportAction { merge, replace }
@@ -741,6 +742,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: Text('الأحداث التي تفتح واتساب بالرسالة جاهزة',
                       textAlign: TextAlign.right,
                       style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 10, 16, 2),
+                  child: Text('إشعارات التطبيق',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                _switchTile(
+                  'تنبيه قبل انتهاء الاشتراك',
+                  'إشعار على الجهاز قبل يوم من انتهاء كل اشتراك الساعة 9 صباحاً',
+                  'notifyExpiry',
+                  settings['notifyExpiry'] != false,
+                  onChanged: (enabled) async {
+                    await _toggle('notifyExpiry', enabled);
+                    if (enabled) {
+                      await NotificationService.i.requestPermission();
+                      await AppState.i.refresh();
+                    } else {
+                      await NotificationService.i.cancelAll();
+                    }
+                  },
                 ),
                 _switchTile(
                   'عند إضافة دين',

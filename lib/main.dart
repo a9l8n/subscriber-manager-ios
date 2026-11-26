@@ -5,11 +5,16 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'core/theme.dart';
 import 'screens/auth_gate.dart';
 import 'services/app_state.dart';
+import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // إصلاح خطأ LocaleDataException عند تصدير Excel وتنسيق التواريخ
   await initializeDateFormatting('ar');
+  try {
+    await NotificationService.i.init();
+    await NotificationService.i.requestPermission();
+  } catch (_) {}
   runApp(const WakeelApp());
 }
 

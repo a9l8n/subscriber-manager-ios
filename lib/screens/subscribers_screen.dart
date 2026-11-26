@@ -3,10 +3,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/theme.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
+import '../widgets/fx.dart';
 import 'subscriber_detail_screen.dart';
 
 enum _Filter { all, online, offline, nearEnd, expired }
@@ -280,17 +282,35 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                   ),
                 ),
                 if (state.loading && items.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 80),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
+                  Column(children: [
+                    for (var i = 0; i < 6; i++) const Shimmer(height: 84),
+                  ])
                 else if (state.error != null && items.isEmpty)
                   _empty(Icons.cloud_off_outlined, state.error!)
                 else if (items.isEmpty)
                   _empty(
                       Icons.people_outline_rounded, 'لا توجد اشتراكات مطابقة')
                 else
-                  ...items.map((item) => _card(context, item)),
+                  ...items.asMap().entries.map((e) => FadeSlideIn(
+                        index: e.key < 8 ? e.key : 8,
+                        child: SwipeActions(
+                          itemKey: e.value.id,
+                          startLabel: 'تفاصيل',
+                          endLabel: 'واتساب',
+                          startIcon: Icons.open_in_new_rounded,
+                          endIcon: Icons.chat_rounded,
+                          onStart: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => SubscriberDetailScreen(
+                                sub: e.value,
+                                onNavigate: widget.onNavigate,
+                              ),
+                            ),
+                          ),
+                          onEnd: () => _whatsapp(e.value),
+                          child: _card(context, e.value),
+                        ),
+                      )),
               ],
             ),
           );
@@ -309,6 +329,19 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 7),
         onSelected: (_) => setState(() => _filter = filter),
       );
+
+  Future<void> _whatsapp(Subscriber item) async {
+    var p = item.phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (p.startsWith('00')) p = p.substring(2);
+    if (p.startsWith('0')) p = '964${p.substring(1)}';
+    if (p.length < 8) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('رقم الهاتف غير محفوظ لهذا المشترك')));
+      return;
+    }
+    await launchUrl(Uri.parse('https://wa.me/$p'),
+        mode: LaunchMode.externalApplication);
+  }
 
   Widget _card(BuildContext context, Subscriber item) {
     final color =

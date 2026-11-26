@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:excel/excel.dart' as xl;
@@ -7,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../widgets/fx.dart';
+import 'sync_progress_screen.dart';
 import '../services/app_state.dart';
 import '../services/local_auth.dart';
 import '../widgets/add_debt_dialog.dart';
@@ -998,6 +1001,8 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
     if (result == null) return;
     await AppState.i
         .addExpense(category: result.$1, amount: result.$2, note: result.$3);
+    if (!mounted) return;
+    await showSuccessCheck(context, 'تم تسجيل الحركة');
   }
 
   @override
@@ -1209,6 +1214,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
       final deleted = await AppState.i.deleteExpense(item);
       if (!mounted) return;
       setState(() => _deletingExpenses.remove(key));
+      if (deleted) unawaited(showSuccessCheck(context, 'تم حذف الحركة'));
       if (!deleted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('تعذر العثور على المصروف لحذفه')),
@@ -3056,6 +3062,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             receivedFrom: name,
             collectedBy: collector,
           );
+          if (mounted) unawaited(showSuccessCheck(context, 'تم تسجيل الدين'));
         }
       } else if (choice == RenewalChoice.paid) {
         final price = item['localPrice'];
@@ -3066,6 +3073,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           receivedFrom: name,
           collectedBy: collector,
         );
+        if (mounted) unawaited(showSuccessCheck(context, 'تم تسجيل الدفعة'));
       }
     }
     _showingRenewal = false;

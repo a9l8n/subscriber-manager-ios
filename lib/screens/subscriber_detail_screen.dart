@@ -9,6 +9,7 @@ import '../services/app_state.dart';
 import '../services/ftth_api.dart';
 import '../widgets/add_debt_dialog.dart';
 import '../widgets/direct_renew_dialog.dart';
+import '../widgets/fx.dart';
 import 'receipt_screen.dart';
 import 'renew_webview_screen.dart';
 
@@ -218,6 +219,11 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       await AppState.i.setSubscriptionSuspended(sub.portalId, verifiedState);
       if (!mounted) return;
       setState(() => sub.suspended = verifiedState);
+      if (verifiedState == shouldSuspend) {
+        unawaited(showSuccessCheck(
+            context, verifiedState ? 'تم إيقاف المشترك مؤقتاً' : 'تم استئناف المشترك'));
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(verifiedState == shouldSuspend
@@ -325,7 +331,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         sub.debt += quote.price;
       }
       if (!mounted) return;
-      _toast('تم $verb الاشتراك وسُجّلت العملية.');
+      unawaited(showSuccessCheck(context, 'تم $verb الاشتراك'));
       unawaited(AppState.i.refresh());
       if (_notify('notifyOnRenewal', dflt: false)) {
         await _openWhatsAppMessage(
@@ -395,8 +401,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     );
     if (!mounted) return;
     setState(() => sub.debt += result.amount);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('تم تسجيل الدين محلياً')));
+    await showSuccessCheck(context, 'تم تسجيل الدين');
+    if (!mounted) return;
     if (!_notify('notifyOnDebt')) return;
     await _openWhatsAppMessage(
       'مرحباً ${sub.name}\n'
@@ -565,6 +571,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     );
     if (!mounted) return;
     setState(() => sub.debt = (sub.debt - result.$1).clamp(0, double.infinity));
+    await showSuccessCheck(context, 'تم تسديد ${_money(result.$1)}');
+    if (!mounted) return;
     if (result.$3 && _notify('notifyOnPayment')) {
       await _openWhatsAppMessage(
         'اسم المشترك: ${sub.name}\n'
@@ -577,8 +585,6 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         '${result.$2.isEmpty ? '' : '\nملاحظة: ${result.$2}'}',
       );
     }
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('تم تسجيل التسديد محلياً')));
   }
 
   Widget _toolbarIcon(

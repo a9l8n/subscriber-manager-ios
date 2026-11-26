@@ -1,3 +1,6 @@
+import '../models/subscriber.dart';
+import 'notification_service.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -605,6 +608,21 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _scheduleExpiryAlerts() async {
+    try {
+      if (settings['notifyExpiry'] == false) {
+        await NotificationService.i.cancelAll();
+        return;
+      }
+      final list = <({String name, DateTime end})>[];
+      for (final row in subs) {
+        final s = Subscriber.fromPortal(row, suspended: false, debt: 0);
+        if (s.name.isNotEmpty) list.add((name: s.name, end: s.end));
+      }
+      await NotificationService.i.scheduleExpiry(list);
+    } catch (_) {}
+  }
+
   Future<void> refresh() async {
     if (loading) return;
     loading = true;
@@ -626,6 +644,7 @@ class AppState extends ChangeNotifier {
       balance = result[2] as double;
       _detectRenewals();
       await _persist();
+      unawaited(_scheduleExpiryAlerts());
     } on FtthApiException catch (e) {
       error = e.status == 401
           ? 'انتهت جلسة الدخول؛ أعد ربط حساب الوكيل'

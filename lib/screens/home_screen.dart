@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
 import '../widgets/fx.dart';
+import 'sync_progress_screen.dart';
 import 'link_panel_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -513,7 +514,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  _smallAction(Icons.sync_rounded, 'مزامنة', state.refresh),
+                  _smallAction(
+                      Icons.sync_rounded,
+                      'مزامنة',
+                      () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const SyncProgressScreen()))),
                   const SizedBox(width: 5),
                   IconButton.filledTonal(
                     tooltip: _hideBalances ? 'إظهار الأرصدة' : 'إخفاء الأرصدة',
