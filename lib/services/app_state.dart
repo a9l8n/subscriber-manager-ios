@@ -287,8 +287,19 @@ class AppState extends ChangeNotifier {
     required String name,
     required String phone,
   }) async {
+    if (!_storePhone(portalSubscriptionId, username, name, phone)) return;
+    await _persist();
+    notifyListeners();
+  }
+
+  bool _storePhone(
+    String portalSubscriptionId,
+    String username,
+    String name,
+    String phone,
+  ) {
     final normalizedPhone = phone.trim();
-    if (normalizedPhone.isEmpty) return;
+    if (normalizedPhone.isEmpty) return false;
     final local = _match({
       'self': {'id': portalSubscriptionId},
       'username': username,
@@ -321,8 +332,103 @@ class AppState extends ChangeNotifier {
         subscription['localPhone'] = normalizedPhone;
       }
     }
-    await _persist();
-    notifyListeners();
+    return true;
+  }
+
+  static String _digitsPhone(Object? value) {
+    final text = '${value ?? ''}'.trim();
+    return RegExp(r'\d{7,}').hasMatch(text) ? text : '';
+  }
+
+  static String findPhoneIn(Object? value) {
+    if (value is Map) {
+      for (final entry in value.entries) {
+        final key = '${entry.key}'.toLowerCase();
+        if (const {
+          'phone',
+          'phonenumber',
+          'mobile',
+          'mobilenumber',
+          'telephone',
+          'telephonenumber',
+          'primaryphone',
+          'contactnumber',
+        }.contains(key)) {
+          final direct = _digitsPhone(entry.value);
+          if (direct.isNotEmpty) return direct;
+          final nested = findPhoneIn(entry.value);
+          if (nested.isNotEmpty) return nested;
+        }
+      }
+      for (final entry in value.entries) {
+        final nested = findPhoneIn(entry.value);
+        if (nested.isNotEmpty) return nested;
+      }
+      return '';
+    }
+    if (value is List) {
+      for (final item in value) {
+        final nested = findPhoneIn(item);
+        if (nested.isNotEmpty) return nested;
+        final direct = _digitsPhone(item);
+        if (direct.isNotEmpty) return direct;
+      }
+    }
+    return '';
+  }
+
+  /// يجلب أرقام الهواتف الناقصة من بوابة FTTH (تفاصيل الزبون) بدفعات متوازية.
+  /// يرجع عدد الأرقام التي وُجدت. لا يكتب فوق رقم محفوظ.
+  Future<int> fetchMissingPhones({
+    void Function(int done, int total)? onProgress,
+  }) async {
+    final todo = <Map<String, dynamic>>[];
+    for (final row in subs) {
+      final phone = '${row['localPhone'] ?? ''}'.trim();
+      final customerId = '${_map(row['customer'])['id'] ?? ''}';
+      if (phone.isEmpty && customerId.isNotEmpty) todo.add(row);
+    }
+    if (todo.isEmpty) return 0;
+    var done = 0;
+    var found = 0;
+    final cache = <String, String>{};
+    Future<void> worker(List<Map<String, dynamic>> part) async {
+      for (final row in part) {
+        final customerId = '${_map(row['customer'])['id'] ?? ''}';
+        try {
+          var phone = cache[customerId];
+          if (phone == null) {
+            final customer = await api.customerDetails(customerId);
+            phone = findPhoneIn(customer);
+            cache[customerId] = phone;
+          }
+          if (phone.isNotEmpty &&
+              _storePhone(
+                '${_map(row['self'])['id'] ?? ''}',
+                '${row['username'] ?? ''}',
+                '${_map(row['customer'])['displayValue'] ?? ''}',
+                phone,
+              )) {
+            found++;
+          }
+        } catch (_) {}
+        done++;
+        onProgress?.call(done, todo.length);
+      }
+    }
+
+    const lanes = 4;
+    await Future.wait([
+      for (var i = 0; i < lanes; i++)
+        worker([
+          for (var j = i; j < todo.length; j += lanes) todo[j],
+        ]),
+    ]);
+    if (found > 0) {
+      await _persist();
+      notifyListeners();
+    }
+    return found;
   }
 
   String _portalPlanName(Map<String, dynamic> portal) {

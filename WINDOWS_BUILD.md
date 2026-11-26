@@ -9,7 +9,7 @@
 flutter create --platforms=windows --org com.subscribermanager --project-name wakeel_app .
 flutter pub add sqflite_common_ffi sqlite3_flutter_libs
 flutter pub get
-dart run flutter_launcher_icons -f flutter_launcher_icons-windows.yaml
+dart run flutter_launcher_icons -f tools_windows_icon.yaml
 flutter build windows --release -t lib/main_windows.dart
 ```
 الناتج: `build\windows\x64\runner\Release\` (انسخ المجلد كاملاً، لا الـ exe وحده).

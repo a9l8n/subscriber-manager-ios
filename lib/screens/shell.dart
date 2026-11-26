@@ -2659,6 +2659,27 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
   int _delay = 2;
   final _search = TextEditingController();
   static const _templateKey = 'whatsappGroupMessage';
+  String? _phoneStatus;
+
+  Future<void> _loadPhones() async {
+    final missing = _whatsappRecipients()
+        .where((item) => '${item['phone'] ?? ''}'.trim().isEmpty)
+        .length;
+    if (missing == 0) return;
+    if (mounted) setState(() => _phoneStatus = 'جارٍ جلب أرقام $missing مشترك من البوابة…');
+    try {
+      final found = await AppState.i.fetchMissingPhones(onProgress: (done, total) {
+        if (mounted) {
+          setState(() => _phoneStatus = 'جارٍ جلب الأرقام من البوابة $done/$total');
+        }
+      });
+      if (mounted) {
+        setState(() => _phoneStatus = found > 0 ? 'تم جلب $found رقم من البوابة' : null);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _phoneStatus = null);
+    }
+  }
 
   /// القالب المستخدم لكل فئة (اليدوي = نص المستخدم)
   String? get _templateFor => switch (_segment) {
@@ -2675,6 +2696,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
     _search.addListener(() {
       if (mounted) setState(() {});
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadPhones());
     final preset = widget.debtors ? 'debt' : widget.preset;
     if (preset != null) {
       _segment = reminderSectionSegment(preset);
@@ -2847,6 +2869,29 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
         ],
       ),
       body: Column(children: [
+        if (_phoneStatus != null)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFF28C76F).withOpacity(.12),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(textDirection: ui.TextDirection.rtl, children: [
+              if (_phoneStatus!.startsWith('جارٍ'))
+                const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2)),
+              if (_phoneStatus!.startsWith('جارٍ')) const SizedBox(width: 8),
+              Expanded(
+                  child: Text(_phoneStatus!,
+                      textDirection: ui.TextDirection.rtl,
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w700))),
+            ]),
+          ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

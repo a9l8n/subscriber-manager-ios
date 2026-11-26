@@ -77,7 +77,7 @@ workflows:
       - name: Get packages
         script: flutter pub get
       - name: Apply app icon
-        script: dart run flutter_launcher_icons -f flutter_launcher_icons-windows.yaml
+        script: dart run flutter_launcher_icons -f tools_windows_icon.yaml
       - name: Build Windows app
         script: flutter build windows --release -t lib/main_windows.dart
       - name: Zip release folder
