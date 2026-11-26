@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
+import '../services/message_templates.dart';
 import '../services/local_auth.dart';
 import '../widgets/add_debt_dialog.dart';
 import '../widgets/fx.dart';
@@ -200,11 +201,20 @@ class ExternalActivationsScreen extends StatelessWidget {
     var phone = sub.phone.replaceAll(RegExp(r'\D'), '');
     if (phone.startsWith('0')) phone = '964${phone.substring(1)}';
     if (phone.length < 8) return;
-    final money = NumberFormat('#,###', 'en').format(amount);
-    final text = 'مرحباً ${sub.name}\n'
-        'تم تفعيل اشتراكك ${debt ? 'بالدين' : 'بعد استلام المبلغ'}.\n'
-        '${amount > 0 ? 'المبلغ: $money د.ع\n' : ''}'
-        '${debt ? 'تم تسجيل المبلغ عليك ديناً.' : 'تم استلام المبلغ، شكراً لك.'}';
+    String d(DateTime x) => DateFormat('yyyy/MM/dd', 'en').format(x);
+    final text = MessageTemplates.render(
+      MessageTemplates.subscriptionRenewal,
+      name: sub.name,
+      phone: sub.phone,
+      startDate: d(sub.start),
+      endDate: d(sub.end),
+      remaining: sub.status == SubStatus.expired ? 'منتهي' : '${sub.daysLeft} يوم',
+      days: sub.daysLeft,
+      debt: sub.debt,
+      amount: amount,
+      subscriptionAmount: amount > 0 ? amount : sub.price,
+      unpaid: debt,
+    );
     await launchUrl(
       Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'),
       mode: LaunchMode.externalApplication,

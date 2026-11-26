@@ -12,6 +12,7 @@ import '../widgets/fx.dart';
 import 'sync_progress_screen.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
+import '../services/message_templates.dart';
 import '../services/local_auth.dart';
 import '../widgets/add_debt_dialog.dart';
 import '../widgets/external_renewal_dialog.dart';
@@ -3113,11 +3114,21 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (AppState.i.settings['notifyOnRenewal'] == false) return;
     final phone = _whatsappNumber(Subscriber.fromPortal(item).phone);
     if (phone.isEmpty) return;
-    final money = NumberFormat('#,###', 'en').format(amount);
-    final text = 'مرحباً $name\n'
-        'تم تفعيل اشتراكك ${paid ? 'بعد استلام المبلغ' : 'بالدين'}.\n'
-        '${amount > 0 ? 'المبلغ: $money د.ع\n' : ''}'
-        '${paid ? 'تم استلام المبلغ، شكراً لك.' : 'تم تسجيل المبلغ عليك ديناً.'}';
+    final subx = Subscriber.fromPortal(item);
+    String d(DateTime x) => DateFormat('yyyy/MM/dd', 'en').format(x);
+    final text = MessageTemplates.render(
+      MessageTemplates.subscriptionRenewal,
+      name: name,
+      phone: subx.phone,
+      startDate: d(subx.start),
+      endDate: d(subx.end),
+      remaining: subx.status == SubStatus.expired ? 'منتهي' : '${subx.daysLeft} يوم',
+      days: subx.daysLeft,
+      debt: subx.debt,
+      amount: amount,
+      subscriptionAmount: amount > 0 ? amount : subx.price,
+      unpaid: !paid,
+    );
     await launchUrl(
       Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'),
       mode: LaunchMode.externalApplication,
