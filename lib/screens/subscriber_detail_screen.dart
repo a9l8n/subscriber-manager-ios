@@ -756,20 +756,49 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 ),
               ],
             ),
-            child: Row(
+            child: Column(
               children: [
-                Text('الدين: ${_money(sub.debt)}',
-                    style: TextStyle(color: Colors.white.withOpacity(.9))),
-                const Spacer(),
-                Flexible(
-                  child: Text(sub.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
+                Row(
+                  children: [
+                    Text('الدين: ${_money(sub.debt)}',
+                        style: TextStyle(color: Colors.white.withOpacity(.9))),
+                    const Spacer(),
+                    Flexible(
+                      child: Text(sub.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(.22),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      sub.suspended
+                          ? 'موقوف مؤقتاً'
+                          : sub.status == SubStatus.expired
+                              ? 'منتهي'
+                              : sub.status == SubStatus.nearEnd
+                                  ? 'قرب الانتهاء · باقي ${sub.daysLeft} يوم'
+                                  : 'فعال · باقي ${sub.daysLeft} يوم',
                       style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold)),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800),
+                    ),
+                  ),
                 ),
               ],
             ),
