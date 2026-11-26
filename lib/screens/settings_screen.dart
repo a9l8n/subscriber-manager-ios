@@ -342,24 +342,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (value != null) await _toggle(key, value.trim());
   }
 
+  static const _defaultKey = '__default__';
+
   Future<void> _editPrice(BuildContext context, String plan) async {
     final saved = AppState.i.settings['prices'];
     final prices =
         saved is Map ? Map<String, dynamic>.from(saved) : <String, dynamic>{};
-    Object? fallback;
-    for (final item in AppState.i.subs) {
-      if (_planName(item) == plan) {
-        fallback = item['localPrice'] ?? 0;
-        break;
-      }
-    }
+    final isDefault = plan == _defaultKey;
     final controller = TextEditingController(
-      text: '${prices[plan] ?? fallback ?? 0}',
+      text: NumberFormat('#,##0', 'en').format(isDefault
+          ? AppState.i.planPrice('')
+          : AppState.i.planPrice(plan)),
     );
     final value = await showDialog<double>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('سعر $plan'),
+        title: Text(isDefault ? 'السعر الافتراضي لكل الباقات' : 'سعر $plan'),
         content: TextField(
           controller: controller,
           keyboardType: TextInputType.number,
@@ -390,8 +388,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     controller.dispose();
     if (value != null) {
-      prices[plan] = value;
-      await _toggle('prices', prices);
+      if (isDefault) {
+        await _toggle('defaultPlanPrice', value);
+      } else {
+        prices[plan] = value;
+        await _toggle('prices', prices);
+      }
     }
   }
 
@@ -641,6 +643,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     textAlign: TextAlign.right,
                   ),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.sell_outlined),
+                  title: const Text('السعر الافتراضي لكل الباقات',
+                      textAlign: TextAlign.right),
+                  subtitle: Text(
+                    '${NumberFormat('#,##0', 'en').format(AppState.i.planPrice(''))} د.ع — يُستخدم لأي باقة ما إلها سعر خاص',
+                    textAlign: TextAlign.right,
+                  ),
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: () => _editPrice(context, _defaultKey),
+                ),
+                const Divider(height: 1),
                 if (plans.isEmpty)
                   const ListTile(
                     title: Text('لا توجد باقات لعرض أسعارها'),
@@ -657,9 +671,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       return ListTile(
                         title: Text(plan, textAlign: TextAlign.right),
                         subtitle: Text(
-                          amount == null
-                              ? 'لم يحدد سعر محلي'
-                              : '${NumberFormat('#,##0', 'en').format(amount is num ? amount : double.tryParse('$amount') ?? 0)} د.ع',
+                          '${NumberFormat('#,##0', 'en').format(AppState.i.planPrice(plan))} د.ع${amount == null ? ' (افتراضي)' : ''}',
                           textAlign: TextAlign.right,
                         ),
                         trailing: const Icon(Icons.edit_outlined),
@@ -710,6 +722,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   groupValue: settings['whatsappMode'] ?? 'manual',
                   onChanged: (value) => _toggle('whatsappMode', value),
                   title: const Text('إيقاف إشعارات واتساب'),
+                ),
+                const Divider(),
+                _switchTile(
+                  'إخفاء الوقت في رسائل الواتساب',
+                  'يظهر التاريخ فقط بدون الوقت',
+                  'hideTimeInWhatsApp',
+                  settings['hideTimeInWhatsApp'] == true,
+                ),
+                _switchTile(
+                  'إخفاء الساعات في رسائل الواتساب',
+                  'يظهر عدد الأيام فقط بدون الساعات والدقائق',
+                  'hideHoursInWhatsApp',
+                  settings['hideHoursInWhatsApp'] == true,
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 10, 16, 2),
+                  child: Text('الأحداث التي تفتح واتساب بالرسالة جاهزة',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                _switchTile(
+                  'عند إضافة دين',
+                  'يفتح واتساب بعد تسجيل الدين',
+                  'notifyOnDebt',
+                  settings['notifyOnDebt'] != false,
+                ),
+                _switchTile(
+                  'عند تسديد الدين',
+                  'يفتح واتساب بعد التسديد (يبقى خيار الإرسال داخل نافذة التسديد)',
+                  'notifyOnPayment',
+                  settings['notifyOnPayment'] != false,
+                ),
+                _switchTile(
+                  'عند تجديد أو تمديد الاشتراك',
+                  'يفتح واتساب بعد نجاح التجديد',
+                  'notifyOnRenewal',
+                  settings['notifyOnRenewal'] == true,
                 ),
                 const Divider(),
                 for (final template in const [

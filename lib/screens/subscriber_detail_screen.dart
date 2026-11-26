@@ -327,6 +327,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       if (!mounted) return;
       _toast('تم $verb الاشتراك وسُجّلت العملية.');
       unawaited(AppState.i.refresh());
+      if (_notify('notifyOnRenewal', dflt: false)) {
+        await _openWhatsAppMessage(
+          'مرحباً ${sub.name}\n'
+          'تم $verb اشتراكك (${quote.planName}) بمبلغ ${_money(quote.price)}.\n'
+          '${payment == RenewPayment.paid ? 'تم استلام المبلغ، شكراً لك.' : 'الدين الكلي: ${_money(sub.debt)}'}',
+        );
+      }
     } on FtthApiException catch (e) {
       if (!mounted) return;
       sent = e.status == null; // رفض صريح من اللوحة = لم تُنفَّذ
@@ -390,13 +397,14 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     setState(() => sub.debt += result.amount);
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('تم تسجيل الدين محلياً')));
+    if (!_notify('notifyOnDebt')) return;
     await _openWhatsAppMessage(
       'مرحباً ${sub.name}\n'
       'تم إضافة مبلغ ${_money(result.amount)} إلى الدين.\n'
       'سعر الاشتراك الحالي: ${_money(sub.price)}\n'
-      'تاريخ الاشتراك: ${_date(sub.start)}\n'
-      'تاريخ الانتهاء: ${_date(sub.end)}\n'
-      'المتبقي: ${_remaining()}\n'
+      'تاريخ الاشتراك: ${_waDate(sub.start)}\n'
+      'تاريخ الانتهاء: ${_waDate(sub.end)}\n'
+      'المتبقي: ${_waRemaining()}\n'
       'الدين الكلي: ${_money(sub.debt)}',
     );
   }
@@ -557,14 +565,14 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     );
     if (!mounted) return;
     setState(() => sub.debt = (sub.debt - result.$1).clamp(0, double.infinity));
-    if (result.$3) {
+    if (result.$3 && _notify('notifyOnPayment')) {
       await _openWhatsAppMessage(
         'اسم المشترك: ${sub.name}\n'
         'تم تسديد مبلغ ${_money(result.$1)} من الدين.\n'
         'سعر الاشتراك الحالي: ${_money(sub.price)}\n'
-        'تاريخ الاشتراك: ${_date(sub.start)}\n'
-        'تاريخ الانتهاء: ${_date(sub.end)}\n'
-        'المتبقي: ${_remaining()}\n'
+        'تاريخ الاشتراك: ${_waDate(sub.start)}\n'
+        'تاريخ الانتهاء: ${_waDate(sub.end)}\n'
+        'المتبقي: ${_waRemaining()}\n'
         'الدين الباقي: ${_money(sub.debt)}'
         '${result.$2.isEmpty ? '' : '\nملاحظة: ${result.$2}'}',
       );
@@ -630,6 +638,27 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       DateFormat('yyyy/MM/dd  hh:mm a', 'ar').format(date);
   String _money(double amount) =>
       '${NumberFormat('#,##0', 'ar').format(amount)} د.ع';
+
+  /// إعدادات رسائل واتساب: إخفاء الوقت / الساعات.
+  String _waDate(DateTime date) => AppState.i.settings['hideTimeInWhatsApp'] == true
+      ? DateFormat('yyyy/MM/dd', 'ar').format(date)
+      : _date(date);
+
+  String _waRemaining() {
+    if (AppState.i.settings['hideHoursInWhatsApp'] != true) return _remaining();
+    if (sub.status == SubStatus.expired) return 'منتهي';
+    final left = sub.end.difference(DateTime.now());
+    if (left.isNegative) return 'منتهي';
+    return '${left.inDays} يوم';
+  }
+
+  /// هل نرسل إشعار واتساب لهذا الحدث؟ (يحترم وضع «إيقاف» ومفتاح الحدث)
+  bool _notify(String key, {bool dflt = true}) {
+    final s = AppState.i.settings;
+    if (s['whatsappMode'] == 'off') return false;
+    final v = s[key];
+    return v is bool ? v : dflt;
+  }
 
   String _remaining() {
     if (sub.status == SubStatus.expired) return 'منتهي';

@@ -315,6 +315,29 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  String _portalPlanName(Map<String, dynamic> portal) {
+    final bundle = portal['bundle'];
+    if (bundle is Map) {
+      return '${bundle['displayValue'] ?? bundle['name'] ?? ''}'.trim();
+    }
+    return '${bundle ?? ''}'.trim();
+  }
+
+  /// سعر الباقة: سعر خاص محفوظ، وإلا السعر الافتراضي من الإعدادات (35,000 د.ع).
+  double planPrice(String plan) {
+    double? read(Object? v) {
+      final n = v is num ? v.toDouble() : double.tryParse('${v ?? ''}');
+      return n != null && n > 0 ? n : null;
+    }
+
+    final saved = settings['prices'];
+    if (saved is Map) {
+      final own = read(saved[plan]);
+      if (own != null) return own;
+    }
+    return read(settings['defaultPlanPrice']) ?? 35000;
+  }
+
   List<Map<String, dynamic>> _mergePortal(List<Map<String, dynamic>> rows) {
     return rows.map((source) {
       final portal = Map<String, dynamic>.from(source);
@@ -330,8 +353,13 @@ class AppState extends ChangeNotifier {
           _map(portal['customer'])['mobile'],
           portal['phone'],
         ]);
-        portal['localPrice'] = local['price'] ?? 0;
+        final savedPrice = local['price'];
+        final n = savedPrice is num
+            ? savedPrice.toDouble()
+            : double.tryParse('${savedPrice ?? ''}') ?? 0;
+        portal['localPrice'] = n > 0 ? n : planPrice(_portalPlanName(portal));
       } else {
+        portal['localPrice'] = planPrice(_portalPlanName(portal));
         final customer = _map(portal['customer']);
         portal['localPhone'] = _firstText([
           customer['phone'],
