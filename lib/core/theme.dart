@@ -1,7 +1,7 @@
 import '../widgets/fx.dart';
 import 'package:flutter/material.dart';
 
-/// ثيمان مريحان للعين: «ورق دافئ» (فاتح) و«ليل أزرق» (داكن).
+/// ثيمان مريحان للعين: «ورق دافئ» (فاتح) و«زمردي زجاجي» (داكن).
 /// بدون أسود حاد أو أبيض ساطع، وتباين معتدل.
 class AppTheme {
   static const seed = Color(0xFF2F7D6B);
@@ -20,14 +20,15 @@ class AppTheme {
     text: const Color(0xFF2B3A36),
   );
 
+  // زمردي زجاجي: خلفية خضراء غامقة، أسطح شبه شفافة بحدود خفيفة، وذهبي للتمييز.
   static ThemeData dark = _build(
     brightness: Brightness.dark,
-    primary: const Color(0xFFE0A458),
-    onPrimary: const Color(0xFF2A1C08),
-    background: const Color(0xFF16202B),
-    surface: const Color(0xFF1E2B39),
-    outline: const Color(0xFF2C3D50),
-    text: const Color(0xFFDBE6EF),
+    primary: const Color(0xFF2FD39A),
+    onPrimary: const Color(0xFF04201A),
+    background: const Color(0xFF0B1A17),
+    surface: const Color(0xFF12302A),
+    outline: const Color(0xFF2A5148),
+    text: const Color(0xFFE6F4EF),
   );
 
   static ThemeData _build({
