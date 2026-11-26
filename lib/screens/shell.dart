@@ -2374,10 +2374,153 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
   );
 }
 
+/// الفئة (تبويب) التي تُعرض فيها كل قسم تذكير
+String reminderSectionSegment(String key) => switch (key) {
+      'soon1' || 'soon' => 'قريبة',
+      'expired' || 'expiredDebt' => 'منتهية',
+      _ => 'دين',
+    };
+
+/// مشتركو كل قسم من أقسام التذكير
+List<Map<String, dynamic>> reminderSectionItems(String key) =>
+    _whatsappRecipients().where((item) {
+      final days = item['days'];
+      final d = days is num ? days.toInt() : null;
+      final debt = _localAmount(item['debt']);
+      return switch (key) {
+        'soon1' => item['status'] == 'قريبة' && d != null && d <= 1,
+        'soon' => item['status'] == 'قريبة',
+        'expired' => item['status'] == 'منتهية',
+        'expiredDebt' => item['status'] == 'منتهية' && debt > 0,
+        'debt' => debt > 0,
+        _ => false,
+      };
+    }).toList();
+
+/// أقسام تذكير واتساب: اختر فئة وسيُحدَّد مشتركوها جاهزين للإرسال
+class ReminderSectionsScreen extends StatelessWidget {
+  const ReminderSectionsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    const sections = [
+      (
+        'soon1',
+        'ينتهي اليوم أو غداً',
+        'الأولى بالتذكير قبل ما ينقطع الإنترنت',
+        Icons.alarm_rounded,
+        Color(0xFFF2A116)
+      ),
+      (
+        'soon',
+        'قريب الانتهاء',
+        'ينتهي اشتراكهم خلال 3 أيام',
+        Icons.hourglass_bottom_rounded,
+        Color(0xFFE0A126)
+      ),
+      (
+        'expiredDebt',
+        'منتهي وعليه دين',
+        'انقطعوا وعليهم مبلغ: تجديد وتسديد',
+        Icons.priority_high_rounded,
+        Color(0xFFD95A62)
+      ),
+      (
+        'expired',
+        'منتهية اشتراكاتهم',
+        'كل من انتهى اشتراكه ولم يجدد',
+        Icons.event_busy_rounded,
+        Color(0xFFE5484D)
+      ),
+      (
+        'debt',
+        'عليهم ديون',
+        'تذكير بتسديد الدين',
+        Icons.credit_card_rounded,
+        Color(0xFF6C6CF0)
+      ),
+    ];
+    return Scaffold(
+      appBar: AppBar(title: const Text('تذكير واتساب'), centerTitle: true),
+      body: ListView(padding: const EdgeInsets.all(14), children: [
+        for (final section in sections)
+          Builder(builder: (context) {
+            final count = reminderSectionItems(section.$1).length;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    side: BorderSide(color: cs.outlineVariant)),
+                child: ListTile(
+                  enabled: count > 0,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  leading: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                        color: section.$5.withOpacity(.14),
+                        borderRadius: BorderRadius.circular(16)),
+                    child: Text('$count',
+                        style: TextStyle(
+                            color: section.$5,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 18)),
+                  ),
+                  title: Text(section.$2,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 16)),
+                  subtitle: Text(section.$3,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontSize: 12)),
+                  trailing: Icon(section.$4, color: section.$5, size: 28),
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              WhatsAppComposeScreen(preset: section.$1))),
+                ),
+              ),
+            );
+          }),
+        Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(color: cs.outlineVariant)),
+          child: ListTile(
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            leading: const Icon(Icons.chevron_left_rounded),
+            title: const Text('رسالة يدوية أو كل المشتركين',
+                textAlign: TextAlign.right,
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            subtitle: const Text('اكتب رسالتك واختر من تريد',
+                textAlign: TextAlign.right, style: TextStyle(fontSize: 12)),
+            trailing: const Icon(Icons.edit_note_rounded,
+                color: Color(0xFF28C76F), size: 28),
+            onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const WhatsAppComposeScreen())),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
 class WhatsAppComposeScreen extends StatefulWidget {
   /// يفتح مباشرة على المديونين مع تحديد الكل.
   final bool debtors;
-  const WhatsAppComposeScreen({super.key, this.debtors = false});
+
+  /// فئة جاهزة من شاشة أقسام التذكير: soon1 / soon / expired / expiredDebt / debt
+  final String? preset;
+  const WhatsAppComposeScreen({super.key, this.debtors = false, this.preset});
   @override
   State<WhatsAppComposeScreen> createState() => _WhatsAppComposeScreenState();
 }
@@ -2405,10 +2548,10 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
     _search.addListener(() {
       if (mounted) setState(() {});
     });
-    if (widget.debtors) {
-      _segment = 'دين';
-      _selected = _whatsappRecipients()
-          .where((item) => _localAmount(item['debt']) > 0)
+    final preset = widget.debtors ? 'debt' : widget.preset;
+    if (preset != null) {
+      _segment = reminderSectionSegment(preset);
+      _selected = reminderSectionItems(preset)
           .map((item) => '${item['id']}')
           .toSet();
     }

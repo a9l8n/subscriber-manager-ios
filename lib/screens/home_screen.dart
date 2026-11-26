@@ -58,8 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Icons.chat_rounded,
                 'تذكير واتساب',
                 () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) =>
-                        const DebtorsScreen(mode: DebtorsMode.reminder)))),
+                    builder: (_) => const ReminderSectionsScreen()))),
             btn(
                 Icons.south_rounded,
                 'تسجيل واصل',
