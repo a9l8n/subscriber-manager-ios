@@ -46,3 +46,25 @@ workflows:
         script: flutter build apk --release
     artifacts:
       - build/app/outputs/flutter-apk/*.apk
+
+  windows-wakeel:
+    name: Wakeel Windows (zip)
+    max_build_duration: 60
+    instance_type: windows_x2
+    environment:
+      flutter: stable
+    scripts:
+      - name: Create Windows runner
+        script: flutter create --platforms=windows --org com.subscribermanager --project-name wakeel_app .
+      - name: Desktop database packages (build-time only)
+        script: flutter pub add sqflite_common_ffi sqlite3_flutter_libs
+      - name: Get packages
+        script: flutter pub get
+      - name: Apply app icon
+        script: dart run flutter_launcher_icons -f flutter_launcher_icons-windows.yaml
+      - name: Build Windows app
+        script: flutter build windows --release -t lib/main_windows.dart
+      - name: Zip release folder
+        script: powershell -Command "Compress-Archive -Path build\\windows\\x64\\runner\\Release\\* -DestinationPath Wakeel-Windows.zip"
+    artifacts:
+      - Wakeel-Windows.zip

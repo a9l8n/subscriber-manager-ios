@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -275,10 +276,18 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   void _toast(String message) => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(message)));
 
-  void _openPanel() => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const RenewWebViewScreen()),
-      );
+  void _openPanel() {
+    // الويندوز: لا يوجد WebView مدمج، فتُفتح اللوحة بالمتصفح
+    if (Platform.isWindows) {
+      launchUrl(Uri.parse('https://admin.ftth.iq'),
+          mode: LaunchMode.externalApplication);
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const RenewWebViewScreen()),
+    );
+  }
 
   /// زر واحد ذكي: المنتهي ← تجديد، الفعّال ← تمديد. السعر من اللوحة، والتنفيذ مرة واحدة.
   Future<void> _renewOrExtend() async {
