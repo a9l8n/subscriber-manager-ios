@@ -16,7 +16,9 @@ Future<({RenewPayment payment, RenewQuote quote})?> showDirectRenewDialog(
   required String name,
   required double? balance,
   required double previousDebt,
-  required Future<RenewQuote> Function(int months) requote,
+  required Future<RenewQuote> Function(int months, Map<String, String>? service)
+      requote,
+  List<({String id, String type})> plans = const [],
 }) =>
     showDialog<({RenewPayment payment, RenewQuote quote})>(
       context: context,
@@ -27,6 +29,7 @@ Future<({RenewPayment payment, RenewQuote quote})?> showDirectRenewDialog(
         balance: balance,
         previousDebt: previousDebt,
         requote: requote,
+        plans: plans,
       ),
     );
 
@@ -35,8 +38,11 @@ class _DirectRenewDialog extends StatefulWidget {
   final String name;
   final double? balance;
   final double previousDebt;
-  final Future<RenewQuote> Function(int months) requote;
+  final Future<RenewQuote> Function(int months, Map<String, String>? service)
+      requote;
+  final List<({String id, String type})> plans;
   const _DirectRenewDialog({
+    required this.plans,
     required this.quote,
     required this.name,
     required this.balance,
@@ -51,23 +57,46 @@ class _DirectRenewDialog extends StatefulWidget {
 class _DirectRenewDialogState extends State<_DirectRenewDialog> {
   RenewPayment _payment = RenewPayment.debt;
   late RenewQuote _quote = widget.quote;
+  Map<String, String>? _service;
+  late final String _originalPlanId =
+      widget.quote.services.isEmpty ? '' : widget.quote.services.first['value']!;
   bool _loading = false;
   String? _error;
 
-  Future<void> _changeMonths(int months) async {
-    if (_loading || months == _quote.commitment) return;
+  Future<void> _requote(int months, Map<String, String>? service) async {
+    if (_loading) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final next = await widget.requote(months);
-      if (mounted) setState(() => _quote = next);
+      final next = await widget.requote(months, service);
+      if (mounted) {
+        setState(() {
+          _quote = next;
+          _service = service;
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() => _error = 'تعذر جلب سعر هذه المدة من البوابة');
+      if (mounted) {
+        setState(() => _error = 'تعذر جلب السعر من البوابة، نفّذه من اللوحة');
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _changeMonths(int months) async {
+    if (months == _quote.commitment) return;
+    await _requote(months, _service);
+  }
+
+  Future<void> _changePlan(({String id, String type}) p) async {
+    final current =
+        _quote.services.isEmpty ? '' : _quote.services.first['value'];
+    if (p.id == current) return;
+    await _requote(
+        _quote.commitment, {'value': p.id, 'type': p.type});
   }
 
   Widget _row(String label, String value, {Color? color}) => Padding(
@@ -103,6 +132,28 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
                 style: const TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             _row('الباقة', q.planName),
+            if (widget.plans.length > 1) ...[
+              const SizedBox(height: 4),
+              const Text('الخطة', style: TextStyle(fontSize: 13)),
+              const SizedBox(height: 6),
+              Wrap(spacing: 8, children: [
+                for (final p in widget.plans)
+                  ChoiceChip(
+                    label: Text(p.type),
+                    selected: q.services.isNotEmpty &&
+                        q.services.first['value'] == p.id,
+                    onSelected: _loading ? null : (_) => _changePlan(p),
+                  ),
+              ]),
+              if (q.services.isNotEmpty &&
+                  q.services.first['value'] != _originalPlanId)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                      'تغيير الخطة: السعر من اللوحة. راجعه جيداً قبل التأكيد.',
+                      style: TextStyle(color: Color(0xFFD9822B), fontSize: 12)),
+                ),
+            ],
             const SizedBox(height: 4),
             const Text('المدة', style: TextStyle(fontSize: 13)),
             const SizedBox(height: 6),

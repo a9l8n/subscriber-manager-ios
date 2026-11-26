@@ -301,14 +301,48 @@ class FtthApi {
     return [1];
   }
 
+  /// خطط الباقة المتاحة (Basic, Plus, Turbo, Pro Max…) من نفس قائمة اللوحة.
+  /// عند أي اختلاف بالشكل ترجع قائمة فارغة فيبقى التجديد بالخطة الحالية.
+  Future<List<({String id, String type})>> planVariants(
+      String subscriptionId) async {
+    try {
+      final b = await _get('/api/plans/bundles',
+          {'includePrices': false, 'subscriptionId': subscriptionId});
+      final out = <({String id, String type})>[];
+      final seen = <String>{};
+      for (final it in (b['items'] as List)) {
+        final vs = it is Map ? it['variants'] : null;
+        if (vs is! List) continue;
+        for (final v in vs) {
+          if (v is! Map) continue;
+          final id = '${v['id'] ?? v['value'] ?? ''}';
+          final type = v['type'] is Map
+              ? '${v['type']['displayValue'] ?? ''}'
+              : '${v['displayValue'] ?? v['name'] ?? ''}';
+          if (id.isNotEmpty && type.isNotEmpty && seen.add(id)) {
+            out.add((id: id, type: type));
+          }
+        }
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<RenewQuote> changeQuote(String subscriptionId, String customerId,
-      {required bool extend, int months = 1}) async {
+      {required bool extend,
+      int months = 1,
+      Map<String, String>? service}) async {
     final d = (await _get('/api/subscriptions/$subscriptionId', {'customerId': customerId}))['model'];
     final plan = d['applicableSubscription'];
     final bundleId = plan['bundleId'] as String;
-    final services = (plan['variants'] as List)
-        .map((v) => {'value': '${v['id']}', 'type': '${v['type']['displayValue']}'})
-        .toList();
+    final services = service != null
+        ? [service]
+        : (plan['variants'] as List)
+            .map((v) =>
+                {'value': '${v['id']}', 'type': '${v['type']['displayValue']}'})
+            .toList();
     if (services.length != 1) {
       // الالتقاط كان لخدمة واحدة فقط؛ لا نخمّن صيغة الخدمات المتعددة
       throw FtthApiException('هذا الاشتراك فيه خدمات إضافية، نفّذه من اللوحة');

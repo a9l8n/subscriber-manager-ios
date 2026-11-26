@@ -305,15 +305,18 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (!mounted) return;
     setState(() => _actionLoading = false);
 
+    final plans = await AppState.i.api.planVariants(sub.portalId);
+    if (!mounted) return;
     final choice = await showDirectRenewDialog(
       context,
       quote: quote,
       name: sub.name,
       balance: AppState.i.balance,
       previousDebt: sub.debt,
-      requote: (months) => AppState.i.api
-          .changeQuote(sub.portalId, sub.customerId,
-              extend: extend, months: months),
+      plans: plans,
+      requote: (months, service) => AppState.i.api.changeQuote(
+          sub.portalId, sub.customerId,
+          extend: extend, months: months, service: service),
     );
     if (choice == null || !mounted) return;
     final payment = choice.payment;
