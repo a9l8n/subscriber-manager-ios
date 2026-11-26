@@ -800,6 +800,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 sub.suspended ? '${sub.username} — موقوف مؤقتاً' : sub.username,
                 valueColor: sub.suspended ? const Color(0xFFE9AC18) : null,
               ),
+              _row('اسم الجهاز', _deviceName()),
+              _row(
+                'IP المشترك',
+                sub.connected
+                    ? _value(_device?['ipAddress'] ?? sub.ip)
+                    : 'لا توجد جلسة نشطة الآن',
+              ),
               _row('مبلغ الاشتراك', _money(sub.price)),
               _row('نوع الاشتراك', sub.planType),
               _row('تاريخ البداية', _date(sub.start)),
@@ -1008,6 +1015,20 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           ],
         ),
       );
+
+  /// اسم الجهاز: MAC، أو اسم الجهاز المحفوظ، أو الرقم التسلسلي للـ ONT، وأخيراً اليوزر.
+  String _deviceName() {
+    for (final v in [
+      _device?['macAddress'],
+      sub.deviceName,
+      _device?['ontSerial'],
+      sub.username,
+    ]) {
+      final t = _value(v);
+      if (t.trim().isNotEmpty && t != '—' && t != '-') return t;
+    }
+    return '—';
+  }
 
   String _value(Object? value) {
     if (value is Map) {
