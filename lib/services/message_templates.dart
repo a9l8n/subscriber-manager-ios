@@ -86,7 +86,7 @@ class MessageTemplates {
       'officeName': v('officeName').isEmpty
           ? 'سما بغداد'
           : v('officeName'),
-      'officePhone': v('officePhone'),
+      'officePhone': v('officePhone').isEmpty ? '07709797317' : v('officePhone'),
       'officeOpen': open.isEmpty ? '9 صباحًا' : open,
       'officeClose': close.isEmpty ? '12 ليلًا' : close,
       'officeHours': hours,
