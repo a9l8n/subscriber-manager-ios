@@ -65,6 +65,6 @@ workflows:
       - name: Build Windows app
         script: flutter build windows --release -t lib/main_windows.dart
       - name: Zip release folder
-        script: powershell -Command "Compress-Archive -Path build\\windows\\x64\\runner\\Release\\* -DestinationPath Wakeel-Windows.zip"
+        script: powershell -Command "Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Wakeel-Windows.zip"
     artifacts:
       - Wakeel-Windows.zip
