@@ -87,10 +87,12 @@ class MessageTemplates {
           ? 'سما بغداد'
           : v('officeName'),
       'officePhone': v('officePhone').isEmpty ? '07709797317' : v('officePhone'),
-      'officeOpen': open.isEmpty ? '9 صباحًا' : open,
-      'officeClose': close.isEmpty ? '12 ليلًا' : close,
+      'officeOpen': open.isEmpty ? '1 ظهرًا' : open,
+      'officeClose': close.isEmpty ? '7 عصرًا' : close,
       'officeHours': hours,
-      'officeAddress': v('officeAddress'),
+      'officeAddress': v('officeAddress').isEmpty
+          ? 'قطاع 23 مقابل جامع مسلم ابن عقيل'
+          : v('officeAddress'),
       'officeLocation': v('officeLocation'),
     };
     var t = text;
