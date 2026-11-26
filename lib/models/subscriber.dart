@@ -48,8 +48,10 @@ class Subscriber {
     final local = _map(item['_legacy']);
     final bundle = item['bundle'];
     final start =
-        DateTime.tryParse('${item['startedAt'] ?? ''}') ?? DateTime.now();
-    final end = DateTime.tryParse('${item['expires'] ?? ''}') ?? DateTime.now();
+        DateTime.tryParse('${item['startedAt'] ?? ''}')?.toLocal() ??
+            DateTime.now();
+    final end = DateTime.tryParse('${item['expires'] ?? ''}')?.toLocal() ??
+        DateTime.now();
     final subscriptionId =
         '${self['id'] ?? item['id'] ?? item['username'] ?? ''}';
     final customerId = '${customer['id'] ?? ''}';

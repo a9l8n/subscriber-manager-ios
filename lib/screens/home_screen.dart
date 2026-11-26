@@ -135,9 +135,14 @@ class _HomeScreenState extends State<HomeScreen> {
       widget.onOpenSubscribers(debtsOnly, filter, sort);
 
   Map<String, dynamic>? _latestActivation(AppState state, String kind) {
-    final events = state.transactions
-        .where((item) => _activationKind(item) == kind)
-        .toList()
+    final events = state.transactions.where((item) {
+      if (_activationKind(item) == kind) return true;
+      // نفس مصدر قائمتي «آخر الواصل/الديون»، حتى لا تتأخر البطاقة عنها
+      final amount = double.tryParse('${item['amount'] ?? 0}') ?? 0;
+      if (amount <= 0) return false;
+      final type = _txType(item);
+      return kind == 'paid' ? type == 'income' : type == 'charge';
+    }).toList()
       ..sort((a, b) => _activationDate(b).compareTo(_activationDate(a)));
     if (events.isEmpty) return null;
     final latest = events.first;

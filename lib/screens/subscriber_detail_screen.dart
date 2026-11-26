@@ -679,13 +679,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   }
 
   String _date(DateTime date) =>
-      DateFormat('yyyy/MM/dd  hh:mm a', 'ar').format(date);
+      DateFormat('yyyy/MM/dd  hh:mm a', 'en').format(date.toLocal());
   String _money(double amount) =>
       '${NumberFormat('#,##0', 'ar').format(amount)} د.ع';
 
   /// إعدادات رسائل واتساب: إخفاء الوقت / الساعات.
   String _waDate(DateTime date) => AppState.i.settings['hideTimeInWhatsApp'] == true
-      ? DateFormat('yyyy/MM/dd', 'ar').format(date)
+      ? DateFormat('yyyy/MM/dd', 'en').format(date.toLocal())
       : _date(date);
 
   String _waRemaining() {
@@ -708,7 +708,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (sub.status == SubStatus.expired) return 'منتهي';
     final left = sub.end.difference(DateTime.now());
     if (left.isNegative) return 'منتهي';
-    return '${left.inDays} يوم و${left.inHours % 24} ساعة و${left.inMinutes % 60} دقيقة';
+    return '${left.inDays} يوم · ${left.inHours % 24} ساعة · ${left.inMinutes % 60} دقيقة';
   }
 
   @override
@@ -977,7 +977,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         'اسم المشترك: ${sub.name}',
         'سعر الاشتراك الحالي: ${_money(sub.price)}',
         'تاريخ الاشتراك: ${DateFormat('yyyy/MM/dd (hh:mm a)', 'en').format(sub.start)}',
-        'تاريخ الانتهاء: ${DateFormat('yyyy/MM/dd (hh:mm a)', 'en').format(sub.end)}',
+        'تاريخ الانتهاء: ${DateFormat('yyyy/MM/dd (hh:mm a)', 'en').format(sub.end.toLocal())}',
         'المتبقي: ${_remaining()}',
         'الدين: ${sub.debt > 0 ? _money(sub.debt) : 'لا يوجد دين'}',
         'اليوزر: ${sub.username.isEmpty ? 'غير متوفر' : sub.username}',

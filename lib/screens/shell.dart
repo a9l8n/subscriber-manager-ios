@@ -2106,7 +2106,7 @@ List<Map<String, dynamic>> _whatsappRecipients() {
     final legacy = item['_legacy'] is Map
         ? Map<String, dynamic>.from(item['_legacy'] as Map)
         : <String, dynamic>{};
-    final end = DateTime.tryParse('${item['expires'] ?? ''}');
+    final end = DateTime.tryParse('${item['expires'] ?? ''}')?.toLocal();
     final days = end == null
         ? null
         : DateTime(end.year, end.month, end.day)
