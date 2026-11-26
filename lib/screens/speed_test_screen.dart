@@ -27,6 +27,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   int? _latency;
   int? _jitter;
   double _dataMb = 0;
+  double _live = 0; // القراءة اللحظية للعدّاد
+  final List<double> _samples = [];
+  int _lastSampleMs = 0;
   DateTime? _finishedAt;
   String? _error;
   bool _cancel = false;
@@ -64,6 +67,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _latency = null;
       _jitter = null;
       _dataMb = 0;
+      _live = 0;
+      _samples.clear();
+      _lastSampleMs = 0;
       _error = null;
     });
     final client = http.Client();
@@ -109,29 +115,57 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         if (_cancel) return;
         got += chunk.length;
         final ms = dw.elapsedMilliseconds;
-        if (ms > 0) _set(() => _download = got * 8 / ms / 1000);
+        if (ms > 0) {
+          final v = got * 8 / ms / 1000;
+          _set(() {
+            _download = v;
+            _live = v;
+            if (ms - _lastSampleMs >= 120) {
+              _lastSampleMs = ms;
+              _samples.add(v);
+            }
+          });
+        }
       }
       dw.stop();
       _dataMb += got / 1e6;
       _set(() {
         _download = got * 8 / dw.elapsedMilliseconds / 1000;
+        _live = 0;
+        _samples.clear();
         _phase = _Phase.upload;
       });
 
-      // 3) الرفع
-      final payload = Uint8List(2000000);
+      // 3) الرفع: دفعات صغيرة متتالية لقراءة لحظية
+      final payload = Uint8List(500000);
       final uw = Stopwatch()..start();
-      final up = await client
-          .post(Uri.parse('https://speed.cloudflare.com/__up'), body: payload)
-          .timeout(const Duration(seconds: 30));
+      var sent = 0;
+      for (var i = 0; i < 6; i++) {
+        if (_cancel) return;
+        final up = await client
+            .post(Uri.parse('https://speed.cloudflare.com/__up'),
+                body: payload)
+            .timeout(const Duration(seconds: 30));
+        if (up.statusCode < 200 || up.statusCode >= 300) {
+          throw const FormatException();
+        }
+        sent += payload.length;
+        final ms = uw.elapsedMilliseconds;
+        if (ms > 0) {
+          final v = sent * 8 / ms / 1000;
+          _set(() {
+            _upload = v;
+            _live = v;
+            _samples.add(v);
+          });
+        }
+      }
       uw.stop();
       if (_cancel) return;
-      if (up.statusCode < 200 || up.statusCode >= 300) {
-        throw const FormatException();
-      }
-      _dataMb += payload.length / 1e6;
+      _dataMb += sent / 1e6;
       _set(() {
-        _upload = payload.length * 8 / uw.elapsedMilliseconds / 1000;
+        _upload = sent * 8 / uw.elapsedMilliseconds / 1000;
+        _live = 0;
         _finishedAt = DateTime.now();
         _phase = _Phase.done;
       });
@@ -267,53 +301,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           ),
         ),
         const SizedBox(height: 6),
-        SizedBox(
-          height: 280,
-          child: AnimatedBuilder(
-            animation: _anim,
-            builder: (context, _) => CustomPaint(
-              size: const Size(double.infinity, 280),
-              painter: _CometPainter(
-                t: _anim.value,
-                color: _phase == _Phase.upload ? _cyan : _orange,
-                active: _running,
-              ),
-              child: _running
-                  ? null
-                  : Center(
-                      child: GestureDetector(
-                        onTap: _run,
-                        child: Container(
-                          width: 150,
-                          height: 150,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: const Color(0xFF14235A),
-                            border: Border.all(color: _cyan.withOpacity(.6)),
-                            boxShadow: [
-                              BoxShadow(
-                                  color: _cyan.withOpacity(.35),
-                                  blurRadius: 24)
-                            ],
-                          ),
-                          child: const Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.play_arrow_rounded,
-                                  color: Colors.white, size: 44),
-                              Text('ابدأ الاختبار',
-                                  style: TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 18)),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-            ),
-          ),
-        ),
+        _speedo(),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -346,6 +334,117 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           ),
         ),
       ];
+
+
+  double _scale(double v) {
+    final f = math.log(1 + v) / math.log(1 + 200);
+    return f.clamp(0.0, 1.0);
+  }
+
+  Widget _speedo() {
+    final color = switch (_phase) {
+      _Phase.upload => _cyan,
+      _Phase.ping => _pink,
+      _ => _orange,
+    };
+    return SizedBox(
+      height: 330,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: _running ? _live : 0),
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+        builder: (context, shown, _) => AnimatedBuilder(
+          animation: _anim,
+          builder: (context, _) => Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: _SpeedoPainter(
+                    frac: _scale(shown),
+                    t: _anim.value,
+                    color: color,
+                    running: _running,
+                    scale: _scale,
+                  ),
+                ),
+              ),
+              if (!_running)
+                GestureDetector(
+                  onTap: _run,
+                  child: Container(
+                    width: 132,
+                    height: 132,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF1B3A8A), Color(0xFF0F1F5C)],
+                      ),
+                      border: Border.all(color: _cyan.withOpacity(.7), width: 2),
+                      boxShadow: [
+                        BoxShadow(
+                            color: _cyan.withOpacity(.45), blurRadius: 30),
+                      ],
+                    ),
+                    child: const Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.bolt_rounded,
+                            color: Colors.white, size: 40),
+                        Text('ابدأ',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 20)),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Align(
+                  alignment: const Alignment(0, .72),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _phase == _Phase.ping
+                            ? '${_latency ?? '--'}'
+                            : shown.toStringAsFixed(1),
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 50,
+                          fontWeight: FontWeight.w900,
+                          height: 1,
+                          shadows: [
+                            Shadow(color: color.withOpacity(.8), blurRadius: 18)
+                          ],
+                        ),
+                      ),
+                      Text(_phase == _Phase.ping ? 'ms' : 'Mbps',
+                          style: const TextStyle(
+                              color: Colors.white60,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+              if (_running && _samples.length > 1)
+                Positioned(
+                  left: 24,
+                  right: 24,
+                  bottom: 0,
+                  height: 42,
+                  child: CustomPaint(
+                      painter: _SparkPainter(List.of(_samples), color)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _gaugeRow() {
     final down = _rateSpeed(_download);
@@ -656,4 +755,233 @@ class _RingPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RingPainter old) =>
       old.progress != progress || old.color != color || old.spin != spin;
+}
+
+/// عدّاد سرعة كامل: قوس متوهج + ثواني + إبرة + ذيل ضوئي + موجات عند الخمول
+class _SpeedoPainter extends CustomPainter {
+  final double frac;
+  final double t;
+  final Color color;
+  final bool running;
+  final double Function(double) scale;
+  _SpeedoPainter({
+    required this.frac,
+    required this.t,
+    required this.color,
+    required this.running,
+    required this.scale,
+  });
+
+  static const _start = math.pi * 0.75; // 135°
+  static const _sweep = math.pi * 1.5; // 270°
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height * 0.46);
+    final r = math.min(size.width / 2 - 20, size.height * 0.46 - 12);
+    final rect = Rect.fromCircle(center: c, radius: r);
+
+    // موجات الخمول
+    if (!running) {
+      for (var i = 0; i < 3; i++) {
+        final ph = (t + i / 3) % 1.0;
+        canvas.drawCircle(
+          c,
+          66 + ph * (r - 66),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..color = color.withOpacity((1 - ph) * .35),
+        );
+      }
+    }
+
+    // المسار الخلفي
+    canvas.drawArc(
+      rect,
+      _start,
+      _sweep,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 14
+        ..strokeCap = StrokeCap.round
+        ..color = Colors.white.withOpacity(.08),
+    );
+
+    final angle = _start + _sweep * frac;
+
+    if (running && frac > 0) {
+      final grad = SweepGradient(
+        startAngle: _start,
+        endAngle: _start + _sweep,
+        colors: [
+          const Color(0xFF22D3EE),
+          const Color(0xFF2FD39A),
+          const Color(0xFFFFB229),
+          const Color(0xFFFF477E),
+        ],
+        transform: const GradientRotation(0),
+      ).createShader(rect);
+      // توهج
+      canvas.drawArc(
+        rect,
+        _start,
+        _sweep * frac,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 20
+          ..strokeCap = StrokeCap.round
+          ..shader = grad
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12)
+          ..color = Colors.white.withOpacity(.6),
+      );
+      canvas.drawArc(
+        rect,
+        _start,
+        _sweep * frac,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 14
+          ..strokeCap = StrokeCap.round
+          ..shader = grad,
+      );
+      // ذيل ضوئي متحرك خلف الإبرة
+      for (var k = 0; k < 14; k++) {
+        final a = angle - k * 0.04;
+        if (a < _start) break;
+        canvas.drawArc(
+          rect,
+          a,
+          0.04,
+          false,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 14
+            ..color = Colors.white.withOpacity((1 - k / 14) * .45),
+        );
+      }
+    }
+
+    // الثواني
+    for (var i = 0; i <= 40; i++) {
+      final f = i / 40;
+      final a = _start + _sweep * f;
+      final major = i % 5 == 0;
+      final inner = r - (major ? 30 : 24);
+      final outer = r - 18;
+      canvas.drawLine(
+        c + Offset(math.cos(a), math.sin(a)) * inner,
+        c + Offset(math.cos(a), math.sin(a)) * outer,
+        Paint()
+          ..strokeWidth = major ? 2.4 : 1.2
+          ..strokeCap = StrokeCap.round
+          ..color = (running && f <= frac)
+              ? color.withOpacity(.95)
+              : Colors.white.withOpacity(major ? .35 : .18),
+      );
+    }
+
+    // الأرقام
+    for (final v in const [0, 5, 10, 25, 50, 100, 200]) {
+      final a = _start + _sweep * scale(v.toDouble());
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '$v',
+          style: const TextStyle(
+              color: Colors.white54, fontSize: 10, fontWeight: FontWeight.w700),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final pos = c +
+          Offset(math.cos(a), math.sin(a)) * (r - 44) -
+          Offset(tp.width / 2, tp.height / 2);
+      tp.paint(canvas, pos);
+    }
+
+    // الإبرة
+    if (running) {
+      final dir = Offset(math.cos(angle), math.sin(angle));
+      final tip = c + dir * (r - 34);
+      canvas.drawLine(
+        c,
+        tip,
+        Paint()
+          ..strokeWidth = 8
+          ..strokeCap = StrokeCap.round
+          ..color = color.withOpacity(.35)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+      );
+      canvas.drawLine(
+        c,
+        tip,
+        Paint()
+          ..strokeWidth = 3.5
+          ..strokeCap = StrokeCap.round
+          ..color = Colors.white,
+      );
+      canvas.drawCircle(tip, 5, Paint()..color = color);
+      canvas.drawCircle(c, 11, Paint()..color = const Color(0xFF14235A));
+      canvas.drawCircle(
+          c,
+          11,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3
+            ..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SpeedoPainter old) =>
+      old.frac != frac ||
+      old.t != t ||
+      old.color != color ||
+      old.running != running;
+}
+
+/// منحنى السرعة اللحظية أسفل العدّاد
+class _SparkPainter extends CustomPainter {
+  final List<double> data;
+  final Color color;
+  _SparkPainter(this.data, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (data.length < 2) return;
+    final maxV = data.reduce(math.max).clamp(1.0, double.infinity);
+    final path = Path();
+    for (var i = 0; i < data.length; i++) {
+      final x = size.width * i / (data.length - 1);
+      final y = size.height - (data[i] / maxV) * (size.height - 4) - 2;
+      i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+    }
+    final fill = Path.from(path)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(
+      fill,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color.withOpacity(.35), color.withOpacity(0)],
+        ).createShader(Offset.zero & size),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeJoin = StrokeJoin.round
+        ..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SparkPainter old) =>
+      old.data.length != data.length || old.color != color;
 }
