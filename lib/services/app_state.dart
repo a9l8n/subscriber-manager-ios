@@ -147,6 +147,12 @@ class AppState extends ChangeNotifier {
     }
     _snapshot = _stringMap(settings['ftthExpiresSnapshot']);
     debts = _numberMap(settings['ftthDebts']);
+    _pending
+      ..clear()
+      ..addAll(_list(settings['ftthPendingExternal']));
+    _pendingIds
+      ..clear()
+      ..addAll(_pending.map((e) => '${_map(e['self'])['id'] ?? ''}'));
     partnerId = settings['ftthPartnerId']?.toString();
     final applyLightThemeMigration =
         settings['appearanceLightDefaultV335'] != true;
@@ -166,6 +172,7 @@ class AppState extends ChangeNotifier {
     final savedSettings = settings;
     savedSettings['ftthExpiresSnapshot'] = _snapshot;
     savedSettings['ftthDebts'] = debts;
+    savedSettings['ftthPendingExternal'] = _pending;
     if (partnerId != null) savedSettings['ftthPartnerId'] = partnerId;
     localState['settings'] = savedSettings;
     localState = _normalize(localState);
@@ -704,10 +711,20 @@ class AppState extends ChangeNotifier {
           current != null &&
           current.isAfter(old.add(const Duration(hours: 1))) &&
           _pendingIds.add(id)) {
-        _pending.add(item);
+        _pending.add({...item, '_oldExpires': _snapshot[id]});
       }
     }
     _snapshot = fresh;
+  }
+
+  List<Map<String, dynamic>> get pendingExternal =>
+      List.unmodifiable(_pending);
+
+  Future<void> resolveExternal(String id) async {
+    _pending.removeWhere((e) => '${_map(e['self'])['id'] ?? ''}' == id);
+    _pendingIds.remove(id);
+    await _persist();
+    notifyListeners();
   }
 
   Map<String, dynamic>? takePending() {

@@ -3059,7 +3059,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void _onState() {
     _portalConnected = AppState.i.partnerId != null;
     if (mounted) setState(() {});
-    if (!_showingRenewal && mounted) _drainRenewals();
+    // التفعيلات الخارجية تُراجع من شاشة «تفعيلات خارجية» بدل النافذة التلقائية.
   }
 
   Future<void> _drainRenewals() async {

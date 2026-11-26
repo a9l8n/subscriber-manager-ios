@@ -1,0 +1,213 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' hide TextDirection;
+import 'package:url_launcher/url_launcher.dart';
+
+import '../models/subscriber.dart';
+import '../services/app_state.dart';
+import '../services/local_auth.dart';
+import '../widgets/add_debt_dialog.dart';
+import '../widgets/fx.dart';
+
+/// مراجعة التفعيلات التي تمت من خارج التطبيق (مثل متصفح أو تطبيق آخر).
+class ExternalActivationsScreen extends StatelessWidget {
+  const ExternalActivationsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: AppState.i,
+        builder: (context, _) {
+          final items = AppState.i.pendingExternal;
+          final on = AppState.i.settings['notifyOnRenewal'] != false;
+          return Scaffold(
+            appBar: AppBar(title: const Text('تفعيلات خارجية — مراجعة')),
+            body: ListView(
+              padding: const EdgeInsets.all(14),
+              children: [
+                Card(
+                  color: const Color(0xFF2FB36B).withOpacity(.10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: const BorderSide(color: Color(0xFF2FB36B), width: 1.5),
+                  ),
+                  child: SwitchListTile(
+                    value: on,
+                    onChanged: (v) =>
+                        AppState.i.setSetting('notifyOnRenewal', v),
+                    secondary: const Icon(Icons.chat_rounded,
+                        color: Color(0xFF2FB36B)),
+                    title: const Text('إرسال رسالة التجديد عبر واتساب',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: Text(on
+                        ? 'مفعّل — يفتح واتساب برسالة جاهزة عند كل تأكيد'
+                        : 'متوقف'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 80),
+                    child: Center(child: Text('لا توجد تفعيلات خارجية للمراجعة')),
+                  ),
+                for (final item in items) _card(context, item),
+              ],
+            ),
+          );
+        },
+      );
+
+  static DateTime? _d(Object? v) => DateTime.tryParse('$v');
+
+  Widget _card(BuildContext context, Map<String, dynamic> item) {
+    final sub = Subscriber.fromPortal(item);
+    final old = _d(item['_oldExpires']);
+    final now = _d(item['expires']);
+    final fmt = DateFormat('yyyy/MM/dd', 'en');
+    final diff = (old != null && now != null) ? now.difference(old).inDays : 0;
+    final colors = Theme.of(context).colorScheme;
+    const orange = Color(0xFFF2A03D);
+    Widget dateBox(String label, DateTime? d) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest.withOpacity(.5),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(children: [
+              Text(label,
+                  style:
+                      TextStyle(fontSize: 11, color: colors.onSurfaceVariant)),
+              const SizedBox(height: 4),
+              Text(d == null ? '—' : fmt.format(d),
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w800)),
+            ]),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FadeSlideIn(
+        child: Card(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: orange.withOpacity(.6)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: orange.withOpacity(.15),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text('فرق $diff يوم',
+                        style: const TextStyle(
+                            color: orange, fontWeight: FontWeight.w800)),
+                  ),
+                  const Spacer(),
+                  Flexible(
+                    child: Text(sub.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.cell_tower_rounded, color: orange),
+                ]),
+                const SizedBox(height: 8),
+                Text('الهاتف: ${sub.phone.isEmpty ? '—' : sub.phone}'),
+                Text('الباقة: ${sub.planType}'),
+                const SizedBox(height: 10),
+                Row(children: [
+                  dateBox('التاريخ الحالي (السيرفر)', now),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8),
+                    child: Icon(Icons.arrow_back_rounded, color: orange),
+                  ),
+                  dateBox('التاريخ السابق (محلياً)', old),
+                ]),
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => _confirm(context, item, sub, debt: true),
+                      icon: const Icon(Icons.add_card_rounded),
+                      label: const Text('تأكيد وإضافة دين'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () =>
+                          _confirm(context, item, sub, debt: false),
+                      icon: const Icon(Icons.check_rounded),
+                      label: const Text('تأكيد بلا دين'),
+                    ),
+                  ),
+                ]),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => AppState.i
+                        .resolveExternal('${item['self']['id']}'),
+                    child: const Text('تجاهل'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirm(BuildContext context, Map<String, dynamic> item,
+      Subscriber sub,
+      {required bool debt}) async {
+    final id = '${item['self']['id']}';
+    final collector =
+        '${AppState.i.settings['agentDisplayName'] ?? LocalAuthService.instance.username ?? ''}'
+            .trim();
+    double amount;
+    if (debt) {
+      final r = await showAddDebtDialog(context, AppState.i.debts[id] ?? 0);
+      if (r == null) return;
+      amount = r.amount;
+      await AppState.i.addDebt(id, amount, note: r.note);
+    } else {
+      final price = item['localPrice'];
+      amount = price is num ? price.toDouble() : 0;
+    }
+    await AppState.i.recordActivation(
+      subscription: item,
+      onDebt: debt,
+      amount: amount,
+      receivedFrom: sub.name,
+      collectedBy: collector,
+    );
+    await AppState.i.resolveExternal(id);
+    if (!context.mounted) return;
+    unawaited(showSuccessCheck(
+        context, debt ? 'تم تسجيل الدين' : 'تم تسجيل الدفعة'));
+    if (AppState.i.settings['notifyOnRenewal'] == false) return;
+    var phone = sub.phone.replaceAll(RegExp(r'\D'), '');
+    if (phone.startsWith('0')) phone = '964${phone.substring(1)}';
+    if (phone.length < 8) return;
+    final money = NumberFormat('#,###', 'en').format(amount);
+    final text = 'مرحباً ${sub.name}\n'
+        'تم تفعيل اشتراكك ${debt ? 'بالدين' : 'بعد استلام المبلغ'}.\n'
+        '${amount > 0 ? 'المبلغ: $money د.ع\n' : ''}'
+        '${debt ? 'تم تسجيل المبلغ عليك ديناً.' : 'تم استلام المبلغ، شكراً لك.'}';
+    await launchUrl(
+      Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'),
+      mode: LaunchMode.externalApplication,
+    );
+  }
+}

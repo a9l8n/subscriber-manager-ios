@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../widgets/fx.dart';
+import 'external_activations_screen.dart';
 import 'subscriber_detail_screen.dart';
 
 enum _Filter { all, online, offline, nearEnd, expired }
@@ -223,7 +224,21 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                       icon: const Icon(Icons.sort_rounded),
                       label: const Text('ترتيب'),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'تفعيلات خارجية',
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ExternalActivationsScreen(),
+                        ),
+                      ),
+                      icon: Badge(
+                        isLabelVisible: state.pendingExternal.isNotEmpty,
+                        label: Text('${state.pendingExternal.length}'),
+                        child: const Icon(Icons.cell_tower_rounded),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
                     Expanded(
                       child: TextField(
                         controller: _search,
