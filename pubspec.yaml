@@ -29,6 +29,15 @@ dependencies:
   flutter_local_notifications: ^17.2.4
   timezone: ^0.9.4
   # أضف لاحقاً (المرحلة 2): firebase_core, firebase_auth, cloud_firestore, firebase_storage
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.1
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/brand/app_icon.png"
+  remove_alpha_ios: true
+
 flutter:
   uses-material-design: true
   assets:
