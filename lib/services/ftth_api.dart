@@ -94,6 +94,13 @@ class FtthApi {
     await login(u, p);
   }
 
+  /// اسم الحساب المربوط (null إذا غير مربوط)
+  Future<String?> savedUser() async {
+    final u = await _storage.read(key: 'ftth_user');
+    final p = await _storage.read(key: 'ftth_pass');
+    return (u == null || u.isEmpty || p == null) ? null : u;
+  }
+
   Future<void> logout() async {
     _accessToken = null;
     await _storage.delete(key: 'ftth_user');

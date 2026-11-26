@@ -15,6 +15,56 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
   final _pass = TextEditingController();
   bool _busy = false, _hide = true;
   String? _err;
+  String? _linkedUser;
+  bool _checked = false;
+  bool _changing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AppState.i.api.savedUser().then((u) {
+      if (mounted) {
+        setState(() {
+          _linkedUser = u;
+          _checked = true;
+        });
+      }
+    });
+  }
+
+  Future<void> _refreshNow() async {
+    setState(() => _busy = true);
+    try {
+      await AppState.i.refresh();
+    } catch (_) {}
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _unlink() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('فصل الحساب'),
+        content: const Text('سيُفصل الحساب المربوط ويُحذف من هذا الجهاز. المتابعة؟'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('فصل')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await AppState.i.logout();
+    if (mounted) {
+      setState(() {
+        _linkedUser = null;
+        _changing = false;
+      });
+    }
+  }
 
   Future<void> _go() async {
     setState(() {
@@ -25,7 +75,11 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
       await AppState.i.api.login(_user.text.trim(), _pass.text);
       await AppState.i.refresh();
       if (!mounted) return;
-      Navigator.of(context).pop();
+      setState(() {
+        _linkedUser = _user.text.trim();
+        _changing = false;
+        _pass.clear();
+      });
     } on FtthApiException catch (e) {
       setState(
         () => _err = e.status == 400 || e.status == 401
@@ -40,7 +94,78 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    if (!_checked) {
+      return Scaffold(
+        appBar:
+            AppBar(title: const Text('ربط المشروع الوطني'), centerTitle: true),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_linkedUser != null && !_changing) return _linkedView(context);
+    return _formView(context);
+  }
+
+  Widget _linkedView(BuildContext context) {
+    final st = AppState.i;
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar:
+          AppBar(title: const Text('ربط المشروع الوطني'), centerTitle: true),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const SizedBox(height: 12),
+          const Icon(Icons.check_circle_rounded,
+              size: 72, color: Color(0xFF28C76F)),
+          const SizedBox(height: 10),
+          const Text('الحساب مربوط',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 18),
+          Card(
+            child: Column(children: [
+              ListTile(
+                leading: const Icon(Icons.person_outline_rounded),
+                title: const Text('الحساب'),
+                subtitle: Text(_linkedUser ?? ''),
+              ),
+              ListTile(
+                leading: const Icon(Icons.people_outline_rounded),
+                title: const Text('عدد المشتركين'),
+                subtitle: Text('${st.subs.length}'),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: _busy ? null : _refreshNow,
+            icon: _busy
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.sync_rounded),
+            label: const Text('تحديث البيانات الآن'),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () => setState(() => _changing = true),
+            icon: const Icon(Icons.swap_horiz_rounded),
+            label: const Text('تغيير الحساب'),
+          ),
+          const SizedBox(height: 10),
+          TextButton.icon(
+            onPressed: _unlink,
+            icon: Icon(Icons.link_off_rounded, color: cs.error),
+            label: Text('فصل الحساب', style: TextStyle(color: cs.error)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _formView(BuildContext context) => Scaffold(
         appBar:
             AppBar(title: const Text('ربط المشروع الوطني'), centerTitle: true),
         body: ListView(
