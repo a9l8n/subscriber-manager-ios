@@ -599,6 +599,13 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  final Set<String> _inAppIds = {};
+
+  /// يُستدعى بعد تجديد/تمديد نُفّذ من داخل التطبيق حتى لا يُعدّ «تفعيلاً خارجياً».
+  void markInAppRenewal(String subscriptionId) {
+    if (subscriptionId.isNotEmpty) _inAppIds.add(subscriptionId);
+  }
+
   void _detectRenewals() {
     final fresh = <String, String>{};
     for (final item in subs) {
@@ -606,6 +613,7 @@ class AppState extends ChangeNotifier {
       final expires = '${item['expires'] ?? ''}';
       if (id.isEmpty || expires.isEmpty) continue;
       fresh[id] = expires;
+      if (_inAppIds.remove(id)) continue;
       final old = DateTime.tryParse(_snapshot[id] ?? '');
       final current = DateTime.tryParse(expires);
       if (old != null &&

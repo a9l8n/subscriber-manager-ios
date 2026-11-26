@@ -10,7 +10,7 @@ Future<RenewalChoice> showExternalRenewalDialog(
   final r = await showDialog<RenewalChoice>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => AlertDialog(
+    builder: (ctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       title: const Text('تفعيل من تطبيق خارجي'),
       content: Text(
@@ -22,18 +22,18 @@ Future<RenewalChoice> showExternalRenewalDialog(
           style: FilledButton.styleFrom(
             backgroundColor: const Color(0xFFF2A62C),
           ),
-          onPressed: () => Navigator.pop(_, RenewalChoice.debt),
+          onPressed: () => Navigator.pop(ctx, RenewalChoice.debt),
           child: const Text('إضافة دين'),
         ),
         FilledButton(
           style: FilledButton.styleFrom(
             backgroundColor: const Color(0xFF22A06B),
           ),
-          onPressed: () => Navigator.pop(_, RenewalChoice.paid),
+          onPressed: () => Navigator.pop(ctx, RenewalChoice.paid),
           child: const Text('واصل'),
         ),
         TextButton(
-          onPressed: () => Navigator.pop(_, RenewalChoice.ignore),
+          onPressed: () => Navigator.pop(ctx, RenewalChoice.ignore),
           child: const Text('تجاهل'),
         ),
       ],

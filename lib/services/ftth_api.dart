@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -11,6 +12,29 @@ class FtthApiException implements Exception {
   FtthApiException(this.message, [this.status]);
   @override
   String toString() => 'FtthApiException($status): $message';
+}
+
+/// عرض سعر التجديد/التمديد (من calculate-price) قبل التنفيذ
+class RenewQuote {
+  final String subscriptionId, bundleId, planName;
+  final List<Map<String, String>> services;
+  final int commitment, salesType;
+  final bool extend; // true = تمديد (مشترك فعّال)، false = تجديد (منتهٍ)
+  final double price, tax, total;
+  final List<int> periods; // فترات الالتزام المتاحة بالأشهر
+  const RenewQuote({
+    required this.subscriptionId,
+    required this.bundleId,
+    required this.planName,
+    required this.services,
+    required this.commitment,
+    required this.salesType,
+    required this.extend,
+    required this.price,
+    required this.tax,
+    required this.total,
+    required this.periods,
+  });
 }
 
 class FtthApi {
@@ -260,5 +284,104 @@ class FtthApi {
     return null;
   }
 
-  // تجديد الاشتراك يحتاج تفاصيل الطلب من تسجيل البوابة قبل ربطه.
+  // ---------- التجديد والتمديد المباشر (مؤكد من التقاط حقيقي) ----------
+  // الطلب واحد للحالتين: POST /api/subscriptions/{id}/change (changeType=1)،
+  // واللوحة تقرر حسب حالة المشترك. الفرق في حساب السعر فقط:
+  //   منتهٍ → planOperationType=Renew ، فعّال → planOperationType=Extend&changeType=1
+  /// فترات الالتزام المتاحة: GET /api/plans/bundles?includePrices=false&subscriptionId=
+  Future<List<int>> _commitmentPeriods(String subscriptionId) async {
+    try {
+      final b = await _get('/api/plans/bundles', {'includePrices': false, 'subscriptionId': subscriptionId});
+      final items = b['items'] as List;
+      if (items.isNotEmpty) {
+        final cp = items.first['commitmentPeriods'];
+        if (cp is List && cp.isNotEmpty) return cp.map((e) => (e as num).toInt()).toList();
+      }
+    } catch (_) {}
+    return [1];
+  }
+
+  Future<RenewQuote> changeQuote(String subscriptionId, String customerId,
+      {required bool extend, int months = 1}) async {
+    final d = (await _get('/api/subscriptions/$subscriptionId', {'customerId': customerId}))['model'];
+    final plan = d['applicableSubscription'];
+    final bundleId = plan['bundleId'] as String;
+    final services = (plan['variants'] as List)
+        .map((v) => {'value': '${v['id']}', 'type': '${v['type']['displayValue']}'})
+        .toList();
+    if (services.length != 1) {
+      // الالتقاط كان لخدمة واحدة فقط؛ لا نخمّن صيغة الخدمات المتعددة
+      throw FtthApiException('هذا الاشتراك فيه خدمات إضافية، نفّذه من اللوحة');
+    }
+    final periods = await _commitmentPeriods(subscriptionId);
+    final commitment = periods.contains(months) ? months : periods.first;
+    final sales = (d['salesType']?['id'] as num?)?.toInt() ?? 0;
+    final p = await _get('/api/subscriptions/calculate-price', {
+      'bundleId': bundleId,
+      'commitmentPeriodValue': commitment,
+      'planOperationType': extend ? 'Extend' : 'Renew',
+      'subscriptionId': subscriptionId,
+      'services': jsonEncode(services.first),
+      'salesType': sales,
+      if (extend) 'changeType': 1,
+    });
+    final m = p['model'];
+    if (m['hasDifferentBillingPrice'] == true) {
+      throw FtthApiException('تسعير غير معتاد لهذا الاشتراك، نفّذه من اللوحة');
+    }
+    final price = (m['totalPrice']['value'] as num).toDouble();
+    return RenewQuote(
+      subscriptionId: subscriptionId,
+      bundleId: bundleId,
+      planName: '${plan['planName'] ?? bundleId}',
+      services: services.cast<Map<String, String>>(),
+      commitment: commitment,
+      salesType: sales,
+      extend: extend,
+      price: price,
+      tax: (m['tax']?['amount']?['value'] as num?)?.toDouble() ?? 0,
+      total: (m['totalBillingPrice']?['value'] as num?)?.toDouble() ?? price,
+      periods: periods,
+    );
+  }
+
+  /// تنفيذ التجديد/التمديد: يخصم المبلغ من محفظة الوكيل. محاولة واحدة فقط (لا إعادة عند الأخطاء)
+  Future<void> renew(RenewQuote q) async {
+    if (_accessToken == null || (_expiresAt?.isBefore(DateTime.now()) ?? true)) {
+      await _relogin();
+    }
+    final body = jsonEncode({
+      'simulatedPrice': q.price.round(),
+      'bundleId': q.bundleId,
+      'services': q.services,
+      'commitmentPeriodValue': q.commitment,
+      'salesType': q.salesType,
+      'paymentDetails': {'paymentMethod': 'Wallet', 'walletSource': 'Partner'},
+      'changeType': 1,
+    });
+    Future<http.Response> send() => _http
+        .post(
+          Uri.parse('$_host/api/subscriptions/${q.subscriptionId}/change'),
+          headers: {
+            ..._baseHeaders,
+            'Authorization': 'Bearer $_accessToken',
+            'Content-Type': 'application/json',
+          },
+          body: body,
+        )
+        .timeout(const Duration(seconds: 30));
+    var res = await send();
+    if (res.statusCode == 401) {
+      // 401 = لم تُنفَّذ العملية، فإعادة المحاولة بعد تجديد الدخول آمنة
+      await _relogin();
+      res = await send();
+    }
+    if (res.statusCode != 200) {
+      throw FtthApiException('رفضت اللوحة العملية', res.statusCode);
+    }
+    final j = jsonDecode(utf8.decode(res.bodyBytes));
+    if (j is Map && j['paymentUrl'] != null) {
+      throw FtthApiException('العملية تتطلب دفعاً خارجياً، أكملها من اللوحة');
+    }
+  }
 }

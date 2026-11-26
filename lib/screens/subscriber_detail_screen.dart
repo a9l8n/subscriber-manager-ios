@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -6,6 +8,7 @@ import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/ftth_api.dart';
 import '../widgets/add_debt_dialog.dart';
+import '../widgets/direct_renew_dialog.dart';
 import 'renew_webview_screen.dart';
 
 class SubscriberDetailScreen extends StatefulWidget {
@@ -248,6 +251,129 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     } finally {
       if (mounted) setState(() => _actionLoading = false);
     }
+  }
+
+  bool get _isExpired => sub.end.isBefore(DateTime.now());
+
+  void _toast(String message) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(message)));
+
+  void _openPanel() => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const RenewWebViewScreen()),
+      );
+
+  /// زر واحد ذكي: المنتهي ← تجديد، الفعّال ← تمديد. السعر من اللوحة، والتنفيذ مرة واحدة.
+  Future<void> _renewOrExtend() async {
+    if (_actionLoading) return;
+    if (sub.portalId.isEmpty || sub.customerId.isEmpty) {
+      _toast('لا تتوفر بيانات ربط هذا المشترك ببوابة المشروع الوطني.');
+      return;
+    }
+    final extend = !_isExpired;
+    setState(() => _actionLoading = true);
+    RenewQuote quote;
+    try {
+      quote = await AppState.i.api
+          .changeQuote(sub.portalId, sub.customerId, extend: extend);
+    } on FtthApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _actionLoading = false);
+      await _failedDialog(e.message, canOpenPanel: true);
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _actionLoading = false);
+      _toast('تعذر جلب السعر من البوابة، تحقق من الاتصال.');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _actionLoading = false);
+
+    final payment = await showDirectRenewDialog(
+      context,
+      quote: quote,
+      name: sub.name,
+      balance: AppState.i.balance,
+      previousDebt: sub.debt,
+    );
+    if (payment == null || !mounted) return;
+
+    setState(() => _actionLoading = true);
+    final verb = extend ? 'تمديد' : 'تجديد';
+    var sent = false;
+    try {
+      sent = true; // بعد هذه النقطة قد تكون العملية وصلت حتى لو انقطع الرد
+      await AppState.i.api.renew(quote);
+      AppState.i.markInAppRenewal(sub.portalId);
+      final note = 'استحقاق $verb FTTH — ${quote.planName}';
+      await AppState.i.addDebt(
+        sub.portalId,
+        quote.price,
+        username: sub.username,
+        note: note,
+      );
+      if (payment == RenewPayment.paid) {
+        await AppState.i.addPayment(
+          sub.portalId,
+          quote.price,
+          username: sub.username,
+          note: 'قبض $verb FTTH — ${quote.planName}',
+        );
+      } else {
+        sub.debt += quote.price;
+      }
+      if (!mounted) return;
+      _toast('تم $verb الاشتراك وسُجّلت العملية.');
+      unawaited(AppState.i.refresh());
+    } on FtthApiException catch (e) {
+      if (!mounted) return;
+      sent = e.status == null; // رفض صريح من اللوحة = لم تُنفَّذ
+      await _failedDialog(
+        sent
+            ? 'لم يصل رد من البوابة. لا تُعد المحاولة قبل التحقق من اللوحة.'
+            : e.message,
+        canOpenPanel: true,
+      );
+    } on TimeoutException {
+      if (!mounted) return;
+      await _failedDialog(
+        'انتهت مهلة الرد. قد تكون العملية نُفّذت: تحقق من اللوحة قبل إعادة المحاولة.',
+        canOpenPanel: true,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      await _failedDialog(
+        sent
+            ? 'تعذر تأكيد النتيجة. تحقق من اللوحة قبل إعادة المحاولة.'
+            : 'تعذر تنفيذ العملية.',
+        canOpenPanel: true,
+      );
+    } finally {
+      if (mounted) setState(() => _actionLoading = false);
+    }
+  }
+
+  Future<void> _failedDialog(String message, {bool canOpenPanel = false}) async {
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('لم تكتمل العملية'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إغلاق'),
+          ),
+          if (canOpenPanel)
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('فتح اللوحة'),
+            ),
+        ],
+      ),
+    );
+    if (open == true && mounted) _openPanel();
   }
 
   Future<void> _addDebt() async {
@@ -691,17 +817,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: _action(
-                  'تجديد',
+                  _isExpired ? 'تجديد' : 'تمديد',
                   Icons.refresh,
                   const Color(0xFF318CE7),
-                  () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const RenewWebViewScreen(),
-                      ),
-                    );
-                  },
+                  _renewOrExtend,
                 ),
               ),
               const SizedBox(width: 8),
@@ -717,7 +836,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           ),
           const SizedBox(height: 10),
           const Text(
-            'التجديد وبيانات الاتصال تُعرض من البوابة. الدين والتسديد يُحفظان في قاعدة البيانات المحلية لهذا الجهاز.',
+            'التجديد/التمديد يُنفَّذان من محفظتك عبر البوابة بعد تأكيدك. الدين والتسديد يُحفظان محلياً مع نسخ Drive/iCloud.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12),
           ),

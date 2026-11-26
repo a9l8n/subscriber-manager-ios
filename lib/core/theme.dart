@@ -1,22 +1,86 @@
 import 'package:flutter/material.dart';
 
+/// ثيمان مريحان للعين: «ورق دافئ» (فاتح) و«ليل أزرق» (داكن).
+/// بدون أسود حاد أو أبيض ساطع، وتباين معتدل.
 class AppTheme {
-  static const seed = Color(0xFF2E6BE6);
-  // ألوان حالة المشترك (كما في الأصل: أخضر/أصفر/أحمر)
-  static const active = Color(0xFF2ECC71);
-  static const nearEnd = Color(0xFFF5A623);
-  static const expired = Color(0xFFE5484D);
+  static const seed = Color(0xFF2F7D6B);
+  // ألوان حالة المشترك
+  static const active = Color(0xFF2E9E6B);
+  static const nearEnd = Color(0xFFD9922B);
+  static const expired = Color(0xFFCB4F46);
 
-  static ThemeData light = ThemeData(
-    useMaterial3: true,
-    colorSchemeSeed: seed,
+  static ThemeData light = _build(
     brightness: Brightness.light,
-    scaffoldBackgroundColor: const Color(0xFFFAF8FC),
+    primary: const Color(0xFF2F7D6B),
+    onPrimary: const Color(0xFFF6FFFB),
+    background: const Color(0xFFF3EFE7),
+    surface: const Color(0xFFFBF8F2),
+    outline: const Color(0xFFE2DCCD),
+    text: const Color(0xFF2B3A36),
   );
-  static ThemeData dark = ThemeData(
-    useMaterial3: true,
-    colorSchemeSeed: seed,
+
+  static ThemeData dark = _build(
     brightness: Brightness.dark,
-    scaffoldBackgroundColor: const Color(0xFF17181E),
+    primary: const Color(0xFFE0A458),
+    onPrimary: const Color(0xFF2A1C08),
+    background: const Color(0xFF16202B),
+    surface: const Color(0xFF1E2B39),
+    outline: const Color(0xFF2C3D50),
+    text: const Color(0xFFDBE6EF),
   );
+
+  static ThemeData _build({
+    required Brightness brightness,
+    required Color primary,
+    required Color onPrimary,
+    required Color background,
+    required Color surface,
+    required Color outline,
+    required Color text,
+  }) {
+    final base = ColorScheme.fromSeed(seedColor: primary, brightness: brightness);
+    final scheme = base.copyWith(
+      primary: primary,
+      onPrimary: onPrimary,
+      surface: surface,
+      onSurface: text,
+      outline: outline,
+      outlineVariant: outline,
+    );
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: background,
+      canvasColor: background,
+      dividerColor: outline,
+      appBarTheme: AppBarTheme(
+        backgroundColor: background,
+        foregroundColor: text,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
+      cardTheme: CardThemeData(
+        color: surface,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: outline),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: surface,
+        indicatorColor: primary.withOpacity(0.18),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        ),
+      ),
+    );
+  }
 }
