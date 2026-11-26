@@ -653,6 +653,8 @@ class AppState extends ChangeNotifier {
         if (s.name.isNotEmpty) list.add((name: s.name, end: s.end));
       }
       await NotificationService.i.scheduleExpiry(list);
+      await NotificationService.i
+          .scheduleDigest(list.map((e) => e.end).toList());
     } catch (_) {}
   }
 

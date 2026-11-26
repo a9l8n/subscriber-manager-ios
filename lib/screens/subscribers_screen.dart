@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/message_templates.dart';
+import '../services/reminder_log.dart';
 import '../widgets/fx.dart';
 import 'external_activations_screen.dart';
 import 'subscriber_detail_screen.dart';
@@ -479,6 +480,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       Uri.https('wa.me', '/$p', {'text': text}),
       mode: LaunchMode.externalApplication,
     );
+    if (ok) await ReminderLog.record(item.id);
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')));

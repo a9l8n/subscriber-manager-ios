@@ -67,12 +67,39 @@ class NotificationService {
     }
     upcoming.sort((a, b) => a.at.compareTo(b.at));
     var id = 1;
-    for (final u in upcoming.take(55)) {
+    for (final u in upcoming.take(50)) {
       await _plugin.zonedSchedule(
         id++,
         u.today ? 'ينتهي اشتراكه اليوم' : 'ينتهي اشتراكه غداً',
         u.name,
         u.at,
+        _details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
+    }
+  }
+
+  /// ملخص صباحي (الساعة 8:30) للأيام السبعة القادمة: كم اشتراكاً ينتهي ذلك اليوم.
+  /// يجب استدعاؤه بعد [scheduleExpiry] لأن الأخير يمسح كل التنبيهات.
+  Future<void> scheduleDigest(List<DateTime> ends) async {
+    await init();
+    final now = tz.TZDateTime.now(tz.local);
+    for (var i = 0; i < 7; i++) {
+      final day = DateTime(now.year, now.month, now.day).add(Duration(days: i));
+      final at = tz.TZDateTime(tz.local, day.year, day.month, day.day, 8, 30);
+      if (!at.isAfter(now)) continue;
+      final n = ends
+          .where((e) =>
+              e.year == day.year && e.month == day.month && e.day == day.day)
+          .length;
+      if (n == 0) continue;
+      await _plugin.zonedSchedule(
+        100 + i,
+        'ملخص اليوم',
+        'ينتهي اليوم $n اشتراك — افتح التطبيق وذكّرهم بالواتساب',
+        at,
         _details,
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         uiLocalNotificationDateInterpretation:

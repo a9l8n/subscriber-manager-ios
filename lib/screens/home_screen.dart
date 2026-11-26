@@ -19,6 +19,61 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   bool _hideBalances = false;
 
+  Widget _briefingCard() {
+    final b = homeBriefing();
+    final cs = Theme.of(context).colorScheme;
+    String money(double v) => NumberFormat('#,###', 'en').format(v);
+    Widget cell(String value, String label, Color color, VoidCallback? onTap) =>
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(value,
+                      style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                          color: color)),
+                ),
+                const SizedBox(height: 4),
+                Text(label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+              ]),
+            ),
+          ),
+        );
+    void sections() => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const ReminderSectionsScreen()));
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 6),
+            child: Text('ملخص اليوم',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+          ),
+          const SizedBox(height: 6),
+          Row(children: [
+            cell('${b.soon}', 'ينتهي اليوم\nأو غداً',
+                const Color(0xFFF2A116), sections),
+            cell('${b.expiredDebt}', 'منتهي\nوعليه دين',
+                const Color(0xFFE5484D), sections),
+            cell(money(b.collected), 'المقبوض\nاليوم',
+                const Color(0xFF28C76F), null),
+            cell(money(b.debt), 'إجمالي\nالديون', const Color(0xFF6C6CF0),
+                () => _openSubscribers(debtsOnly: true)),
+          ]),
+        ]),
+      ),
+    );
+  }
+
   Widget _quickActions() {
     final scheme = Theme.of(context).colorScheme;
     Widget btn(IconData icon, String label, VoidCallback onTap,
@@ -577,6 +632,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ]),
+                const SizedBox(height: 8),
+                _briefingCard(),
                 const SizedBox(height: 8),
                 _quickActions(),
                 const SizedBox(height: 15),

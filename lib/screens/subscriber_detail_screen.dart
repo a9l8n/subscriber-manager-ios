@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/message_templates.dart';
+import '../services/reminder_log.dart';
 import '../services/ftth_api.dart';
 import '../widgets/add_debt_dialog.dart';
 import '../widgets/direct_renew_dialog.dart';
@@ -812,6 +813,16 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                     ),
                   ),
                 ),
+                if (ReminderLog.lastAt(sub.id) != null) ...[
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(ReminderLog.label(sub.id),
+                        style: TextStyle(
+                            color: Colors.white.withOpacity(.85),
+                            fontSize: 12)),
+                  ),
+                ],
               ],
             ),
           ),

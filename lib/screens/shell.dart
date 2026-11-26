@@ -13,6 +13,7 @@ import 'sync_progress_screen.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/message_templates.dart';
+import '../services/reminder_log.dart';
 import '../services/local_auth.dart';
 import '../widgets/add_debt_dialog.dart';
 import '../widgets/external_renewal_dialog.dart';
@@ -1712,6 +1713,100 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
           ])));
 }
 
+/// مقارنة آخر 6 أشهر: الإيرادات مقابل المصروفات
+class _MonthsComparison extends StatelessWidget {
+  const _MonthsComparison();
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final now = DateTime.now();
+    final rows = <({String label, double income, double cost})>[];
+    for (var i = 5; i >= 0; i--) {
+      final d = DateTime(now.year, now.month - i, 1);
+      final key = '${d.year}-${d.month.toString().padLeft(2, '0')}';
+      final m = AppState.i.monthSummary(key);
+      rows.add((
+        label: '${d.month}',
+        income: (m['collected'] as num).toDouble(),
+        cost: (m['expenses'] as num).toDouble(),
+      ));
+    }
+    final top = rows.fold<double>(
+        1, (a, r) => [a, r.income, r.cost].reduce((x, y) => x > y ? x : y));
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: cs.outlineVariant)),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('مقارنة آخر 6 أشهر',
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            const Text('التكاليف', style: TextStyle(fontSize: 11)),
+            const SizedBox(width: 4),
+            const CircleAvatar(radius: 5, backgroundColor: Color(0xFFD84848)),
+            const SizedBox(width: 12),
+            const Text('الإيرادات', style: TextStyle(fontSize: 11)),
+            const SizedBox(width: 4),
+            const CircleAvatar(radius: 5, backgroundColor: Color(0xFF3D9B57)),
+          ]),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 150,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final r in rows)
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text(
+                            r.income > 0
+                                ? NumberFormat.compact(locale: 'en')
+                                    .format(r.income)
+                                : '',
+                            style: const TextStyle(
+                                fontSize: 9, color: Color(0xFF3D9B57))),
+                        const SizedBox(height: 2),
+                        Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Container(
+                                  width: 12,
+                                  height: 100 * r.income / top,
+                                  decoration: BoxDecoration(
+                                      color: const Color(0xFF3D9B57),
+                                      borderRadius: BorderRadius.circular(4))),
+                              const SizedBox(width: 3),
+                              Container(
+                                  width: 12,
+                                  height: 100 * r.cost / top,
+                                  decoration: BoxDecoration(
+                                      color: const Color(0xFFD84848),
+                                      borderRadius: BorderRadius.circular(4))),
+                            ]),
+                        const SizedBox(height: 6),
+                        Text('شهر ${r.label}',
+                            style: TextStyle(
+                                fontSize: 11, color: cs.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
 class ProfitStatsScreen extends StatefulWidget {
   const ProfitStatsScreen({super.key});
   @override
@@ -1836,6 +1931,8 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                       Icons.account_balance_wallet_outlined,
                       wide: true)
                 ]))),
+        const SizedBox(height: 18),
+        const _MonthsComparison(),
         const SizedBox(height: 24),
         const Text('تفاصيل الأرباح حسب نوع الاشتراك',
             textAlign: TextAlign.right,
@@ -2282,6 +2379,7 @@ String _renderBulk(String? key, String raw, Map<String, dynamic> item) {
 /// بطاقة مشترك في قائمة الإشعار الجماعي
 Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
     bool selected, VoidCallback onTap) {
+  final reminder = ReminderLog.label('${item['id']}');
   final cs = Theme.of(context).colorScheme;
   final days = item['days'];
   final expired = item['status'] == 'منتهية';
@@ -2348,6 +2446,13 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
                               fontSize: 13, color: cs.onSurfaceVariant)),
                     ],
                   ),
+                  const SizedBox(height: 4),
+                  Text(reminder,
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          color: reminder == 'لم يُذكَّر بعد'
+                              ? const Color(0xFFE0A126)
+                              : cs.onSurfaceVariant)),
                 ],
               ),
             ),
@@ -2371,6 +2476,28 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
         ),
       ),
     ),
+  );
+}
+
+/// ملخص اليوم للرئيسية
+({int soon, int expiredDebt, double collected, double debt}) homeBriefing() {
+  final now = DateTime.now();
+  var collected = 0.0;
+  for (final t in AppState.i.transactions) {
+    if (t['type'] != 'income') continue;
+    final d = _localTransactionDate(t);
+    if (d != null &&
+        d.year == now.year &&
+        d.month == now.month &&
+        d.day == now.day) {
+      collected += _localAmount(t['amount']);
+    }
+  }
+  return (
+    soon: reminderSectionItems('soon1').length,
+    expiredDebt: reminderSectionItems('expiredDebt').length,
+    collected: collected,
+    debt: AppState.i.totalDebt,
   );
 }
 
@@ -2577,7 +2704,17 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
                 '${item['name']} ${item['phone']} ${item['username']}'
                     .toLowerCase()
                     .contains(query));
-      }).toList();
+      }).toList()
+        ..sort((a, b) {
+          if (segment != 'دين') return 0;
+          // الأولوية: من لم يُذكَّر أبداً ثم الأقدم تذكيراً ثم الأكبر ديناً
+          final la = ReminderLog.lastAt('${a['id']}');
+          final lb = ReminderLog.lastAt('${b['id']}');
+          if (la == null && lb != null) return -1;
+          if (la != null && lb == null) return 1;
+          if (la != null && lb != null && la != lb) return la.compareTo(lb);
+          return _localAmount(b['debt']).compareTo(_localAmount(a['debt']));
+        });
 
   Future<void> _choose() async {
     final result = await Navigator.push<WhatsAppRecipientSelection>(
@@ -3362,6 +3499,7 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
       'manualConfirmation': true,
     });
     await AppState.i.setSetting('whatsappLog', log.take(500).toList());
+    await ReminderLog.record('${person['id']}');
     final id = '${job['id']}';
     final queue = _items;
     final updated = <Map<String, dynamic>>[];
