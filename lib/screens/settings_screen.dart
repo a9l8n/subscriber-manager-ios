@@ -737,27 +737,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       );
                     }),
               ]),
-              _section('إعدادات الطباعة', Icons.print_outlined, [
+              _section('بيانات المكتب (تدخل الرسائل تلقائياً)',
+                  Icons.business_outlined, [
                 _settingEditor(
                   context,
-                  title: 'اسم المكتب',
+                  title: 'اسم المكتب  {officeName}',
                   keyName: 'officeName',
                   value: '${settings['officeName'] ?? ''}',
                   icon: Icons.business_outlined,
                 ),
                 _settingEditor(
                   context,
-                  title: 'هاتف المكتب',
+                  title: 'رقم المكتب  {officePhone}',
                   keyName: 'officePhone',
                   value: '${settings['officePhone'] ?? ''}',
                   icon: Icons.phone_outlined,
                 ),
                 _settingEditor(
                   context,
-                  title: 'عنوان المكتب',
+                  title: 'وقت فتح المكتب  {officeOpen}',
+                  keyName: 'officeOpen',
+                  value: '${settings['officeOpen'] ?? ''}',
+                  icon: Icons.lock_open_outlined,
+                ),
+                _settingEditor(
+                  context,
+                  title: 'وقت إغلاق المكتب  {officeClose}',
+                  keyName: 'officeClose',
+                  value: '${settings['officeClose'] ?? ''}',
+                  icon: Icons.lock_clock_outlined,
+                ),
+                _settingEditor(
+                  context,
+                  title: 'الموقع / العنوان  {officeAddress}',
                   keyName: 'officeAddress',
                   value: '${settings['officeAddress'] ?? ''}',
                   icon: Icons.location_on_outlined,
+                ),
+                _settingEditor(
+                  context,
+                  title: 'رابط الموقع على الخريطة  {officeLocation}',
+                  keyName: 'officeLocation',
+                  value: '${settings['officeLocation'] ?? ''}',
+                  icon: Icons.map_outlined,
                 ),
               ]),
               _section('إرسال إشعارات واتساب تلقائياً', Icons.chat_outlined, [

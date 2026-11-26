@@ -49,7 +49,32 @@ class MessageTemplates {
 
   static const _commonVars =
       '{name} {phone} {startDate} {endDate} {days} {remaining} '
-      '{debt} {amount} {subscriptionAmount} {totalDebt}';
+      '{debt} {amount} {subscriptionAmount} {totalDebt}\n'
+      'بيانات المكتب: {officeName} {officePhone} {officeOpen} {officeClose} '
+      '{officeHours} {officeAddress} {officeLocation}';
+
+  /// متغيرات بيانات المكتب من الإعدادات (تُستبدل تلقائياً بكل الرسائل)
+  static String applyOffice(String text) {
+    final st = AppState.i.settings;
+    String v(String k) => '${st[k] ?? ''}'.trim();
+    final open = v('officeOpen');
+    final close = v('officeClose');
+    final hours = open.isNotEmpty && close.isNotEmpty
+        ? 'من $open إلى $close'
+        : (open.isNotEmpty ? open : close);
+    final map = <String, String>{
+      'officeName': v('officeName'),
+      'officePhone': v('officePhone'),
+      'officeOpen': open,
+      'officeClose': close,
+      'officeHours': hours,
+      'officeAddress': v('officeAddress'),
+      'officeLocation': v('officeLocation'),
+    };
+    var t = text;
+    map.forEach((k, val) => t = t.replaceAll('{$k}', val));
+    return t;
+  }
 
   /// نص المساعدة (المتغيرات والشروط) الظاهر في نافذة التعديل
   static String help(String key) {
@@ -102,6 +127,7 @@ class MessageTemplates {
       'totalDebt': _n(AppState.i.totalDebt),
     };
     vars.forEach((k, v) => t = t.replaceAll('{$k}', v));
+    t = applyOffice(t);
     // تنظيف الأسطر الفارغة الناتجة عن الشروط
     return t
         .split('\n')

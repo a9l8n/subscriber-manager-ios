@@ -2363,7 +2363,7 @@ String _renderBulk(String? key, String raw, Map<String, dynamic> item) {
       subscriptionAmount: _localAmount(item['subscriptionAmount']),
     );
   }
-  return raw
+  return MessageTemplates.applyOffice(raw)
       .replaceAll('{name}', '${item['name'] ?? ''}')
       .replaceAll('{phone}', '${item['phone'] ?? ''}')
       .replaceAll('{startDate}', _messageDate(item['startDate']))
