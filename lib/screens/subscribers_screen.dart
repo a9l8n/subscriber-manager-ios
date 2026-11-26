@@ -13,7 +13,7 @@ import 'subscriber_detail_screen.dart';
 
 enum _Filter { all, online, offline, nearEnd, expired }
 
-enum _Period { all, today, week, month }
+enum _Period { all, today, twoDays, week, month }
 
 enum _Sort { name, days, start, debt, price, phone }
 
@@ -149,6 +149,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       final inPeriod = switch (_period) {
         _Period.all => true,
         _Period.today => left <= 1 && item.status != SubStatus.expired,
+        _Period.twoDays => left == 2 && item.status != SubStatus.expired,
         _Period.week => left <= 7 && item.status != SubStatus.expired,
         _Period.month => left <= 30 && item.status != SubStatus.expired,
       };
@@ -250,6 +251,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                     for (final e in const {
                       _Period.all: 'كل الفترات',
                       _Period.today: 'ينتهي اليوم/غداً',
+                      _Period.twoDays: 'باقي يومين',
                       _Period.week: 'خلال أسبوع',
                       _Period.month: 'خلال شهر',
                     }.entries)

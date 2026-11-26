@@ -1,5 +1,6 @@
 import '../widgets/fx.dart';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 /// ثيمان مريحان للعين: «ورق دافئ» (فاتح) و«زمردي زجاجي» (داكن).
 /// بدون أسود حاد أو أبيض ساطع، وتباين معتدل.
@@ -12,12 +13,12 @@ class AppTheme {
 
   static ThemeData light = _build(
     brightness: Brightness.light,
-    primary: const Color(0xFF2F7D6B),
-    onPrimary: const Color(0xFFF6FFFB),
-    background: const Color(0xFFF3EFE7),
-    surface: const Color(0xFFFBF8F2),
-    outline: const Color(0xFFE2DCCD),
-    text: const Color(0xFF2B3A36),
+    primary: const Color(0xFF2F6BE8),
+    onPrimary: const Color(0xFFFFFFFF),
+    background: const Color(0xFFF6F0FB),
+    surface: const Color(0xFFFFFFFF),
+    outline: const Color(0xFFE6DCF2),
+    text: const Color(0xFF1F2340),
   );
 
   // زمردي زجاجي: خلفية خضراء غامقة، أسطح شبه شفافة بحدود خفيفة، وذهبي للتمييز.
@@ -49,7 +50,7 @@ class AppTheme {
       outline: outline,
       outlineVariant: outline,
     );
-    return ThemeData(
+    final themed = ThemeData(
       useMaterial3: true,
       pageTransitionsTheme: const PageTransitionsTheme(builders: {
         TargetPlatform.android: SoftPageTransitions(),
@@ -89,6 +90,10 @@ class AppTheme {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         ),
       ),
+    );
+    return themed.copyWith(
+      textTheme: GoogleFonts.cairoTextTheme(themed.textTheme),
+      primaryTextTheme: GoogleFonts.cairoTextTheme(themed.primaryTextTheme),
     );
   }
 }
