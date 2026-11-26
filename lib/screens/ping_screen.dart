@@ -176,15 +176,17 @@ class _PingScreenState extends State<PingScreen> {
                       .map((entry) => _siteButton(entry.key, entry.value)),
                   InkWell(
                       onTap: _addSite,
-                      child: const SizedBox(
+                      child: SizedBox(
                           width: 84,
                           child: Column(children: [
                             CircleAvatar(
-                                backgroundColor: Theme.of(context).colorScheme.surface,
-                                child:
-                                    Icon(Icons.add, color: Color(0xFF347EDF))),
-                            SizedBox(height: 4),
-                            Text('موقع مخصص', style: TextStyle(fontSize: 11))
+                                backgroundColor:
+                                    Theme.of(context).colorScheme.surface,
+                                child: const Icon(Icons.add,
+                                    color: Color(0xFF347EDF))),
+                            const SizedBox(height: 4),
+                            const Text('موقع مخصص',
+                                style: TextStyle(fontSize: 11))
                           ]))),
                 ])),
         Expanded(

@@ -382,10 +382,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => controller.text = defaultText,
-            child: const Text('الافتراضي'),
-          ),
-          TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('إلغاء'),
           ),
@@ -549,6 +545,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         actions: [
+          TextButton(
+            onPressed: () => controller.text = defaultText,
+            child: const Text('الافتراضي'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('إلغاء'),
