@@ -447,6 +447,44 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         mode: LaunchMode.externalApplication);
   }
 
+  /// الجرس: يفتح واتساب برسالة تذكير انتهاء الاشتراك جاهزة (الإرسال يدوي)
+  Future<void> _sendExpiryReminder(Subscriber item) async {
+    var p = item.phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (p.startsWith('00')) p = p.substring(2);
+    if (p.startsWith('0')) p = '964${p.substring(1)}';
+    if (p.length < 8) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('رقم الهاتف غير محفوظ لهذا المشترك')));
+      return;
+    }
+    final saved = AppState.i.settings['messageTemplates'];
+    final custom = saved is Map ? '${saved['expiryReminder'] ?? ''}' : '';
+    final template = custom.trim().isNotEmpty
+        ? custom
+        : 'تذكير: {name} ينتهي اشتراكه بتاريخ {endDate}، المتبقي {days} يوم. الدين السابق: {debt} د.ع.';
+    String d(DateTime x) => DateFormat('yyyy/MM/dd', 'en').format(x);
+    final days = item.daysLeft;
+    final text = template
+        .replaceAll('{name}', item.name)
+        .replaceAll('{phone}', item.phone)
+        .replaceAll('{startDate}', d(item.start))
+        .replaceAll('{endDate}', d(item.end))
+        .replaceAll('{days}', days < 0 ? '0' : '$days')
+        .replaceAll('{debt}', NumberFormat('#,###', 'en').format(item.debt))
+        .replaceAll('{remaining}', days < 0 ? 'منتهي' : '$days يوم')
+        .replaceAll('{amount}', NumberFormat('#,###', 'en').format(item.price))
+        .replaceAll('{subscriptionAmount}',
+            NumberFormat('#,###', 'en').format(item.price));
+    final ok = await launchUrl(
+      Uri.https('wa.me', '/$p', {'text': text}),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')));
+    }
+  }
+
   String? _carried(Subscriber item) =>
       AppState.i.carriedDebtFrom(item.id, item.debt);
 
@@ -542,7 +580,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               ),
               const SizedBox(width: 9),
               if (needsReminder) ...[
-                const _PulsingBell(),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _sendExpiryReminder(item),
+                  child: const _PulsingBell(),
+                ),
                 const SizedBox(width: 9),
               ],
               if (item.debt > 0) ...[
