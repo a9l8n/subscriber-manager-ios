@@ -446,7 +446,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
-                      '${item.start.day}',
+                      '${item.start.day}→${item.end.day}',
                       style: TextStyle(
                         color: color.withOpacity(.82),
                         fontWeight: FontWeight.w600,
