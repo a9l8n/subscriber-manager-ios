@@ -3552,6 +3552,9 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
       return;
     }
     await launchUrl(uri, mode: LaunchMode.externalApplication);
+    // فتح واتساب للمشترك = ذُكِّر، حتى لو لم يضغط «تم الإرسال»
+    await ReminderLog.record('${person['id']}');
+    if (mounted) setState(() {});
   }
 
   Future<void> _markSent(Map<String, dynamic> job) async {
