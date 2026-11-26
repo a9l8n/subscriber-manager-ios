@@ -581,7 +581,7 @@ class _HomeScreenState extends State<HomeScreen> {
           return RefreshIndicator(
             onRefresh: state.refresh,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 22),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 110),
               children: [
                 if (state.error != null) _errorBanner(state.error!),
                 _stat(

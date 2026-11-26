@@ -580,7 +580,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           }.where((name) => name.isNotEmpty).toList()
             ..sort();
           return ListView(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 110),
             children: [
               _section('إعدادات الاشتراك', Icons.calendar_month_outlined, [
                 _choiceTile(
