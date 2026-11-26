@@ -780,7 +780,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   'عند تجديد أو تمديد الاشتراك',
                   'يفتح واتساب بعد نجاح التجديد',
                   'notifyOnRenewal',
-                  settings['notifyOnRenewal'] == true,
+                  settings['notifyOnRenewal'] != false,
                 ),
                 const Divider(),
                 for (final template in const [

@@ -10,14 +10,15 @@ String _m(num v) => '${_fmt.format(v.round())} د.ع';
 
 /// نافذة تأكيد التجديد/التمديد المباشر. تُرجع طريقة الدفع، أو null عند الإلغاء.
 /// السعر يأتي من اللوحة نفسها (calculate-price) ولا يُدخَل يدوياً.
-Future<RenewPayment?> showDirectRenewDialog(
+Future<({RenewPayment payment, RenewQuote quote})?> showDirectRenewDialog(
   BuildContext context, {
   required RenewQuote quote,
   required String name,
   required double? balance,
   required double previousDebt,
+  required Future<RenewQuote> Function(int months) requote,
 }) =>
-    showDialog<RenewPayment>(
+    showDialog<({RenewPayment payment, RenewQuote quote})>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _DirectRenewDialog(
@@ -25,6 +26,7 @@ Future<RenewPayment?> showDirectRenewDialog(
         name: name,
         balance: balance,
         previousDebt: previousDebt,
+        requote: requote,
       ),
     );
 
@@ -33,11 +35,13 @@ class _DirectRenewDialog extends StatefulWidget {
   final String name;
   final double? balance;
   final double previousDebt;
+  final Future<RenewQuote> Function(int months) requote;
   const _DirectRenewDialog({
     required this.quote,
     required this.name,
     required this.balance,
     required this.previousDebt,
+    required this.requote,
   });
 
   @override
@@ -46,6 +50,25 @@ class _DirectRenewDialog extends StatefulWidget {
 
 class _DirectRenewDialogState extends State<_DirectRenewDialog> {
   RenewPayment _payment = RenewPayment.debt;
+  late RenewQuote _quote = widget.quote;
+  bool _loading = false;
+  String? _error;
+
+  Future<void> _changeMonths(int months) async {
+    if (_loading || months == _quote.commitment) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final next = await widget.requote(months);
+      if (mounted) setState(() => _quote = next);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'تعذر جلب سعر هذه المدة من البوابة');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   Widget _row(String label, String value, {Color? color}) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
@@ -62,7 +85,7 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final q = widget.quote;
+    final q = _quote;
     final verb = q.extend ? 'تمديد' : 'تجديد';
     final balance = widget.balance;
     final enough = balance == null || balance >= q.total;
@@ -80,7 +103,28 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
                 style: const TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             _row('الباقة', q.planName),
-            _row('المدة', '${q.commitment} شهر'),
+            const SizedBox(height: 4),
+            const Text('المدة', style: TextStyle(fontSize: 13)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, children: [
+              for (final m in q.periods)
+                ChoiceChip(
+                  label: Text('$m شهر'),
+                  selected: m == q.commitment,
+                  onSelected: _loading ? null : (_) => _changeMonths(m),
+                ),
+            ]),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: LinearProgressIndicator(),
+              ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(_error!,
+                    style: const TextStyle(color: Colors.red, fontSize: 12)),
+              ),
             _row('سعر $verb (من اللوحة)', _m(q.price)),
             if (q.total != q.price) _row('المبلغ المخصوم', _m(q.total)),
             if (balance != null)
@@ -135,7 +179,9 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
           child: const Text('إلغاء'),
         ),
         FilledButton(
-          onPressed: enough ? () => Navigator.pop(context, _payment) : null,
+          onPressed: enough && !_loading
+              ? () => Navigator.pop(context, (payment: _payment, quote: _quote))
+              : null,
           child: Text('تأكيد وتنفيذ $verb'),
         ),
       ],

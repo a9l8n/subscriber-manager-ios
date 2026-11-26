@@ -304,14 +304,19 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (!mounted) return;
     setState(() => _actionLoading = false);
 
-    final payment = await showDirectRenewDialog(
+    final choice = await showDirectRenewDialog(
       context,
       quote: quote,
       name: sub.name,
       balance: AppState.i.balance,
       previousDebt: sub.debt,
+      requote: (months) => AppState.i.api
+          .changeQuote(sub.portalId, sub.customerId,
+              extend: extend, months: months),
     );
-    if (payment == null || !mounted) return;
+    if (choice == null || !mounted) return;
+    final payment = choice.payment;
+    quote = choice.quote;
 
     setState(() => _actionLoading = true);
     final verb = extend ? 'تمديد' : 'تجديد';
@@ -340,11 +345,14 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       if (!mounted) return;
       unawaited(showSuccessCheck(context, 'تم $verb الاشتراك'));
       unawaited(AppState.i.refresh());
-      if (_notify('notifyOnRenewal', dflt: false)) {
+      if (_notify('notifyOnRenewal')) {
+        final paid = payment == RenewPayment.paid;
         await _openWhatsAppMessage(
           'مرحباً ${sub.name}\n'
-          'تم $verb اشتراكك (${quote.planName}) بمبلغ ${_money(quote.price)}.\n'
-          '${payment == RenewPayment.paid ? 'تم استلام المبلغ، شكراً لك.' : 'الدين الكلي: ${_money(sub.debt)}'}',
+          'تم $verb اشتراكك (${quote.planName}) لمدة ${quote.commitment} شهر '
+          '${paid ? 'بعد استلام المبلغ' : 'بالدين'}.\n'
+          'مبلغ الاشتراك: ${_money(quote.price)}\n'
+          '${paid ? 'تم استلام المبلغ، شكراً لك.' : 'تم تسجيل المبلغ عليك ديناً.\nالدين الكلي: ${_money(sub.debt)}'}',
         );
       }
     } on FtthApiException catch (e) {
@@ -791,16 +799,6 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 'اليوزر',
                 sub.suspended ? '${sub.username} — موقوف مؤقتاً' : sub.username,
                 valueColor: sub.suspended ? const Color(0xFFE9AC18) : null,
-              ),
-              _row(
-                'اسم الجهاز',
-                _value(_device?['macAddress'] ?? sub.deviceName),
-              ),
-              _row(
-                'IP المشترك',
-                sub.connected
-                    ? _value(_device?['ipAddress'] ?? sub.ip)
-                    : 'لا توجد جلسة نشطة الآن',
               ),
               _row('مبلغ الاشتراك', _money(sub.price)),
               _row('نوع الاشتراك', sub.planType),

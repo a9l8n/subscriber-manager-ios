@@ -1863,15 +1863,25 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
               border: Border.all(color: color.withOpacity(.35), width: 1.5),
               borderRadius: BorderRadius.circular(18)),
           child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              Text(_localMoney(amount),
-                  style: TextStyle(
-                      color: color,
-                      fontSize: wide ? 20 : 17,
-                      fontWeight: FontWeight.w800))
-            ]),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(title,
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(_localMoney(amount),
+                          maxLines: 1,
+                          style: TextStyle(
+                              color: color,
+                              fontSize: wide ? 20 : 17,
+                              fontWeight: FontWeight.w800)),
+                    )
+                  ]),
+            ),
             const SizedBox(width: 10),
             Container(
                 padding: const EdgeInsets.all(10),
