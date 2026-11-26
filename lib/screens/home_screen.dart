@@ -551,10 +551,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 ]),
                 const SizedBox(height: 8),
                 _quickActions(),
-                const SizedBox(height: 12),
-                _latestActivations(state),
-                const SizedBox(height: 12),
-                _recentLists(state),
                 const SizedBox(height: 15),
                 Row(children: [
                   const Expanded(
@@ -598,6 +594,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
                 const SizedBox(height: 12),
                 _addPanelButton(),
+                const SizedBox(height: 12),
+                _latestActivations(state),
+                const SizedBox(height: 12),
+                _recentLists(state),
               ],
             ),
           );
