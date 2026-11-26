@@ -200,8 +200,8 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
             _section('تفاصيل الاشتراك', [
               if (sub.planType.isNotEmpty) ('نوع الاشتراك', sub.planType, null),
               ('الحالة', statusText, statusColor),
-              ('تاريخ البداية', fmt.format(sub.start), null),
-              ('تاريخ الانتهاء', fmt.format(sub.end), null),
+              ('تاريخ التفعيل', fmt.format(sub.periodBegin), null),
+              ('تاريخ الانتهاء', fmt.format(sub.periodEnd), null),
               ('المتبقي', days < 0 ? 'منتهي منذ ${-days} يوم' : '$days يوم', null),
               ('الدين الحالي',
                   '${NumberFormat('#,##0', 'en').format(sub.debt)} د.ع', null),
