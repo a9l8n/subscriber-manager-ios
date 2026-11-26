@@ -4027,6 +4027,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
+                    ),
                 ],
               ),
             ),
