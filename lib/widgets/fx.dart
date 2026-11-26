@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 
 /// دخول ناعم: يظهر العنصر بتلاشي وانزلاق بسيط، ومع [index] يصير الدخول متتابعاً.
 class FadeSlideIn extends StatelessWidget {
@@ -237,7 +237,7 @@ class SwipeActions extends StatelessWidget {
     required this.endIcon,
   });
 
-  Widget _bg(Color color, IconData icon, String label, Alignment align) =>
+  Widget _bg(Color color, IconData icon, String label, AlignmentGeometry align) =>
       Container(
         margin: const EdgeInsets.only(bottom: 9),
         padding: const EdgeInsets.symmetric(horizontal: 22),
