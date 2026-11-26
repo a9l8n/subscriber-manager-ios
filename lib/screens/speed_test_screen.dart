@@ -100,31 +100,34 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         _phase = _Phase.download;
       });
 
-      // 2) التحميل مع قراءة لحظية
-      const downloadBytes = 8000000;
+      // 2) التحميل مع قراءة لحظية (مدة ~8 ثوانٍ)
+      const downloadBytes = 25000000;
       final dw = Stopwatch()..start();
-      final streamed = await client
-          .send(http.Request(
-              'GET',
-              Uri.parse(
-                  'https://speed.cloudflare.com/__down?bytes=$downloadBytes')))
-          .timeout(const Duration(seconds: 30));
-      if (streamed.statusCode != 200) throw const FormatException();
       var got = 0;
-      await for (final chunk in streamed.stream) {
-        if (_cancel) return;
-        got += chunk.length;
-        final ms = dw.elapsedMilliseconds;
-        if (ms > 0) {
-          final v = got * 8 / ms / 1000;
-          _set(() {
-            _download = v;
-            _liveSpeed = v;
-            if (ms - _lastSampleMs >= 120) {
-              _lastSampleMs = ms;
-              _samples.add(v);
-            }
-          });
+      while (dw.elapsedMilliseconds < 8000) {
+        final streamed = await client
+            .send(http.Request(
+                'GET',
+                Uri.parse(
+                    'https://speed.cloudflare.com/__down?bytes=$downloadBytes')))
+            .timeout(const Duration(seconds: 30));
+        if (streamed.statusCode != 200) throw const FormatException();
+        await for (final chunk in streamed.stream) {
+          if (_cancel) return;
+          got += chunk.length;
+          final ms = dw.elapsedMilliseconds;
+          if (ms > 0) {
+            final v = got * 8 / ms / 1000;
+            _set(() {
+              _download = v;
+              _liveSpeed = v;
+              if (ms - _lastSampleMs >= 120) {
+                _lastSampleMs = ms;
+                _samples.add(v);
+              }
+            });
+          }
+          if (ms >= 8000) break;
         }
       }
       dw.stop();
@@ -140,7 +143,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       final payload = Uint8List(500000);
       final uw = Stopwatch()..start();
       var sent = 0;
-      for (var i = 0; i < 6; i++) {
+      while (uw.elapsedMilliseconds < 8000) {
         if (_cancel) return;
         final up = await client
             .post(Uri.parse('https://speed.cloudflare.com/__up'),
@@ -231,7 +234,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       };
 
   Color get _phaseColor => switch (_phase) {
-        _Phase.upload => _cyan,
+        _Phase.download => _cyan,
         _Phase.ping => _pink,
         _Phase.done => _green,
         _ => _orange,
@@ -343,7 +346,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   Widget _speedo() {
     final color = switch (_phase) {
-      _Phase.upload => _cyan,
+      _Phase.download => _cyan,
       _Phase.ping => _pink,
       _ => _orange,
     };
@@ -452,11 +455,11 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final ping = _ratePing(_latency);
     return Row(children: [
       Expanded(
-          child: _gauge('الرفع', _fmt(_upload), 'Mbps', _cyan,
+          child: _gauge('الرفع', _fmt(_upload), 'Mbps', _orange,
               (_upload ?? 0) / 100, up,
               spinning: _phase == _Phase.upload)),
       Expanded(
-          child: _gauge('التحميل', _fmt(_download), 'Mbps', _orange,
+          child: _gauge('التحميل', _fmt(_download), 'Mbps', _cyan,
               (_download ?? 0) / 100, down,
               spinning: _phase == _Phase.download)),
       Expanded(
