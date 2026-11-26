@@ -13,6 +13,7 @@ import '../services/local_auth.dart';
 import '../services/notification_service.dart';
 import 'link_panel_screen.dart';
 import 'month_archive_screen.dart';
+import 'prices_screen.dart';
 import '../services/message_templates.dart';
 import '../services/desktop_drive_auth.dart';
 
@@ -694,13 +695,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   }),
               ]),
               _section('الأسعار', Icons.price_change_outlined, [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: Text(
-                    'تُحفظ الأسعار محلياً حسب اسم الباقة وتُستخدم كمرجع عند تسجيل التسديد.',
-                    textAlign: TextAlign.right,
+                ListTile(
+                  leading: const Icon(Icons.chevron_left),
+                  title: const Text('تعديل الأسعار',
+                      textAlign: TextAlign.right),
+                  subtitle: const Text(
+                      'اللوحات والباقات: سعر البيع والتكلفة والربح',
+                      textAlign: TextAlign.right),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const PricesScreen()),
                   ),
                 ),
+                const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.sell_outlined),
                   title: const Text('السعر الافتراضي لكل الباقات',
@@ -712,30 +719,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   trailing: const Icon(Icons.edit_outlined),
                   onTap: () => _editPrice(context, _defaultKey),
                 ),
-                const Divider(height: 1),
-                if (plans.isEmpty)
-                  const ListTile(
-                    title: Text('لا توجد باقات لعرض أسعارها'),
-                    subtitle: Text('اربط البوابة أو أضف مشتركاً محلياً أولاً'),
-                  )
-                else
-                  for (final plan in plans)
-                    Builder(builder: (context) {
-                      final saved = settings['prices'];
-                      final prices = saved is Map
-                          ? Map<String, dynamic>.from(saved)
-                          : <String, dynamic>{};
-                      final amount = prices[plan];
-                      return ListTile(
-                        title: Text(plan, textAlign: TextAlign.right),
-                        subtitle: Text(
-                          '${NumberFormat('#,##0', 'en').format(AppState.i.planPrice(plan))} د.ع${amount == null ? ' (افتراضي)' : ''}',
-                          textAlign: TextAlign.right,
-                        ),
-                        trailing: const Icon(Icons.edit_outlined),
-                        onTap: () => _editPrice(context, plan),
-                      );
-                    }),
               ]),
               _section('بيانات المكتب (تدخل الرسائل تلقائياً)',
                   Icons.business_outlined, [
@@ -1147,7 +1130,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _section('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.0.52 · build 352'),
+                  subtitle: Text('الإصدار 3.0.53 · build 353'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
