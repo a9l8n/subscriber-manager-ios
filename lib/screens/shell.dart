@@ -2121,7 +2121,12 @@ List<Map<String, dynamic>> _whatsappRecipients() {
           '${customer['displayValue'] ?? legacy['name'] ?? item['username'] ?? 'مشترك'}',
       'phone':
           '${item['localPhone'] ?? legacy['phone'] ?? legacy['line'] ?? customer['phone'] ?? customer['phoneNumber'] ?? customer['mobile'] ?? customer['mobileNumber'] ?? item['phone'] ?? item['phoneNumber'] ?? ''}',
-      'startDate': '${item['startedAt'] ?? legacy['activationDate'] ?? ''}',
+      'startDate': (DateTime.tryParse('${item['expires'] ?? ''}') != null
+              ? Subscriber.periodStart(
+                  DateTime.parse('${item['expires']}').toLocal())
+              : null)
+          ?.toIso8601String() ??
+          '${item['startedAt'] ?? legacy['activationDate'] ?? ''}',
       'endDate': '${item['expires'] ?? legacy['renewalDate'] ?? ''}',
       'username': '${item['username'] ?? ''}',
       'days': days,

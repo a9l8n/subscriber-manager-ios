@@ -47,11 +47,10 @@ class Subscriber {
     final self = _map(item['self']);
     final local = _map(item['_legacy']);
     final bundle = item['bundle'];
-    final start =
-        DateTime.tryParse('${item['startedAt'] ?? ''}')?.toLocal() ??
-            DateTime.now();
     final end = DateTime.tryParse('${item['expires'] ?? ''}')?.toLocal() ??
         DateTime.now();
+    // بداية الاشتراك الحالي = قبل شهر من الانتهاء (البوابة تحتفظ بأول تفعيل)
+    final start = periodStart(end);
     final subscriptionId =
         '${self['id'] ?? item['id'] ?? item['username'] ?? ''}';
     final customerId = '${customer['id'] ?? ''}';
@@ -79,6 +78,12 @@ class Subscriber {
       suspended: suspended,
       raw: Map<String, dynamic>.from(item),
     );
+  }
+
+  static DateTime periodStart(DateTime end) {
+    final lastDay = DateTime(end.year, end.month, 0).day;
+    return DateTime(end.year, end.month - 1,
+        end.day > lastDay ? lastDay : end.day, end.hour, end.minute);
   }
 
   int get daysLeft {
