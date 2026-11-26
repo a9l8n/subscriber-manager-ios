@@ -2396,7 +2396,6 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
           ),
           const SizedBox(height: 12),
           Card(
-              color: const Color(0xFFF4E7F5),
               child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(
@@ -2412,8 +2411,6 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
                             textAlign: TextAlign.right,
                             decoration: const InputDecoration(
                                 hintText: 'اكتب نص الرسالة...',
-                                filled: true,
-                                fillColor: Colors.white,
                                 border: OutlineInputBorder())),
                         const SizedBox(height: 10),
                         Wrap(

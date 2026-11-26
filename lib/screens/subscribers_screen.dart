@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/theme.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
+import '../services/message_templates.dart';
 import '../widgets/fx.dart';
 import 'external_activations_screen.dart';
 import 'subscriber_detail_screen.dart';
@@ -447,34 +448,33 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         mode: LaunchMode.externalApplication);
   }
 
-  /// الجرس: يفتح واتساب برسالة تذكير انتهاء الاشتراك جاهزة (الإرسال يدوي)
-  Future<void> _sendExpiryReminder(Subscriber item) async {
+  /// يفتح واتساب برسالة جاهزة من القالب (الإرسال يدوي)
+  Future<void> _sendTemplate(Subscriber item, String key) async {
     var p = item.phone.replaceAll(RegExp(r'[^0-9]'), '');
     if (p.startsWith('00')) p = p.substring(2);
     if (p.startsWith('0')) p = '964${p.substring(1)}';
+    if (p.length == 10 && p.startsWith('7')) p = '964$p';
     if (p.length < 8) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('رقم الهاتف غير محفوظ لهذا المشترك')));
       return;
     }
-    final saved = AppState.i.settings['messageTemplates'];
-    final custom = saved is Map ? '${saved['expiryReminder'] ?? ''}' : '';
-    final template = custom.trim().isNotEmpty
-        ? custom
-        : 'تذكير: {name} ينتهي اشتراكه بتاريخ {endDate}، المتبقي {days} يوم. الدين السابق: {debt} د.ع.';
     String d(DateTime x) => DateFormat('yyyy/MM/dd', 'en').format(x);
     final days = item.daysLeft;
-    final text = template
-        .replaceAll('{name}', item.name)
-        .replaceAll('{phone}', item.phone)
-        .replaceAll('{startDate}', d(item.start))
-        .replaceAll('{endDate}', d(item.end))
-        .replaceAll('{days}', days < 0 ? '0' : '$days')
-        .replaceAll('{debt}', NumberFormat('#,###', 'en').format(item.debt))
-        .replaceAll('{remaining}', days < 0 ? 'منتهي' : '$days يوم')
-        .replaceAll('{amount}', NumberFormat('#,###', 'en').format(item.price))
-        .replaceAll('{subscriptionAmount}',
-            NumberFormat('#,###', 'en').format(item.price));
+    final text = MessageTemplates.render(
+      key,
+      name: item.name,
+      phone: item.phone,
+      startDate: d(item.start),
+      endDate: d(item.end),
+      remaining: days < 0 || item.status == SubStatus.expired
+          ? 'منتهي'
+          : '$days يوم',
+      days: days,
+      debt: item.debt,
+      subscriptionAmount: item.price,
+      amount: item.debt,
+    );
     final ok = await launchUrl(
       Uri.https('wa.me', '/$p', {'text': text}),
       mode: LaunchMode.externalApplication,
@@ -484,6 +484,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')));
     }
   }
+
+  Future<void> _sendExpiryReminder(Subscriber item) =>
+      _sendTemplate(item, MessageTemplates.expiryReminder);
 
   String? _carried(Subscriber item) =>
       AppState.i.carriedDebtFrom(item.id, item.debt);
@@ -588,18 +591,23 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 const SizedBox(width: 9),
               ],
               if (item.debt > 0) ...[
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: const Color(0x20E5484D),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  alignment: Alignment.center,
-                  child: const Icon(
-                    Icons.credit_card_rounded,
-                    color: Color(0xFFE5484D),
-                    size: 18,
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () =>
+                      _sendTemplate(item, MessageTemplates.debtReminder),
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: const Color(0x20E5484D),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.credit_card_rounded,
+                      color: Color(0xFFE5484D),
+                      size: 18,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 6),

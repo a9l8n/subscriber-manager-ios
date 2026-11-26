@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
+import '../services/message_templates.dart';
 import '../services/ftth_api.dart';
 import '../widgets/add_debt_dialog.dart';
 import '../widgets/direct_renew_dialog.dart';
@@ -351,13 +352,12 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       unawaited(AppState.i.refresh());
       if (_notify('notifyOnRenewal')) {
         final paid = payment == RenewPayment.paid;
-        await _openWhatsAppMessage(
-          'مرحباً ${sub.name}\n'
-          'تم $verb اشتراكك (${quote.planName}) لمدة ${quote.commitment} شهر '
-          '${paid ? 'بعد استلام المبلغ' : 'بالدين'}.\n'
-          'مبلغ الاشتراك: ${_money(quote.price)}\n'
-          '${paid ? 'تم استلام المبلغ، شكراً لك.' : 'تم تسجيل المبلغ عليك ديناً.\nالدين الكلي: ${_money(sub.debt)}'}',
-        );
+        await _openWhatsAppMessage(_tpl(
+          MessageTemplates.subscriptionRenewal,
+          subscriptionAmount: quote.price,
+          amount: quote.price,
+          unpaid: !paid,
+        ));
       }
     } on FtthApiException catch (e) {
       if (!mounted) return;
@@ -424,13 +424,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (!mounted) return;
     if (!_notify('notifyOnDebt')) return;
     await _openWhatsAppMessage(
-      'مرحباً ${sub.name}\n'
-      'تم إضافة مبلغ ${_money(result.amount)} إلى الدين.\n'
-      'سعر الاشتراك الحالي: ${_money(sub.price)}\n'
-      'تاريخ الاشتراك: ${_waDate(sub.start)}\n'
-      'تاريخ الانتهاء: ${_waDate(sub.end)}\n'
-      'المتبقي: ${_waRemaining()}\n'
-      'الدين الكلي: ${_money(sub.debt)}',
+      _tpl(MessageTemplates.debtAdded, amount: result.amount),
     );
   }
 
@@ -593,15 +587,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     await showSuccessCheck(context, 'تم تسديد ${_money(result.$1)}');
     if (!mounted) return;
     if (result.$3 && _notify('notifyOnPayment')) {
+      final note = result.$2.isEmpty ? '' : '\nملاحظة: ${result.$2}';
       await _openWhatsAppMessage(
-        'اسم المشترك: ${sub.name}\n'
-        'تم تسديد مبلغ ${_money(result.$1)} من الدين.\n'
-        'سعر الاشتراك الحالي: ${_money(sub.price)}\n'
-        'تاريخ الاشتراك: ${_waDate(sub.start)}\n'
-        'تاريخ الانتهاء: ${_waDate(sub.end)}\n'
-        'المتبقي: ${_waRemaining()}\n'
-        'الدين الباقي: ${_money(sub.debt)}'
-        '${result.$2.isEmpty ? '' : '\nملاحظة: ${result.$2}'}',
+        _tpl(MessageTemplates.debtPayment, amount: result.$1) + note,
       );
     }
   }
@@ -634,6 +622,26 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         decoration: BoxDecoration(
             color: Colors.white, borderRadius: BorderRadius.circular(15)),
         child: child,
+      );
+
+  String _tpl(
+    String key, {
+    double amount = 0,
+    double? subscriptionAmount,
+    bool unpaid = false,
+  }) =>
+      MessageTemplates.render(
+        key,
+        name: sub.name,
+        phone: sub.phone,
+        startDate: _waDate(sub.start),
+        endDate: _waDate(sub.end),
+        remaining: _waRemaining(),
+        days: sub.daysLeft,
+        debt: sub.debt,
+        amount: amount,
+        subscriptionAmount: subscriptionAmount ?? sub.price,
+        unpaid: unpaid,
       );
 
   Future<void> _openWhatsAppMessage(String message) async {

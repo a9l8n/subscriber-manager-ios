@@ -13,6 +13,7 @@ import '../services/local_auth.dart';
 import '../services/notification_service.dart';
 import 'link_panel_screen.dart';
 import 'month_archive_screen.dart';
+import '../services/message_templates.dart';
 
 enum _ImportAction { merge, replace }
 
@@ -331,6 +332,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         actions: [
           TextButton(
+            onPressed: () => controller.text = defaultText,
+            child: const Text('الافتراضي'),
+          ),
+          TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('إلغاء'),
           ),
@@ -474,10 +479,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'المتغيرات: {name} {amount} {endDate} {days} {debt} {remaining} {subscriptionAmount} {startDate}',
+              Text(
+                MessageTemplates.help(key),
                 textAlign: TextAlign.right,
-                style: TextStyle(fontSize: 12),
+                style: const TextStyle(fontSize: 12),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -787,28 +792,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Divider(),
                 for (final template in const [
                   (
-                    'expiryReminder',
+                    MessageTemplates.expiryReminder,
                     'رسالة تذكير انتهاء الاشتراك',
-                    'تذكير: {name} ينتهي اشتراكه بتاريخ {endDate}، المتبقي {days} يوم. الدين السابق: {debt} د.ع.'
+                    'يُرسل عند الضغط على الجرس في بطاقة المشترك'
                   ),
                   (
-                    'debtPayment',
+                    MessageTemplates.debtReminder,
+                    'رسالة تذكير الدين',
+                    'يُرسل عند الضغط على بطاقة الدين البنفسجية'
+                  ),
+                  (
+                    MessageTemplates.debtPayment,
                     'رسالة تسديد الدين',
-                    'تم استلام {amount} د.ع من {name}. الدين المتبقي {remaining} د.ع.'
+                    'تُرسل بعد تسجيل دفعة من الدين'
                   ),
                   (
-                    'debtAdded',
+                    MessageTemplates.debtAdded,
                     'رسالة إضافة الدين',
-                    'تمت إضافة {amount} د.ع إلى دين {name}. إجمالي الدين {debt} د.ع.'
+                    'تُرسل بعد إضافة دين على المشترك'
                   ),
                   (
-                    'subscriptionRenewal',
+                    MessageTemplates.subscriptionRenewal,
                     'رسالة تجديد الاشتراك',
-                    'تم تجديد اشتراك {name} بمبلغ {subscriptionAmount} د.ع من {startDate} إلى {endDate}. المتبقي {remaining}.'
+                    'تُرسل بعد التجديد أو التفعيل'
                   ),
                 ])
                   ListTile(
                     title: Text(template.$2, textAlign: TextAlign.right),
+                    subtitle: Text(template.$3,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontSize: 11)),
                     leading: const Icon(Icons.edit_note_rounded),
                     trailing: const Icon(Icons.chevron_left_rounded),
                     onTap: () => _editMessageTemplate(
@@ -816,7 +829,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       settings,
                       template.$1,
                       template.$2,
-                      template.$3,
+                      MessageTemplates.defaults[template.$1] ?? '',
                     ),
                   ),
               ]),
