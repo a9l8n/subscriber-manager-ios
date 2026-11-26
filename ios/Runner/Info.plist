@@ -6,6 +6,8 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>لفتح التطبيق ببصمة الوجه بدل كتابة كلمة المرور</string>
 	<key>CFBundleDisplayName</key>
 	<string>إدارة المشتركين</string>
 	<key>CFBundleExecutable</key>

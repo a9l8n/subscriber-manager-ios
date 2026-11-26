@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
 import '../services/cloud_backup_service.dart';
+import '../services/local_auth.dart';
 import '../services/notification_service.dart';
 import 'link_panel_screen.dart';
 
@@ -845,6 +846,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   'تفضيل محفوظ محلياً على هذا الجهاز',
                   'notifyDailyDebt',
                   settings['notifyDailyDebt'] == true,
+                ),
+              ]),
+              _section('الأمان', Icons.lock_outline_rounded, [
+                SwitchListTile(
+                  secondary: const Icon(Icons.face_rounded),
+                  title: const Text('قفل التطبيق ببصمة الوجه'),
+                  subtitle: const Text(
+                    'يطلب بصمة الوجه عند فتح التطبيق وبعد غيابه أكثر من دقيقة. إن فشلت تستخدم رمز قفل الجوال.',
+                  ),
+                  value: AppState.i.settings['faceIdLock'] == true,
+                  onChanged: (v) async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    if (v) {
+                      final auth = LocalAuthService.instance;
+                      if (!await auth.biometricAvailable()) {
+                        messenger.showSnackBar(const SnackBar(
+                            content: Text('الجهاز لا يدعم بصمة الوجه أو القفل')));
+                        return;
+                      }
+                      if (!await auth.verifyBiometric()) {
+                        messenger.showSnackBar(const SnackBar(
+                            content: Text('لم يتم تفعيل القفل: فشلت المصادقة')));
+                        return;
+                      }
+                    }
+                    await AppState.i.setSetting('faceIdLock', v);
+                  },
                 ),
               ]),
               _section('النسخ والاستعادة', Icons.backup_outlined, [

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:local_auth/local_auth.dart';
 
 class LocalAuthService extends ChangeNotifier {
   LocalAuthService._();
@@ -50,6 +51,48 @@ class LocalAuthService extends ChangeNotifier {
     authenticated = true;
     notifyListeners();
     return true;
+  }
+
+  final LocalAuthentication _bio = LocalAuthentication();
+
+  /// هل الجهاز يدعم بصمة الوجه/الإصبع أو رمز القفل
+  Future<bool> biometricAvailable() async {
+    try {
+      return await _bio.isDeviceSupported();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// يطلب بصمة الوجه (ويرجع لرمز قفل الجوال إن فشلت)
+  Future<bool> verifyBiometric() async {
+    try {
+      return await _bio.authenticate(
+        localizedReason: 'افتح إدارة المشتركين',
+        options: const AuthenticationOptions(
+          stickyAuth: true,
+          biometricOnly: false,
+        ),
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// دخول بالبصمة: يعتمد على الحساب المحفوظ على الجهاز
+  Future<bool> signInWithBiometric() async {
+    if (!hasAccount) return false;
+    if (!await verifyBiometric()) return false;
+    authenticated = true;
+    notifyListeners();
+    return true;
+  }
+
+  /// قفل التطبيق (يرجع لشاشة الدخول)
+  void lock() {
+    if (!authenticated) return;
+    authenticated = false;
+    notifyListeners();
   }
 
   Future<void> signOut() async {

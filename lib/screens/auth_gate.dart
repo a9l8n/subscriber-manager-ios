@@ -15,8 +15,36 @@ class AuthGate extends StatefulWidget {
   State<AuthGate> createState() => _AuthGateState();
 }
 
-class _AuthGateState extends State<AuthGate> {
+class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   late final Future<void> _startup = _initialize();
+  DateTime? _pausedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _pausedAt = DateTime.now();
+    } else if (state == AppLifecycleState.resumed) {
+      final at = _pausedAt;
+      _pausedAt = null;
+      if (at != null &&
+          AppState.i.settings['faceIdLock'] == true &&
+          DateTime.now().difference(at) > const Duration(minutes: 1)) {
+        LocalAuthService.instance.lock();
+      }
+    }
+  }
 
   Future<void> _initialize() async {
     await AppState.i.loadLocal();
@@ -67,6 +95,17 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
       final auth = LocalAuthService.instance;
       _username.text = auth.username ?? '';
       _password.text = auth.savedPassword ?? '';
+      if (AppState.i.settings['faceIdLock'] == true) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _faceId());
+      }
+    }
+  }
+
+  Future<void> _faceId() async {
+    if (_busy) return;
+    final ok = await LocalAuthService.instance.signInWithBiometric();
+    if (!ok && mounted) {
+      setState(() => _error = 'لم تتم المصادقة. استخدم كلمة المرور أو أعد المحاولة');
     }
   }
 
@@ -309,6 +348,18 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
                                         : 'تسجيل الدخول'),
                               ),
                             ),
+                            if (!widget.isSetup &&
+                                AppState.i.settings['faceIdLock'] == true) ...[
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  onPressed: _busy ? null : _faceId,
+                                  icon: const Icon(Icons.face_rounded),
+                                  label: const Text('الدخول ببصمة الوجه'),
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 8),
                             SizedBox(
                               width: double.infinity,
