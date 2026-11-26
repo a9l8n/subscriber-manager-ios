@@ -446,7 +446,7 @@ class _NotesScreenState extends State<NotesScreen> {
             ),
           ],
         ),
-        backgroundColor: const Color(0xFFF8F8FB),
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
@@ -454,7 +454,7 @@ class _NotesScreenState extends State<NotesScreen> {
               height: 68,
               padding: const EdgeInsetsDirectional.only(start: 8, end: 12),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: Theme.of(context).colorScheme.surface,
                 borderRadius: BorderRadius.circular(22),
                 boxShadow: const [
                   BoxShadow(
@@ -509,7 +509,7 @@ class _NotesScreenState extends State<NotesScreen> {
                     ]),
                     selected: selected,
                     selectedColor: color,
-                    backgroundColor: Colors.white,
+                    backgroundColor: Theme.of(context).colorScheme.surface,
                     labelStyle: TextStyle(
                       color: selected ? Colors.white : color,
                       fontWeight: FontWeight.w800,
@@ -550,7 +550,7 @@ class _NotesScreenState extends State<NotesScreen> {
               width: 154,
               height: 154,
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: Theme.of(context).colorScheme.surface,
                 borderRadius: BorderRadius.circular(34),
                 boxShadow: const [
                   BoxShadow(
@@ -588,7 +588,7 @@ class _NotesScreenState extends State<NotesScreen> {
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 6),
       elevation: 2,
-      color: Colors.white,
+      color: Theme.of(context).colorScheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
         side: BorderSide(color: color.withOpacity(.2)),
@@ -672,9 +672,11 @@ class _NotesScreenState extends State<NotesScreen> {
       top: false,
       child: Container(
         height: 76,
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: Color(0xFFE9EAF0))),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          border: Border(
+              top: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant)),
         ),
         child: Row(
           children: [
@@ -741,7 +743,7 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
   Widget build(BuildContext context) => Dialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 22),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        backgroundColor: const Color(0xFFF1EAF5),
+        backgroundColor: Theme.of(context).colorScheme.surface,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxWidth: 480,
@@ -782,7 +784,7 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                       decoration: InputDecoration(
                         hintText: 'أدخل عنوان الملاحظة...',
                         filled: true,
-                        fillColor: Colors.white,
+                        fillColor: Theme.of(context).colorScheme.surface,
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(16),
                             borderSide: BorderSide.none),
@@ -804,7 +806,7 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                         hintText: 'اكتب محتوى الملاحظة هنا...',
                         alignLabelWithHint: true,
                         filled: true,
-                        fillColor: Colors.white,
+                        fillColor: Theme.of(context).colorScheme.surface,
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(16),
                             borderSide: BorderSide.none),
@@ -820,7 +822,7 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                       isExpanded: true,
                       decoration: InputDecoration(
                         filled: true,
-                        fillColor: Colors.white,
+                        fillColor: Theme.of(context).colorScheme.surface,
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(16),
                             borderSide: BorderSide.none),
@@ -888,7 +890,7 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(100, 54),
-                    backgroundColor: Colors.white,
+                    backgroundColor: Theme.of(context).colorScheme.surface,
                   ),
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.close_rounded, size: 17),

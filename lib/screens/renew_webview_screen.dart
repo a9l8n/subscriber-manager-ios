@@ -64,7 +64,7 @@ class _RenewWebViewScreenState extends State<RenewWebViewScreen> {
           children: [
             Container(
               width: double.infinity,
-              color: const Color(0xFFE6E8F7),
+              color: Theme.of(context).colorScheme.primary.withOpacity(.12),
               padding: const EdgeInsets.all(12),
               child: const Text(
                 'لوحة المشروع الوطني الرسمية — اذهب للمشترك ثم «تجديد/Renew» '

@@ -633,7 +633,7 @@ class _HomeScreenState extends State<HomeScreen> {
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: const Color(0xFFFFE8EA),
+          color: const Color(0x22E5484D),
           borderRadius: BorderRadius.circular(16),
         ),
         child: Text(message, style: const TextStyle(color: Color(0xFFB42332))),

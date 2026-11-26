@@ -161,7 +161,7 @@ class _PingScreenState extends State<PingScreen> {
                 ? const Color(0xFFF3B43E)
                 : const Color(0xFFE85E6A);
     return Container(
-      color: const Color(0xFFF3F5F9),
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: Column(children: [
         SizedBox(
             height: 94,
@@ -180,7 +180,7 @@ class _PingScreenState extends State<PingScreen> {
                           width: 84,
                           child: Column(children: [
                             CircleAvatar(
-                                backgroundColor: Colors.white,
+                                backgroundColor: Theme.of(context).colorScheme.surface,
                                 child:
                                     Icon(Icons.add, color: Color(0xFF347EDF))),
                             SizedBox(height: 4),
@@ -369,7 +369,7 @@ class _PingScreenState extends State<PingScreen> {
                 height: 52,
                 decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.surface,
                     border: Border.all(
                         color: _selected == index
                             ? site.color
