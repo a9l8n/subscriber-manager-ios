@@ -853,7 +853,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   secondary: const Icon(Icons.face_rounded),
                   title: const Text('قفل التطبيق ببصمة الوجه'),
                   subtitle: const Text(
-                    'يطلب بصمة الوجه عند فتح التطبيق وبعد غيابه أكثر من دقيقة. إن فشلت تستخدم رمز قفل الجوال.',
+                    'يطلب بصمة الوجه عند فتح التطبيق وبعد غيابه عن المدة المحددة. إن فشلت تستخدم رمز قفل الجوال.',
                   ),
                   value: AppState.i.settings['faceIdLock'] == true,
                   onChanged: (v) async {
@@ -874,6 +874,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     await AppState.i.setSetting('faceIdLock', v);
                   },
                 ),
+                if (AppState.i.settings['faceIdLock'] == true)
+                  ListTile(
+                    leading: const Icon(Icons.timer_outlined),
+                    title: const Text('اطلب البصمة بعد غياب'),
+                    trailing: DropdownButton<int>(
+                      value: ((AppState.i.settings['faceIdLockMinutes']
+                                  as num?)
+                              ?.toInt()) ??
+                          2,
+                      items: const [
+                        DropdownMenuItem(value: 1, child: Text('دقيقة')),
+                        DropdownMenuItem(value: 2, child: Text('دقيقتين')),
+                        DropdownMenuItem(value: 5, child: Text('5 دقائق')),
+                        DropdownMenuItem(value: 10, child: Text('10 دقائق')),
+                      ],
+                      onChanged: (m) => AppState.i
+                          .setSetting('faceIdLockMinutes', m ?? 2),
+                    ),
+                  ),
               ]),
               _section('النسخ والاستعادة', Icons.backup_outlined, [
                 const Padding(

@@ -40,7 +40,12 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       _pausedAt = null;
       if (at != null &&
           AppState.i.settings['faceIdLock'] == true &&
-          DateTime.now().difference(at) > const Duration(minutes: 1)) {
+          DateTime.now().difference(at) >
+              Duration(
+                  minutes:
+                      (AppState.i.settings['faceIdLockMinutes'] as num?)
+                              ?.toInt() ??
+                          2)) {
         LocalAuthService.instance.lock();
       }
     }
