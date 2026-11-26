@@ -1,3 +1,4 @@
+import '../widgets/fx.dart';
 import 'package:flutter/material.dart';
 
 /// ثيمان مريحان للعين: «ورق دافئ» (فاتح) و«ليل أزرق» (داكن).
@@ -49,6 +50,12 @@ class AppTheme {
     );
     return ThemeData(
       useMaterial3: true,
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: SoftPageTransitions(),
+        TargetPlatform.iOS: SoftPageTransitions(),
+        TargetPlatform.windows: SoftPageTransitions(),
+        TargetPlatform.macOS: SoftPageTransitions(),
+      }),
       colorScheme: scheme,
       scaffoldBackgroundColor: background,
       canvasColor: background,

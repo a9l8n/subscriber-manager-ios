@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
+import '../widgets/fx.dart';
 import 'link_panel_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -363,8 +364,12 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: EdgeInsets.all(14),
             child: Text('لا توجد بيانات بعد', textAlign: TextAlign.center),
           ),
-        for (final r in rows)
-          Padding(
+        for (final entry in rows.asMap().entries)
+          FadeSlideIn(
+            index: entry.key + 2,
+            child: Builder(builder: (context) {
+              final r = entry.value;
+              return Padding(
             padding: const EdgeInsets.symmetric(vertical: 7),
             child: Row(children: [
               Text('${NumberFormat('#,##0', 'en').format(r['amount'])} د.ع',
@@ -396,29 +401,35 @@ class _HomeScreenState extends State<HomeScreen> {
                     ]),
               ),
             ]),
+          );
+            }),
           ),
       ]),
     );
   }
 
   Widget _recentLists(AppState state) => Column(children: [
-        _recentCard(
+        FadeSlideIn(
+            index: 1,
+            child: _recentCard(
           title: 'آخر الواصل',
           subtitle: 'أحدث الدفعات المسجلة',
           rows: _recentRows(state, paid: true),
           color: const Color(0xFF22A06B),
           showPhone: false,
           onAll: _openSubscribers,
-        ),
+        )),
         const SizedBox(height: 12),
-        _recentCard(
+        FadeSlideIn(
+            index: 2,
+            child: _recentCard(
           title: 'آخر الديون',
           subtitle: 'أحدث الديون غير المسددة',
           rows: _recentRows(state, paid: false),
           color: const Color(0xFFE5736B),
           showPhone: true,
           onAll: () => _openSubscribers(debtsOnly: true),
-        ),
+        )),
       ]);
 
   @override
@@ -595,8 +606,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        NumberFormat.decimalPattern('en').format(count),
+                      CountUp(
+                        value: count,
                         style: TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w900,
