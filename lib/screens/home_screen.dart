@@ -272,6 +272,155 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  String _txType(Map<String, dynamic> t) => _eventText([
+        t['type'],
+        t['transactionType'],
+        t['operationType'],
+        t['kind'],
+      ]).toLowerCase();
+
+  Map<String, dynamic>? _customerOf(AppState state, Map<String, dynamic> t) {
+    final id = '${t['customerId'] ?? ''}';
+    if (id.isEmpty) return null;
+    for (final c in state.customers) {
+      if ('${c['id'] ?? ''}' == id) return c;
+    }
+    return null;
+  }
+
+  List<Map<String, dynamic>> _recentRows(AppState state, {required bool paid}) {
+    final txs = state.transactions.where((t) {
+      final type = _txType(t);
+      final amount = double.tryParse('${t['amount'] ?? 0}') ?? 0;
+      if (amount <= 0) return false;
+      return paid ? type == 'income' : type == 'charge';
+    }).toList()
+      ..sort((a, b) => _activationDate(b).compareTo(_activationDate(a)));
+    final rows = <Map<String, dynamic>>[];
+    final seen = <String>{};
+    for (final t in txs) {
+      final customer = _customerOf(state, t);
+      final key = '${t['customerId'] ?? ''}';
+      if (!paid) {
+        // الديون: فقط المشتركين اللي بعدهم دين غير مسدد، مرة وحدة لكل مشترك.
+        if (customer == null || key.isEmpty || !seen.add(key)) continue;
+        double debt = 0;
+        for (final x in state.transactions) {
+          if ('${x['customerId'] ?? ''}' != key) continue;
+          final a = double.tryParse('${x['amount'] ?? 0}') ?? 0;
+          final ty = _txType(x);
+          if (ty == 'charge') debt += a;
+          if (ty == 'income') debt -= a;
+        }
+        if (debt <= 0) continue;
+      }
+      rows.add({
+        'name': _eventText([
+          customer?['name'],
+          t['customerName'],
+          t['subscriberName'],
+          t['name'],
+        ]),
+        'phone': _eventText([customer?['phone']]),
+        'amount': double.tryParse('${t['amount'] ?? 0}') ?? 0,
+        'date': _activationDate(t),
+      });
+      if (rows.length >= 5) break;
+    }
+    return rows;
+  }
+
+  Widget _recentCard({
+    required String title,
+    required String subtitle,
+    required List<Map<String, dynamic>> rows,
+    required Color color,
+    required bool showPhone,
+    required VoidCallback onAll,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withOpacity(.35),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: scheme.outlineVariant.withOpacity(.5)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          TextButton(onPressed: onAll, child: const Text('عرض الكل')),
+          const Spacer(),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(title,
+                style:
+                    const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+            Text(subtitle,
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11)),
+          ]),
+        ]),
+        if (rows.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(14),
+            child: Text('لا توجد بيانات بعد', textAlign: TextAlign.center),
+          ),
+        for (final r in rows)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Row(children: [
+              Text('${NumberFormat('#,##0', 'en').format(r['amount'])} د.ع',
+                  style: TextStyle(
+                      color: color, fontWeight: FontWeight.w900, fontSize: 14)),
+              const Spacer(),
+              Expanded(
+                flex: 4,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('${r['name']}'.isEmpty ? 'غير معروف' : '${r['name']}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 14)),
+                      Text(
+                        [
+                          if (showPhone && '${r['phone']}'.isNotEmpty)
+                            '${r['phone']}',
+                          DateFormat('yyyy/MM/dd · h:mm a', 'en')
+                              .format(r['date'] as DateTime)
+                              .replaceAll('AM', 'ص')
+                              .replaceAll('PM', 'م'),
+                        ].join(' · '),
+                        style: TextStyle(
+                            color: scheme.onSurfaceVariant, fontSize: 11),
+                      ),
+                    ]),
+              ),
+            ]),
+          ),
+      ]),
+    );
+  }
+
+  Widget _recentLists(AppState state) => Column(children: [
+        _recentCard(
+          title: 'آخر الواصل',
+          subtitle: 'أحدث الدفعات المسجلة',
+          rows: _recentRows(state, paid: true),
+          color: const Color(0xFF22A06B),
+          showPhone: false,
+          onAll: _openSubscribers,
+        ),
+        const SizedBox(height: 12),
+        _recentCard(
+          title: 'آخر الديون',
+          subtitle: 'أحدث الديون غير المسددة',
+          rows: _recentRows(state, paid: false),
+          color: const Color(0xFFE5736B),
+          showPhone: true,
+          onAll: () => _openSubscribers(debtsOnly: true),
+        ),
+      ]);
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: AppState.i,
@@ -333,6 +482,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ]),
                 const SizedBox(height: 8),
                 _latestActivations(state),
+                const SizedBox(height: 12),
+                _recentLists(state),
                 const SizedBox(height: 15),
                 Row(children: [
                   const Expanded(
