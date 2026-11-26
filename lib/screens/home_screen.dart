@@ -482,12 +482,19 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  String _totalOf(AppState state, {required bool paid}) {
+    final total = _recentRows(state, paid: paid, limit: 0).fold<double>(
+        0, (n, r) => n + ((r['amount'] as num?)?.toDouble() ?? 0));
+    return NumberFormat('#,##0', 'en').format(total);
+  }
+
   Widget _recentLists(AppState state) => Column(children: [
         FadeSlideIn(
             index: 1,
             child: _recentCard(
           title: 'آخر الواصل',
-          subtitle: 'أحدث الدفعات المسجلة',
+          subtitle:
+              'المجموع: ${_totalOf(state, paid: true)} د.ع · أحدث الدفعات',
           rows: _recentRows(state, paid: true),
           color: const Color(0xFF22A06B),
           showPhone: false,
@@ -498,7 +505,8 @@ class _HomeScreenState extends State<HomeScreen> {
             index: 2,
             child: _recentCard(
           title: 'آخر الديون',
-          subtitle: 'أحدث الديون غير المسددة',
+          subtitle:
+              'المجموع: ${_totalOf(state, paid: false)} د.ع · أحدث الديون',
           rows: _recentRows(state, paid: false),
           color: const Color(0xFFE5736B),
           showPhone: true,
