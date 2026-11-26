@@ -24,6 +24,15 @@ private final class ICloudBackupPlugin: NSObject, FlutterPlugin {
   private static let channelName = "com.subscribermanager.app/icloud_backup"
   private static let backupPath = ["Documents", "Wakeel", "wakeel-app-backup.json"]
 
+  /// iCloud إذا كان متاحاً، وإلا مجلد Documents المحلي (يظهر في تطبيق الملفات).
+  private static func baseDirectory() throws -> URL {
+    if let container = FileManager.default.url(forUbiquityContainerIdentifier: nil) {
+      return container
+    }
+    // مسار backupPath يبدأ بـ Documents، فالأساس هو مجلد التطبيق
+    return URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+  }
+
   static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(
       name: channelName,
@@ -37,8 +46,7 @@ private final class ICloudBackupPlugin: NSObject, FlutterPlugin {
     switch call.method {
     case "isAvailable":
       DispatchQueue.global(qos: .utility).async {
-        let available = FileManager.default.url(forUbiquityContainerIdentifier: nil) != nil
-        DispatchQueue.main.async { result(available) }
+        DispatchQueue.main.async { result(true) }
       }
     case "saveBackup":
       guard
@@ -54,15 +62,7 @@ private final class ICloudBackupPlugin: NSObject, FlutterPlugin {
       }
       DispatchQueue.global(qos: .utility).async {
         do {
-          guard let container = FileManager.default.url(
-            forUbiquityContainerIdentifier: nil
-          ) else {
-            throw NSError(
-              domain: "WakeelICloud",
-              code: 1,
-              userInfo: [NSLocalizedDescriptionKey: "حاوية iCloud غير مفعّلة لهذا التطبيق"]
-            )
-          }
+          let container = try Self.baseDirectory()
           let directory = Self.backupPath.dropLast().reduce(container) {
             $0.appendingPathComponent($1, isDirectory: true)
           }
@@ -87,15 +87,7 @@ private final class ICloudBackupPlugin: NSObject, FlutterPlugin {
     case "readBackup":
       DispatchQueue.global(qos: .utility).async {
         do {
-          guard let container = FileManager.default.url(
-            forUbiquityContainerIdentifier: nil
-          ) else {
-            throw NSError(
-              domain: "WakeelICloud",
-              code: 1,
-              userInfo: [NSLocalizedDescriptionKey: "حاوية iCloud غير مفعّلة لهذا التطبيق"]
-            )
-          }
+          let container = try Self.baseDirectory()
           let file = Self.backupPath.reduce(container) {
             $0.appendingPathComponent($1, isDirectory: $1 != Self.backupPath.last)
           }
