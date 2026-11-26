@@ -26,3 +26,9 @@ flutter build windows --release -t lib/main_windows.dart
 > هذا مشروع Flutter مرفق كملف zip. أريد بناء نسخة Windows منه. اتبع ملف WINDOWS_BUILD.md،
 > نفّذ الأوامر المذكورة، وأصلح أي أخطاء ترجمة تظهر تخص الويندوز دون تغيير سلوك التطبيق على iOS/Android،
 > ثم أعطني مجلد Release جاهزاً (مضغوطاً zip) مع شرح تشغيله.
+
+## Google Drive على الويندوز (نسخ احتياطي تلقائي)
+- الكود جاهز: `lib/services/desktop_drive_auth.dart` + فرع الويندوز في `cloud_backup_service.dart`.
+- يحتاج مرة واحدة: Google Cloud Console ← فعّل Google Drive API ← Credentials ← Create OAuth client ID ← نوع **Desktop app**.
+- في التطبيق: الإعدادات ← «بيانات Google للويندوز» ← الصق Client ID و Client secret ← فعّل «نسخ تلقائي إلى Google Drive» ← يفتح المتصفح لتسجيل الدخول.
+- بعدها يُرفع الباك اب تلقائياً بعد كل تغيير (بعد 3 ثوانٍ)، ويُجدَّد التفويض تلقائياً.
