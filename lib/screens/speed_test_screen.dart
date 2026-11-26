@@ -3,6 +3,9 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart' hide TextDirection;
+
+enum _Phase { idle, ping, download, upload, done }
 
 class SpeedTestScreen extends StatefulWidget {
   const SpeedTestScreen({super.key});
@@ -12,337 +15,645 @@ class SpeedTestScreen extends StatefulWidget {
 
 class _SpeedTestScreenState extends State<SpeedTestScreen>
     with SingleTickerProviderStateMixin {
-  bool _running = false;
+  static const _bg = Color(0xFF0A1236);
+  static const _cyan = Color(0xFF22D3EE);
+  static const _orange = Color(0xFFFFB229);
+  static const _pink = Color(0xFFFF477E);
+  static const _green = Color(0xFF2FD39A);
+
+  _Phase _phase = _Phase.idle;
   double? _download;
   double? _upload;
   int? _latency;
-  double _live = 0;
-  String _phase = '';
+  int? _jitter;
+  double _dataMb = 0;
+  DateTime? _finishedAt;
   String? _error;
-  late final AnimationController _pulse = AnimationController(
+  bool _cancel = false;
+  http.Client? _client;
+
+  late final AnimationController _anim = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1300),
+    duration: const Duration(milliseconds: 1200),
   )..repeat();
+
+  bool get _running =>
+      _phase == _Phase.ping ||
+      _phase == _Phase.download ||
+      _phase == _Phase.upload;
 
   @override
   void dispose() {
-    _pulse.dispose();
+    _cancel = true;
+    _client?.close();
+    _anim.dispose();
     super.dispose();
+  }
+
+  void _set(VoidCallback f) {
+    if (mounted) setState(f);
   }
 
   Future<void> _run() async {
     if (_running) return;
-    setState(() {
-      _running = true;
+    _cancel = false;
+    _set(() {
+      _phase = _Phase.ping;
       _download = null;
       _upload = null;
       _latency = null;
-      _live = 0;
-      _phase = 'الاتصال';
+      _jitter = null;
+      _dataMb = 0;
       _error = null;
     });
     final client = http.Client();
+    _client = client;
     try {
-      final ping = Stopwatch()..start();
-      final response = await client
-          .get(Uri.parse('https://speed.cloudflare.com/__down?bytes=100000'))
-          .timeout(const Duration(seconds: 15));
-      ping.stop();
-      if (response.statusCode != 200) throw const FormatException();
-      _latency = ping.elapsedMilliseconds;
-      if (mounted) setState(() {});
-
-      const downloadBytes = 5000000;
-      _phase = 'التحميل';
-      final downWatch = Stopwatch()..start();
-      final req = http.Request(
-          'GET',
-          Uri.parse(
-              'https://speed.cloudflare.com/__down?bytes=$downloadBytes'));
-      final streamed =
-          await client.send(req).timeout(const Duration(seconds: 45));
-      if (streamed.statusCode != 200) throw const FormatException();
-      var received = 0;
-      await for (final chunk in streamed.stream) {
-        received += chunk.length;
-        final ms = downWatch.elapsedMilliseconds;
-        if (ms > 0 && mounted) {
-          setState(() => _live = received * 8 / ms / 1000);
-        }
+      // 1) الاتصال: خمس قياسات صغيرة لحساب التأخير والتذبذب
+      final pings = <int>[];
+      for (var i = 0; i < 5; i++) {
+        if (_cancel) return;
+        final w = Stopwatch()..start();
+        final r = await client
+            .get(Uri.parse('https://speed.cloudflare.com/__down?bytes=1000'))
+            .timeout(const Duration(seconds: 10));
+        w.stop();
+        if (r.statusCode != 200) throw const FormatException();
+        pings.add(w.elapsedMilliseconds);
+        _dataMb += 0.001;
       }
-      downWatch.stop();
-      _download = received * 8 / downWatch.elapsedMilliseconds / 1000;
-      if (mounted) setState(() {});
+      final avg = pings.reduce((a, b) => a + b) / pings.length;
+      var jit = 0.0;
+      for (var i = 1; i < pings.length; i++) {
+        jit += (pings[i] - pings[i - 1]).abs();
+      }
+      _set(() {
+        _latency = pings.reduce(math.min);
+        _jitter = (jit / (pings.length - 1)).round();
+        if (avg < 0) _latency = 0;
+        _phase = _Phase.download;
+      });
 
-      _phase = 'الرفع';
-      final payload = Uint8List(1000000);
-      final upWatch = Stopwatch()..start();
+      // 2) التحميل مع قراءة لحظية
+      const downloadBytes = 8000000;
+      final dw = Stopwatch()..start();
+      final streamed = await client
+          .send(http.Request(
+              'GET',
+              Uri.parse(
+                  'https://speed.cloudflare.com/__down?bytes=$downloadBytes')))
+          .timeout(const Duration(seconds: 30));
+      if (streamed.statusCode != 200) throw const FormatException();
+      var got = 0;
+      await for (final chunk in streamed.stream) {
+        if (_cancel) return;
+        got += chunk.length;
+        final ms = dw.elapsedMilliseconds;
+        if (ms > 0) _set(() => _download = got * 8 / ms / 1000);
+      }
+      dw.stop();
+      _dataMb += got / 1e6;
+      _set(() {
+        _download = got * 8 / dw.elapsedMilliseconds / 1000;
+        _phase = _Phase.upload;
+      });
+
+      // 3) الرفع
+      final payload = Uint8List(2000000);
+      final uw = Stopwatch()..start();
       final up = await client
           .post(Uri.parse('https://speed.cloudflare.com/__up'), body: payload)
-          .timeout(const Duration(seconds: 45));
-      upWatch.stop();
+          .timeout(const Duration(seconds: 30));
+      uw.stop();
+      if (_cancel) return;
       if (up.statusCode < 200 || up.statusCode >= 300) {
         throw const FormatException();
       }
-      _upload = payload.length * 8 / upWatch.elapsedMilliseconds / 1000;
-      _live = _upload!;
+      _dataMb += payload.length / 1e6;
+      _set(() {
+        _upload = payload.length * 8 / uw.elapsedMilliseconds / 1000;
+        _finishedAt = DateTime.now();
+        _phase = _Phase.done;
+      });
     } catch (_) {
-      _error =
-          'تعذر إكمال الفحص؛ قد يحجب مزود الخدمة خادم القياس. جرّب مجدداً.';
+      if (!_cancel) {
+        _set(() {
+          _error =
+              'تعذر إكمال الفحص؛ قد يحجب مزود الخدمة خادم القياس. جرّب مجدداً.';
+          _phase = _Phase.idle;
+        });
+      }
     } finally {
       client.close();
-      if (mounted) setState(() => _running = false);
+      if (identical(_client, client)) _client = null;
+      if (_cancel) _set(() => _phase = _Phase.idle);
     }
   }
 
-  String _speed(double? value) =>
-      value == null ? '—' : value.toStringAsFixed(1);
+  void _stop() {
+    _cancel = true;
+    _client?.close();
+    _set(() => _phase = _Phase.idle);
+  }
+
+  // ───────── التقييم ─────────
+  (String, Color) _rateSpeed(double? v) {
+    if (v == null) return ('—', Colors.white38);
+    if (v >= 50) return ('ممتاز', _green);
+    if (v >= 20) return ('جيد', const Color(0xFF7BD66B));
+    if (v >= 8) return ('مقبول', _orange);
+    return ('ضعيف', _pink);
+  }
+
+  (String, Color) _ratePing(int? v) {
+    if (v == null) return ('—', Colors.white38);
+    if (v <= 50) return ('ممتاز', _green);
+    if (v <= 100) return ('جيد', const Color(0xFF7BD66B));
+    if (v <= 200) return ('مقبول', _orange);
+    return ('ضعيف', _pink);
+  }
+
+  /// أداء التطبيقات: يقارن السرعة والتأخير بما يحتاجه كل تطبيق تقريباً.
+  (String, Color) _rateApp(double needDown, int maxPing, {double needUp = 0}) {
+    final d = _download ?? 0;
+    final u = _upload ?? 0;
+    final p = _latency ?? 999;
+    if (d >= needDown * 2 && u >= needUp && p <= maxPing) {
+      return ('ممتاز', _green);
+    }
+    if (d >= needDown && u >= needUp * .6 && p <= maxPing * 1.6) {
+      return ('جيد', const Color(0xFF7BD66B));
+    }
+    if (d >= needDown * .6) return ('مقبول', _orange);
+    return ('ضعيف', _pink);
+  }
+
+  String get _phaseLabel => switch (_phase) {
+        _Phase.ping => 'جاري اختبار الاتصال',
+        _Phase.download => 'جاري اختبار التحميل',
+        _Phase.upload => 'جاري اختبار الرفع',
+        _Phase.done => 'اكتمل الفحص',
+        _Phase.idle => 'جاهز للاختبار',
+      };
+
+  Color get _phaseColor => switch (_phase) {
+        _Phase.upload => _cyan,
+        _Phase.ping => _pink,
+        _Phase.done => _green,
+        _ => _orange,
+      };
+
+  String _fmt(double? v) => v == null ? '--' : v.toStringAsFixed(1);
 
   @override
   Widget build(BuildContext context) {
-    const navy = Color(0xFF0C1738);
     return Container(
-      color: navy,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF0D1A4A), _bg],
+        ),
+      ),
       child: SafeArea(
         top: false,
-        child: LayoutBuilder(builder: (context, constraints) {
-          return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
-            child: ConstrainedBox(
-              constraints:
-                  BoxConstraints(minHeight: constraints.maxHeight - 36),
-              child: Column(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF26314F),
-                      borderRadius: BorderRadius.circular(17),
-                      border: Border.all(color: Colors.white.withOpacity(.1)),
-                    ),
-                    child: Row(children: [
-                      const Icon(Icons.wifi_rounded,
-                          color: Colors.white, size: 27),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                  _running
-                                      ? 'جاري الاتصال بخادم القياس…'
-                                      : 'اختبار الاتصال عبر HTTPS',
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold)),
-                              const Text('Cloudflare · speed.cloudflare.com',
-                                  style: TextStyle(
-                                      color: Colors.white70, fontSize: 12)),
-                            ]),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(_latency == null ? '—' : '$_latency ms',
-                          style: const TextStyle(
-                              color: Colors.white70, fontSize: 12)),
-                    ]),
-                  ),
-                  const SizedBox(height: 25),
-                  SizedBox(
-                    width: 270,
-                    height: 270,
-                    child: AnimatedBuilder(
-                      animation: _pulse,
-                      builder: (context, _) {
-                        final pulse = _running ? _pulse.value : 0.15;
-                        return Stack(alignment: Alignment.center, children: [
-                          CustomPaint(
-                            size: const Size(270, 270),
-                            painter: _NeonGaugePainter(
-                                (_live / 100).clamp(0.0, 1.0), pulse),
-                          ),
-                          Container(
-                            width: 194,
-                            height: 194,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF192548),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                  color: Colors.white.withOpacity(.09)),
-                              boxShadow: const [
-                                BoxShadow(
-                                    color: Color(0x44000000), blurRadius: 18)
-                              ],
-                            ),
-                            child: Material(
-                              color: Colors.transparent,
-                              shape: const CircleBorder(),
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                onTap: _running ? null : _run,
-                                child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                          _running
-                                              ? Icons.sync_rounded
-                                              : Icons.play_arrow_rounded,
-                                          color: Colors.white,
-                                          size: 40),
-                                      if (_running)
-                                        Text(_live.toStringAsFixed(1),
-                                            style: const TextStyle(
-                                                color: Color(0xFF22E6F5),
-                                                fontSize: 30,
-                                                fontWeight: FontWeight.w900)),
-                                      Text(
-                                          _running
-                                              ? 'Mbps · $_phase'
-                                              : 'ابدأ الاختبار',
-                                          style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 23,
-                                              fontWeight: FontWeight.bold)),
-                                    ]),
-                              ),
-                            ),
-                          ),
-                        ]);
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                      _running
-                          ? 'يقيس الاتصال والتنزيل والرفع…'
-                          : 'اضغط لبدء قياس الاتصال والتحميل والرفع',
-                      style: const TextStyle(color: Colors.white70),
-                      textAlign: TextAlign.center),
-                  if (_error != null)
-                    Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(_error!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Color(0xFFFF9292)))),
-                  const Spacer(),
-                  const SizedBox(height: 26),
-                  Row(children: [
-                    Expanded(
-                        child: _resultCircle('الرفع', _speed(_upload), 'Mbps',
-                            const Color(0xFF19CDE2))),
-                    Expanded(
-                        child: _resultCircle('التحميل', _speed(_download),
-                            'Mbps', const Color(0xFFFFB22D))),
-                    Expanded(
-                        child: _resultCircle(
-                            'اختبار الاتصال',
-                            _latency?.toString() ?? '—',
-                            'ms',
-                            const Color(0xFFFF477E))),
-                  ]),
-                  const SizedBox(height: 28),
-                  const Text(
-                      'الاختبار يستخدم تقريباً 6 MB من البيانات: 5 MB تنزيل و1 MB رفع.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.white60, fontSize: 12)),
-                  const SizedBox(height: 12),
-                  ClipRRect(
-                      borderRadius: BorderRadius.circular(9),
-                      child: LinearProgressIndicator(
-                          value: _running ? null : 0,
-                          minHeight: 4,
-                          backgroundColor: const Color(0xFF263456),
-                          color: const Color(0xFF42C8E8))),
-                ],
-              ),
-            ),
-          );
-        }),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+          children: [
+            _serverCard(),
+            if (_phase == _Phase.done) ..._results() else ..._live(),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _ring(double diameter, Color color, double opacity, double stroke) =>
-      Container(
-        width: diameter,
-        height: diameter,
+  Widget _serverCard() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-                color: color.withOpacity(opacity.clamp(.1, .65)),
-                width: stroke),
-            boxShadow: [
-              BoxShadow(color: color.withOpacity(opacity * .35), blurRadius: 12)
-            ]),
+          color: Colors.white.withOpacity(.06),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white.withOpacity(.08)),
+        ),
+        child: Row(children: [
+          const Icon(Icons.network_check_rounded, color: Colors.white54),
+          const Spacer(),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(_running ? 'متصل بخادم القياس' : 'اختبار سرعة الإنترنت',
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w800)),
+            const Text('Cloudflare · speed.cloudflare.com',
+                style: TextStyle(color: Colors.white54, fontSize: 11)),
+          ]),
+        ]),
       );
 
-  Widget _resultCircle(String title, String value, String unit, Color color) =>
-      Column(children: [
-        Text(title,
-            style: const TextStyle(
-                color: Colors.white70, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 10),
-        Container(
-            width: 92,
-            height: 92,
+  // ───────── الحالة الحية ─────────
+  List<Widget> _live() => [
+        const SizedBox(height: 18),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
             decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: color.withOpacity(.34), width: 7),
-                color: color.withOpacity(.035)),
-            child:
-                Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text(value,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold)),
-              Text(unit,
-                  style: const TextStyle(color: Colors.white60, fontSize: 12))
-            ])),
+              color: _phaseColor.withOpacity(.14),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: _phaseColor.withOpacity(.6)),
+            ),
+            child: Text(_phaseLabel,
+                style: TextStyle(
+                    color: _phaseColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800)),
+          ),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 280,
+          child: AnimatedBuilder(
+            animation: _anim,
+            builder: (context, _) => CustomPaint(
+              size: const Size(double.infinity, 280),
+              painter: _CometPainter(
+                t: _anim.value,
+                color: _phase == _Phase.upload ? _cyan : _orange,
+                active: _running,
+              ),
+              child: _running
+                  ? null
+                  : Center(
+                      child: GestureDetector(
+                        onTap: _run,
+                        child: Container(
+                          width: 150,
+                          height: 150,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: const Color(0xFF14235A),
+                            border: Border.all(color: _cyan.withOpacity(.6)),
+                            boxShadow: [
+                              BoxShadow(
+                                  color: _cyan.withOpacity(.35),
+                                  blurRadius: 24)
+                            ],
+                          ),
+                          child: const Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.play_arrow_rounded,
+                                  color: Colors.white, size: 44),
+                              Text('ابدأ الاختبار',
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 18)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(_error!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFFFF9292))),
+          ),
+        _gaugeRow(),
+        const SizedBox(height: 14),
+        if (_running)
+          Center(
+            child: OutlinedButton.icon(
+              onPressed: _stop,
+              icon: const Icon(Icons.close_rounded, size: 18),
+              label: const Text('إلغاء'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white70,
+                side: BorderSide(color: Colors.white.withOpacity(.25)),
+              ),
+            ),
+          ),
+        const SizedBox(height: 10),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(9),
+          child: LinearProgressIndicator(
+            value: _running ? null : 0,
+            minHeight: 3,
+            backgroundColor: Colors.white12,
+            color: _phaseColor,
+          ),
+        ),
+      ];
+
+  Widget _gaugeRow() {
+    final down = _rateSpeed(_download);
+    final up = _rateSpeed(_upload);
+    final ping = _ratePing(_latency);
+    return Row(children: [
+      Expanded(
+          child: _gauge('الرفع', _fmt(_upload), 'Mbps', _cyan,
+              (_upload ?? 0) / 100, up,
+              spinning: _phase == _Phase.upload)),
+      Expanded(
+          child: _gauge('التحميل', _fmt(_download), 'Mbps', _orange,
+              (_download ?? 0) / 100, down,
+              spinning: _phase == _Phase.download)),
+      Expanded(
+          child: _gauge('اختبار الاتصال', _latency?.toString() ?? '--', 'ms',
+              _pink, _latency == null ? 0 : 1 - (_latency! / 200), ping,
+              spinning: _phase == _Phase.ping)),
+    ]);
+  }
+
+  Widget _gauge(String title, String value, String unit, Color color,
+      double progress, (String, Color) rating,
+      {bool spinning = false}) {
+    return Column(children: [
+      Text(title,
+          style: const TextStyle(
+              color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      SizedBox(
+        width: 96,
+        height: 96,
+        child: Stack(alignment: Alignment.center, children: [
+          CustomPaint(
+            size: const Size(96, 96),
+            painter: _RingPainter(
+                progress.clamp(0.0, 1.0), color, spinning ? _anim.value : -1),
+          ),
+          Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(value,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    height: 1)),
+            Text(unit,
+                style: const TextStyle(color: Colors.white54, fontSize: 10)),
+          ]),
+        ]),
+      ),
+      const SizedBox(height: 8),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        decoration: BoxDecoration(
+          color: rating.$2.withOpacity(.18),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(rating.$1,
+            style: TextStyle(
+                color: rating.$2, fontSize: 11, fontWeight: FontWeight.w800)),
+      ),
+    ]);
+  }
+
+  // ───────── النتائج ─────────
+  List<Widget> _results() {
+    final apps = <(String, IconData, Color, (String, Color))>[
+      ('Instagram', Icons.camera_alt_rounded, const Color(0xFFE1306C),
+          _rateApp(3, 150)),
+      ('TikTok', Icons.music_note_rounded, Colors.white, _rateApp(4, 150)),
+      ('YouTube', Icons.play_circle_fill_rounded, const Color(0xFFFF3D3D),
+          _rateApp(8, 150)),
+      ('Telegram', Icons.send_rounded, const Color(0xFF2AABEE),
+          _rateApp(1, 200)),
+      ('WhatsApp مكالمات', Icons.call_rounded, const Color(0xFF25D366),
+          _rateApp(1, 150, needUp: 1)),
+      ('Facebook', Icons.facebook_rounded, const Color(0xFF1877F2),
+          _rateApp(3, 150)),
+      ('الألعاب', Icons.sports_esports_rounded, const Color(0xFF9B6BFF),
+          _rateApp(3, 60)),
+      ('مكالمات فيديو', Icons.videocam_rounded, const Color(0xFF2D8CFF),
+          _rateApp(3, 100, needUp: 3)),
+      ('تصفح الويب', Icons.language_rounded, const Color(0xFFFFB229),
+          _rateApp(2, 150)),
+    ];
+    final timeText = _finishedAt == null
+        ? '—'
+        : DateFormat('HH:mm', 'en').format(_finishedAt!);
+    return [
+      const SizedBox(height: 16),
+      Row(children: [
+        FilledButton.icon(
+          onPressed: _run,
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          label: const Text('إعادة الاختبار'),
+        ),
+        const Spacer(),
+        const Text('النتائج',
+            style: TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w900)),
+      ]),
+      const SizedBox(height: 14),
+      _gaugeRow(),
+      const SizedBox(height: 14),
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(.06),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white.withOpacity(.08)),
+        ),
+        child: Column(children: [
+          Row(children: [
+            Expanded(child: _stat('أقل تأخير', '${_latency ?? '--'} ms')),
+            Expanded(child: _stat('التذبذب', '${_jitter ?? '--'} ms')),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+                child: _stat(
+                    'البيانات المستهلكة', '${_dataMb.toStringAsFixed(1)} MB')),
+            Expanded(child: _stat('الوقت', timeText)),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            const Expanded(child: _Stat2('الخادم', 'Cloudflare')),
+          ]),
+        ]),
+      ),
+      const SizedBox(height: 18),
+      const Text('أداء التطبيقات',
+          textAlign: TextAlign.right,
+          style: TextStyle(
+              color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 10),
+      GridView.count(
+        crossAxisCount: 3,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: .95,
+        children: [
+          for (final a in apps)
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(.06),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.white.withOpacity(.08)),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: a.$3.withOpacity(.16),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(a.$2, color: a.$3),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(a.$1,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: a.$4.$2.withOpacity(.2),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(a.$4.$1,
+                        style: TextStyle(
+                            color: a.$4.$2,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800)),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 10),
+      const Text(
+          'التقييم تقريبي ويعتمد على السرعة والتأخير وقت الفحص.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.white38, fontSize: 11)),
+    ];
+  }
+
+  Widget _stat(String label, String value) => Column(children: [
+        Text(label,
+            style: const TextStyle(color: Colors.white54, fontSize: 11)),
+        const SizedBox(height: 2),
+        Text(value,
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w800)),
       ]);
 }
 
+class _Stat2 extends StatelessWidget {
+  final String label;
+  final String value;
+  const _Stat2(this.label, this.value);
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        Text(label,
+            style: const TextStyle(color: Colors.white54, fontSize: 11)),
+        const SizedBox(height: 2),
+        Text(value,
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w800)),
+      ]);
+}
 
-class _NeonGaugePainter extends CustomPainter {
-  final double value;
-  final double pulse;
-  _NeonGaugePainter(this.value, this.pulse);
+/// حلقة متوهجة يتساقط خلفها خطوط ضوئية (مثل مذنّب).
+class _CometPainter extends CustomPainter {
+  final double t;
+  final Color color;
+  final bool active;
+  _CometPainter({required this.t, required this.color, required this.active});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final r = size.width / 2 - 12;
-    final rect = Rect.fromCircle(center: c, radius: r);
-    const start = math.pi * 0.75;
-    const sweep = math.pi * 1.5;
-    final track = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 12
-      ..strokeCap = StrokeCap.round
-      ..color = Colors.white.withOpacity(.08);
-    canvas.drawArc(rect, start, sweep, false, track);
-    final shader = const SweepGradient(
-      startAngle: start,
-      endAngle: start + sweep,
-      colors: [Color(0xFF22E6F5), Color(0xFFB56CFF), Color(0xFFFF477E)],
-    ).createShader(rect);
+    if (!active) return;
+    final cx = size.width / 2;
+    final ringY = size.height * 0.72;
+    final rnd = math.Random(7);
+    for (var i = 0; i < 9; i++) {
+      final dx = (i - 4) * 5.0;
+      final phase = (t + rnd.nextDouble()) % 1.0;
+      final len = 40 + 110 * (0.4 + 0.6 * math.sin(phase * math.pi));
+      final top = ringY - 16 - len;
+      final rect = Rect.fromLTWH(cx + dx - 1, top, 2, len);
+      final paint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color.withOpacity(0), color.withOpacity(.85)],
+        ).createShader(rect)
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(Offset(cx + dx, top), Offset(cx + dx, ringY - 16), paint);
+    }
     final glow = Paint()
+      ..color = color.withOpacity(.5)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 20
-      ..strokeCap = StrokeCap.round
-      ..shader = shader
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
-    final arc = Paint()
+      ..strokeWidth = 8
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+    final ring = Paint()
+      ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 12
-      ..strokeCap = StrokeCap.round
-      ..shader = shader;
-    final v = value <= 0 ? 0.02 + pulse * 0.03 : value;
-    canvas.drawArc(rect, start, sweep * v, false, glow);
-    canvas.drawArc(rect, start, sweep * v, false, arc);
+      ..strokeWidth = 4;
+    final c = Offset(cx, ringY);
+    canvas.drawCircle(c, 14, glow);
+    canvas.drawCircle(c, 14, ring);
   }
 
   @override
-  bool shouldRepaint(_NeonGaugePainter old) =>
-      old.value != value || old.pulse != pulse;
+  bool shouldRepaint(_CometPainter old) =>
+      old.t != t || old.color != color || old.active != active;
+}
+
+class _RingPainter extends CustomPainter {
+  final double progress;
+  final Color color;
+  final double spin; // -1 = لا دوران
+  _RingPainter(this.progress, this.color, this.spin);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final r = rect.deflate(6);
+    canvas.drawArc(
+        r,
+        0,
+        math.pi * 2,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 7
+          ..color = color.withOpacity(.18));
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 7
+      ..strokeCap = StrokeCap.round
+      ..color = color;
+    if (spin >= 0 && progress <= 0) {
+      canvas.drawArc(r, spin * math.pi * 2, math.pi * .6, false, p);
+    } else {
+      canvas.drawArc(r, -math.pi / 2, math.pi * 2 * progress, false, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.progress != progress || old.color != color || old.spin != spin;
 }
