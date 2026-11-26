@@ -13,6 +13,8 @@ import 'subscriber_detail_screen.dart';
 
 enum _Filter { all, online, offline, nearEnd, expired }
 
+enum _Period { all, today, week, month }
+
 enum _Sort { name, days, start, debt, price, phone }
 
 class SubscribersScreen extends StatefulWidget {
@@ -37,6 +39,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   final _search = TextEditingController();
   _Filter _filter = _Filter.all;
   _Sort _sort = _Sort.name;
+  _Period _period = _Period.all;
 
   @override
   void initState() {
@@ -131,7 +134,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       for (final customer in state.unmatchedCustomers)
         _legacySubscriber(customer, state),
     ];
-    final query = _search.text.trim().toLowerCase();
+    final smart = _SmartQuery.parse(_search.text);
+    final query = smart.text;
     final list = all.where((item) {
       if (widget.debtsOnly && item.debt <= 0) return false;
       if (query.isNotEmpty &&
@@ -140,6 +144,15 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               )) {
         return false;
       }
+      if (!smart.accepts(item)) return false;
+      final left = item.daysLeft;
+      final inPeriod = switch (_period) {
+        _Period.all => true,
+        _Period.today => left <= 1 && item.status != SubStatus.expired,
+        _Period.week => left <= 7 && item.status != SubStatus.expired,
+        _Period.month => left <= 30 && item.status != SubStatus.expired,
+      };
+      if (!inPeriod) return false;
       return switch (_filter) {
         _Filter.all => true,
         _Filter.online => item.connected && !item.suspended,
@@ -214,7 +227,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                         textInputAction: TextInputAction.search,
                         textAlign: TextAlign.right,
                         decoration: InputDecoration(
-                          hintText: 'ابحث بالاسم أو الهاتف أو اليوزر',
+                          hintText: 'ابحث… أو اكتب: ديون فوق 50 ألف',
                           prefixIcon: const Icon(Icons.search_rounded),
                           suffixIcon: _search.text.isEmpty
                               ? null
@@ -228,6 +241,25 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                         ),
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 7,
+                  children: [
+                    for (final e in const {
+                      _Period.all: 'كل الفترات',
+                      _Period.today: 'ينتهي اليوم/غداً',
+                      _Period.week: 'خلال أسبوع',
+                      _Period.month: 'خلال شهر',
+                    }.entries)
+                      ChoiceChip(
+                        label: Text(e.value,
+                            style: const TextStyle(fontSize: 12)),
+                        selected: _period == e.key,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) => setState(() => _period = e.key),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -343,6 +375,17 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     }
     await launchUrl(Uri.parse('https://wa.me/$p'),
         mode: LaunchMode.externalApplication);
+  }
+
+  String? _suggestion(Subscriber item) {
+    if (item.suspended) return null;
+    if (item.status == SubStatus.expired && item.debt > 0) {
+      return 'منتهي وعليه دين: ذكّره بالتسديد';
+    }
+    if (item.status == SubStatus.expired) return 'منتهي: جدّد الاشتراك';
+    if (item.daysLeft <= 1) return 'ينتهي قريباً: أرسل تذكير تجديد';
+    if (item.debt >= 50000) return 'دين كبير: اطلب تسديد';
+    return null;
   }
 
   Widget _card(BuildContext context, Subscriber item) {
@@ -494,6 +537,20 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                           ),
                         ),
                       const SizedBox(height: 4),
+                      if (_suggestion(item) != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(
+                            '💡 ${_suggestion(item)}',
+                            textAlign: TextAlign.right,
+                            style: TextStyle(
+                              color: colors.primary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ),
                       Text(
                         item.status == SubStatus.expired
                             ? status
@@ -767,4 +824,64 @@ class _PulsingBellState extends State<_PulsingBell>
           );
         },
       );
+}
+
+
+class _SmartQuery {
+  final String text;
+  final double? minDebt;
+  final bool debtOnly;
+  final int? maxDays;
+  final bool expiredOnly;
+  const _SmartQuery(this.text, this.minDebt, this.debtOnly, this.maxDays,
+      this.expiredOnly);
+
+  static _SmartQuery parse(String raw) {
+    var t = raw.trim().toLowerCase();
+    const ar = '٠١٢٣٤٥٦٧٨٩';
+    for (var i = 0; i < 10; i++) {
+      t = t.replaceAll(ar[i], '$i');
+    }
+    double? minDebt;
+    var debtOnly = false;
+    int? maxDays;
+    var expired = false;
+    final m = RegExp(r'(?:فوق|اكثر من|أكثر من|اكبر من|أكبر من)\s*(\d+)\s*(الف|ألف|الاف|آلاف)?')
+        .firstMatch(t);
+    if (m != null && RegExp(r'دين|ديون|مدين|مديون').hasMatch(t)) {
+      var v = double.parse(m.group(1)!);
+      if (m.group(2) != null) v *= 1000;
+      minDebt = v;
+      t = t.replaceFirst(m.group(0)!, ' ');
+    }
+    if (RegExp(r'ديون|دين|مدين|مديون').hasMatch(t)) {
+      debtOnly = true;
+      t = t.replaceAll(RegExp(r'ديون|دين|مديونين|مديون|مدينين|مدين'), ' ');
+    }
+    if (RegExp(r'هذا الاسبوع|هذا الأسبوع|ينتهون|ينتهي').hasMatch(t)) {
+      maxDays = 7;
+      t = t.replaceAll(
+          RegExp(r'هذا الاسبوع|هذا الأسبوع|ينتهون|ينتهي'), ' ');
+    }
+    if (RegExp(r'هذا الشهر').hasMatch(t)) {
+      maxDays = 30;
+      t = t.replaceAll('هذا الشهر', ' ');
+    }
+    if (RegExp(r'منتهين|منتهي|منتهية').hasMatch(t)) {
+      expired = true;
+      t = t.replaceAll(RegExp(r'منتهين|منتهية|منتهي'), ' ');
+    }
+    return _SmartQuery(t.trim(), minDebt, debtOnly, maxDays, expired);
+  }
+
+  bool accepts(Subscriber s) {
+    if (debtOnly && s.debt <= 0) return false;
+    if (minDebt != null && s.debt <= minDebt!) return false;
+    if (expiredOnly && s.status != SubStatus.expired) return false;
+    if (maxDays != null &&
+        (s.status == SubStatus.expired || s.daysLeft > maxDays!)) {
+      return false;
+    }
+    return true;
+  }
 }

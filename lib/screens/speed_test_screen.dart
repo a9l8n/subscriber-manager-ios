@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   double? _download;
   double? _upload;
   int? _latency;
+  double _live = 0;
+  String _phase = '';
   String? _error;
   late final AnimationController _pulse = AnimationController(
     vsync: this,
@@ -34,6 +37,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _download = null;
       _upload = null;
       _latency = null;
+      _live = 0;
+      _phase = 'الاتصال';
       _error = null;
     });
     final client = http.Client();
@@ -48,17 +53,28 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       if (mounted) setState(() {});
 
       const downloadBytes = 5000000;
+      _phase = 'التحميل';
       final downWatch = Stopwatch()..start();
-      final down = await client
-          .get(Uri.parse(
-              'https://speed.cloudflare.com/__down?bytes=$downloadBytes'))
-          .timeout(const Duration(seconds: 45));
+      final req = http.Request(
+          'GET',
+          Uri.parse(
+              'https://speed.cloudflare.com/__down?bytes=$downloadBytes'));
+      final streamed =
+          await client.send(req).timeout(const Duration(seconds: 45));
+      if (streamed.statusCode != 200) throw const FormatException();
+      var received = 0;
+      await for (final chunk in streamed.stream) {
+        received += chunk.length;
+        final ms = downWatch.elapsedMilliseconds;
+        if (ms > 0 && mounted) {
+          setState(() => _live = received * 8 / ms / 1000);
+        }
+      }
       downWatch.stop();
-      if (down.statusCode != 200) throw const FormatException();
-      _download =
-          down.bodyBytes.length * 8 / downWatch.elapsedMilliseconds / 1000;
+      _download = received * 8 / downWatch.elapsedMilliseconds / 1000;
       if (mounted) setState(() {});
 
+      _phase = 'الرفع';
       final payload = Uint8List(1000000);
       final upWatch = Stopwatch()..start();
       final up = await client
@@ -69,6 +85,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         throw const FormatException();
       }
       _upload = payload.length * 8 / upWatch.elapsedMilliseconds / 1000;
+      _live = _upload!;
     } catch (_) {
       _error =
           'تعذر إكمال الفحص؛ قد يحجب مزود الخدمة خادم القياس. جرّب مجدداً.';
@@ -139,12 +156,11 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                       builder: (context, _) {
                         final pulse = _running ? _pulse.value : 0.15;
                         return Stack(alignment: Alignment.center, children: [
-                          _ring(270, const Color(0xFF22D3E4), .16 + pulse * .16,
-                              7),
-                          _ring(246, const Color(0xFFFF477E), .20 + pulse * .12,
-                              6),
-                          _ring(222, const Color(0xFFFFB229), .24 + pulse * .08,
-                              6),
+                          CustomPaint(
+                            size: const Size(270, 270),
+                            painter: _NeonGaugePainter(
+                                (_live / 100).clamp(0.0, 1.0), pulse),
+                          ),
                           Container(
                             width: 194,
                             height: 194,
@@ -173,9 +189,15 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                                               : Icons.play_arrow_rounded,
                                           color: Colors.white,
                                           size: 40),
+                                      if (_running)
+                                        Text(_live.toStringAsFixed(1),
+                                            style: const TextStyle(
+                                                color: Color(0xFF22E6F5),
+                                                fontSize: 30,
+                                                fontWeight: FontWeight.w900)),
                                       Text(
                                           _running
-                                              ? 'جارٍ الاختبار'
+                                              ? 'Mbps · $_phase'
                                               : 'ابدأ الاختبار',
                                           style: const TextStyle(
                                               color: Colors.white,
@@ -278,4 +300,49 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                   style: const TextStyle(color: Colors.white60, fontSize: 12))
             ])),
       ]);
+}
+
+
+class _NeonGaugePainter extends CustomPainter {
+  final double value;
+  final double pulse;
+  _NeonGaugePainter(this.value, this.pulse);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.width / 2 - 12;
+    final rect = Rect.fromCircle(center: c, radius: r);
+    const start = math.pi * 0.75;
+    const sweep = math.pi * 1.5;
+    final track = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 12
+      ..strokeCap = StrokeCap.round
+      ..color = Colors.white.withOpacity(.08);
+    canvas.drawArc(rect, start, sweep, false, track);
+    final shader = const SweepGradient(
+      startAngle: start,
+      endAngle: start + sweep,
+      colors: [Color(0xFF22E6F5), Color(0xFFB56CFF), Color(0xFFFF477E)],
+    ).createShader(rect);
+    final glow = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 20
+      ..strokeCap = StrokeCap.round
+      ..shader = shader
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
+    final arc = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 12
+      ..strokeCap = StrokeCap.round
+      ..shader = shader;
+    final v = value <= 0 ? 0.02 + pulse * 0.03 : value;
+    canvas.drawArc(rect, start, sweep * v, false, glow);
+    canvas.drawArc(rect, start, sweep * v, false, arc);
+  }
+
+  @override
+  bool shouldRepaint(_NeonGaugePainter old) =>
+      old.value != value || old.pulse != pulse;
 }
