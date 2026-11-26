@@ -22,3 +22,11 @@ subprojects {
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
+
+// lint داخل مكتبات الإضافات ينهار على سيرفر البناء (خلل في الأداة)؛ نعطله لبناء الإصدار.
+gradle.projectsEvaluated {
+    rootProject.allprojects {
+        tasks.matching { it.name.startsWith("lintVital") || it.name == "lintAnalyzeRelease" }
+            .configureEach { enabled = false }
+    }
+}

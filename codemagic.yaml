@@ -30,7 +30,7 @@ workflows:
     instance_type: mac_mini_m2
     environment:
       flutter: stable
-      java: 17
+      java: 21
     scripts:
       - name: Write local.properties
         script: |
