@@ -3871,3 +3871,324 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     );
   }
 }
+
+/// شاشة المديونين: تذكير واتساب أو تسجيل واصل جماعي (فقط لمن عليهم دين).
+enum DebtorsMode { reminder, payment }
+
+class DebtorsScreen extends StatefulWidget {
+  final DebtorsMode mode;
+  const DebtorsScreen({super.key, required this.mode});
+  @override
+  State<DebtorsScreen> createState() => _DebtorsScreenState();
+}
+
+class _DebtorsScreenState extends State<DebtorsScreen> {
+  static const _reminderDefault =
+      'تحية طيبة عزيزي {name}، دينك المتبقي {debt} د.ع، يرجى التسديد. سعر اشتراكك {subscription} وينتهي بتاريخ {date}.';
+  static const _paymentDefault =
+      'تحية طيبة عزيزي {name}، تم استلام دفعتك ({debt} د.ع). شكراً لك.';
+  final _search = TextEditingController();
+  late final TextEditingController _message;
+  late List<Map<String, dynamic>> _all;
+  final Set<String> _selected = {};
+  List<Map<String, dynamic>> _queue = [];
+  int _qi = 0;
+  bool _openMessageAfterPay = true;
+
+  bool get _isPay => widget.mode == DebtorsMode.payment;
+  String get _templateKey =>
+      _isPay ? 'paymentBulkTemplate' : 'debtReminderBulkTemplate';
+  final _fmt = NumberFormat('#,###', 'en');
+
+  @override
+  void initState() {
+    super.initState();
+    _all = _whatsappRecipients()
+        .where((r) => _localAmount(r['debt']) > 0)
+        .toList()
+      ..sort((a, b) =>
+          _localAmount(b['debt']).compareTo(_localAmount(a['debt'])));
+    if (!_isPay) _selected.addAll(_all.map((r) => '${r['id']}'));
+    _message = TextEditingController(
+        text:
+            '${AppState.i.settings[_templateKey] ?? (_isPay ? _paymentDefault : _reminderDefault)}');
+    _search.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _message.dispose();
+    super.dispose();
+  }
+
+  List<Map<String, dynamic>> get _visible {
+    final q = _search.text.trim().toLowerCase();
+    if (q.isEmpty) return _all;
+    return _all
+        .where((r) => '${r['name']} ${r['phone']} ${r['username']}'
+            .toLowerCase()
+            .contains(q))
+        .toList();
+  }
+
+  List<Map<String, dynamic>> get _chosen =>
+      _all.where((r) => _selected.contains('${r['id']}')).toList();
+
+  double get _total =>
+      _chosen.fold<double>(0, (s, r) => s + _localAmount(r['debt']));
+
+  String _render(Map<String, dynamic> r) => _message.text
+      .replaceAll('{name}', '${r['name']}')
+      .replaceAll('{phone}', '${r['phone']}')
+      .replaceAll('{debt}', _fmt.format(_localAmount(r['debt'])))
+      .replaceAll(
+          '{subscription}', _fmt.format(_localAmount(r['subscriptionAmount'])))
+      .replaceAll('{date}', _messageDate(r['endDate']));
+
+  Future<void> _openCurrent() async {
+    while (_qi < _queue.length) {
+      final r = _queue[_qi];
+      final number = _whatsappNumber('${r['phone']}');
+      if (number.length < 10) {
+        _qi++;
+        continue;
+      }
+      final ok = await launchUrl(
+        Uri.parse('https://wa.me/$number?text=${Uri.encodeComponent(_render(r))}'),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')));
+      }
+      if (mounted) setState(() {});
+      return;
+    }
+    if (mounted) {
+      setState(() => _queue = []);
+      unawaited(showSuccessCheck(context, 'انتهت الرسائل'));
+    }
+  }
+
+  Future<void> _startQueue(List<Map<String, dynamic>> rows) async {
+    await AppState.i.setSetting(_templateKey, _message.text);
+    _queue = rows;
+    _qi = 0;
+    await _openCurrent();
+  }
+
+  Future<void> _next() async {
+    _qi++;
+    await _openCurrent();
+  }
+
+  Future<void> _pay() async {
+    final rows = _chosen;
+    if (rows.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('تأكيد تسجيل الواصل'),
+        content: Text(
+            'سيُسجَّل كامل الدين لـ ${rows.length} مشترك بمجموع ${_fmt.format(_total)} د.ع.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('تسجيل')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    for (final r in rows) {
+      await AppState.i.addPayment(
+        '${r['id']}',
+        _localAmount(r['debt']),
+        username: '${r['username']}',
+        note: 'تسديد جماعي',
+      );
+    }
+    if (!mounted) return;
+    await showSuccessCheck(context, 'تم تسجيل ${rows.length} دفعة');
+    if (!mounted) return;
+    setState(() {
+      _all.removeWhere((r) => _selected.contains('${r['id']}'));
+      _selected.clear();
+    });
+    if (_openMessageAfterPay) await _startQueue(rows);
+  }
+
+  void _copyCsv() {
+    final b = StringBuffer('الاسم,الهاتف,الدين\n');
+    for (final r in _chosen) {
+      b.writeln(
+          '${r['name']},${r['phone']},${_localAmount(r['debt']).toStringAsFixed(0)}');
+    }
+    Clipboard.setData(ClipboardData(text: b.toString()));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('نُسخ CSV إلى الحافظة')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final visible = _visible;
+    final allShown =
+        visible.isNotEmpty && visible.every((r) => _selected.contains('${r['id']}'));
+    final queueActive = _queue.isNotEmpty && _qi < _queue.length;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_isPay ? 'تسجيل واصل لأصحاب الديون' : 'رسائل الديون'),
+        centerTitle: true,
+      ),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+          child: TextField(
+            controller: _search,
+            decoration: InputDecoration(
+              hintText: 'ابحث بالاسم أو الهاتف أو الاشتراك',
+              prefixIcon: const Icon(Icons.search_rounded),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+            ),
+          ),
+        ),
+        CheckboxListTile(
+          value: allShown,
+          onChanged: (v) => setState(() {
+            final ids = visible.map((r) => '${r['id']}');
+            if (v == true) {
+              _selected.addAll(ids);
+            } else {
+              _selected.removeAll(ids);
+            }
+          }),
+          title: Text('تحديد الكل الظاهر (${visible.length})',
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+          controlAffinity: ListTileControlAffinity.leading,
+        ),
+        Expanded(
+          child: visible.isEmpty
+              ? const Center(child: Text('لا يوجد مشتركون مديونون'))
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: visible.length,
+                  itemBuilder: (_, i) {
+                    final r = visible[i];
+                    final id = '${r['id']}';
+                    return FadeSlideIn(
+                      index: i < 8 ? i : 8,
+                      child: Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: CheckboxListTile(
+                          value: _selected.contains(id),
+                          onChanged: (v) => setState(() =>
+                              v == true ? _selected.add(id) : _selected.remove(id)),
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: Text('${r['name']}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800)),
+                          subtitle: Text('${r['phone']}'),
+                          secondary: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text('${_fmt.format(_localAmount(r['debt']))} د.ع',
+                                  style: const TextStyle(
+                                      color: Color(0xFFE5736B),
+                                      fontWeight: FontWeight.w900)),
+                              const Text('الدين المتبقي',
+                                  style: TextStyle(fontSize: 11)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+          decoration: BoxDecoration(
+              color: scheme.surface,
+              border: Border(top: BorderSide(color: scheme.outlineVariant))),
+          child: SafeArea(
+            top: false,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                Text('المحددون: ${_selected.length}',
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                const Spacer(),
+                Text('المجموع: ${_fmt.format(_total)} د.ع',
+                    style: const TextStyle(
+                        color: Color(0xFFE5736B), fontWeight: FontWeight.w900)),
+              ]),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _message,
+                minLines: 2,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  labelText: _isPay ? 'رسالة تأكيد استلام الدفعة' : 'نص الرسالة',
+                  helperText:
+                      '{name} {phone} {debt} {subscription} سعر الاشتراك {date} الانتهاء',
+                  border:
+                      OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+              if (_isPay)
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: _openMessageAfterPay,
+                  onChanged: (v) => setState(() => _openMessageAfterPay = v),
+                  title: const Text('فتح رسالة تأكيد الاستلام لكل مشترك بعد التسجيل'),
+                ),
+              const SizedBox(height: 8),
+              if (queueActive)
+                Row(children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _next,
+                      icon: const Icon(Icons.skip_next_rounded),
+                      label: Text(
+                          'التالي (${_qi + 1}/${_queue.length}) — ${_queue[_qi]['name']}'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                      onPressed: () => setState(() => _queue = []),
+                      child: const Text('إيقاف')),
+                ])
+              else
+                Row(children: [
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton.icon(
+                      onPressed: _selected.isEmpty
+                          ? null
+                          : _isPay
+                              ? _pay
+                              : () => _startQueue(_chosen),
+                      icon: Icon(_isPay ? Icons.south_rounded : Icons.chat_rounded),
+                      label: Text(_isPay
+                          ? 'تسجيل الواصل للمحدد (${_selected.length})'
+                          : 'فتح واتساب للمحدد (${_selected.length})'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                        onPressed: _selected.isEmpty ? null : _copyCsv,
+                        child: const Text('نسخ CSV')),
+                  ),
+                ]),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}

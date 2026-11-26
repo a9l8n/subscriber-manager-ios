@@ -58,18 +58,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 Icons.chat_rounded,
                 'تذكير واتساب',
                 () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const WhatsAppComposeScreen(debtors: true)))),
+                    builder: (_) =>
+                        const DebtorsScreen(mode: DebtorsMode.reminder)))),
             btn(
                 Icons.south_rounded,
                 'تسجيل واصل',
                 () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => Scaffold(
-                          appBar: AppBar(
-                              title: const Text('تسجيل واصل'),
-                              centerTitle: true),
-                          body: const SubscribersScreen(
-                              debtsOnly: true, payMode: true),
-                        ))),
+                    builder: (_) =>
+                        const DebtorsScreen(mode: DebtorsMode.payment))),
                 primary: true),
           ]),
         ]),
