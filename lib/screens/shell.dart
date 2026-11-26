@@ -2508,9 +2508,18 @@ String reminderSectionSegment(String key) => switch (key) {
       _ => 'دين',
     };
 
+/// مشترك أُرسل له تذكير اليوم (يختفي من قوائم الإشعار حتى الغد)
+bool _remindedToday(Map<String, dynamic> item) {
+  final at = ReminderLog.lastAt('${item['id']}');
+  if (at == null) return false;
+  final now = DateTime.now();
+  return at.year == now.year && at.month == now.month && at.day == now.day;
+}
+
 /// مشتركو كل قسم من أقسام التذكير
 List<Map<String, dynamic>> reminderSectionItems(String key) =>
     _whatsappRecipients().where((item) {
+      if (_remindedToday(item)) return false;
       final days = item['days'];
       final d = days is num ? days.toInt() : null;
       final debt = _localAmount(item['debt']);
@@ -2715,6 +2724,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
 
   List<Map<String, dynamic>> _itemsFor(String segment) =>
       _whatsappRecipients().where((item) {
+        if (segment != 'الكل' && _remindedToday(item)) return false;
         final query = _search.text.trim().toLowerCase();
         final ok = segment == 'الكل' ||
             (segment == 'منتهية' && item['status'] == 'منتهية') ||
@@ -2829,9 +2839,13 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final all = _whatsappRecipients();
+    final everyone = _whatsappRecipients();
+    final all = everyone.where((item) => !_remindedToday(item)).toList();
+    // من أُرسل له اليوم لا يبقى محدداً
+    _selected.removeWhere((id) => everyone.any(
+        (item) => '${item['id']}' == id && _remindedToday(item)));
     final counts = {
-      'الكل': all.length,
+      'الكل': everyone.length,
       'منتهية': all.where((item) => item['status'] == 'منتهية').length,
       'قريبة': all.where((item) => item['status'] == 'قريبة').length,
       'دين': all.where((item) => _localAmount(item['debt']) > 0).length,
@@ -3201,8 +3215,9 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
   }
 
   int _countFor(String segment) {
-    final rows = _whatsappRecipients();
-    if (segment == 'الكل') return rows.length;
+    final all = _whatsappRecipients();
+    if (segment == 'الكل') return all.length;
+    final rows = all.where((item) => !_remindedToday(item)).toList();
     if (segment == 'منتهية') {
       return rows.where((item) => item['status'] == 'منتهية').length;
     }
@@ -3216,6 +3231,7 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
   }
 
   List<Map<String, dynamic>> get _items => _whatsappRecipients().where((item) {
+        if (_segment != 'الكل' && _remindedToday(item)) return false;
         final query = _search.text.trim().toLowerCase();
         final matchSegment = _segment == 'الكل' ||
             (_segment == 'منتهية' && item['status'] == 'منتهية') ||
