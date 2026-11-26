@@ -337,6 +337,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 12),
                 if (state.loading && items.isEmpty)
                   Column(children: [
                     for (var i = 0; i < 6; i++) const Shimmer(height: 84),
