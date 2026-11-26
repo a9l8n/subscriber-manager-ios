@@ -2666,8 +2666,13 @@ class WhatsAppComposeScreen extends StatefulWidget {
   State<WhatsAppComposeScreen> createState() => _WhatsAppComposeScreenState();
 }
 
-class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
+class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
+    with WidgetsBindingObserver {
   late final TextEditingController _message;
+  List<String> _run = [];
+  int _runIdx = 0;
+  bool _awaitingReturn = false;
+  bool _opening = false;
   Set<String> _selected = {};
   String _segment = 'الكل';
   int _delay = 2;
@@ -2704,6 +2709,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
 
   @override
   void initState() {
+    WidgetsBinding.instance.addObserver(this);
     super.initState();
     _message = TextEditingController(
         text: '${AppState.i.settings[_templateKey] ?? ''}');
@@ -2722,6 +2728,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _message.dispose();
     _search.dispose();
     super.dispose();
@@ -2800,43 +2807,98 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
               'أضف أرقام الهاتف إلى ${missingPhone.length} مشترك قبل الإرسال')));
       return;
     }
-    final chosen = eligible;
-    final first = chosen.first;
-    final phone = _whatsappNumber('${first['phone'] ?? ''}');
-    if (phone.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('رقم الهاتف غير محفوظ لهذا المشترك')));
-      return;
+    _run = eligible.map((item) => '${item['id']}').toList();
+    _runIdx = 0;
+    _awaitingReturn = false;
+    setState(() {});
+    await _openRun();
+  }
+
+  Map<String, dynamic>? _runPerson() {
+    if (_runIdx >= _run.length) return null;
+    final id = _run[_runIdx];
+    for (final item in _whatsappRecipients()) {
+      if ('${item['id']}' == id) return item;
     }
-    final queueValue = AppState.i.settings['whatsappQueue'];
-    final queue = queueValue is List
-        ? queueValue
-            .whereType<Map>()
-            .map((item) => Map<String, dynamic>.from(item))
-            .toList()
-        : <Map<String, dynamic>>[];
-    final job = {
-      'id': DateTime.now().microsecondsSinceEpoch.toString(),
-      'createdAt': DateTime.now().toIso8601String(),
-      'recipients': chosen.map((item) => '${item['id']}').toList(),
-      'count': chosen.length,
-      'message': manual ? _message.text : '',
-      if (!manual) 'templateKey': _templateFor,
-      'delayMinutes': _delay,
-      'status': 'بانتظار الإرسال اليدوي',
-      'nextRecipient': 0
-    };
-    queue.add(job);
-    await AppState.i.setSetting('whatsappQueue', queue);
-    final message = _messageFor(first);
-    final uri = Uri.https('wa.me', '/$phone', {'text': message});
-    final launched = await canLaunchUrl(uri) &&
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (mounted)
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(launched
-              ? 'حُفظت مجموعة من ${chosen.length} مستلم. أرسل الرسالة في واتساب ثم أكد الإرسال من قائمة الرسائل المجدولة.'
-              : 'حُفظت المجموعة، لكن تعذر فتح واتساب. افتح قائمة الرسائل المجدولة للمحاولة مرة أخرى.')));
+    return null;
+  }
+
+  void _stopRun() {
+    _run = [];
+    _runIdx = 0;
+    _awaitingReturn = false;
+    if (mounted) setState(() {});
+  }
+
+  /// يفتح واتساب للمشترك الحالي؛ وعند الرجوع للبرنامج يُسجَّل مُذكَّر وينتقل للتالي
+  Future<void> _openRun() async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      while (_runIdx < _run.length) {
+        final person = _runPerson();
+        final phone =
+            person == null ? '' : _whatsappNumber('${person['phone'] ?? ''}');
+        if (person == null || phone.isEmpty) {
+          _runIdx++;
+          continue;
+        }
+        final uri =
+            Uri.https('wa.me', '/$phone', {'text': _messageFor(person)});
+        final ok = await canLaunchUrl(uri) &&
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
+        if (ok) {
+          _awaitingReturn = true;
+          if (mounted) setState(() {});
+          return;
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')));
+        }
+        _stopRun();
+        return;
+      }
+      if (mounted && _run.isNotEmpty) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('تم تذكير الجميع')));
+      }
+      _stopRun();
+    } finally {
+      _opening = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !_awaitingReturn) return;
+    _awaitingReturn = false;
+    () async {
+      final person = _runPerson();
+      if (person != null) {
+        final logValue = AppState.i.settings['whatsappLog'];
+        final log = logValue is List
+            ? logValue
+                .whereType<Map>()
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList()
+            : <Map<String, dynamic>>[];
+        log.add({
+          'name': person['name'],
+          'phone': person['phone'],
+          'message': _messageFor(person),
+          'sentAt': DateTime.now().toIso8601String(),
+          'manualConfirmation': true,
+        });
+        await AppState.i.setSetting('whatsappLog', log.take(500).toList());
+        await ReminderLog.record('${person['id']}');
+        _selected.remove('${person['id']}');
+      }
+      _runIdx++;
+      if (mounted) setState(() {});
+      await Future.delayed(const Duration(milliseconds: 500));
+      if (mounted) await _openRun();
+    }();
   }
 
   String _messageFor(Map<String, dynamic> item) =>
@@ -3122,31 +3184,19 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
               color: cs.surface,
               border: Border(top: BorderSide(color: cs.outlineVariant))),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Row(children: [
-              Icon(Icons.timer_outlined, size: 18, color: cs.onSurfaceVariant),
-              const SizedBox(width: 6),
-              Text('الفاصل بين كل رسالة:',
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurfaceVariant)),
-              const Spacer(),
-              for (final m in [1, 2, 3, 5, 10])
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: ChoiceChip(
-                    showCheckmark: false,
-                    visualDensity: VisualDensity.compact,
-                    selected: _delay == m,
-                    selectedColor: const Color(0xFF28C76F),
-                    label: Text('$m د',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: _delay == m ? Colors.white : null)),
-                    onSelected: (_) => setState(() => _delay = m),
+            if (_run.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(
+                        'جارٍ التذكير: ${(_runIdx + 1).clamp(1, _run.length)} من ${_run.length} — بعد الإرسال ارجع للبرنامج وينفتح التالي',
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700)),
                   ),
-                ),
-            ]),
+                  TextButton(onPressed: _stopRun, child: const Text('إيقاف')),
+                ]),
+              ),
             const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
@@ -3434,26 +3484,6 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
               color: Colors.white,
               border: Border(top: BorderSide(color: Color(0xFFE6E4EA)))),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              reverse: true,
-              child: Row(children: [
-                const Text('الفاصل بين كل رسالة:',
-                    style: TextStyle(fontSize: 11)),
-                for (final minutes in [1, 2, 3, 5, 10])
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: ChoiceChip(
-                      label: Text('$minutes د',
-                          style: const TextStyle(fontSize: 10)),
-                      selected: _delay == minutes,
-                      selectedColor: const Color(0xFF28C76F),
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => setState(() => _delay = minutes),
-                    ),
-                  ),
-              ]),
-            ),
             const SizedBox(height: 4),
             SizedBox(
               width: double.infinity,
