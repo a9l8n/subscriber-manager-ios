@@ -870,7 +870,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               ),
               _row('مبلغ الاشتراك', _money(sub.price)),
               _row('نوع الاشتراك', sub.planType),
-              _row('تاريخ البداية', _date(sub.periodBegin)),
+              _row('تاريخ التفعيل', _date(sub.periodBegin)),
               _row('تاريخ الانتهاء', _date(sub.periodEnd)),
               if (sub.debt > 0) _row('الدين', _money(sub.debt)),
               _row('الوقت المتبقي', _remaining(), valueColor: statusColor),
@@ -976,7 +976,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   Future<void> _shareDetails() => _openWhatsAppMessage([
         'اسم المشترك: ${sub.name}',
         'سعر الاشتراك الحالي: ${_money(sub.price)}',
-        'تاريخ الاشتراك: ${DateFormat('yyyy/MM/dd (hh:mm a)', 'en').format(sub.periodBegin)}',
+        'تاريخ التفعيل: ${DateFormat('yyyy/MM/dd (hh:mm a)', 'en').format(sub.periodBegin)}',
         'تاريخ الانتهاء: ${DateFormat('yyyy/MM/dd (hh:mm a)', 'en').format(sub.periodEnd)}',
         'المتبقي: ${_remaining()}',
         'الدين: ${sub.debt > 0 ? _money(sub.debt) : 'لا يوجد دين'}',
