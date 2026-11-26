@@ -153,6 +153,16 @@ class ExternalActivationsScreen extends StatelessWidget {
                     ),
                   ),
                 ]),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _confirm(context, item, sub,
+                        debt: false, company: true),
+                    icon: const Icon(Icons.business_rounded),
+                    label: const Text('مفعّل من الشركة (بدون حساب فلوس)'),
+                  ),
+                ),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
@@ -171,7 +181,7 @@ class ExternalActivationsScreen extends StatelessWidget {
 
   Future<void> _confirm(BuildContext context, Map<String, dynamic> item,
       Subscriber sub,
-      {required bool debt}) async {
+      {required bool debt, bool company = false}) async {
     final id = '${item['self']['id']}';
     final collector =
         '${AppState.i.settings['agentDisplayName'] ?? LocalAuthService.instance.username ?? ''}'
@@ -186,17 +196,20 @@ class ExternalActivationsScreen extends StatelessWidget {
       final price = item['localPrice'];
       amount = price is num ? price.toDouble() : 0;
     }
-    await AppState.i.recordActivation(
-      subscription: item,
-      onDebt: debt,
-      amount: amount,
-      receivedFrom: sub.name,
-      collectedBy: collector,
-    );
+    if (company) amount = 0;
+    if (!company) {
+      await AppState.i.recordActivation(
+        subscription: item,
+        onDebt: debt,
+        amount: amount,
+        receivedFrom: sub.name,
+        collectedBy: collector,
+      );
+    }
     await AppState.i.resolveExternal(id);
     if (!context.mounted) return;
     unawaited(showSuccessCheck(
-        context, debt ? 'تم تسجيل الدين' : 'تم تسجيل الدفعة'));
+        context, company ? 'تم التأكيد بدون حساب' : debt ? 'تم تسجيل الدين' : 'تم تسجيل الدفعة'));
     if (AppState.i.settings['notifyOnRenewal'] == false) return;
     var phone = sub.phone.replaceAll(RegExp(r'\D'), '');
     if (phone.startsWith('0')) phone = '964${phone.substring(1)}';
