@@ -914,6 +914,8 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
     ('شراء الرصيد', Icons.account_balance_wallet_outlined, Color(0xFF208F7E)),
     ('شراء مواد', Icons.shopping_cart_outlined, Color(0xFF59A86D)),
     ('صيانة', Icons.build_outlined, Color(0xFFE68A38)),
+    ('وير', Icons.cable_rounded, Color(0xFF7A6FD0)),
+    ('راوتر', Icons.router_outlined, Color(0xFF2E9BC4)),
   ];
   String _category = 'الكل';
   String _period = 'الكل';
@@ -1357,6 +1359,8 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
                   'شراء مواد',
                   'شراء الرصيد',
                   'رواتب',
+                  'وير',
+                  'راوتر',
                   'أخرى'
                 ]
                     .map((item) =>
