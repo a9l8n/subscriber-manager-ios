@@ -198,17 +198,20 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             child: ListView(
               padding: const EdgeInsets.all(14),
               children: [
-                if (state.partnerId != null) _portalHeader(state),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 7,
-                  runSpacing: 2,
+                Row(
                   children: [
-                    _chip('الكل', _Filter.all, state.total),
-                    _chip('متصلون', _Filter.online, state.connected),
-                    _chip('غير متصلين', _Filter.offline, state.disconnected),
-                    _chip('قرب الانتهاء', _Filter.nearEnd, state.nearEnd),
-                    _chip('منتهية', _Filter.expired, state.expired),
+                    _statTile('الكل', state.total, Icons.groups_rounded,
+                        const Color(0xFF2F6BE8), _Filter.all),
+                    _statTile('أونلاين', state.connected, Icons.wifi_rounded,
+                        const Color(0xFF2FB36B), _Filter.online),
+                    _statTile('أوفلاين', state.disconnected,
+                        Icons.wifi_off_rounded, const Color(0xFFE5484D),
+                        _Filter.offline),
+                    _statTile('قرب الانتهاء', state.nearEnd,
+                        Icons.schedule_rounded, const Color(0xFFF2A03D),
+                        _Filter.nearEnd),
+                    _statTile('منتهية', state.expired, Icons.event_busy_rounded,
+                        const Color(0xFFE5484D), _Filter.expired),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -352,6 +355,56 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           );
         },
       );
+
+  Widget _statTile(
+      String label, int count, IconData icon, Color color, _Filter filter) {
+    final selected = _filter == filter;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _filter = filter),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          margin: const EdgeInsets.symmetric(horizontal: 3),
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF12302A) : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected ? color : color.withOpacity(.15),
+              width: selected ? 2 : 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                  color: color.withOpacity(selected ? .25 : .08),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3)),
+            ],
+          ),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 13, color: color),
+                  const SizedBox(width: 3),
+                  Text('$count',
+                      style: TextStyle(
+                          color: color,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900)),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(label,
+                  maxLines: 1,
+                  style: const TextStyle(fontSize: 9.5, color: Colors.grey)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _chip(String label, _Filter filter, int count) => ChoiceChip(
         label: Text(
