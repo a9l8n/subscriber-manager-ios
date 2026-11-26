@@ -483,6 +483,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String _totalOf(AppState state, {required bool paid}) {
+    if (!paid) return NumberFormat('#,##0', 'en').format(state.totalDebt);
     final total = _recentRows(state, paid: paid, limit: 0).fold<double>(
         0, (n, r) => n + ((r['amount'] as num?)?.toDouble() ?? 0));
     return NumberFormat('#,##0', 'en').format(total);
