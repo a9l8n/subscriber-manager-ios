@@ -377,6 +377,27 @@ class AppState extends ChangeNotifier {
     return '';
   }
 
+  /// يجلب رقم مشترك واحد من البوابة ويحفظه. يرجع '' إذا ما وُجد.
+  Future<String> fetchPhoneFor({
+    required String customerId,
+    required String portalSubscriptionId,
+    required String username,
+    required String name,
+  }) async {
+    if (customerId.isEmpty) return '';
+    try {
+      final customer = await api.customerDetails(customerId);
+      final phone = findPhoneIn(customer);
+      if (phone.isEmpty) return '';
+      _storePhone(portalSubscriptionId, username, name, phone);
+      await _persist();
+      notifyListeners();
+      return phone;
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// يجلب أرقام الهواتف الناقصة من بوابة FTTH (تفاصيل الزبون) بدفعات متوازية.
   /// يرجع عدد الأرقام التي وُجدت. لا يكتب فوق رقم محفوظ.
   Future<int> fetchMissingPhones({

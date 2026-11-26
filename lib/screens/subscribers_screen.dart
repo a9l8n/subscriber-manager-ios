@@ -437,7 +437,20 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         onSelected: (_) => setState(() => _filter = filter),
       );
 
+  Future<void> _ensurePhone(Subscriber item) async {
+    if (item.phone.replaceAll(RegExp(r'[^0-9]'), '').length >= 8) return;
+    final got = await AppState.i.fetchPhoneFor(
+      customerId: item.customerId,
+      portalSubscriptionId: item.portalId,
+      username: item.username,
+      name: item.name,
+    );
+    if (got.isNotEmpty) item.phone = got;
+  }
+
   Future<void> _whatsapp(Subscriber item) async {
+    await _ensurePhone(item);
+    if (!mounted) return;
     var p = item.phone.replaceAll(RegExp(r'[^0-9]'), '');
     if (p.startsWith('00')) p = p.substring(2);
     if (p.startsWith('0')) p = '964${p.substring(1)}';
@@ -452,6 +465,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
 
   /// يفتح واتساب برسالة جاهزة من القالب (الإرسال يدوي)
   Future<void> _sendTemplate(Subscriber item, String key) async {
+    await _ensurePhone(item);
+    if (!mounted) return;
     var p = item.phone.replaceAll(RegExp(r'[^0-9]'), '');
     if (p.startsWith('00')) p = p.substring(2);
     if (p.startsWith('0')) p = '964${p.substring(1)}';

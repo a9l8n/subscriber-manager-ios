@@ -3505,7 +3505,15 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
             content: Text('انتظر $remaining ثانية قبل فتح الرسالة التالية')));
       return;
     }
-    final phone = _whatsappNumber('${person['phone'] ?? ''}');
+    var phone = _whatsappNumber('${person['phone'] ?? ''}');
+    if (phone.isEmpty) {
+      await AppState.i.fetchMissingPhones();
+      final fresh = await _personFor(job);
+      if (fresh != null) {
+        person['phone'] = fresh['phone'];
+        phone = _whatsappNumber('${fresh['phone'] ?? ''}');
+      }
+    }
     if (phone.isEmpty) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
