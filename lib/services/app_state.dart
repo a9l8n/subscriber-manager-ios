@@ -335,6 +335,17 @@ class AppState extends ChangeNotifier {
       final own = read(saved[plan]);
       if (own != null) return own;
     }
+    // أسعار الوكيل الحالية على لوحة المشروع الوطني (تُستخدم إذا ما حُفظ سعر خاص).
+    final name = plan.toLowerCase();
+    for (final entry in const {
+      'pro max': 100000.0,
+      'promax': 100000.0,
+      'turbo': 65000.0,
+      'plus': 45000.0,
+      'basic': 35000.0,
+    }.entries) {
+      if (name.contains(entry.key)) return entry.value;
+    }
     return read(settings['defaultPlanPrice']) ?? 35000;
   }
 
