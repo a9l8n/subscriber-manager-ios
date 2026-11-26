@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -717,10 +718,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       appBar: AppBar(
         title: const SizedBox.shrink(),
         actions: [
-          _toolbarIcon('حذف', Icons.delete_outline, const Color(0xFFE94242),
+          _toolbarIcon('سجل العمليات', Icons.history, null, _showHistory),
+          _toolbarIcon('تعديل البيانات', Icons.edit_outlined, null,
               _unsupportedPortalAction),
-          _toolbarIcon('تعليق الاشتراك', Icons.money_off_csred_outlined,
-              const Color(0xFFE94242), _unsupportedPortalAction),
+          _toolbarIcon('مشاركة التفاصيل عبر واتساب', Icons.share_outlined,
+              const Color(0xFF4AA969), _shareDetails),
+          _toolbarIcon('طباعة', Icons.print_outlined, const Color(0xFF9B35A8),
+              _printDetails),
           _toolbarIcon(
             sub.suspended ? 'استئناف الاشتراك' : 'إيقاف مؤقت',
             sub.suspended
@@ -730,16 +734,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             _toggleSuspension,
             loading: _actionLoading,
           ),
-          _toolbarIcon('طباعة', Icons.print_outlined, const Color(0xFF9B35A8),
-              _printDetails),
-          _toolbarIcon('مشاركة التفاصيل عبر واتساب', Icons.share_outlined,
-              const Color(0xFF4AA969), _shareDetails),
-          _toolbarIcon('تعديل البيانات', Icons.edit_outlined, null,
+          _toolbarIcon('تعليق الاشتراك', Icons.money_off_csred_outlined,
+              const Color(0xFFE94242), _unsupportedPortalAction),
+          _toolbarIcon('حذف', Icons.delete_outline, const Color(0xFFE94242),
               _unsupportedPortalAction),
-          _toolbarIcon(
-              'تحديث المعلومات الفنية', Icons.refresh, null, _refreshTechnical,
-              loading: _loading),
-          _toolbarIcon('سجل العمليات', Icons.history, null, _showHistory),
         ],
       ),
       body: ListView(
@@ -794,15 +792,17 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             ),
             child: Column(children: [
               _row('الاسم', sub.name),
-              _row('رقم الهاتف', sub.phone.isEmpty ? 'غير متوفر' : sub.phone),
+              _row('رقم الهاتف', sub.phone.isEmpty ? 'غير متوفر' : sub.phone,
+                  copy: sub.phone.isNotEmpty),
               _row(
                 'اليوزر',
                 sub.suspended ? '${sub.username} — موقوف مؤقتاً' : sub.username,
                 valueColor: sub.suspended ? const Color(0xFFE9AC18) : null,
+                copy: sub.username.isNotEmpty,
               ),
               _row('اسم الجهاز', _deviceName()),
               _row(
-                'IP المشترك',
+                'آيبي المشترك (IP)',
                 sub.connected
                     ? _value(_device?['ipAddress'] ?? sub.ip)
                     : 'لا توجد جلسة نشطة الآن',
@@ -1078,7 +1078,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         ),
       );
 
-  Widget _row(String label, String value, {Color? valueColor}) => Padding(
+  Widget _row(String label, String value,
+          {Color? valueColor, bool copy = false}) =>
+      Padding(
         padding: const EdgeInsets.symmetric(vertical: 7),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1102,6 +1104,18 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 ),
               ),
             ),
+            if (copy)
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: value));
+                  _toast('تم النسخ');
+                },
+                child: const Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Icon(Icons.copy_rounded, size: 20),
+                ),
+              ),
           ],
         ),
       );
