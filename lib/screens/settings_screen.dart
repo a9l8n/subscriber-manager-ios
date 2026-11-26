@@ -1,0 +1,996 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../services/app_state.dart';
+import '../services/cloud_backup_service.dart';
+import 'link_panel_screen.dart';
+
+enum _ImportAction { merge, replace }
+
+enum _DriveLinkChoice { restore, upload, cancel }
+
+class SettingsScreen extends StatefulWidget {
+  final VoidCallback onLocalLogout;
+  const SettingsScreen({
+    super.key,
+    required this.onLocalLogout,
+  });
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  bool _busy = false;
+  bool _iCloudAvailable = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkICloud();
+  }
+
+  Future<void> _checkICloud() async {
+    final available = await CloudBackupService.instance.isICloudAvailable();
+    if (mounted) setState(() => _iCloudAvailable = available);
+  }
+
+  Future<void> _connectGoogleDrive() async {
+    setState(() => _busy = true);
+    try {
+      final cloud = CloudBackupService.instance;
+      final email = await cloud.connectGoogleDrive();
+      await AppState.i.setSetting('cloudBackupGoogleEmail', email);
+      await AppState.i.setSetting('cloudBackupGoogleDriveEnabled', true);
+
+      final remoteJson = await cloud.downloadGoogleDriveBackup(
+        allowPrompt: false,
+      );
+      final local = AppState.i.exportBackup();
+      final localHasData = (local['customers'] as List).isNotEmpty ||
+          (local['transactions'] as List).isNotEmpty;
+      if (remoteJson != null) {
+        final decoded = jsonDecode(remoteJson);
+        if (decoded is! Map ||
+            decoded['version'] != 1 ||
+            decoded['customers'] is! List ||
+            decoded['transactions'] is! List) {
+          throw const FormatException('النسخة الموجودة في Drive غير صالحة');
+        }
+        final remote = Map<String, dynamic>.from(decoded);
+        final remoteHasData = (remote['customers'] as List).isNotEmpty ||
+            (remote['transactions'] as List).isNotEmpty;
+        if (!localHasData && remoteHasData) {
+          await AppState.i.importBackup(remote, merge: false);
+          if (mounted) _message('تم تنزيل واستعادة نسخة Drive تلقائياً');
+        } else if (localHasData && remoteHasData) {
+          if (!mounted) return;
+          final choice = await showDialog<_DriveLinkChoice>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('نسخة موجودة في Google Drive'),
+              content: const Text(
+                'يوجد بيانات على هذا الجهاز وفي Drive. هل تريد دمج نسخة Drive مع الجهاز أو استبدالها بالنسخة الموجودة هنا؟',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(
+                    dialogContext,
+                    _DriveLinkChoice.cancel,
+                  ),
+                  child: const Text('لاحقاً'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(
+                    dialogContext,
+                    _DriveLinkChoice.restore,
+                  ),
+                  child: const Text('دمج نسخة Drive'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(
+                    dialogContext,
+                    _DriveLinkChoice.upload,
+                  ),
+                  child: const Text('استخدام بيانات الجهاز'),
+                ),
+              ],
+            ),
+          );
+          if (choice == _DriveLinkChoice.restore) {
+            await AppState.i.importBackup(remote, merge: true);
+          } else if (choice == _DriveLinkChoice.upload) {
+            await cloud.uploadNow(
+              json: const JsonEncoder.withIndent('  ')
+                  .convert(AppState.i.exportBackup()),
+              googleDriveEnabled: true,
+              iCloudEnabled:
+                  AppState.i.settings['cloudBackupICloudEnabled'] == true,
+              allowGooglePrompt: false,
+            );
+          }
+        } else {
+          await cloud.uploadNow(
+            json: const JsonEncoder.withIndent('  ')
+                .convert(AppState.i.exportBackup()),
+            googleDriveEnabled: true,
+            iCloudEnabled:
+                AppState.i.settings['cloudBackupICloudEnabled'] == true,
+            allowGooglePrompt: false,
+          );
+        }
+      } else {
+        await cloud.uploadNow(
+          json: const JsonEncoder.withIndent('  ')
+              .convert(AppState.i.exportBackup()),
+          googleDriveEnabled: true,
+          iCloudEnabled:
+              AppState.i.settings['cloudBackupICloudEnabled'] == true,
+          allowGooglePrompt: false,
+        );
+      }
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) _message(_cloudError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setDriveAutoBackup(bool enabled) async {
+    if (enabled &&
+        '${AppState.i.settings['cloudBackupGoogleEmail'] ?? ''}'.isEmpty) {
+      await _connectGoogleDrive();
+      return;
+    }
+    await AppState.i.setSetting('cloudBackupGoogleDriveEnabled', enabled);
+  }
+
+  Future<void> _setICloudAutoBackup(bool enabled) async {
+    if (enabled && !_iCloudAvailable) {
+      _message('iCloud غير متاح؛ تحقق من تسجيل Apple ID وتمكين iCloud Drive');
+      return;
+    }
+    await AppState.i.setSetting('cloudBackupICloudEnabled', enabled);
+  }
+
+  Future<void> _uploadCloudNow() async {
+    setState(() => _busy = true);
+    try {
+      await AppState.i.loadLocal();
+      await CloudBackupService.instance.uploadNow(
+        json: const JsonEncoder.withIndent('  ')
+            .convert(AppState.i.exportBackup()),
+        googleDriveEnabled:
+            AppState.i.settings['cloudBackupGoogleDriveEnabled'] == true,
+        iCloudEnabled: AppState.i.settings['cloudBackupICloudEnabled'] == true,
+        allowGooglePrompt: true,
+      );
+      if (mounted) _message('تم رفع النسخة الاحتياطية');
+    } catch (error) {
+      if (mounted) _message(_cloudError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _cloudError(Object error) => error is FormatException
+      ? error.message
+      : 'تعذر إكمال النسخ السحابي؛ بقيت بياناتك محفوظة محلياً';
+
+  Future<void> _exportBackup() async {
+    setState(() => _busy = true);
+    try {
+      await AppState.i.loadLocal();
+      final data =
+          const JsonEncoder.withIndent('  ').convert(AppState.i.exportBackup());
+      final date = DateTime.now()
+          .toIso8601String()
+          .substring(0, 16)
+          .replaceAll(':', '-');
+      final saved = await FilePicker.saveFile(
+        fileName: 'إدارة-المشتركين-$date.json',
+        bytes: Uint8List.fromList(utf8.encode(data)),
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        dialogTitle: 'حفظ النسخة الاحتياطية',
+      );
+      if (!mounted) return;
+      _message(
+        saved == null
+            ? 'أُلغي حفظ النسخة'
+            : 'تم حفظ النسخة الاحتياطية؛ اختر iCloud Drive أو Google Drive من نافذة الملفات',
+      );
+    } catch (e) {
+      if (mounted) _message('تعذر حفظ النسخة: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _importBackup() async {
+    setState(() => _busy = true);
+    try {
+      final picked = await FilePicker.pickFiles(
+        dialogTitle: 'اختر نسخة التطبيق السابق',
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        withData: true,
+      );
+      if (picked == null || picked.files.isEmpty) return;
+      final bytes = picked.files.single.bytes;
+      if (bytes == null) {
+        throw const FormatException('تعذر قراءة ملف النسخة الاحتياطية المحدد');
+      }
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is! Map) {
+        throw const FormatException('محتوى الملف ليس نسخة احتياطية صالحة');
+      }
+      final backup = Map<String, dynamic>.from(decoded);
+      if (backup['version'] != 1 ||
+          backup['customers'] is! List ||
+          backup['transactions'] is! List) {
+        throw const FormatException(
+          'صيغة النسخة غير متوافقة مع التطبيق السابق',
+        );
+      }
+      if (!mounted) return;
+      final customers = (backup['customers'] as List).length;
+      final transactions = (backup['transactions'] as List).length;
+      final choice = await showDialog<_ImportAction>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('استعادة نسخة التطبيق السابق'),
+          content: Text(
+            'النسخة تحتوي على $customers مشترك و$transactions حركة. '
+            'اختر دمجها مع البيانات الحالية أو استبدالها. عند الاستبدال تُحفظ نسخة رجوع محلية أولاً.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            OutlinedButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _ImportAction.merge),
+              child: const Text('دمج'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _ImportAction.replace),
+              child: const Text('استبدال'),
+            ),
+          ],
+        ),
+      );
+      if (choice == null) return;
+      await AppState.i.importBackup(
+        backup,
+        merge: choice == _ImportAction.merge,
+      );
+      if (mounted) {
+        _message(
+          choice == _ImportAction.merge
+              ? 'تم دمج نسخة التطبيق السابق مع البيانات الحالية'
+              : 'تمت الاستعادة وحُفظت نسخة رجوع محلية',
+        );
+      }
+    } on FormatException catch (e) {
+      if (mounted) _message(e.message);
+    } catch (e) {
+      if (mounted) _message('تعذرت استعادة النسخة: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _message(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _disconnectPortal() async {
+    await AppState.i.logout();
+    if (!mounted) return;
+    _message('تم فصل حساب البوابة، وبقي دخول التطبيق وبياناته المحلية محفوظة');
+  }
+
+  Future<void> _toggle(String key, Object? value) =>
+      AppState.i.setSetting(key, value);
+
+  Future<void> _editTextSetting(
+    BuildContext context, {
+    required String key,
+    required String title,
+    String initial = '',
+    TextInputType keyboardType = TextInputType.text,
+  }) async {
+    final controller = TextEditingController(
+      text: '${AppState.i.settings[key] ?? initial}',
+    );
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: controller,
+          keyboardType: keyboardType,
+          textAlign: TextAlign.right,
+          maxLines: keyboardType == TextInputType.multiline ? 5 : 1,
+          decoration: InputDecoration(labelText: title),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value != null) await _toggle(key, value.trim());
+  }
+
+  Future<void> _editPrice(BuildContext context, String plan) async {
+    final saved = AppState.i.settings['prices'];
+    final prices =
+        saved is Map ? Map<String, dynamic>.from(saved) : <String, dynamic>{};
+    Object? fallback;
+    for (final item in AppState.i.subs) {
+      if (_planName(item) == plan) {
+        fallback = item['localPrice'] ?? 0;
+        break;
+      }
+    }
+    final controller = TextEditingController(
+      text: '${prices[plan] ?? fallback ?? 0}',
+    );
+    final value = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('سعر $plan'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          textAlign: TextAlign.right,
+          decoration: const InputDecoration(
+            labelText: 'السعر بالدينار العراقي',
+            suffixText: 'د.ع',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final amount = double.tryParse(
+                controller.text.replaceAll(',', '').trim(),
+              );
+              if (amount != null && amount >= 0) {
+                Navigator.pop(dialogContext, amount);
+              }
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value != null) {
+      prices[plan] = value;
+      await _toggle('prices', prices);
+    }
+  }
+
+  String _planName(Map<String, dynamic> item) {
+    final bundle = item['bundle'];
+    if (bundle is Map) {
+      return '${bundle['displayValue'] ?? bundle['name'] ?? ''}'.trim();
+    }
+    return '${bundle ?? item['subscriptionName'] ?? item['package'] ?? ''}'
+        .trim();
+  }
+
+  List<int> _navOrder(Object? saved) {
+    const fallback = [0, 1, 2, 3, 4];
+    if (saved is! List) return fallback;
+    final order = saved.whereType<num>().map((item) => item.toInt()).toList();
+    if (order.length != 5 ||
+        order.toSet().length != 5 ||
+        order.any((item) => item < 0 || item > 4) ||
+        order.take(2).join(',') != '0,1') {
+      return fallback;
+    }
+    return order;
+  }
+
+  Future<void> _moveNavItem(List<int> order, int position, int delta) async {
+    final target = position + delta;
+    if (position < 2 || target < 2 || target >= order.length) return;
+    final updated = List<int>.from(order);
+    final item = updated.removeAt(position);
+    updated.insert(target, item);
+    await _toggle('bottomNavOrder', updated);
+  }
+
+  Widget _settingEditor(
+    BuildContext context, {
+    required String title,
+    required String keyName,
+    required String value,
+    required IconData icon,
+  }) =>
+      ListTile(
+        leading: Icon(icon),
+        title: Text(title, textAlign: TextAlign.right),
+        subtitle: Text(value.isEmpty ? 'غير محدد' : value,
+            textAlign: TextAlign.right),
+        trailing: const Icon(Icons.edit_outlined),
+        onTap: () => _editTextSetting(
+          context,
+          key: keyName,
+          title: title,
+        ),
+      );
+
+  Future<void> _editMessageTemplate(
+    BuildContext context,
+    Map<String, dynamic> settings,
+    String key,
+    String title,
+    String defaultText,
+  ) async {
+    final saved = settings['messageTemplates'];
+    final templates =
+        saved is Map ? Map<String, dynamic>.from(saved) : <String, dynamic>{};
+    final controller = TextEditingController(
+      text: '${templates[key] ?? defaultText}',
+    );
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('نص رسالة $title'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'المتغيرات: {name} {amount} {endDate} {days} {debt} {remaining} {subscriptionAmount} {startDate}',
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: controller,
+                minLines: 5,
+                maxLines: 9,
+                textAlign: TextAlign.right,
+                decoration: const InputDecoration(
+                  labelText: 'نص الرسالة',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result != null) {
+      templates[key] = result;
+      await _toggle('messageTemplates', templates);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: AppState.i,
+        builder: (context, _) {
+          final settings = AppState.i.settings;
+          final plans = <String>{
+            ...AppState.i.subs.map(_planName),
+            ...AppState.i.customers.map((customer) =>
+                '${customer['subscriptionName'] ?? customer['package'] ?? ''}'
+                    .trim()),
+          }.where((name) => name.isNotEmpty).toList()
+            ..sort();
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+            children: [
+              _section('إعدادات الاشتراك', Icons.calendar_month_outlined, [
+                _choiceTile(
+                  title: 'نظام 30 يوم ثابت',
+                  subtitle: 'تُحسب المدة من تاريخ تفعيل الاشتراك',
+                  value: settings['subscriptionPeriod'] != 'calendarMonth',
+                  onChanged: (value) => _toggle(
+                    'subscriptionPeriod',
+                    value ? 'fixed30Days' : 'calendarMonth',
+                  ),
+                ),
+                _choiceTile(
+                  title: 'نظام الشهر',
+                  subtitle: 'تُحسب النهاية حسب أيام الشهر',
+                  value: settings['subscriptionPeriod'] == 'calendarMonth',
+                  onChanged: (value) => _toggle(
+                    'subscriptionPeriod',
+                    value ? 'calendarMonth' : 'fixed30Days',
+                  ),
+                ),
+              ]),
+              _section('إعدادات العرض', Icons.visibility_outlined, [
+                _switchTile(
+                  'الوضع الداكن',
+                  'بدّل المظهر من داخل التطبيق واحفظ اختيارك على هذا الجهاز',
+                  'themeMode',
+                  settings['themeMode'] == 'dark',
+                  onChanged: (enabled) =>
+                      _toggle('themeMode', enabled ? 'dark' : 'light'),
+                ),
+                _switchTile(
+                  'إظهار الدين في البطاقات',
+                  'عرض الدين المحلي المسجل للمشترك',
+                  'showDebtOnCards',
+                  settings['showDebtOnCards'] != false,
+                ),
+                _switchTile(
+                  'إظهار التاريخ والوقت',
+                  'عرض وقت التفعيل في تفاصيل المشترك',
+                  'showDateTime',
+                  settings['showDateTime'] != false,
+                ),
+                _switchTile(
+                  'إظهار شارة تذكير الدين',
+                  'إظهار تمييز المشترك الذي عليه دين',
+                  'showDebtReminderBadge',
+                  settings['showDebtReminderBadge'] != false,
+                ),
+              ]),
+              _section('تخصيص الشريط السفلي', Icons.view_week_outlined, [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Text(
+                    'الرئيسية والمشتركون ثابتان. يمكنك ترتيب سرعة النت وفحص البنك والإعدادات من الأزرار التالية.',
+                    textAlign: TextAlign.right,
+                  ),
+                ),
+                for (final item in const [
+                  ('الرئيسية ثابتة', Icons.home_outlined),
+                  ('المشتركون ثابت', Icons.people_outline_rounded),
+                ])
+                  ListTile(
+                    leading: Icon(item.$2),
+                    title: Text(item.$1, textAlign: TextAlign.right),
+                    trailing: const Icon(Icons.lock_outline_rounded, size: 18),
+                  ),
+                for (var position = 2;
+                    position < _navOrder(settings['bottomNavOrder']).length;
+                    position++)
+                  Builder(builder: (context) {
+                    final order = _navOrder(settings['bottomNavOrder']);
+                    const labels = [
+                      'الرئيسية',
+                      'المشتركون',
+                      'سرعة النت',
+                      'فحص البنك (PING)',
+                      'الإعدادات',
+                    ];
+                    const icons = [
+                      Icons.home_outlined,
+                      Icons.people_outline_rounded,
+                      Icons.speed_rounded,
+                      Icons.network_ping_rounded,
+                      Icons.settings_outlined,
+                    ];
+                    final itemIndex = order[position];
+                    return ListTile(
+                      leading: Icon(icons[itemIndex]),
+                      title:
+                          Text(labels[itemIndex], textAlign: TextAlign.right),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'تحريك إلى اليمين',
+                            onPressed: position > 2
+                                ? () => _moveNavItem(order, position, -1)
+                                : null,
+                            icon: const Icon(Icons.arrow_upward_rounded),
+                          ),
+                          IconButton(
+                            tooltip: 'تحريك إلى اليسار',
+                            onPressed: position < order.length - 1
+                                ? () => _moveNavItem(order, position, 1)
+                                : null,
+                            icon: const Icon(Icons.arrow_downward_rounded),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ]),
+              _section('الأسعار', Icons.price_change_outlined, [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Text(
+                    'تُحفظ الأسعار محلياً حسب اسم الباقة وتُستخدم كمرجع عند تسجيل التسديد.',
+                    textAlign: TextAlign.right,
+                  ),
+                ),
+                if (plans.isEmpty)
+                  const ListTile(
+                    title: Text('لا توجد باقات لعرض أسعارها'),
+                    subtitle: Text('اربط البوابة أو أضف مشتركاً محلياً أولاً'),
+                  )
+                else
+                  for (final plan in plans)
+                    Builder(builder: (context) {
+                      final saved = settings['prices'];
+                      final prices = saved is Map
+                          ? Map<String, dynamic>.from(saved)
+                          : <String, dynamic>{};
+                      final amount = prices[plan];
+                      return ListTile(
+                        title: Text(plan, textAlign: TextAlign.right),
+                        subtitle: Text(
+                          amount == null
+                              ? 'لم يحدد سعر محلي'
+                              : '${NumberFormat('#,##0', 'en').format(amount is num ? amount : double.tryParse('$amount') ?? 0)} د.ع',
+                          textAlign: TextAlign.right,
+                        ),
+                        trailing: const Icon(Icons.edit_outlined),
+                        onTap: () => _editPrice(context, plan),
+                      );
+                    }),
+              ]),
+              _section('إعدادات الطباعة', Icons.print_outlined, [
+                _settingEditor(
+                  context,
+                  title: 'اسم المكتب',
+                  keyName: 'officeName',
+                  value: '${settings['officeName'] ?? ''}',
+                  icon: Icons.business_outlined,
+                ),
+                _settingEditor(
+                  context,
+                  title: 'هاتف المكتب',
+                  keyName: 'officePhone',
+                  value: '${settings['officePhone'] ?? ''}',
+                  icon: Icons.phone_outlined,
+                ),
+                _settingEditor(
+                  context,
+                  title: 'عنوان المكتب',
+                  keyName: 'officeAddress',
+                  value: '${settings['officeAddress'] ?? ''}',
+                  icon: Icons.location_on_outlined,
+                ),
+              ]),
+              _section('إرسال إشعارات واتساب تلقائياً', Icons.chat_outlined, [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Text(
+                    'الإرسال اليدوي يفتح محادثة واتساب بالنص الجاهز؛ لا يرسل التطبيق رسائل جماعية بالخلفية.',
+                    textAlign: TextAlign.right,
+                  ),
+                ),
+                RadioListTile<String>(
+                  value: 'manual',
+                  groupValue: settings['whatsappMode'] ?? 'manual',
+                  onChanged: (value) => _toggle('whatsappMode', value),
+                  title: const Text('يدوي — فتح واتساب للإرسال'),
+                  subtitle: const Text('تراجع الرسالة وتضغط إرسال بنفسك'),
+                ),
+                RadioListTile<String>(
+                  value: 'off',
+                  groupValue: settings['whatsappMode'] ?? 'manual',
+                  onChanged: (value) => _toggle('whatsappMode', value),
+                  title: const Text('إيقاف إشعارات واتساب'),
+                ),
+                const Divider(),
+                for (final template in const [
+                  (
+                    'expiryReminder',
+                    'رسالة تذكير انتهاء الاشتراك',
+                    'تذكير: {name} ينتهي اشتراكه بتاريخ {endDate}، المتبقي {days} يوم. الدين السابق: {debt} د.ع.'
+                  ),
+                  (
+                    'debtPayment',
+                    'رسالة تسديد الدين',
+                    'تم استلام {amount} د.ع من {name}. الدين المتبقي {remaining} د.ع.'
+                  ),
+                  (
+                    'debtAdded',
+                    'رسالة إضافة الدين',
+                    'تمت إضافة {amount} د.ع إلى دين {name}. إجمالي الدين {debt} د.ع.'
+                  ),
+                  (
+                    'subscriptionRenewal',
+                    'رسالة تجديد الاشتراك',
+                    'تم تجديد اشتراك {name} بمبلغ {subscriptionAmount} د.ع من {startDate} إلى {endDate}. المتبقي {remaining}.'
+                  ),
+                ])
+                  ListTile(
+                    title: Text(template.$2, textAlign: TextAlign.right),
+                    leading: const Icon(Icons.edit_note_rounded),
+                    trailing: const Icon(Icons.chevron_left_rounded),
+                    onTap: () => _editMessageTemplate(
+                      context,
+                      settings,
+                      template.$1,
+                      template.$2,
+                      template.$3,
+                    ),
+                  ),
+              ]),
+              _section('إعدادات النانو', Icons.router_outlined, [
+                _switchTile(
+                  'إظهار معلومات الإشارة المتوفرة',
+                  'يعرض قدرة الإشارة والحالة التي توفرها البوابة في تفاصيل المشترك',
+                  'showNanoSignal',
+                  settings['showNanoSignal'] != false,
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  child: Text(
+                    'ربط أجهزة Nano مباشر يحتاج توثيق واجهة الجهاز قبل تفعيل بيانات الدخول.',
+                    textAlign: TextAlign.right,
+                  ),
+                ),
+              ]),
+              _section('التنبيهات', Icons.notifications_active_outlined, [
+                _switchTile(
+                  'تذكير قرب انتهاء الاشتراك',
+                  'تفضيل محفوظ محلياً على هذا الجهاز',
+                  'notifyExpiringSoon',
+                  settings['notifyExpiringSoon'] != false,
+                ),
+                _switchTile(
+                  'تذكير الديون المسجلة',
+                  'تفضيل محفوظ محلياً على هذا الجهاز',
+                  'notifyDailyDebt',
+                  settings['notifyDailyDebt'] == true,
+                ),
+              ]),
+              _section('النسخ والاستعادة', Icons.backup_outlined, [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 2, 16, 12),
+                  child: Text(
+                    'تبقى قاعدة البيانات محفوظة محلياً على الجهاز. عند تفعيل النسخ التلقائي تُرفع نسخة JSON بعد حفظ التغييرات إلى Google Drive أو iCloud Drive. لا تتضمن النسخة كلمات المرور أو رموز الدخول.',
+                  ),
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.cloud_upload_outlined),
+                  title: const Text('نسخ تلقائي إلى Google Drive'),
+                  subtitle: Text(
+                    '${AppState.i.settings['cloudBackupGoogleEmail'] ?? 'اربط حساب Google أولاً'}',
+                    textDirection: ui.TextDirection.ltr,
+                    textAlign: TextAlign.right,
+                  ),
+                  value: AppState.i.settings['cloudBackupGoogleDriveEnabled'] ==
+                      true,
+                  onChanged: _busy ? null : _setDriveAutoBackup,
+                ),
+                if ('${AppState.i.settings['cloudBackupGoogleEmail'] ?? ''}'
+                    .isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                      start: 12,
+                      end: 12,
+                      bottom: 6,
+                    ),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                setState(() => _busy = true);
+                                try {
+                                  await CloudBackupService.instance
+                                      .disconnectGoogleDrive();
+                                  await AppState.i.setSetting(
+                                    'cloudBackupGoogleDriveEnabled',
+                                    false,
+                                  );
+                                  await AppState.i.setSetting(
+                                    'cloudBackupGoogleEmail',
+                                    '',
+                                  );
+                                  if (mounted) _message('تم فصل Google Drive');
+                                } catch (error) {
+                                  if (mounted) _message(_cloudError(error));
+                                } finally {
+                                  if (mounted) setState(() => _busy = false);
+                                }
+                              },
+                        icon: const Icon(Icons.link_off_rounded),
+                        label: const Text('فصل حساب Google'),
+                      ),
+                    ),
+                  ),
+                if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+                  SwitchListTile(
+                    secondary: const Icon(Icons.cloud_circle_outlined),
+                    title: const Text('نسخ تلقائي إلى iCloud Drive'),
+                    subtitle: Text(
+                      _iCloudAvailable
+                          ? 'يحفظ أحدث نسخة في حاوية التطبيق على iCloud'
+                          : 'تحقق من تسجيل Apple ID وتمكين حاوية iCloud في توقيع التطبيق',
+                    ),
+                    value:
+                        AppState.i.settings['cloudBackupICloudEnabled'] == true,
+                    onChanged: _busy || !_iCloudAvailable
+                        ? null
+                        : _setICloudAutoBackup,
+                  ),
+                ] else
+                  const ListTile(
+                    leading: Icon(Icons.info_outline_rounded),
+                    title: Text('iCloud Drive متاح على iPhone وiPad فقط'),
+                  ),
+                ListenableBuilder(
+                  listenable: CloudBackupService.instance,
+                  builder: (context, _) {
+                    final cloud = CloudBackupService.instance;
+                    final status = cloud.uploading
+                        ? 'جارٍ رفع النسخة…'
+                        : cloud.lastError ??
+                            (cloud.lastSuccess == null
+                                ? 'النسخ يتم تلقائياً بعد حفظ البيانات'
+                                : 'آخر رفع ناجح: ${cloud.lastSuccess}');
+                    return ListTile(
+                      leading: Icon(
+                        cloud.lastError == null
+                            ? Icons.cloud_done_outlined
+                            : Icons.cloud_off_outlined,
+                      ),
+                      title: Text(status),
+                    );
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _busy ? null : _uploadCloudNow,
+                      icon: const Icon(Icons.cloud_upload_rounded),
+                      label: const Text('رفع نسخة الآن'),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _busy ? null : _importBackup,
+                          icon: const Icon(Icons.restore_rounded),
+                          label: const Text('استعادة نسخة'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _busy ? null : _exportBackup,
+                          icon: const Icon(Icons.save_alt_rounded),
+                          label: const Text('حفظ نسخة'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_busy)
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+              ]),
+              _section('معلومات التطبيق', Icons.info_outline_rounded, const [
+                ListTile(
+                  title: Text('إدارة المشتركين'),
+                  subtitle: Text('الإصدار 3.0.43 · build 343'),
+                  leading: Icon(Icons.wifi_tethering_rounded),
+                ),
+                ListTile(
+                  title: Text('التخزين'),
+                  subtitle: Text(
+                    'محلي على الجهاز؛ لا تُرسل بيانات الدخول ضمن النسخة الاحتياطية',
+                  ),
+                  leading: Icon(Icons.storage_rounded),
+                ),
+              ]),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _disconnectPortal,
+                icon: const Icon(Icons.logout_rounded),
+                label: const Text('فصل حساب البوابة'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const LinkPanelScreen(),
+                  ),
+                ),
+                icon: const Icon(Icons.link_rounded),
+                label: const Text('ربط حساب المشروع الوطني'),
+              ),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: widget.onLocalLogout,
+                icon: const Icon(Icons.person_off_outlined),
+                label: const Text('تسجيل الخروج المحلي'),
+              ),
+            ],
+          );
+        },
+      );
+
+  Widget _section(String title, IconData icon, List<Widget> children) => Card(
+        margin: const EdgeInsets.only(bottom: 10),
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          initiallyExpanded: title == 'النسخ والاستعادة',
+          leading: Icon(icon),
+          title:
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+          children: children,
+        ),
+      );
+
+  Widget _switchTile(
+    String title,
+    String subtitle,
+    String key,
+    bool value, {
+    ValueChanged<bool>? onChanged,
+  }) =>
+      SwitchListTile(
+        title: Text(title),
+        subtitle: Text(subtitle),
+        value: value,
+        onChanged: onChanged ?? ((next) => _toggle(key, next)),
+      );
+
+  Widget _choiceTile({
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) =>
+      RadioListTile<bool>(
+        title: Text(title),
+        subtitle: Text(subtitle),
+        value: true,
+        groupValue: value,
+        onChanged: (_) => onChanged(true),
+      );
+}

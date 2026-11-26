@@ -1,0 +1,1097 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:sqflite/sqflite.dart';
+
+import 'cloud_backup_service.dart';
+import 'ftth_api.dart';
+
+/// يقرأ نفس قاعدة بيانات البرنامج السابق ويدعم ملف النسخة JSON v1.
+class AppState extends ChangeNotifier {
+  static final AppState i = AppState._();
+  AppState._();
+  static const _dbName = 'agent_portal_manager.db';
+  final api = FtthApi();
+  Database? _db;
+  bool _ready = false;
+  Map<String, dynamic> localState = _emptyState();
+  List<Map<String, dynamic>> subs = [];
+  double? balance;
+  String? partnerId;
+  bool loading = false;
+  String? error;
+  Map<String, String> _snapshot = {};
+  Map<String, double> debts = {};
+  final List<Map<String, dynamic>> _pending = [];
+  final Set<String> _pendingIds = {};
+
+  static Map<String, dynamic> _emptyState() => {
+        'version': 1,
+        'customers': <Map<String, dynamic>>[],
+        'transactions': <Map<String, dynamic>>[],
+        'closedPeriods': <Map<String, dynamic>>[],
+        'settings': <String, dynamic>{},
+      };
+
+  List<Map<String, dynamic>> get customers => _list(localState['customers']);
+  List<Map<String, dynamic>> get transactions =>
+      _list(localState['transactions']);
+  Map<String, dynamic> get settings => _map(localState['settings']);
+
+  int get total => subs.length + unmatchedCustomers.length;
+  int get debtorsCount =>
+      subs.where((item) {
+        final id = '${_map(item['self'])['id'] ?? ''}';
+        return debtFor(id, username: '${item['username'] ?? ''}') > 0;
+      }).length +
+      unmatchedCustomers
+          .where((customer) => debtForCustomer(customer) > 0)
+          .length;
+
+  int get expiredDebtorsCount => subs.where((item) {
+        if (item['status'] != 'Expired') return false;
+        final id = '${_map(item['self'])['id'] ?? ''}';
+        return debtFor(id, username: '${item['username'] ?? ''}') > 0;
+      }).length;
+
+  double get totalDebt =>
+      subs.fold<double>(0, (sum, item) {
+        final id = '${_map(item['self'])['id'] ?? ''}';
+        return sum + debtFor(id, username: '${item['username'] ?? ''}');
+      }) +
+      unmatchedCustomers.fold<double>(
+          0, (sum, customer) => sum + debtForCustomer(customer));
+
+  int get expired =>
+      subs.where((s) => s['status'] == 'Expired').length +
+      unmatchedCustomers.where(_isExpired).length;
+  int get connected => subs.where((s) {
+        final id = '${_map(s['self'])['id'] ?? ''}';
+        return s['status'] == 'Active' &&
+            s['hasActiveSession'] == true &&
+            !subscriptionSuspended(id);
+      }).length;
+  int get disconnected => subs.where((s) {
+        final id = '${_map(s['self'])['id'] ?? ''}';
+        return s['status'] == 'Active' &&
+            (s['hasActiveSession'] != true || subscriptionSuspended(id));
+      }).length;
+  int get nearEnd => subs.where((s) {
+        if (s['status'] != 'Active') return false;
+        final end = DateTime.tryParse('${s['expires'] ?? ''}');
+        if (end == null) return false;
+        final days = DateTime(
+          end.year,
+          end.month,
+          end.day,
+        )
+            .difference(DateTime(
+                DateTime.now().year, DateTime.now().month, DateTime.now().day))
+            .inDays;
+        return days >= 0 && days <= 3;
+      }).length;
+
+  List<Map<String, dynamic>> get unmatchedCustomers {
+    final matched = <String>{};
+    for (final portal in subs) {
+      final local = _match(portal);
+      final id = '${local?['id'] ?? ''}';
+      if (id.isNotEmpty) matched.add(id);
+    }
+    return customers
+        .where((c) => !matched.contains('${c['id'] ?? ''}'))
+        .toList();
+  }
+
+  Future<void> loadLocal() async {
+    if (_ready) return;
+    final directory = await getDatabasesPath();
+    _db = await openDatabase(
+      '$directory${Platform.pathSeparator}$_dbName',
+      version: 1,
+      onCreate: (db, version) async => db.execute(
+        'CREATE TABLE app_state (id TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at TEXT NOT NULL)',
+      ),
+      onOpen: (db) async {
+        await db.execute(
+          'CREATE TABLE IF NOT EXISTS app_state (id TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at TEXT NOT NULL)',
+        );
+        await db.execute(
+          'CREATE TABLE IF NOT EXISTS app_backup_history (id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL, created_at TEXT NOT NULL)',
+        );
+      },
+    );
+    final rows = await _db!.query(
+      'app_state',
+      where: 'id = ?',
+      whereArgs: ['app'],
+      limit: 1,
+    );
+    var transactionMigrationApplied = false;
+    if (rows.isNotEmpty) {
+      try {
+        final decoded = jsonDecode('${rows.first['json']}');
+        if (decoded is Map) {
+          final original = Map<String, dynamic>.from(decoded);
+          localState = _normalize(original);
+          transactionMigrationApplied =
+              jsonEncode(original) != jsonEncode(localState);
+        }
+      } catch (_) {
+        localState = _emptyState();
+      }
+    }
+    _snapshot = _stringMap(settings['ftthExpiresSnapshot']);
+    debts = _numberMap(settings['ftthDebts']);
+    partnerId = settings['ftthPartnerId']?.toString();
+    final applyLightThemeMigration =
+        settings['appearanceLightDefaultV335'] != true;
+    if (applyLightThemeMigration) {
+      if (settings['themeMode'] == 'dark') settings['themeMode'] = 'light';
+      settings['appearanceLightDefaultV335'] = true;
+    }
+    _ready = true;
+    if (applyLightThemeMigration || transactionMigrationApplied) {
+      await _persist();
+    }
+    notifyListeners();
+  }
+
+  Future<void> _persist() async {
+    if (!_ready) await loadLocal();
+    final savedSettings = settings;
+    savedSettings['ftthExpiresSnapshot'] = _snapshot;
+    savedSettings['ftthDebts'] = debts;
+    if (partnerId != null) savedSettings['ftthPartnerId'] = partnerId;
+    localState['settings'] = savedSettings;
+    localState = _normalize(localState);
+    await _db!.insert(
+        'app_state',
+        {
+          'id': 'app',
+          'json': jsonEncode(localState),
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace);
+    final cloudSettings = settings;
+    CloudBackupService.instance.scheduleAutoBackup(
+      json: jsonEncode(exportBackup()),
+      googleDriveEnabled:
+          cloudSettings['cloudBackupGoogleDriveEnabled'] == true,
+      iCloudEnabled:
+          Platform.isIOS && cloudSettings['cloudBackupICloudEnabled'] == true,
+    );
+  }
+
+  double debtFor(String id, {String? username}) {
+    if (debts.containsKey(id)) return debts[id]!;
+    final local = _match({
+      'self': {'id': id},
+      'username': username ?? '',
+    });
+    if (local == null) return 0;
+    final related = transactions.where(
+      (t) => '${t['customerId'] ?? ''}' == '${local['id'] ?? ''}',
+    );
+    final charges = related
+        .where((t) => t['type'] == 'charge')
+        .fold<double>(0, (n, t) => n + _num(t['amount']));
+    final paid = related
+        .where((t) => t['type'] == 'income')
+        .fold<double>(0, (n, t) => n + _num(t['amount']));
+    final waived = related
+        .where((t) => t['type'] == 'waiver')
+        .fold<double>(0, (n, t) => n + _num(t['amount']));
+    final calculated = _num(local['openingDebt']) + charges - paid - waived;
+    return calculated <= 0 ? _num(local['debt']) : calculated;
+  }
+
+  double debtForCustomer(Map<String, dynamic> customer) {
+    final related = transactions.where(
+      (t) => '${t['customerId'] ?? ''}' == '${customer['id'] ?? ''}',
+    );
+    final charges = related
+        .where((t) => t['type'] == 'charge')
+        .fold<double>(0, (sum, item) => sum + _num(item['amount']));
+    final paid = related
+        .where((t) => t['type'] == 'income')
+        .fold<double>(0, (sum, item) => sum + _num(item['amount']));
+    final waived = related
+        .where((t) => t['type'] == 'waiver')
+        .fold<double>(0, (sum, item) => sum + _num(item['amount']));
+    final calculated = _num(customer['openingDebt']) + charges - paid - waived;
+    return calculated <= 0 ? _num(customer['debt']) : calculated;
+  }
+
+  Map<String, dynamic>? _match(Map<String, dynamic> portal) {
+    final id =
+        '${_map(portal['self'])['id'] ?? portal['portalSubscriptionId'] ?? ''}'
+            .trim();
+    if (id.isNotEmpty) {
+      final sameId = customers
+          .where((c) => '${c['portalSubscriptionId'] ?? ''}'.trim() == id)
+          .toList();
+      if (sameId.length == 1) return sameId.first;
+      if (sameId.length > 1) return null;
+    }
+    final user = _norm(portal['username']);
+    if (user.isNotEmpty) {
+      final sameUser = customers.where((c) => _user(c) == user).toList();
+      if (sameUser.length == 1) return sameUser.first;
+      if (sameUser.length > 1) return null;
+    }
+    final portalName = _norm(
+        _map(portal['customer'])['displayValue'] ?? portal['customerName']);
+    if (portalName.isEmpty) return null;
+    final sameName = customers
+        .where((c) => _norm(c['name'] ?? c['firstname']) == portalName)
+        .toList();
+    return sameName.length == 1 ? sameName.first : null;
+  }
+
+  void _sync(Map<String, dynamic> portal, Map<String, dynamic> local) {
+    final customer = _map(portal['customer']);
+    final bundle = portal['bundle'];
+    final plan = bundle is Map
+        ? '${bundle['displayValue'] ?? bundle['name'] ?? ''}'
+        : '${bundle ?? ''}';
+    final start = DateTime.tryParse('${portal['startedAt'] ?? ''}');
+    final end = DateTime.tryParse('${portal['expires'] ?? ''}');
+    local['portalSubscriptionId'] = '${_map(portal['self'])['id'] ?? ''}';
+    local['username'] = '${portal['username'] ?? local['username'] ?? ''}';
+    final name = '${customer['displayValue'] ?? ''}'.trim();
+    if (name.isNotEmpty) local['name'] = name;
+    if (plan.trim().isNotEmpty) {
+      local['subscriptionName'] = plan;
+      local['package'] = plan;
+    }
+    if (start != null) local['activationDate'] = _date(start);
+    if (end != null) local['renewalDate'] = _date(end);
+    local['status'] = portal['status'] == 'Expired' ? 'expired' : 'active';
+  }
+
+  Future<void> savePortalCustomerPhone({
+    required String portalSubscriptionId,
+    required String username,
+    required String name,
+    required String phone,
+  }) async {
+    final normalizedPhone = phone.trim();
+    if (normalizedPhone.isEmpty) return;
+    final local = _match({
+      'self': {'id': portalSubscriptionId},
+      'username': username,
+      'customer': {'displayValue': name},
+    });
+    late Map<String, dynamic> savedCustomer;
+    if (local != null) {
+      local['phone'] = normalizedPhone;
+      local['portalSubscriptionId'] = portalSubscriptionId;
+      savedCustomer = local;
+    } else {
+      final list = customers;
+      savedCustomer = {
+        'id': 'portal:$portalSubscriptionId',
+        'portalSubscriptionId': portalSubscriptionId,
+        'username': username,
+        'name': name,
+        'phone': normalizedPhone,
+        'source': 'portal_customer_details',
+      };
+      list.add(savedCustomer);
+      localState['customers'] = list;
+    }
+    for (final subscription in subs) {
+      final currentId = '${_map(subscription['self'])['id'] ?? ''}';
+      final currentUser = _norm(subscription['username']);
+      if (currentId == portalSubscriptionId ||
+          (username.isNotEmpty && currentUser == _norm(username))) {
+        subscription['_legacy'] = Map<String, dynamic>.from(savedCustomer);
+        subscription['localPhone'] = normalizedPhone;
+      }
+    }
+    await _persist();
+    notifyListeners();
+  }
+
+  List<Map<String, dynamic>> _mergePortal(List<Map<String, dynamic>> rows) {
+    return rows.map((source) {
+      final portal = Map<String, dynamic>.from(source);
+      final local = _match(portal);
+      if (local != null) {
+        _sync(portal, local);
+        portal['_legacy'] = Map<String, dynamic>.from(local);
+        portal['localPhone'] = _firstText([
+          local['phone'],
+          local['line'],
+          _map(portal['customer'])['phone'],
+          _map(portal['customer'])['phoneNumber'],
+          _map(portal['customer'])['mobile'],
+          portal['phone'],
+        ]);
+        portal['localPrice'] = local['price'] ?? 0;
+      } else {
+        final customer = _map(portal['customer']);
+        portal['localPhone'] = _firstText([
+          customer['phone'],
+          customer['phoneNumber'],
+          customer['mobile'],
+          customer['mobileNumber'],
+          portal['phone'],
+          portal['phoneNumber'],
+        ]);
+      }
+      final id = '${_map(portal['self'])['id'] ?? ''}';
+      portal['_localDebt'] = debtFor(
+        id,
+        username: '${portal['username'] ?? ''}',
+      );
+      return portal;
+    }).toList();
+  }
+
+  Future<void> addDebt(
+    String id,
+    double amount, {
+    String? username,
+    String note = '',
+  }) async {
+    if (amount <= 0) return;
+    final local = _match({
+      'self': {'id': id},
+      'username': username ?? '',
+    });
+    if (local == null) {
+      debts[id] = (debts[id] ?? 0) + amount;
+    } else {
+      _addTransaction(local, 'charge', amount, note);
+    }
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> addPayment(
+    String id,
+    double amount, {
+    String? username,
+    String note = '',
+  }) async {
+    if (amount <= 0) return;
+    final local = _match({
+      'self': {'id': id},
+      'username': username ?? '',
+    });
+    if (local == null) {
+      debts[id] = ((debts[id] ?? 0) - amount).clamp(0, double.infinity);
+    } else {
+      _addTransaction(local, 'income', amount, note);
+    }
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> recordActivation({
+    required Map<String, dynamic> subscription,
+    required bool onDebt,
+    double amount = 0,
+    String? receivedFrom,
+    String? collectedBy,
+  }) async {
+    final local = _match(subscription);
+    final customer = _map(subscription['customer']);
+    final now = DateTime.now();
+    final id = '${_map(subscription['self'])['id'] ?? ''}';
+    final username = '${subscription['username'] ?? ''}';
+    final records = _list(localState['transactions']);
+    records.add({
+      'id': now.microsecondsSinceEpoch.toString(),
+      'customerId': '${local?['id'] ?? id}',
+      'customerName':
+          '${customer['displayValue'] ?? local?['name'] ?? username}',
+      'username': username,
+      'type': onDebt ? 'activation_debt' : 'activation_paid',
+      'amount': amount,
+      'date': _date(now),
+      'createdAt': now.toUtc().toIso8601String(),
+      'description': onDebt ? 'تفعيل بدين' : 'تفعيل واصل',
+      'receivedFrom': receivedFrom?.trim().isNotEmpty == true
+          ? receivedFrom!.trim()
+          : '${customer['displayValue'] ?? local?['name'] ?? username}',
+      if (collectedBy?.trim().isNotEmpty == true)
+        'collectedBy': collectedBy!.trim(),
+    });
+    localState['transactions'] = records;
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> setSetting(String key, Object? value) async {
+    final savedSettings = settings;
+    savedSettings[key] = value;
+    localState['settings'] = savedSettings;
+    await _persist();
+    notifyListeners();
+  }
+
+  bool subscriptionSuspended(String subscriptionId) {
+    final stored = settings['suspendedSubscriptionIds'];
+    if (stored is List) {
+      return stored.map((value) => '$value').contains(subscriptionId);
+    }
+    if (stored is Map) return stored[subscriptionId] == true;
+    return false;
+  }
+
+  Future<void> setSubscriptionSuspended(
+    String subscriptionId,
+    bool suspended,
+  ) async {
+    final stored = settings['suspendedSubscriptionIds'];
+    final ids = stored is List
+        ? stored.map((value) => '$value').toSet()
+        : stored is Map
+            ? stored.entries
+                .where((entry) => entry.value == true)
+                .map((entry) => '${entry.key}')
+                .toSet()
+            : <String>{};
+    if (suspended) {
+      ids.add(subscriptionId);
+    } else {
+      ids.remove(subscriptionId);
+    }
+    await setSetting('suspendedSubscriptionIds', ids.toList()..sort());
+  }
+
+  void _addTransaction(
+    Map<String, dynamic> customer,
+    String type,
+    double amount,
+    String note,
+  ) {
+    final now = DateTime.now();
+    final records = _list(localState['transactions']);
+    records.add({
+      'id': now.microsecondsSinceEpoch.toString(),
+      'customerId': '${customer['id'] ?? ''}',
+      'type': type,
+      'amount': amount,
+      'date': _date(now),
+      'createdAt': now.toUtc().toIso8601String(),
+      'description': note,
+    });
+    localState['transactions'] = records;
+  }
+
+  Future<void> addExpense({
+    required String category,
+    required double amount,
+    String note = '',
+  }) async {
+    if (amount <= 0) return;
+    final now = DateTime.now();
+    final records = _list(localState['transactions']);
+    records.add({
+      'id': now.microsecondsSinceEpoch.toString(),
+      'customerId': '',
+      'type': 'expense',
+      'category': category,
+      'amount': amount,
+      'date': _date(now),
+      'createdAt': now.toUtc().toIso8601String(),
+      'description': note.trim(),
+    });
+    localState['transactions'] = records;
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<bool> deleteExpense(Map<String, dynamic> expense) async {
+    final records = _list(localState['transactions']);
+    final id = '${expense['id'] ?? ''}'.trim();
+    final index = records.indexWhere((record) {
+      if (_normalizeTransaction(record)['type'] != 'expense') return false;
+      if (id.isNotEmpty) return '${record['id'] ?? ''}' == id;
+      return '${record['category'] ?? ''}' == '${expense['category'] ?? ''}' &&
+          _txKey(record) == _txKey(expense);
+    });
+    if (index < 0) return false;
+
+    final removed = records.removeAt(index);
+    localState['transactions'] = records;
+    try {
+      await _persist();
+    } catch (_) {
+      records.insert(index, removed);
+      localState['transactions'] = records;
+      rethrow;
+    }
+    notifyListeners();
+    return true;
+  }
+
+  Future<int> importLocalCustomers(
+    List<Map<String, dynamic>> imported,
+  ) async {
+    if (imported.isEmpty) return 0;
+    final existing = customers;
+    final existingKeys = existing.map(_customerKey).toSet();
+    var added = 0;
+    for (final source in imported) {
+      final customer = Map<String, dynamic>.from(source);
+      customer.putIfAbsent(
+        'id',
+        () => DateTime.now().microsecondsSinceEpoch.toString(),
+      );
+      final key = _customerKey(customer);
+      if (existingKeys.add(key)) {
+        existing.add(customer);
+        added++;
+      }
+    }
+    localState['customers'] = existing;
+    await _persist();
+    notifyListeners();
+    return added;
+  }
+
+  Future<bool> restore() => api.restoreSession();
+
+  Future<void> logout() async {
+    await api.logout();
+    subs = [];
+    balance = null;
+    partnerId = null;
+    notifyListeners();
+  }
+
+  Future<void> refresh() async {
+    if (loading) return;
+    loading = true;
+    error = null;
+    notifyListeners();
+    try {
+      await loadLocal();
+      partnerId ??= '${(await api.currentUser())['self']['id']}';
+      final result = await Future.wait([
+        api.allSubscriptions(status: 'Active'),
+        api.allSubscriptions(status: 'Expired'),
+        api.walletBalance(partnerId!),
+      ]);
+      final rows = [
+        ...(result[0] as List<Map<String, dynamic>>),
+        ...(result[1] as List<Map<String, dynamic>>),
+      ];
+      subs = _mergePortal(rows);
+      balance = result[2] as double;
+      _detectRenewals();
+      await _persist();
+    } on FtthApiException catch (e) {
+      error = e.status == 401
+          ? 'انتهت جلسة الدخول؛ أعد ربط حساب الوكيل'
+          : 'تعذر تحديث البيانات من البوابة، تحقق من الاتصال';
+    } catch (_) {
+      error = 'تعذر تحديث البيانات من البوابة، تحقق من الاتصال';
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  void _detectRenewals() {
+    final fresh = <String, String>{};
+    for (final item in subs) {
+      final id = '${_map(item['self'])['id'] ?? ''}';
+      final expires = '${item['expires'] ?? ''}';
+      if (id.isEmpty || expires.isEmpty) continue;
+      fresh[id] = expires;
+      final old = DateTime.tryParse(_snapshot[id] ?? '');
+      final current = DateTime.tryParse(expires);
+      if (old != null &&
+          current != null &&
+          current.isAfter(old.add(const Duration(hours: 1))) &&
+          _pendingIds.add(id)) {
+        _pending.add(item);
+      }
+    }
+    _snapshot = fresh;
+  }
+
+  Map<String, dynamic>? takePending() {
+    if (_pending.isEmpty) return null;
+    final item = _pending.removeAt(0);
+    _pendingIds.remove('${_map(item['self'])['id'] ?? ''}');
+    return item;
+  }
+
+  Future<void> importBackup(
+    Map<String, dynamic> backup, {
+    required bool merge,
+  }) async {
+    final hasTransactions = [
+      'transactions',
+      'expenses',
+      'expenseRecords',
+      'expense_records',
+      'salaryDeductions',
+      'salary_deductions',
+      'balancePurchases',
+      'balance_purchases',
+      'operations',
+    ].any((key) => backup[key] is List);
+    final hasCustomers = ['customers', 'subscribers', 'clients']
+        .any((key) => backup[key] is List);
+    if (!hasTransactions || !hasCustomers) {
+      throw const FormatException(
+        'ملف النسخة غير مدعوم أو لا يحتوي بيانات المشتركين والحركات',
+      );
+    }
+    await loadLocal();
+    final incoming = _normalize(backup);
+    if (merge) {
+      localState = _mergeState(localState, incoming);
+    } else {
+      await _db!.insert('app_backup_history', {
+        'json': jsonEncode(localState),
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      final localSettings = settings;
+      final incomingSettings = _map(incoming['settings']);
+      for (final key in [
+        'ftthExpiresSnapshot',
+        'ftthDebts',
+        'ftthPartnerId',
+        'cloudBackupGoogleDriveEnabled',
+        'cloudBackupGoogleEmail',
+        'cloudBackupICloudEnabled',
+      ]) {
+        incomingSettings.putIfAbsent(key, () => localSettings[key]);
+      }
+      incoming['settings'] = incomingSettings;
+      localState = incoming;
+    }
+    _snapshot = _stringMap(settings['ftthExpiresSnapshot']);
+    debts = _numberMap(settings['ftthDebts']);
+    await _persist();
+    notifyListeners();
+  }
+
+  Map<String, dynamic> exportBackup() {
+    final copy = _normalize(localState);
+    final exportedSettings = _map(copy['settings']);
+    for (final key in [
+      'googleRefreshToken',
+      'cloudBackupGoogleEmail',
+      'cloudBackupGoogleDriveEnabled',
+      'cloudBackupICloudEnabled',
+      'portalPassword',
+      'ftthPassword',
+      'accessToken',
+      'refreshToken',
+      'googleClientId',
+    ]) {
+      exportedSettings.remove(key);
+    }
+    copy['settings'] = exportedSettings;
+    return copy;
+  }
+
+  static Map<String, dynamic> _mergeState(
+    Map<String, dynamic> current,
+    Map<String, dynamic> incoming,
+  ) {
+    final customersByKey = <String, Map<String, dynamic>>{};
+    final idMap = <String, String>{};
+    for (final customer in [
+      ..._list(incoming['customers']),
+      ..._list(current['customers']),
+    ]) {
+      final key = _customerKey(customer);
+      final previous = customersByKey[key];
+      customersByKey[key] =
+          previous == null ? Map.from(customer) : {...customer, ...previous};
+      final oldId = '${customer['id'] ?? ''}';
+      final newId = '${customersByKey[key]?['id'] ?? oldId}';
+      if (oldId.isNotEmpty && newId.isNotEmpty) idMap[oldId] = newId;
+    }
+    final tx = <String, Map<String, dynamic>>{};
+    for (final source in [
+      ..._list(incoming['transactions']),
+      ..._list(current['transactions']),
+    ]) {
+      final item = Map<String, dynamic>.from(source);
+      final customerId = '${item['customerId'] ?? ''}';
+      if (idMap.containsKey(customerId)) item['customerId'] = idMap[customerId];
+      tx[_txKey(item)] = item;
+    }
+    final periods = <String, Map<String, dynamic>>{};
+    for (final period in [
+      ..._list(incoming['closedPeriods']),
+      ..._list(current['closedPeriods']),
+    ]) {
+      periods['${period['id'] ?? jsonEncode(period)}'] = period;
+    }
+    return {
+      'version': 1,
+      'customers': customersByKey.values.toList(),
+      'transactions': tx.values.toList(),
+      'closedPeriods': periods.values.toList(),
+      'settings': {..._map(incoming['settings']), ..._map(current['settings'])},
+    };
+  }
+
+  static Map<String, dynamic> _normalize(Map<String, dynamic> data) => {
+        'version': 1,
+        'customers': _firstList(data, const [
+          'customers',
+          'subscribers',
+          'clients',
+        ]),
+        'transactions': _normalizeTransactions(data),
+        'closedPeriods': _list(data['closedPeriods']),
+        'settings': _map(data['settings']),
+      };
+
+  static List<Map<String, dynamic>> _normalizeTransactions(
+    Map<String, dynamic> data,
+  ) {
+    final normalized = <String, Map<String, dynamic>>{};
+    for (final key in [
+      'transactions',
+      'expenses',
+      'expenseRecords',
+      'expense_records',
+      'salaryDeductions',
+      'salary_deductions',
+      'balancePurchases',
+      'balance_purchases',
+      'operations',
+    ]) {
+      for (final record in _list(data[key])) {
+        final item = _normalizeTransaction(
+          record,
+          expenseCollection: key != 'transactions' && key != 'operations',
+        );
+        normalized[_txKey(item)] = item;
+      }
+    }
+    return normalized.values.toList();
+  }
+
+  static Map<String, dynamic> _normalizeTransaction(
+    Map<String, dynamic> source, {
+    bool expenseCollection = false,
+  }) {
+    final item = Map<String, dynamic>.from(source);
+    if ('${item['customerId'] ?? ''}'.trim().isEmpty) {
+      final legacyCustomerId = _firstText([
+        item['clientId'],
+        item['subscriberId'],
+        item['customer_id'],
+        item['subscriber_id'],
+        _map(item['customer'])['id'],
+        _map(item['subscriber'])['id'],
+      ]);
+      if (legacyCustomerId.isNotEmpty) item['customerId'] = legacyCustomerId;
+    }
+    final type = _firstText([
+      item['type'],
+      item['transactionType'],
+      item['operationType'],
+      item['kind'],
+      item['action'],
+    ]).toLowerCase();
+    final category = _firstText([
+      item['category'],
+      item['categoryName'],
+      item['expenseCategory'],
+      item['expenseType'],
+    ]);
+    final description = _firstText([
+      item['description'],
+      item['note'],
+      item['details'],
+      item['title'],
+      item['name'],
+      item['operation'],
+      item['action'],
+    ]);
+    final words = '$type $category $description'.toLowerCase();
+    final typeKey = type.replaceAll(RegExp(r'[^a-z0-9\u0600-\u06ff]'), '');
+    final categoryKey = category.trim().toLowerCase();
+
+    final salaryExpense = _hasAny(words, const [
+      'استقطاع',
+      'راتب',
+      'رواتب',
+      'salary',
+      'payroll',
+      'salarydeduction',
+      'salary_deduction',
+    ]);
+    final balanceExpense = _hasAny(typeKey, const [
+          'balancepurchase',
+          'walletpurchase',
+          'creditpurchase',
+          'balancebuy',
+        ]) ||
+        _hasAny(category.toLowerCase(), const [
+          'شراء الرصيد',
+          'شراء رصيد',
+          'شراءرصيد',
+          'شراءالرصيد',
+          'رصيد',
+          'balance',
+          'wallet',
+        ]) ||
+        _hasAny(description.toLowerCase(), const [
+          'شراء الرصيد',
+          'شراء رصيد',
+          'شراءالرصيد',
+          'balance purchase',
+          'balancepurchase',
+          'balance_purchase',
+          'wallet purchase',
+          'walletpurchase',
+          'credit purchase',
+        ]);
+    final canonicalCategory = salaryExpense
+        ? 'رواتب'
+        : balanceExpense
+            ? 'شراء الرصيد'
+            : _canonicalExpenseCategory(categoryKey, categoryKey);
+    final knownCategory = canonicalCategory != null;
+    final expenseType = expenseCollection ||
+        salaryExpense ||
+        balanceExpense ||
+        knownCategory ||
+        _hasAny(typeKey, const [
+          'expense',
+          'expenses',
+          'expenditure',
+          'spending',
+          'outgoing',
+          'salarydeduction',
+          'balancepurchase',
+          'walletpurchase',
+          'creditpurchase',
+          'balance',
+        ]);
+
+    if (expenseType) {
+      if (type.isNotEmpty &&
+          !['expense', 'expenses', 'expenditure', 'spending']
+              .contains(typeKey)) {
+        item.putIfAbsent('legacyType', () => type);
+      }
+      item['type'] = 'expense';
+      item['category'] = canonicalCategory ?? 'أخرى';
+      if (description.isNotEmpty &&
+          '${item['description'] ?? ''}'.trim().isEmpty) {
+        item['description'] = description;
+      }
+    } else if (type.isNotEmpty) {
+      if (const {
+        'payment',
+        'paid',
+        'repayment',
+        'settlement',
+        'receipt',
+        'received',
+        'subscriberpayment',
+        'paymentreceived',
+      }.contains(typeKey)) {
+        item['type'] = 'income';
+      } else if (const {
+        'debt',
+        'adddebt',
+        'debtadd',
+        'debtadded',
+        'charge',
+        'debit',
+        'debtentry',
+        'addcharge',
+      }.contains(typeKey)) {
+        item['type'] = 'charge';
+      } else if (const {'waiver', 'debtwaiver', 'debtwaived'}
+          .contains(typeKey)) {
+        item['type'] = 'waiver';
+      } else {
+        item['type'] = type;
+      }
+    }
+
+    final amount = _legacyAmount(
+        item['amount'] ?? item['value'] ?? item['total'] ?? item['price']);
+    if (item['amount'] == null || item['amount'] is String) {
+      item['amount'] = amount;
+    }
+    if ('${item['description'] ?? ''}'.trim().isEmpty) {
+      item['description'] = description;
+    }
+    if ('${item['date'] ?? ''}'.trim().isEmpty) {
+      item['date'] =
+          item['createdAt'] ?? item['timestamp'] ?? item['operationDate'] ?? '';
+    }
+    if ('${item['createdAt'] ?? ''}'.trim().isEmpty) {
+      item['createdAt'] =
+          item['timestamp'] ?? item['operationDate'] ?? item['date'] ?? '';
+    }
+
+    // Old backups used several names for the subscriber and the person who
+    // received the payment. Keep original fields, while exposing stable keys.
+    if ('${item['customerName'] ?? ''}'.trim().isEmpty) {
+      item['customerName'] = _firstText([
+        item['subscriberName'],
+        item['customerDisplayName'],
+        item['clientName'],
+        _map(item['customer'])['displayValue'],
+        _map(item['customer'])['name'],
+        item['customer'],
+        item['subscriber'],
+        item['name'],
+      ]);
+    }
+    if ('${item['receivedFrom'] ?? ''}'.trim().isEmpty) {
+      item['receivedFrom'] = _firstText([
+        item['payerName'],
+        item['paidBy'],
+        item['payer'],
+        item['receivedFromName'],
+        item['customerName'],
+      ]);
+    }
+    if ('${item['collectedBy'] ?? ''}'.trim().isEmpty) {
+      item['collectedBy'] = _firstText([
+        item['agentName'],
+        item['collectorName'],
+        item['receivedBy'],
+        item['receivedByName'],
+        item['employeeName'],
+        item['staffName'],
+        item['cashierName'],
+        item['createdBy'],
+        item['operatorName'],
+      ]);
+    }
+    return item;
+  }
+
+  static String? _canonicalExpenseCategory(String category, String words) {
+    if (_hasAny('$category $words', const ['نقل', 'مواصلات', 'transport'])) {
+      return 'نقل';
+    }
+    if (_hasAny('$category $words', const ['كهرباء', 'electricity'])) {
+      return 'كهرباء';
+    }
+    if (_hasAny('$category $words', const ['إيجار', 'اجار', 'rent'])) {
+      return 'إيجار';
+    }
+    if (_hasAny('$category $words', const ['صيانة', 'maintenance'])) {
+      return 'صيانة';
+    }
+    if (_hasAny('$category $words', const [
+      'شراء مواد',
+      'شراءمواد',
+      'materials',
+      'supplies',
+    ])) {
+      return 'شراء مواد';
+    }
+    if (_hasAny('$category $words', const ['أخرى', 'اخرى', 'other'])) {
+      return 'أخرى';
+    }
+    return null;
+  }
+
+  static bool _hasAny(String text, List<String> patterns) =>
+      patterns.any(text.contains);
+
+  static String _firstText(List<Object?> values) {
+    for (final value in values) {
+      if (value == null) continue;
+      final text = value is Map ? _firstText(value.values.toList()) : '$value';
+      if (text.trim().isNotEmpty && text != 'null') return text.trim();
+    }
+    return '';
+  }
+
+  static double _legacyAmount(Object? value) {
+    if (value is num) return value.toDouble();
+    var text = '$value'.trim().replaceAll(RegExp(r'[^0-9,.-]'), '');
+    if (text.isEmpty) return 0;
+    final lastComma = text.lastIndexOf(',');
+    final lastDot = text.lastIndexOf('.');
+    final decimalSeparator = lastComma > lastDot ? ',' : '.';
+    final lastSeparator = lastComma > lastDot ? lastComma : lastDot;
+    if (lastSeparator >= 0 && text.length - lastSeparator - 1 <= 2) {
+      text = text
+          .replaceAll(decimalSeparator == ',' ? '.' : ',', '')
+          .replaceFirst(decimalSeparator, '.');
+    } else {
+      text = text.replaceAll(',', '').replaceAll('.', '');
+    }
+    return double.tryParse(text) ?? 0;
+  }
+
+  static String _customerKey(Map<String, dynamic> c) {
+    final portalId = '${c['portalSubscriptionId'] ?? ''}'.trim();
+    if (portalId.isNotEmpty) return 'portal:$portalId';
+    final user = _user(c);
+    if (user.isNotEmpty) return 'user:$user';
+    final phone = '${c['phone'] ?? c['line'] ?? ''}'.trim();
+    if (phone.isNotEmpty) return 'phone:$phone';
+    return 'id:${c['id'] ?? c['name'] ?? jsonEncode(c)}';
+  }
+
+  static String _txKey(Map<String, dynamic> t) {
+    final id = t['id'];
+    if (id != null && '$id'.isNotEmpty) return '$id';
+    return [
+      'customerId',
+      'type',
+      'amount',
+      'date',
+      'description',
+    ].map((k) => '${t[k] ?? ''}').join('|');
+  }
+
+  static List<Map<String, dynamic>> _list(Object? value) => value is List
+      ? value
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList()
+      : <Map<String, dynamic>>[];
+  static List<Map<String, dynamic>> _firstList(
+    Map<String, dynamic> data,
+    List<String> keys,
+  ) {
+    for (final key in keys) {
+      if (data[key] is List) return _list(data[key]);
+    }
+    return <Map<String, dynamic>>[];
+  }
+
+  static Map<String, dynamic> _map(Object? value) =>
+      value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
+  static Map<String, String> _stringMap(Object? value) => value is Map
+      ? value.map((key, item) => MapEntry('$key', '$item'))
+      : <String, String>{};
+  static Map<String, double> _numberMap(Object? value) => value is Map
+      ? value.map((key, item) => MapEntry('$key', _num(item)))
+      : <String, double>{};
+  static double _num(Object? value) =>
+      value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
+  static String _norm(Object? value) => '$value'.trim().toLowerCase();
+  static String _user(Map<String, dynamic> c) =>
+      _norm(c['username'] ?? c['user'] ?? c['profile']);
+  static String _date(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  bool _isExpired(Map<String, dynamic> c) {
+    final end = DateTime.tryParse(
+      '${c['renewalDate'] ?? c['expiryDate'] ?? ''}',
+    );
+    return end != null && end.isBefore(DateTime.now());
+  }
+}

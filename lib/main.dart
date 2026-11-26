@@ -1,0 +1,40 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/date_symbol_data_local.dart';
+
+import 'core/theme.dart';
+import 'screens/auth_gate.dart';
+import 'services/app_state.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // إصلاح خطأ LocaleDataException عند تصدير Excel وتنسيق التواريخ
+  await initializeDateFormatting('ar');
+  runApp(const WakeelApp());
+}
+
+class WakeelApp extends StatelessWidget {
+  const WakeelApp({super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: AppState.i,
+        builder: (context, _) {
+          final isDark = AppState.i.settings['themeMode'] == 'dark';
+          return MaterialApp(
+            title: 'إدارة المشتركين',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+            locale: const Locale('ar'),
+            supportedLocales: const [Locale('ar')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: const AuthGate(),
+          );
+        },
+      );
+}

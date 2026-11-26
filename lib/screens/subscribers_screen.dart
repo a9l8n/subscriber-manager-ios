@@ -1,0 +1,734 @@
+import 'dart:ui' as ui;
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../core/theme.dart';
+import '../models/subscriber.dart';
+import '../services/app_state.dart';
+import 'subscriber_detail_screen.dart';
+
+enum _Filter { all, online, offline, nearEnd, expired }
+
+enum _Sort { name, days, start, debt, price, phone }
+
+class SubscribersScreen extends StatefulWidget {
+  final bool debtsOnly;
+  final String? initialFilter;
+  final String? initialSort;
+  final ValueChanged<int>? onNavigate;
+  const SubscribersScreen({
+    super.key,
+    this.debtsOnly = false,
+    this.initialFilter,
+    this.initialSort,
+    this.onNavigate,
+  });
+  @override
+  State<SubscribersScreen> createState() => _SubscribersScreenState();
+}
+
+class _SubscribersScreenState extends State<SubscribersScreen> {
+  final _search = TextEditingController();
+  _Filter _filter = _Filter.all;
+  _Sort _sort = _Sort.name;
+
+  @override
+  void initState() {
+    super.initState();
+    _filter = switch (widget.initialFilter) {
+      'online' => _Filter.online,
+      'offline' => _Filter.offline,
+      'nearEnd' => _Filter.nearEnd,
+      'expired' => _Filter.expired,
+      _ => _Filter.all,
+    };
+    _sort = switch (widget.initialSort) {
+      'days' => _Sort.days,
+      'start' => _Sort.start,
+      'debt' => _Sort.debt,
+      'price' => _Sort.price,
+      'phone' => _Sort.phone,
+      _ => _Sort.name,
+    };
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  double _number(Object? value) =>
+      value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
+
+  Subscriber _legacySubscriber(Map<String, dynamic> customer, AppState state) {
+    final start = DateTime.tryParse(
+          '${customer['activationDate'] ?? customer['startDate'] ?? ''}',
+        ) ??
+        DateTime.now();
+    final end = DateTime.tryParse(
+          '${customer['renewalDate'] ?? customer['expiryDate'] ?? ''}',
+        ) ??
+        DateTime.now();
+    final customerId = '${customer['id'] ?? ''}';
+    final related = state.transactions.where(
+      (t) => '${t['customerId'] ?? ''}' == customerId,
+    );
+    final charges = related
+        .where((t) => t['type'] == 'charge')
+        .fold<double>(0, (sum, t) => sum + _number(t['amount']));
+    final paid = related
+        .where((t) => t['type'] == 'income' || t['type'] == 'waiver')
+        .fold<double>(0, (sum, t) => sum + _number(t['amount']));
+    final calculated = _number(customer['openingDebt']) + charges - paid;
+    return Subscriber(
+      id: 'local:$customerId',
+      name: '${customer['name'] ?? 'مشترك محلي'}',
+      phone: '${customer['phone'] ?? customer['line'] ?? ''}',
+      username:
+          '${customer['username'] ?? customer['user'] ?? customer['profile'] ?? ''}',
+      planType: '${customer['subscriptionName'] ?? customer['package'] ?? ''}',
+      price: _number(customer['price']),
+      debt: calculated <= 0 ? _number(customer['debt']) : calculated,
+      start: start,
+      end: end,
+      panelId: null,
+      raw: {'_localOnly': true, '_legacy': customer},
+    );
+  }
+
+  Subscriber _portalSubscriber(Map<String, dynamic> row, AppState state) {
+    final item = Subscriber.fromPortal(
+      row,
+      suspended: state.subscriptionSuspended(
+        '${(row['self'] as Map?)?['id'] ?? ''}',
+      ),
+      debt: state.debtFor(
+        '${(row['self'] as Map?)?['id'] ?? ''}',
+        username: '${row['username'] ?? ''}',
+      ),
+    );
+    final bundle = row['bundle'];
+    final plan = bundle is Map
+        ? '${bundle['displayValue'] ?? bundle['name'] ?? ''}'.trim()
+        : '${bundle ?? ''}'.trim();
+    final saved = state.settings['prices'];
+    if (saved is Map && saved[plan] != null) {
+      item.price = _number(saved[plan]);
+    }
+    return item;
+  }
+
+  List<Subscriber> _items(AppState state) {
+    final all = <Subscriber>[
+      for (final row in state.subs) _portalSubscriber(row, state),
+      for (final customer in state.unmatchedCustomers)
+        _legacySubscriber(customer, state),
+    ];
+    final query = _search.text.trim().toLowerCase();
+    final list = all.where((item) {
+      if (widget.debtsOnly && item.debt <= 0) return false;
+      if (query.isNotEmpty &&
+          !'${item.name} ${item.phone} ${item.username}'.toLowerCase().contains(
+                query,
+              )) {
+        return false;
+      }
+      return switch (_filter) {
+        _Filter.all => true,
+        _Filter.online => item.connected && !item.suspended,
+        _Filter.offline => item.panelId != null &&
+            (!item.connected || item.suspended) &&
+            item.status != SubStatus.expired,
+        _Filter.nearEnd => item.status == SubStatus.nearEnd,
+        _Filter.expired => item.status == SubStatus.expired,
+      };
+    }).toList();
+    switch (_sort) {
+      case _Sort.name:
+        list.sort((a, b) => a.name.compareTo(b.name));
+      case _Sort.days:
+        list.sort((a, b) => a.daysLeft.compareTo(b.daysLeft));
+      case _Sort.start:
+        list.sort((a, b) => b.start.compareTo(a.start));
+      case _Sort.debt:
+        list.sort((a, b) => b.debt.compareTo(a.debt));
+      case _Sort.price:
+        list.sort((a, b) => b.price.compareTo(a.price));
+      case _Sort.phone:
+        list.sort((a, b) => a.phone.compareTo(b.phone));
+    }
+    return list;
+  }
+
+  Color _color(SubStatus status) => switch (status) {
+        SubStatus.active => AppTheme.active,
+        SubStatus.nearEnd => AppTheme.nearEnd,
+        SubStatus.expired => AppTheme.expired,
+      };
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: AppState.i,
+        builder: (context, _) {
+          final state = AppState.i;
+          final items = _items(state);
+          return RefreshIndicator(
+            onRefresh: state.refresh,
+            child: ListView(
+              padding: const EdgeInsets.all(14),
+              children: [
+                if (state.partnerId != null) _portalHeader(state),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 7,
+                  runSpacing: 2,
+                  children: [
+                    _chip('الكل', _Filter.all, state.total),
+                    _chip('متصلون', _Filter.online, state.connected),
+                    _chip('غير متصلين', _Filter.offline, state.disconnected),
+                    _chip('قرب الانتهاء', _Filter.nearEnd, state.nearEnd),
+                    _chip('منتهية', _Filter.expired, state.expired),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  textDirection: ui.TextDirection.ltr,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _chooseSort,
+                      icon: const Icon(Icons.sort_rounded),
+                      label: const Text('ترتيب'),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _search,
+                        onChanged: (_) => setState(() {}),
+                        textInputAction: TextInputAction.search,
+                        textAlign: TextAlign.right,
+                        decoration: InputDecoration(
+                          hintText: 'ابحث بالاسم أو الهاتف أو اليوزر',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          suffixIcon: _search.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  onPressed: () {
+                                    _search.clear();
+                                    setState(() {});
+                                  },
+                                  icon: const Icon(Icons.close_rounded),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 38),
+                    padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 12, 5),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      textDirection: ui.TextDirection.rtl,
+                      children: [
+                        Text(
+                          'عدد المشتركين',
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurface,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          constraints: const BoxConstraints(minWidth: 28),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color:
+                                Theme.of(context).colorScheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            '${items.length}',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onPrimaryContainer,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (state.loading && items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 80),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (state.error != null && items.isEmpty)
+                  _empty(Icons.cloud_off_outlined, state.error!)
+                else if (items.isEmpty)
+                  _empty(
+                      Icons.people_outline_rounded, 'لا توجد اشتراكات مطابقة')
+                else
+                  ...items.map((item) => _card(context, item)),
+              ],
+            ),
+          );
+        },
+      );
+
+  Widget _chip(String label, _Filter filter, int count) => ChoiceChip(
+        label: Text(
+          '$label  $count',
+          maxLines: 1,
+          style: const TextStyle(fontSize: 12, decoration: TextDecoration.none),
+        ),
+        selected: _filter == filter,
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        onSelected: (_) => setState(() => _filter = filter),
+      );
+
+  Widget _card(BuildContext context, Subscriber item) {
+    final color =
+        item.suspended ? const Color(0xFFE9AC18) : _color(item.status);
+    final colors = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final debt = NumberFormat('#,###', 'en').format(item.debt);
+    final showDebt = AppState.i.settings['showDebtOnCards'] != false;
+    final needsReminder =
+        item.status == SubStatus.expired || item.daysLeft <= 1;
+    final status = item.suspended
+        ? 'موقوف مؤقتاً'
+        : item.status == SubStatus.expired
+            ? 'منتهي'
+            : item.status == SubStatus.nearEnd
+                ? 'قرب الانتهاء'
+                : item.connected
+                    ? 'متصل'
+                    : 'فعال';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 9),
+      color: Color.alphaBlend(
+        color.withOpacity(isDark ? .24 : .14),
+        isDark ? const Color(0xFF171A21) : colors.surface,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(21),
+        side: BorderSide(color: color.withOpacity(isDark ? .5 : .25)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(21),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => SubscriberDetailScreen(
+              sub: item,
+              onNavigate: widget.onNavigate,
+            ),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(11),
+          child: Row(
+            textDirection: ui.TextDirection.ltr,
+            children: [
+              Container(
+                width: 52,
+                height: 54,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: color.withOpacity(.21),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      '${item.start.day}',
+                      style: TextStyle(
+                        color: color.withOpacity(.82),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 10,
+                        height: 1,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      item.status == SubStatus.expired
+                          ? '0'
+                          : '${item.daysLeft}',
+                      style: TextStyle(
+                        color: color,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 19,
+                        height: 1,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 9),
+              if (needsReminder) ...[
+                const _PulsingBell(),
+                const SizedBox(width: 9),
+              ],
+              if (item.debt > 0) ...[
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: const Color(0x20E5484D),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.credit_card_rounded,
+                    color: Color(0xFFE5484D),
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: Directionality(
+                  textDirection: ui.TextDirection.rtl,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.circle,
+                            size: 10,
+                            color: item.connected ? Colors.green : color,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              item.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                color: colors.onSurface,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (item.phone.isNotEmpty || item.username.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(
+                            [item.username, item.phone]
+                                .where((v) => v.isNotEmpty)
+                                .join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: TextStyle(
+                              color: colors.onSurfaceVariant,
+                              fontSize: 12,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 4),
+                      Text(
+                        item.status == SubStatus.expired
+                            ? status
+                            : '$status · ${item.daysLeft} يوم متبقي',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              if (showDebt)
+                Text(
+                  '$debt د.ع',
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    color: item.debt > 0
+                        ? AppTheme.expired
+                        : Theme.of(context).colorScheme.onSurface,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _chooseSort() async {
+    final chosen = await showModalBottomSheet<_Sort>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 4, 20, 10),
+              child: Text(
+                'ترتيب المشتركين',
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+            ),
+            for (final option in const [
+              (_Sort.name, 'الاسم (أ-ي)', Icons.sort_by_alpha_rounded),
+              (_Sort.days, 'الأيام المتبقية', Icons.timer_outlined),
+              (_Sort.start, 'تاريخ البدء', Icons.calendar_month_outlined),
+              (_Sort.debt, 'المبلغ المستحق', Icons.payments_outlined),
+              (_Sort.price, 'سعر الاشتراك', Icons.price_change_outlined),
+              (_Sort.phone, 'رقم الهاتف', Icons.phone_outlined),
+            ])
+              ListTile(
+                leading: Icon(option.$3),
+                title: Text(option.$2, textAlign: TextAlign.right),
+                trailing: Icon(
+                  _sort == option.$1
+                      ? Icons.check_circle_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  color: _sort == option.$1
+                      ? Theme.of(sheetContext).colorScheme.primary
+                      : Theme.of(sheetContext).colorScheme.outline,
+                ),
+                onTap: () => Navigator.pop(sheetContext, option.$1),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null && mounted) setState(() => _sort = chosen);
+  }
+
+  Widget _portalHeader(AppState state) {
+    final stats = <(String, String, IconData, Color)>[
+      (
+        'الرصيد',
+        NumberFormat('#,##0', 'en').format(state.balance ?? 0),
+        Icons.account_balance_wallet_outlined,
+        const Color(0xFFFFD567),
+      ),
+      (
+        'المتصلون',
+        '${state.connected}',
+        Icons.wifi_rounded,
+        const Color(0xFF77F2C2)
+      ),
+      (
+        'غير متصلين',
+        '${state.disconnected}',
+        Icons.wifi_off_rounded,
+        const Color(0xFFFFD567)
+      ),
+      (
+        'قرب الانتهاء',
+        '${state.nearEnd}',
+        Icons.timer_outlined,
+        const Color(0xFFFFD567)
+      ),
+      (
+        'منتهية',
+        '${state.expired}',
+        Icons.event_busy_outlined,
+        const Color(0xFFFF8D9C)
+      ),
+      ('الإجمالي', '${state.total}', Icons.groups_outlined, Colors.white),
+    ];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [Color(0xFF1762B7), Color(0xFF2589E5)],
+        ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x332578D1), blurRadius: 16, offset: Offset(0, 6)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'المشروع الوطني',
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 19,
+              fontWeight: FontWeight.w900,
+              decoration: TextDecoration.none,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            'IP/Host: admin.ftth.iq  ·  اسحب للأسفل للتحديث',
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              color: Colors.white.withOpacity(.78),
+              fontSize: 11,
+              decoration: TextDecoration.none,
+            ),
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final cardWidth = (constraints.maxWidth - 14) / 3;
+              return Wrap(
+                textDirection: ui.TextDirection.rtl,
+                spacing: 7,
+                runSpacing: 7,
+                children: [
+                  for (final item in stats)
+                    SizedBox(
+                      width: cardWidth,
+                      height: 58,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(.14),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: Colors.white.withOpacity(.2),
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(item.$3, size: 15, color: item.$4),
+                            Text(
+                              item.$2,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: item.$4,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 13,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                            Text(
+                              item.$1,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withOpacity(.86),
+                                fontSize: 9,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _empty(IconData icon, String text) => Padding(
+        padding: const EdgeInsets.only(top: 90),
+        child: Column(
+          children: [
+            Icon(icon, size: 54, color: Theme.of(context).colorScheme.outline),
+            const SizedBox(height: 12),
+            Text(text, textAlign: TextAlign.center),
+          ],
+        ),
+      );
+}
+
+class _PulsingBell extends StatefulWidget {
+  const _PulsingBell();
+
+  @override
+  State<_PulsingBell> createState() => _PulsingBellState();
+}
+
+class _PulsingBellState extends State<_PulsingBell>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 760),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _controller,
+        child: Container(
+          width: 42,
+          height: 42,
+          decoration: const BoxDecoration(
+            color: Color(0x22E5484D),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.notifications_active_rounded,
+            color: Color(0xFFE5484D),
+            size: 27,
+          ),
+        ),
+        builder: (context, child) {
+          final wave = math.sin(_controller.value * math.pi * 2);
+          return Transform.rotate(
+            angle: wave * .19,
+            child: Transform.scale(
+              scale: .96 + wave.abs() * .09,
+              child: child,
+            ),
+          );
+        },
+      );
+}

@@ -1,0 +1,941 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../models/subscriber.dart';
+import '../services/app_state.dart';
+import '../services/ftth_api.dart';
+import '../widgets/add_debt_dialog.dart';
+import 'renew_webview_screen.dart';
+
+class SubscriberDetailScreen extends StatefulWidget {
+  final Subscriber sub;
+  final ValueChanged<int>? onNavigate;
+  const SubscriberDetailScreen({
+    super.key,
+    required this.sub,
+    this.onNavigate,
+  });
+
+  @override
+  State<SubscriberDetailScreen> createState() => _SubscriberDetailScreenState();
+}
+
+class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
+  Map<String, dynamic>? _device;
+  String? _ontStatus;
+  double? _rxPower;
+  bool _loading = false;
+  bool _actionLoading = false;
+
+  Subscriber get sub => widget.sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshTechnical();
+    _refreshSuspensionState();
+    _refreshCustomerPhone();
+  }
+
+  String _findPhone(Object? value) {
+    const phoneKeys = {
+      'phone',
+      'phonenumber',
+      'mobile',
+      'mobilenumber',
+      'telephone',
+      'telephonenumber',
+      'contactnumber',
+      'phones',
+      'phonenumbers',
+      'line',
+    };
+    if (value is Map) {
+      for (final entry in value.entries) {
+        final key = '${entry.key}'.toLowerCase().replaceAll('_', '');
+        if (phoneKeys.contains(key)) {
+          final phone = _findPhoneValue(entry.value);
+          if (phone.isNotEmpty) return phone;
+        }
+      }
+      for (final entry in value.entries) {
+        if (entry.value is Map || entry.value is List) {
+          final phone = _findPhone(entry.value);
+          if (phone.isNotEmpty) return phone;
+        }
+      }
+    } else if (value is List) {
+      for (final item in value) {
+        final phone = _findPhone(item);
+        if (phone.isNotEmpty) return phone;
+      }
+    }
+    return '';
+  }
+
+  String _findPhoneValue(Object? value) {
+    if (value is Map) {
+      for (final key in ['number', 'value', 'displayValue']) {
+        final candidate = value[key];
+        if (candidate != null && RegExp(r'\d{7,}').hasMatch('$candidate')) {
+          return '$candidate'.trim();
+        }
+      }
+      return _findPhone(value);
+    }
+    if (value is List) {
+      for (final item in value) {
+        final phone = _findPhoneValue(item);
+        if (phone.isNotEmpty) return phone;
+      }
+      return '';
+    }
+    final phone = '${value ?? ''}'.trim();
+    return RegExp(r'\d{7,}').hasMatch(phone) ? phone : '';
+  }
+
+  Future<void> _refreshCustomerPhone() async {
+    if (sub.phone.trim().isNotEmpty ||
+        sub.customerId.isEmpty ||
+        sub.panelId == null) {
+      return;
+    }
+    try {
+      final customer = await AppState.i.api.customerDetails(sub.customerId);
+      final phone = _findPhone(customer);
+      if (phone.isEmpty || !mounted) return;
+      sub.phone = phone;
+      await AppState.i.savePortalCustomerPhone(
+        portalSubscriptionId: sub.portalId,
+        username: sub.username,
+        name: sub.name,
+        phone: phone,
+      );
+      if (mounted) setState(() {});
+    } catch (_) {
+      // The details remain usable when the portal does not return a phone.
+    }
+  }
+
+  Future<void> _refreshTechnical() async {
+    if (sub.panelId == null || sub.portalId.isEmpty) return;
+    setState(() => _loading = true);
+    try {
+      final device = await AppState.i.api.deviceDetails(sub.portalId);
+      final ont = sub.username.isEmpty
+          ? null
+          : await AppState.i.api.ontStatus(sub.username);
+      if (!mounted) return;
+      _device = device;
+      if (ont != null) {
+        _ontStatus = ont.status;
+        _rxPower = ont.rxPower;
+      }
+      setState(() => _loading = false);
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _refreshSuspensionState() async {
+    if (sub.portalId.isEmpty || sub.customerId.isEmpty) return;
+    try {
+      final suspended = await AppState.i.api.subscriptionSuspended(
+        sub.portalId,
+        sub.customerId,
+      );
+      if (suspended == null || !mounted) return;
+      await AppState.i.setSubscriptionSuspended(sub.portalId, suspended);
+      if (mounted) setState(() => sub.suspended = suspended);
+    } catch (_) {
+      // Keep the last verified portal state if the status request is offline.
+    }
+  }
+
+  Future<void> _toggleSuspension() async {
+    if (_actionLoading) return;
+    if (sub.portalId.isEmpty || sub.customerId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content:
+              Text('لا تتوفر بيانات ربط هذا المشترك ببوابة المشروع الوطني.'),
+        ),
+      );
+      return;
+    }
+    final shouldSuspend = !sub.suspended;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title:
+            Text(shouldSuspend ? 'إيقاف المشترك مؤقتاً؟' : 'استئناف المشترك؟'),
+        content: Text(shouldSuspend
+            ? 'سيتم إرسال طلب إيقاف الاشتراك إلى بوابة المشروع الوطني.'
+            : 'سيتم إرسال طلب استئناف الاشتراك إلى بوابة المشروع الوطني.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(shouldSuspend ? 'إيقاف' : 'استئناف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _actionLoading = true);
+    var actionSent = false;
+    try {
+      if (shouldSuspend) {
+        await AppState.i.api.suspendSubscription(sub.portalId);
+      } else {
+        await AppState.i.api.unsuspendSubscription(sub.portalId);
+      }
+      actionSent = true;
+      final verifiedState = await AppState.i.api.subscriptionSuspended(
+        sub.portalId,
+        sub.customerId,
+      );
+      if (verifiedState == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'وصل الطلب للبوابة، لكن تعذر تأكيد الحالة من الإجراءات المسموحة.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      await AppState.i.setSubscriptionSuspended(sub.portalId, verifiedState);
+      if (!mounted) return;
+      setState(() => sub.suspended = verifiedState);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(verifiedState == shouldSuspend
+              ? verifiedState
+                  ? 'تم إيقاف المشترك مؤقتاً وتأكيد الحالة من البوابة.'
+                  : 'تم استئناف المشترك وتأكيد الحالة من البوابة.'
+              : verifiedState
+                  ? 'حالة البوابة بعد الطلب: المشترك موقوف مؤقتاً.'
+                  : 'حالة البوابة بعد الطلب: الاشتراك مستأنف.'),
+        ),
+      );
+    } on FtthApiException catch (error) {
+      if (!mounted) return;
+      final message = actionSent
+          ? 'أُرسل الطلب، لكن تعذر تأكيد الحالة من البوابة.'
+          : error.status == 401
+              ? 'انتهت جلسة البوابة؛ أعد ربط حساب الوكيل.'
+              : error.status == null
+                  ? 'تعذر الاتصال ببوابة المشروع الوطني.'
+                  : 'رفضت البوابة الطلب (HTTP ${error.status}).';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(actionSent
+              ? 'أُرسل الطلب، لكن تعذر تأكيد الحالة من البوابة.'
+              : 'تعذر الاتصال ببوابة المشروع الوطني.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _actionLoading = false);
+    }
+  }
+
+  Future<void> _addDebt() async {
+    final result = await showAddDebtDialog(context, sub.debt);
+    if (result == null) return;
+    await AppState.i.addDebt(
+      sub.portalId.isEmpty ? sub.id : sub.portalId,
+      result.amount,
+      username: sub.username,
+      note: result.note,
+    );
+    if (!mounted) return;
+    setState(() => sub.debt += result.amount);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('تم تسجيل الدين محلياً')));
+    await _openWhatsAppMessage(
+      'مرحباً ${sub.name}\n'
+      'تم إضافة مبلغ ${_money(result.amount)} إلى الدين.\n'
+      'سعر الاشتراك الحالي: ${_money(sub.price)}\n'
+      'تاريخ الاشتراك: ${_date(sub.start)}\n'
+      'تاريخ الانتهاء: ${_date(sub.end)}\n'
+      'المتبقي: ${_remaining()}\n'
+      'الدين الكلي: ${_money(sub.debt)}',
+    );
+  }
+
+  Future<void> _payment() async {
+    final controller = TextEditingController();
+    final noteController = TextEditingController();
+    var sendMessage = AppState.i.settings['paymentSendWhatsApp'] != false;
+    final result = await showDialog<(double, String, bool)>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF2F9847), Color(0xFF48A94D)],
+              ),
+              borderRadius: BorderRadius.circular(23),
+              boxShadow: const [
+                BoxShadow(
+                    color: Color(0x44000000),
+                    blurRadius: 22,
+                    offset: Offset(0, 9)),
+              ],
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    IconButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      icon: const Icon(Icons.close, color: Colors.white),
+                    ),
+                    const Spacer(),
+                    const Text('تسديد دين',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.bold)),
+                  ]),
+                  const Divider(color: Colors.white38),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                        color: const Color(0xFFEAF5E9),
+                        borderRadius: BorderRadius.circular(17)),
+                    child: Column(children: [
+                      const Text('الدين المستحق',
+                          style: TextStyle(
+                              color: Color(0xFF388548),
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      Text(NumberFormat('#,##0', 'en').format(sub.debt),
+                          style: const TextStyle(
+                              color: Color(0xFFE54848),
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800)),
+                    ]),
+                  ),
+                  const SizedBox(height: 12),
+                  _paymentInput(
+                    child: TextField(
+                      controller: controller,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.right,
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        labelText: 'المبلغ المراد تسديده',
+                        hintText: 'مثال: 35',
+                        prefixIcon: Icon(Icons.money_off_csred_outlined,
+                            color: Color(0xFF388548)),
+                        helperText: 'المبلغ بالآلاف: اكتب 35 لـ 35,000 د.ع',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _paymentInput(
+                    child: TextField(
+                      controller: noteController,
+                      textAlign: TextAlign.right,
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        labelText: 'ملاحظات (اختياري)',
+                        prefixIcon: Icon(Icons.note_add_outlined,
+                            color: Color(0xFF388548)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _paymentInput(
+                    child: SwitchListTile.adaptive(
+                      contentPadding:
+                          const EdgeInsets.symmetric(horizontal: 10),
+                      value: sendMessage,
+                      onChanged: (value) =>
+                          setDialogState(() => sendMessage = value),
+                      title: const Text('إرسال الملاحظة مع رسالة واتساب',
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                              color: Color(0xFF388548),
+                              fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    height: 54,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFF318747),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(15))),
+                      onPressed: () {
+                        final raw = controller.text.trim().replaceAll(',', '');
+                        final parsed = double.tryParse(raw);
+                        if (parsed == null || parsed <= 0) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('أدخل مبلغاً صحيحاً')));
+                          return;
+                        }
+                        Navigator.pop(dialogContext, (
+                          parsed < 1000 ? parsed * 1000 : parsed,
+                          noteController.text.trim(),
+                          sendMessage
+                        ));
+                      },
+                      child: const Text('تسديد',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 17)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    controller.dispose();
+    noteController.dispose();
+    if (result == null) return;
+    await AppState.i.setSetting('paymentSendWhatsApp', result.$3);
+    await AppState.i.addPayment(
+      sub.portalId.isEmpty ? sub.id : sub.portalId,
+      result.$1,
+      username: sub.username,
+      note: result.$2.isEmpty ? 'تسديد' : result.$2,
+    );
+    if (!mounted) return;
+    setState(() => sub.debt = (sub.debt - result.$1).clamp(0, double.infinity));
+    if (result.$3) {
+      await _openWhatsAppMessage(
+        'اسم المشترك: ${sub.name}\n'
+        'تم تسديد مبلغ ${_money(result.$1)} من الدين.\n'
+        'سعر الاشتراك الحالي: ${_money(sub.price)}\n'
+        'تاريخ الاشتراك: ${_date(sub.start)}\n'
+        'تاريخ الانتهاء: ${_date(sub.end)}\n'
+        'المتبقي: ${_remaining()}\n'
+        'الدين الباقي: ${_money(sub.debt)}'
+        '${result.$2.isEmpty ? '' : '\nملاحظة: ${result.$2}'}',
+      );
+    }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('تم تسجيل التسديد محلياً')));
+  }
+
+  Widget _toolbarIcon(
+    String tooltip,
+    IconData icon,
+    Color? color,
+    VoidCallback onPressed, {
+    bool loading = false,
+  }) =>
+      SizedBox(
+        width: 35,
+        child: IconButton(
+          tooltip: tooltip,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 34, minHeight: 40),
+          onPressed: onPressed,
+          icon: loading
+              ? const SizedBox(
+                  width: 19,
+                  height: 19,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(icon, color: color, size: 22),
+        ),
+      );
+
+  Widget _paymentInput({required Widget child}) => Container(
+        decoration: BoxDecoration(
+            color: Colors.white, borderRadius: BorderRadius.circular(15)),
+        child: child,
+      );
+
+  Future<void> _openWhatsAppMessage(String message) async {
+    var phone = sub.phone.replaceAll(RegExp(r'\D'), '');
+    if (phone.startsWith('0')) phone = '964${phone.substring(1)}';
+    if (phone.length == 10 && phone.startsWith('7')) phone = '964$phone';
+    if (phone.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('حُفظت العملية، لكن لا يوجد رقم هاتف لفتح واتساب')),
+        );
+      }
+      return;
+    }
+    final uri = Uri.https('wa.me', '/$phone', {'text': message});
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')),
+      );
+    }
+  }
+
+  String _date(DateTime date) =>
+      DateFormat('yyyy/MM/dd  hh:mm a', 'ar').format(date);
+  String _money(double amount) =>
+      '${NumberFormat('#,##0', 'ar').format(amount)} د.ع';
+
+  String _remaining() {
+    if (sub.status == SubStatus.expired) return 'منتهي';
+    final left = sub.end.difference(DateTime.now());
+    if (left.isNegative) return 'منتهي';
+    return '${left.inDays} يوم و${left.inHours % 24} ساعة و${left.inMinutes % 60} دقيقة';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final statusColor = sub.suspended
+        ? const Color(0xFFE9AC18)
+        : sub.status == SubStatus.expired
+            ? const Color(0xFFE94242)
+            : sub.status == SubStatus.nearEnd
+                ? const Color(0xFFF0A01B)
+                : const Color(0xFF56AD62);
+    final colors = sub.suspended
+        ? isDark
+            ? const [Color(0xFF534222), Color(0xFF392F1D)]
+            : const [Color(0xFFFFF0D5), Color(0xFFFFF8E9)]
+        : sub.status == SubStatus.expired
+            ? isDark
+                ? const [Color(0xFF542D32), Color(0xFF3B2428)]
+                : const [Color(0xFFFFE7E8), Color(0xFFFFF5F5)]
+            : sub.status == SubStatus.nearEnd
+                ? isDark
+                    ? const [Color(0xFF534222), Color(0xFF392F1D)]
+                    : const [Color(0xFFFFF0D5), Color(0xFFFFF8E9)]
+                : isDark
+                    ? const [Color(0xFF234631), Color(0xFF1C3326)]
+                    : const [Color(0xFFE5F5E8), Color(0xFFF4FBF5)];
+    return Scaffold(
+      appBar: AppBar(
+        title: const SizedBox.shrink(),
+        actions: [
+          _toolbarIcon('حذف', Icons.delete_outline, const Color(0xFFE94242),
+              _unsupportedPortalAction),
+          _toolbarIcon('تعليق الاشتراك', Icons.money_off_csred_outlined,
+              const Color(0xFFE94242), _unsupportedPortalAction),
+          _toolbarIcon(
+            sub.suspended ? 'استئناف الاشتراك' : 'إيقاف مؤقت',
+            sub.suspended
+                ? Icons.play_circle_outline
+                : Icons.pause_circle_outline,
+            const Color(0xFFE9AC18),
+            _toggleSuspension,
+            loading: _actionLoading,
+          ),
+          _toolbarIcon('طباعة', Icons.print_outlined, const Color(0xFF9B35A8),
+              _printDetails),
+          _toolbarIcon('مشاركة التفاصيل عبر واتساب', Icons.share_outlined,
+              const Color(0xFF4AA969), _shareDetails),
+          _toolbarIcon('تعديل البيانات', Icons.edit_outlined, null,
+              _unsupportedPortalAction),
+          _toolbarIcon(
+              'تحديث المعلومات الفنية', Icons.refresh, null, _refreshTechnical,
+              loading: _loading),
+          _toolbarIcon('سجل العمليات', Icons.history, null, _showHistory),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: statusColor,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: statusColor.withOpacity(.24),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Text('الدين: ${_money(sub.debt)}',
+                    style: TextStyle(color: Colors.white.withOpacity(.9))),
+                const Spacer(),
+                Flexible(
+                  child: Text(sub.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: colors),
+              borderRadius: BorderRadius.circular(13),
+              border:
+                  Border.all(color: statusColor.withOpacity(.85), width: 1.5),
+              boxShadow: [
+                BoxShadow(
+                  color: statusColor.withOpacity(.12),
+                  blurRadius: 7,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Column(children: [
+              _row('الاسم', sub.name),
+              _row('رقم الهاتف', sub.phone.isEmpty ? 'غير متوفر' : sub.phone),
+              _row(
+                'اليوزر',
+                sub.suspended ? '${sub.username} — موقوف مؤقتاً' : sub.username,
+                valueColor: sub.suspended ? const Color(0xFFE9AC18) : null,
+              ),
+              _row(
+                'اسم الجهاز',
+                _value(_device?['macAddress'] ?? sub.deviceName),
+              ),
+              _row(
+                'IP المشترك',
+                sub.connected
+                    ? _value(_device?['ipAddress'] ?? sub.ip)
+                    : 'لا توجد جلسة نشطة الآن',
+              ),
+              _row('مبلغ الاشتراك', _money(sub.price)),
+              _row('نوع الاشتراك', sub.planType),
+              _row('تاريخ البداية', _date(sub.start)),
+              _row('تاريخ الانتهاء', _date(sub.end)),
+              if (sub.debt > 0) _row('الدين', _money(sub.debt)),
+              _row('الوقت المتبقي', _remaining(), valueColor: statusColor),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          _section('المعلومات الفنية للاشتراك', Icons.router_outlined, [
+            Row(
+              children: [
+                Expanded(
+                  child: _metric(
+                    'الحالة',
+                    _ontStatus == 'Up' || sub.connected
+                        ? 'Up — متصل'
+                        : 'Down — غير متصل',
+                    _ontStatus == 'Up' || sub.connected
+                        ? Colors.green
+                        : Colors.red,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _metric(
+                    'قدرة الاستقبال',
+                    _rxPower == null
+                        ? '—'
+                        : '${_rxPower!.toStringAsFixed(2)} dBm · ${_rxPower! >= -25 ? 'ممتازة' : 'ضعيفة'}',
+                    _rxPower == null
+                        ? Colors.teal
+                        : _rxPower! >= -25
+                            ? Colors.green
+                            : Colors.red,
+                  ),
+                ),
+              ],
+            ),
+            _row('FAT', _value(_device?['fat'])),
+            _row('FDT', _value(_device?['fdt'])),
+            _row('الشركة المصنعة', _value(_device?['ontVendor'])),
+            _row('الرقم التسلسلي', _value(_device?['ontSerial'])),
+          ]),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: _action(
+                  'إضافة دين',
+                  Icons.add_circle_outline,
+                  const Color(0xFFF0A329),
+                  _addDebt,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _action(
+                  'تجديد',
+                  Icons.refresh,
+                  const Color(0xFF318CE7),
+                  () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const RenewWebViewScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _action(
+                  'تسديد',
+                  Icons.payments_outlined,
+                  const Color(0xFF2EAD70),
+                  _payment,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'التجديد وبيانات الاتصال تُعرض من البوابة. الدين والتسديد يُحفظان في قاعدة البيانات المحلية لهذا الجهاز.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12),
+          ),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: 1,
+        onDestinationSelected: (index) {
+          Navigator.pop(context);
+          if (index != 1) widget.onNavigate?.call(index);
+        },
+        destinations: const [
+          NavigationDestination(
+              icon: Icon(Icons.home_outlined), label: 'الرئيسية'),
+          NavigationDestination(
+              icon: Icon(Icons.people_outline_rounded), label: 'المشتركون'),
+          NavigationDestination(
+              icon: Icon(Icons.speed_rounded), label: 'سرعة النت'),
+          NavigationDestination(
+              icon: Icon(Icons.network_ping_rounded), label: 'فحص البنك'),
+          NavigationDestination(
+              icon: Icon(Icons.settings_outlined), label: 'الإعدادات'),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _shareDetails() => _openWhatsAppMessage([
+        'اسم المشترك: ${sub.name}',
+        'سعر الاشتراك الحالي: ${_money(sub.price)}',
+        'تاريخ الاشتراك: ${DateFormat('yyyy/MM/dd (hh:mm a)', 'en').format(sub.start)}',
+        'تاريخ الانتهاء: ${DateFormat('yyyy/MM/dd (hh:mm a)', 'en').format(sub.end)}',
+        'المتبقي: ${_remaining()}',
+        'الدين: ${sub.debt > 0 ? _money(sub.debt) : 'لا يوجد دين'}',
+        'اليوزر: ${sub.username.isEmpty ? 'غير متوفر' : sub.username}',
+      ].join('\n'));
+
+  void _showHistory() {
+    final customerId = sub.raw['_legacy'] is Map
+        ? '${(sub.raw['_legacy'] as Map)['id'] ?? ''}'
+        : '';
+    final records = AppState.i.transactions
+        .where((entry) => '${entry['customerId'] ?? ''}' == customerId)
+        .toList()
+        .reversed
+        .take(30)
+        .toList();
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('سجل عمليات المشترك'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: records.isEmpty
+              ? const Text('لا توجد عمليات محلية مسجلة لهذا المشترك')
+              : ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: records.length,
+                  itemBuilder: (context, index) {
+                    final entry = records[index];
+                    final type = entry['type'] == 'income'
+                        ? 'تسديد'
+                        : entry['type'] == 'charge'
+                            ? 'إضافة دين'
+                            : '${entry['type'] ?? 'عملية'}';
+                    return ListTile(
+                      title: Text(
+                          '$type — ${_money((entry['amount'] as num?)?.toDouble() ?? 0)}'),
+                      subtitle: Text(
+                          '${entry['date'] ?? ''} ${entry['description'] ?? ''}'),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إغلاق'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _printDetails() => ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('الطباعة العربية غير مهيأة لهذا الإصدار.'),
+        ),
+      );
+
+  void _unsupportedPortalAction() => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('الإجراء غير متاح'),
+          content: const Text(
+            'هذا الإجراء يحتاج طلباً مؤكداً من بوابة المشروع الوطني. تفاصيل API المتاحة حالياً للقراءة فقط؛ لذلك لم أرسل أي أمر تغيير.',
+            textAlign: TextAlign.right,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('إغلاق'),
+            ),
+          ],
+        ),
+      );
+
+  String _value(Object? value) {
+    if (value is Map) {
+      final display = value['displayValue'] ??
+          value['display_value'] ??
+          value['name'] ??
+          value['value'];
+      return display == null ? '—' : _value(display);
+    }
+    if (value is List) {
+      final entries = value
+          .map(_value)
+          .where((entry) => entry != '—')
+          .toList(growable: false);
+      return entries.isEmpty ? '—' : entries.join('، ');
+    }
+    final text = '${value ?? ''}'.trim();
+    return text.isEmpty || text == 'null' ? '—' : text;
+  }
+
+  Widget _section(String title, IconData icon, List<Widget> children) => Card(
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, color: Theme.of(context).colorScheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: 20),
+              ...children,
+            ],
+          ),
+        ),
+      );
+
+  Widget _row(String label, String value, {Color? valueColor}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                value.isEmpty ? '—' : value,
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: valueColor,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _metric(String label, String value, Color color) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: color.withOpacity(.09),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withOpacity(.25)),
+        ),
+        child: Column(
+          children: [
+            Text(label, style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 5),
+            Text(
+              value,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: color, fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+      );
+
+  Widget _action(
+    String label,
+    IconData icon,
+    Color color,
+    VoidCallback onTap,
+  ) =>
+      FilledButton.tonal(
+        style: FilledButton.styleFrom(
+          foregroundColor: color,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+        ),
+        onPressed: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [Icon(icon), const SizedBox(height: 4), Text(label)],
+        ),
+      );
+}

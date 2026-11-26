@@ -1,0 +1,3849 @@
+import 'dart:ui' as ui;
+
+import 'package:excel/excel.dart' as xl;
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../services/app_state.dart';
+import '../services/local_auth.dart';
+import '../widgets/add_debt_dialog.dart';
+import '../widgets/external_renewal_dialog.dart';
+import 'home_screen.dart';
+import 'link_panel_screen.dart';
+import 'ping_screen.dart';
+import 'settings_screen.dart';
+import 'speed_test_screen.dart';
+import 'subscribers_screen.dart';
+
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+DateTime? _localTransactionDate(Map<String, dynamic> transaction) {
+  for (final key in [
+    'createdAt',
+    'timestamp',
+    'operationDate',
+    'date',
+    'time',
+  ]) {
+    final raw = '${transaction[key] ?? ''}'.trim();
+    if (raw.isEmpty) continue;
+    final parsed = DateTime.tryParse(raw);
+    if (parsed != null) return parsed.toLocal();
+    for (final pattern in [
+      'yyyy/MM/dd HH:mm:ss',
+      'yyyy/MM/dd HH:mm',
+      'yyyy/MM/dd',
+      'dd/MM/yyyy HH:mm:ss',
+      'dd/MM/yyyy HH:mm',
+      'dd/MM/yyyy',
+    ]) {
+      try {
+        return DateFormat(pattern, 'en').parseStrict(raw);
+      } catch (_) {
+        // Try the other historical date formats.
+      }
+    }
+  }
+  return null;
+}
+
+bool _inLocalPeriod(Map<String, dynamic> transaction, String period) {
+  if (period == 'الكل') return true;
+  final date = _localTransactionDate(transaction);
+  if (date == null) return false;
+  final now = DateTime.now();
+  if (period == 'يومي') {
+    return date.year == now.year &&
+        date.month == now.month &&
+        date.day == now.day;
+  }
+  if (period == 'أسبوعي')
+    return now.difference(date).inDays < 7 && !date.isAfter(now);
+  return date.year == now.year && date.month == now.month;
+}
+
+double _localAmount(Object? value) =>
+    value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
+
+String _localMoney(double amount) =>
+    '${NumberFormat('#,##0', 'en').format(amount)} د.ع';
+
+Widget _periodPills({
+  required String value,
+  required ValueChanged<String> onChanged,
+  Color? selectedColor,
+  List<String> options = const ['يومي', 'أسبوعي', 'شهري'],
+}) =>
+    Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      children: options
+          .map((option) => ChoiceChip(
+                label: Text(option),
+                selected: option == value,
+                onSelected: (_) => onChanged(option),
+                selectedColor: selectedColor,
+              ))
+          .toList(),
+    );
+
+class AccountStatsScreen extends StatefulWidget {
+  const AccountStatsScreen({super.key});
+
+  @override
+  State<AccountStatsScreen> createState() => _AccountStatsScreenState();
+}
+
+class _AccountStatsScreenState extends State<AccountStatsScreen> {
+  String _period = 'يومي';
+  bool _showHelp = true;
+
+  @override
+  void initState() {
+    super.initState();
+    AppState.i.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    AppState.i.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppState.i;
+    final records = state.transactions
+        .where((item) => _inLocalPeriod(item, _period))
+        .toList();
+    final paid = records
+        .where((item) => item['type'] == 'income')
+        .fold<double>(0, (sum, item) => sum + _localAmount(item['amount']));
+    final activations = records
+        .where((item) =>
+            item['type'] == 'activation' ||
+            item['type'] == 'renewal' ||
+            item['type'] == 'activation_paid' ||
+            item['type'] == 'activation_debt')
+        .length;
+    const blue = Color(0xFF1553A6);
+    return Scaffold(
+      appBar: AppBar(
+          title: const Text('حسابي'),
+          centerTitle: true,
+          backgroundColor: blue,
+          foregroundColor: Colors.white),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_showHelp)
+            Card(
+              color: const Color(0xFFE4F3FF),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: Color(0xFF91C8ED))),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(children: [
+                        const Icon(Icons.info_outline, color: blue),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                            child: Text('كيف تستخدم هذه الصفحة؟',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(fontWeight: FontWeight.bold))),
+                        IconButton(
+                            onPressed: () => setState(() => _showHelp = false),
+                            icon: const Icon(Icons.close))
+                      ]),
+                      const Text(
+                          '• اختر الفترة الزمنية (يومي، أسبوعي، شهري) لعرض الإحصائيات.\n• الدين الكلي يعرض إجمالي الديون المستحقة.\n• الدين المسدد يعرض المبالغ التي تم تحصيلها خلال الفترة.\n• إحصائيات التفعيل تعرض عدد عمليات التفعيل والتجديد المسجلة محلياً.',
+                          textAlign: TextAlign.right),
+                    ]),
+              ),
+            ),
+          const SizedBox(height: 12),
+          Card(
+              child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: _periodPills(
+                      value: _period,
+                      onChanged: (value) => setState(() => _period = value),
+                      selectedColor: blue))),
+          const SizedBox(height: 12),
+          _accountSummaryCard(
+              title: 'الإحصائيات المالية',
+              icon: Icons.account_balance_wallet_outlined,
+              color: blue,
+              rows: [
+                ('الدين الكلي', _localMoney(state.totalDebt)),
+                ('الدين المسدد', _localMoney(paid)),
+              ]),
+          const SizedBox(height: 14),
+          _accountSummaryCard(
+              title: 'إحصائيات التفعيل',
+              icon: Icons.check_circle_outline,
+              color: const Color(0xFF368E45),
+              rows: [
+                ('عدد التفعيلات والتجديدات', '$activations'),
+              ]),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+          child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+              child: _periodPills(
+                  value: _period,
+                  onChanged: (value) => setState(() => _period = value),
+                  selectedColor: blue))),
+    );
+  }
+
+  Widget _accountSummaryCard(
+          {required String title,
+          required IconData icon,
+          required Color color,
+          required List<(String, String)> rows}) =>
+      Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+            gradient: LinearGradient(colors: [
+              color,
+              Color.lerp(color, const Color(0xFF59A9F4), .35)!
+            ]),
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: [
+              BoxShadow(
+                  color: color.withOpacity(.2),
+                  blurRadius: 15,
+                  offset: const Offset(0, 6))
+            ]),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            Text(title,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800)),
+            const SizedBox(width: 8),
+            Icon(icon, color: Colors.white)
+          ]),
+          const SizedBox(height: 16),
+          Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(.12),
+                  borderRadius: BorderRadius.circular(16)),
+              child: Column(
+                  children: rows
+                      .map((row) => Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          child: Row(children: [
+                            Expanded(
+                                child: Text(row.$2,
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w700))),
+                            Text(row.$1,
+                                style: const TextStyle(color: Colors.white))
+                          ])))
+                      .toList())),
+        ]),
+      );
+}
+
+class NotesScreen extends StatefulWidget {
+  const NotesScreen({super.key, required this.onNavigate});
+
+  final ValueChanged<int> onNavigate;
+
+  @override
+  State<NotesScreen> createState() => _NotesScreenState();
+}
+
+class _NotesScreenState extends State<NotesScreen> {
+  static const _purple = Color(0xFF6856D9);
+  static const _priorities = ['الكل', 'عالية', 'متوسطة', 'منخفضة'];
+  final _search = TextEditingController();
+  String _priority = 'الكل';
+
+  List<Map<String, dynamic>> get _notes {
+    final value = AppState.i.settings['localNotes'];
+    return value is List
+        ? value
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList()
+        : <Map<String, dynamic>>[];
+  }
+
+  List<Map<String, dynamic>> get _filteredNotes {
+    final query = _search.text.trim().toLowerCase();
+    final result = _notes.where((note) {
+      final priorityMatches =
+          _priority == 'الكل' || '${note['priority'] ?? 'متوسطة'}' == _priority;
+      final content = '${note['content'] ?? note['text'] ?? ''}';
+      final title = '${note['title'] ?? ''}';
+      return priorityMatches &&
+          (query.isEmpty || '$title $content'.toLowerCase().contains(query));
+    }).toList();
+    result.sort((a, b) => _noteDate(b).compareTo(_noteDate(a)));
+    return result;
+  }
+
+  DateTime _noteDate(Map<String, dynamic> note) =>
+      DateTime.tryParse('${note['updatedAt'] ?? note['createdAt'] ?? ''}') ??
+      DateTime.fromMillisecondsSinceEpoch(0);
+
+  @override
+  void initState() {
+    super.initState();
+    AppState.i.addListener(_refresh);
+    _search.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    AppState.i.removeListener(_refresh);
+    _search.removeListener(_refresh);
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  Color _priorityColor(String priority) => switch (priority) {
+        'عالية' => const Color(0xFFE34F52),
+        'منخفضة' => const Color(0xFF38A878),
+        _ => const Color(0xFFF0A62E),
+      };
+
+  IconData _priorityIcon(String priority) => switch (priority) {
+        'عالية' => Icons.priority_high_rounded,
+        'منخفضة' => Icons.keyboard_arrow_down_rounded,
+        _ => Icons.remove_rounded,
+      };
+
+  Future<void> _editNote({Map<String, dynamic>? note}) async {
+    final draft = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => _NoteEditorDialog(note: note),
+    );
+    if (draft == null || !mounted) return;
+
+    final notes = _notes;
+    final now = DateTime.now().toIso8601String();
+    if (note == null) {
+      notes.add({
+        'id': DateTime.now().microsecondsSinceEpoch.toString(),
+        'title': draft['title'],
+        'content': draft['content'],
+        'text': draft['content'],
+        'priority': draft['priority'],
+        'createdAt': now,
+        'updatedAt': now,
+      });
+    } else {
+      final index = notes.indexWhere((item) => _sameNote(item, note));
+      if (index < 0) return;
+      notes[index] = {
+        ...notes[index],
+        'title': draft['title'],
+        'content': draft['content'],
+        'text': draft['content'],
+        'priority': draft['priority'],
+        'updatedAt': now,
+      };
+    }
+    try {
+      await AppState.i.setSetting('localNotes', notes);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر حفظ الملاحظة')),
+        );
+      }
+    }
+  }
+
+  bool _sameNote(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final id = '${b['id'] ?? ''}';
+    if (id.isNotEmpty) return '${a['id'] ?? ''}' == id;
+    return '${a['createdAt'] ?? ''}' == '${b['createdAt'] ?? ''}' &&
+        '${a['title'] ?? ''}' == '${b['title'] ?? ''}' &&
+        '${a['content'] ?? a['text'] ?? ''}' ==
+            '${b['content'] ?? b['text'] ?? ''}';
+  }
+
+  Future<void> _deleteNote(Map<String, dynamic> note) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف الملاحظة'),
+        content: const Text('هل تريد حذف هذه الملاحظة؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final notes = _notes;
+    final index = notes.indexWhere((item) => _sameNote(item, note));
+    if (index < 0) return;
+    notes.removeAt(index);
+    await AppState.i.setSetting('localNotes', notes);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          centerTitle: true,
+          foregroundColor: Colors.white,
+          title: const Text('الملاحظات',
+              style: TextStyle(fontWeight: FontWeight.w900)),
+          flexibleSpace: const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [Color(0xFF667DE8), Color(0xFF7443A0)],
+              ),
+            ),
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'تحديث',
+              onPressed: _refresh,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
+        ),
+        backgroundColor: const Color(0xFFF8F8FB),
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+            child: Container(
+              height: 68,
+              padding: const EdgeInsetsDirectional.only(start: 8, end: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: const [
+                  BoxShadow(
+                      color: Color(0x12000000),
+                      blurRadius: 15,
+                      offset: Offset(0, 5)),
+                ],
+              ),
+              child: Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _search,
+                    textAlign: TextAlign.right,
+                    textDirection: ui.TextDirection.rtl,
+                    decoration: const InputDecoration(
+                      hintText: 'ابحث في ملاحظاتك...',
+                      prefixIcon: Icon(Icons.search_rounded),
+                      border: InputBorder.none,
+                    ),
+                  ),
+                ),
+                IconButton.filled(
+                  tooltip: 'بحث',
+                  style: IconButton.styleFrom(
+                    backgroundColor: _purple,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: _refresh,
+                  icon: const Icon(Icons.search_rounded),
+                ),
+              ]),
+            ),
+          ),
+          SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            scrollDirection: Axis.horizontal,
+            reverse: true,
+            child: Row(
+              children: _priorities.map((priority) {
+                final selected = priority == _priority;
+                final color =
+                    priority == 'الكل' ? _purple : _priorityColor(priority);
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: ChoiceChip(
+                    label: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (priority != 'الكل') ...[
+                        Icon(_priorityIcon(priority), size: 15, color: color),
+                        const SizedBox(width: 3),
+                      ],
+                      Text(priority == 'الكل' ? 'الكل ∞' : priority),
+                    ]),
+                    selected: selected,
+                    selectedColor: color,
+                    backgroundColor: Colors.white,
+                    labelStyle: TextStyle(
+                      color: selected ? Colors.white : color,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    side: BorderSide(color: color.withOpacity(.22)),
+                    onSelected: (_) => setState(() => _priority = priority),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          Expanded(
+            child: _filteredNotes.isEmpty
+                ? _emptyState()
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+                    itemCount: _filteredNotes.length,
+                    itemBuilder: (context, index) =>
+                        _noteCard(_filteredNotes[index]),
+                  ),
+          ),
+        ]),
+        floatingActionButton: FloatingActionButton(
+          heroTag: 'add-note-screen',
+          backgroundColor: _purple,
+          foregroundColor: Colors.white,
+          onPressed: () => _editNote(),
+          child: const Icon(Icons.note_add_rounded, size: 28),
+        ),
+        bottomNavigationBar: _notesBottomBar(),
+      );
+
+  Widget _emptyState() => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 154,
+              height: 154,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(34),
+                boxShadow: const [
+                  BoxShadow(
+                      color: Color(0x10000000),
+                      blurRadius: 22,
+                      offset: Offset(0, 8)),
+                ],
+              ),
+              child: const Icon(Icons.note_add_rounded,
+                  size: 74, color: Color(0xFFB9BABD)),
+            ),
+            const SizedBox(height: 28),
+            Text(
+              _search.text.isEmpty && _priority == 'الكل'
+                  ? 'لا توجد ملاحظات'
+                  : 'لا توجد نتائج',
+              style: const TextStyle(
+                  color: Color(0xFF757575),
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 12),
+            const Text('اضغط على + لإضافة ملاحظة جديدة',
+                style: TextStyle(color: Color(0xFF9A9A9A), fontSize: 15)),
+          ]),
+        ),
+      );
+
+  Widget _noteCard(Map<String, dynamic> note) {
+    final priority = '${note['priority'] ?? 'متوسطة'}';
+    final color = _priorityColor(priority);
+    final title = '${note['title'] ?? ''}'.trim();
+    final content = '${note['content'] ?? note['text'] ?? ''}'.trim();
+    final date = _noteDate(note);
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      elevation: 2,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: color.withOpacity(.2)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => _editNote(note: note),
+        child: Padding(
+          padding: const EdgeInsets.all(15),
+          child: Row(children: [
+            PopupMenuButton<String>(
+              tooltip: 'خيارات الملاحظة',
+              onSelected: (value) =>
+                  value == 'edit' ? _editNote(note: note) : _deleteNote(note),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('تعديل')),
+                PopupMenuItem(value: 'delete', child: Text('حذف')),
+              ],
+              child: const Padding(
+                padding: EdgeInsets.all(6),
+                child: Icon(Icons.more_vert_rounded, color: Colors.black54),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: Text(
+                        title.isEmpty ? 'ملاحظة' : title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(Icons.flag_rounded, color: color, size: 19),
+                  ]),
+                  const SizedBox(height: 7),
+                  Text(content,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(height: 1.4)),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Text(
+                      date.millisecondsSinceEpoch == 0
+                          ? '${note['createdAt'] ?? ''}'
+                          : DateFormat('yyyy/MM/dd · HH:mm', 'en').format(date),
+                      style:
+                          const TextStyle(color: Colors.black54, fontSize: 11),
+                    ),
+                    const Spacer(),
+                    Text(priority,
+                        style: TextStyle(
+                            color: color, fontWeight: FontWeight.w800)),
+                  ]),
+                ],
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _notesBottomBar() {
+    const items = [
+      (Icons.home_outlined, 'الرئيسية'),
+      (Icons.people_outline_rounded, 'المشتركون'),
+      (Icons.speed_rounded, 'سرعة النت'),
+      (Icons.network_ping_rounded, 'فحص البنك'),
+      (Icons.settings_outlined, 'الإعدادات'),
+    ];
+    return SafeArea(
+      top: false,
+      child: Container(
+        height: 76,
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: Color(0xFFE9EAF0))),
+        ),
+        child: Row(
+          children: [
+            for (var index = 0; index < items.length; index++)
+              Expanded(
+                child: InkWell(
+                  onTap: () => widget.onNavigate(index),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(items[index].$1,
+                          color: const Color(0xFF697586), size: 24),
+                      const SizedBox(height: 4),
+                      Text(items[index].$2,
+                          maxLines: 1,
+                          style: const TextStyle(
+                              color: Color(0xFF697586), fontSize: 11)),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NoteEditorDialog extends StatefulWidget {
+  const _NoteEditorDialog({this.note});
+
+  final Map<String, dynamic>? note;
+
+  @override
+  State<_NoteEditorDialog> createState() => _NoteEditorDialogState();
+}
+
+class _NoteEditorDialogState extends State<_NoteEditorDialog> {
+  static const _purple = Color(0xFF6856D9);
+  late final TextEditingController _title;
+  late final TextEditingController _content;
+  late String _priority;
+
+  @override
+  void initState() {
+    super.initState();
+    _title = TextEditingController(text: '${widget.note?['title'] ?? ''}');
+    _content = TextEditingController(
+        text: '${widget.note?['content'] ?? widget.note?['text'] ?? ''}');
+    _priority = '${widget.note?['priority'] ?? 'متوسطة'}';
+    if (!['عالية', 'متوسطة', 'منخفضة'].contains(_priority)) {
+      _priority = 'متوسطة';
+    }
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _content.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 22),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        backgroundColor: const Color(0xFFF1EAF5),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 480,
+            maxHeight: MediaQuery.sizeOf(context).height * .78,
+          ),
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 16, 0),
+              child: Row(children: [
+                IconButton(
+                  tooltip: 'إغلاق',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+                const Spacer(),
+                Text(
+                  widget.note == null ? 'إضافة ملاحظة' : 'تعديل الملاحظة',
+                  style: const TextStyle(
+                      fontSize: 19, fontWeight: FontWeight.w900),
+                ),
+              ]),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('عنوان الملاحظة 📝',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _title,
+                      maxLength: 100,
+                      textAlign: TextAlign.right,
+                      textDirection: ui.TextDirection.rtl,
+                      decoration: InputDecoration(
+                        hintText: 'أدخل عنوان الملاحظة...',
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            borderSide: BorderSide.none),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text('محتوى الملاحظة ⚑',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _content,
+                      minLines: 5,
+                      maxLines: 8,
+                      maxLength: 1000,
+                      textAlign: TextAlign.right,
+                      textDirection: ui.TextDirection.rtl,
+                      decoration: InputDecoration(
+                        hintText: 'اكتب محتوى الملاحظة هنا...',
+                        alignLabelWithHint: true,
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            borderSide: BorderSide.none),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text('أولوية الملاحظة',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: _priority,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            borderSide: BorderSide.none),
+                      ),
+                      items: const [
+                        (
+                          'منخفضة',
+                          Icons.keyboard_arrow_down_rounded,
+                          Color(0xFF38A878)
+                        ),
+                        ('متوسطة', Icons.remove_rounded, Color(0xFFF0A62E)),
+                        (
+                          'عالية',
+                          Icons.priority_high_rounded,
+                          Color(0xFFE34F52)
+                        ),
+                      ]
+                          .map((item) => DropdownMenuItem(
+                                value: item.$1,
+                                child: Row(children: [
+                                  Icon(item.$2, color: item.$3, size: 19),
+                                  const SizedBox(width: 8),
+                                  Text(item.$1),
+                                ]),
+                              ))
+                          .toList(),
+                      onChanged: (value) =>
+                          setState(() => _priority = value ?? 'متوسطة'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
+              child: Row(children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _purple,
+                      minimumSize: const Size.fromHeight(54),
+                    ),
+                    onPressed: () {
+                      if (_title.text.trim().isEmpty &&
+                          _content.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text('أدخل عنوان الملاحظة أو محتواها')),
+                        );
+                        return;
+                      }
+                      Navigator.pop(context, {
+                        'title': _title.text.trim(),
+                        'content': _content.text.trim(),
+                        'priority': _priority,
+                      });
+                    },
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text(widget.note == null
+                        ? 'إضافة الملاحظة'
+                        : 'حفظ التعديلات'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(100, 54),
+                    backgroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded, size: 17),
+                  label: const Text('إلغاء'),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+      );
+}
+
+class ExpenseLedgerScreen extends StatefulWidget {
+  const ExpenseLedgerScreen({super.key});
+  @override
+  State<ExpenseLedgerScreen> createState() => _ExpenseLedgerScreenState();
+}
+
+class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
+  static const _categories = <(String, IconData, Color)>[
+    ('نقل', Icons.directions_car_filled_outlined, Color(0xFF37A9D6)),
+    ('كهرباء', Icons.bolt_rounded, Color(0xFFF0AE24)),
+    ('إيجار', Icons.home_work_outlined, Color(0xFF568FE0)),
+    ('الكل', Icons.apps_rounded, Color(0xFF6654C7)),
+    ('أخرى', Icons.category_outlined, Color(0xFF299C91)),
+    ('رواتب', Icons.people_alt_outlined, Color(0xFFA94FC2)),
+    ('شراء الرصيد', Icons.account_balance_wallet_outlined, Color(0xFF208F7E)),
+    ('شراء مواد', Icons.shopping_cart_outlined, Color(0xFF59A86D)),
+    ('صيانة', Icons.build_outlined, Color(0xFFE68A38)),
+  ];
+  String _category = 'الكل';
+  String _period = 'الكل';
+  bool _sortByDate = true;
+  final Set<String> _deletingExpenses = {};
+
+  @override
+  void initState() {
+    super.initState();
+    AppState.i.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    AppState.i.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  List<Map<String, dynamic>> get _entries {
+    final result = AppState.i.transactions
+        .where((item) =>
+            item['type'] == 'expense' &&
+            !_deletingExpenses.contains(_expenseKey(item)) &&
+            (_category == 'الكل' || _expenseCategory(item) == _category) &&
+            _inLocalPeriod(item, _period))
+        .toList();
+    result.sort((a, b) => _sortByDate
+        ? (_localTransactionDate(b) ?? DateTime(0))
+            .compareTo(_localTransactionDate(a) ?? DateTime(0))
+        : _localAmount(b['amount']).compareTo(_localAmount(a['amount'])));
+    return result;
+  }
+
+  String _expenseCategory(Map<String, dynamic> item) {
+    final category = '${item['category'] ?? ''}'.trim();
+    final description = '${item['description'] ?? ''}'.trim();
+    final normalized = '$category $description'.toLowerCase();
+    if (normalized.contains('استقطاع') ||
+        normalized.contains('راتب') ||
+        normalized.contains('salary')) {
+      return 'رواتب';
+    }
+    if (normalized.contains('رصيد') || normalized.contains('balance')) {
+      return 'شراء الرصيد';
+    }
+    if (normalized.contains('نقل') ||
+        normalized.contains('مواصلات') ||
+        normalized.contains('transport')) {
+      return 'نقل';
+    }
+    if (normalized.contains('كهرباء') || normalized.contains('electricity')) {
+      return 'كهرباء';
+    }
+    if (normalized.contains('إيجار') ||
+        normalized.contains('اجار') ||
+        normalized.contains('rent')) {
+      return 'إيجار';
+    }
+    if (normalized.contains('صيانة') || normalized.contains('maintenance')) {
+      return 'صيانة';
+    }
+    if (normalized.contains('شراء مواد') || normalized.contains('materials')) {
+      return 'شراء مواد';
+    }
+    return category;
+  }
+
+  double get _selectedExpenses => _entries.fold<double>(
+      0, (sum, item) => sum + _localAmount(item['amount']));
+
+  Future<void> _add() async {
+    final result = await showDialog<(String, double, String)>(
+        context: context,
+        builder: (dialogContext) =>
+            _ExpenseEntryDialog(initialCategory: _category));
+    if (result == null) return;
+    await AppState.i
+        .addExpense(category: result.$1, amount: result.$2, note: result.$3);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar:
+          AppBar(title: const Text('المصروفات'), centerTitle: true, actions: [
+        IconButton(
+            tooltip: 'تحديث',
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh))
+      ]),
+      body: Column(children: [
+        Expanded(
+            child: ListView(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+                children: [
+              Container(
+                  height: 98,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                          colors: [Color(0xFFD9F0FF), Color(0xFFB3DDFA)]),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: const [
+                        BoxShadow(
+                            color: Color(0x22000000),
+                            blurRadius: 9,
+                            offset: Offset(0, 4))
+                      ]),
+                  child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                            _category == 'الكل'
+                                ? 'إجمالي المصروفات $_period'
+                                : 'إجمالي مصروفات $_category $_period',
+                            style: TextStyle(
+                                color: Color(0xFF1A5D9F),
+                                fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 8),
+                        Text(_localMoney(_selectedExpenses),
+                            style: const TextStyle(
+                                fontSize: 27,
+                                color: Color(0xFF1553A6),
+                                fontWeight: FontWeight.w800))
+                      ])),
+              const SizedBox(height: 12),
+              GridView.count(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 1.03,
+                  children: _categories.map(_categoryTile).toList()),
+              const SizedBox(height: 22),
+              Row(children: [
+                IconButton(
+                    tooltip: _sortByDate
+                        ? 'الترتيب حسب المبلغ'
+                        : 'الترتيب حسب التاريخ',
+                    onPressed: () => setState(() => _sortByDate = !_sortByDate),
+                    icon: const Icon(Icons.sort_rounded)),
+                Text('$_period | ${_entries.length} عنصر',
+                    style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                const Spacer(),
+                Text(
+                    _category == 'الكل'
+                        ? 'جميع المصروفات'
+                        : 'مصروفات $_category',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 17))
+              ]),
+              if (_entries.isEmpty)
+                SizedBox(
+                    height: 225,
+                    child: Center(
+                        child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: const [
+                          Icon(Icons.storefront_outlined,
+                              size: 58, color: Color(0xFFB6B7BA)),
+                          SizedBox(height: 12),
+                          Text('لا توجد مصروفات',
+                              style:
+                                  TextStyle(color: Colors.grey, fontSize: 15))
+                        ]))),
+              if (_entries.isNotEmpty) ..._entries.map(_expenseTile),
+            ])),
+        Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            child: SafeArea(
+                top: false,
+                child: Directionality(
+                    textDirection: ui.TextDirection.ltr,
+                    child: Row(children: [
+                      FloatingActionButton.small(
+                          heroTag: 'add-expense',
+                          onPressed: _add,
+                          child: const Icon(Icons.add)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: Directionality(
+                              textDirection: ui.TextDirection.rtl,
+                              child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  reverse: true,
+                                  child: _periodBar())))
+                    ])))),
+      ]),
+    );
+  }
+
+  Widget _categoryTile((String, IconData, Color) item) {
+    final selected = item.$1 == _category;
+    return InkWell(
+        onTap: () => setState(() => _category = item.$1),
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+            decoration: BoxDecoration(
+                color: item.$3.withOpacity(selected ? .23 : .12),
+                border: Border.all(
+                    color: item.$3.withOpacity(selected ? .88 : .48),
+                    width: selected ? 2 : 1),
+                borderRadius: BorderRadius.circular(16)),
+            child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 7),
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(item.$2, color: item.$3, size: 25),
+                      const SizedBox(height: 5),
+                      FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(item.$1,
+                              maxLines: 1,
+                              style: const TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w700)))
+                    ]))));
+  }
+
+  String _expenseTitle(Map<String, dynamic> item) {
+    final description = '${item['description'] ?? ''}'.trim();
+    final category = '${item['category'] ?? ''}'.trim();
+    final legacyType = '${item['legacyType'] ?? ''}'.toLowerCase();
+    if (_expenseCategory(item) == 'رواتب' &&
+        (description.contains('استقط') ||
+            description.contains('راتب') ||
+            description.contains('salary') ||
+            category.contains('استقطاع') ||
+            category.contains('راتب') ||
+            legacyType.contains('salary') ||
+            legacyType.contains('deduct'))) {
+      return 'استقطاع';
+    }
+    if (_expenseCategory(item) == 'رواتب' &&
+        '${item['type'] ?? ''}'.toLowerCase().contains('salary')) {
+      return 'استقطاع';
+    }
+    return description.isEmpty ? _expenseCategory(item) : description;
+  }
+
+  String _expenseDate(Map<String, dynamic> item) {
+    final date = _localTransactionDate(item);
+    if (date != null) {
+      return DateFormat('a hh:mm - yyyy/MM/dd', 'en').format(date);
+    }
+    return '${item['date'] ?? ''}';
+  }
+
+  String _expenseKey(Map<String, dynamic> item) {
+    final id = '${item['id'] ?? ''}'.trim();
+    if (id.isNotEmpty) return id;
+    return [
+      item['category'],
+      item['amount'],
+      item['date'],
+      item['createdAt'],
+      item['description'],
+    ].map((value) => '$value').join('|');
+  }
+
+  Future<bool> _confirmExpenseDelete() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('تأكيد الحذف'),
+          content: const Text('هل أنت متأكد من حذف هذا المصروف؟'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('حذف'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  Future<void> _deleteExpense(Map<String, dynamic> item) async {
+    final key = _expenseKey(item);
+    setState(() => _deletingExpenses.add(key));
+    try {
+      final deleted = await AppState.i.deleteExpense(item);
+      if (!mounted) return;
+      setState(() => _deletingExpenses.remove(key));
+      if (!deleted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر العثور على المصروف لحذفه')),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _deletingExpenses.remove(key));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر حذف المصروف، حاول مرة أخرى')),
+      );
+    }
+  }
+
+  Widget _expenseTile(Map<String, dynamic> item) {
+    final category = _expenseCategory(item);
+    final categoryStyle = _categories.where((entry) => entry.$1 == category);
+    final color = categoryStyle.isEmpty
+        ? const Color(0xFF6253B9)
+        : categoryStyle.first.$3;
+    final icon = categoryStyle.isEmpty
+        ? Icons.receipt_long_outlined
+        : categoryStyle.first.$2;
+    final card = Card(
+        margin: EdgeInsets.zero,
+        color: color.withOpacity(.11),
+        elevation: 2,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: color.withOpacity(.2))),
+        child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+            child: Row(children: [
+              Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                      color: color.withOpacity(.18), shape: BoxShape.circle),
+                  child: Icon(icon, color: color)),
+              const SizedBox(width: 9),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                    Text(_expenseTitle(item),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 3),
+                    Text(category,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                            color: color,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600)),
+                  ])),
+              const SizedBox(width: 10),
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_localMoney(_localAmount(item['amount'])),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: const TextStyle(
+                        color: Color(0xFF246FB0),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800)),
+                const SizedBox(height: 3),
+                Text(_expenseDate(item),
+                    style:
+                        const TextStyle(color: Colors.black54, fontSize: 11)),
+              ])
+            ])));
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Dismissible(
+        key: ValueKey('expense-${_expenseKey(item)}'),
+        direction: DismissDirection.endToStart,
+        confirmDismiss: (_) => _confirmExpenseDelete(),
+        onDismissed: (_) => _deleteExpense(item),
+        secondaryBackground: Container(
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsetsDirectional.only(start: 22),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE53935),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: const Icon(Icons.delete_outline_rounded,
+              color: Colors.white, size: 27),
+        ),
+        child: card,
+      ),
+    );
+  }
+
+  Widget _periodBar() => SegmentedButton<String>(segments: const [
+        ButtonSegment(value: 'الكل', label: Text('الكل')),
+        ButtonSegment(value: 'يومي', label: Text('يومي')),
+        ButtonSegment(value: 'أسبوعي', label: Text('أسبوعي')),
+        ButtonSegment(value: 'شهري', label: Text('شهري'))
+      ], selected: {
+        _period
+      }, onSelectionChanged: (value) => setState(() => _period = value.first));
+}
+
+class _ExpenseEntryDialog extends StatefulWidget {
+  const _ExpenseEntryDialog({required this.initialCategory});
+
+  final String initialCategory;
+
+  @override
+  State<_ExpenseEntryDialog> createState() => _ExpenseEntryDialogState();
+}
+
+class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
+  final _amount = TextEditingController();
+  final _note = TextEditingController();
+  late String _category;
+
+  @override
+  void initState() {
+    super.initState();
+    _category =
+        widget.initialCategory == 'الكل' ? 'نقل' : widget.initialCategory;
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+          title: const Text('إضافة مصروف'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            DropdownButtonFormField<String>(
+                value: _category,
+                decoration: const InputDecoration(labelText: 'التصنيف'),
+                items: const [
+                  'نقل',
+                  'كهرباء',
+                  'إيجار',
+                  'صيانة',
+                  'شراء مواد',
+                  'شراء الرصيد',
+                  'رواتب',
+                  'أخرى'
+                ]
+                    .map((item) =>
+                        DropdownMenuItem(value: item, child: Text(item)))
+                    .toList(),
+                onChanged: (value) =>
+                    setState(() => _category = value ?? _category)),
+            TextField(
+                controller: _amount,
+                keyboardType: TextInputType.number,
+                textAlign: TextAlign.right,
+                decoration: const InputDecoration(
+                    labelText: 'المبلغ بالدينار', suffixText: 'د.ع')),
+            TextField(
+                controller: _note,
+                textAlign: TextAlign.right,
+                decoration: const InputDecoration(labelText: 'ملاحظة'))
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('إلغاء')),
+            FilledButton(
+                onPressed: () {
+                  final amount =
+                      double.tryParse(_amount.text.trim().replaceAll(',', ''));
+                  if (amount == null || amount <= 0) return;
+                  Navigator.pop(
+                      context, (_category, amount, _note.text.trim()));
+                },
+                child: const Text('حفظ'))
+          ]);
+}
+
+class OperationsLogScreen extends StatefulWidget {
+  const OperationsLogScreen({super.key});
+  @override
+  State<OperationsLogScreen> createState() => _OperationsLogScreenState();
+}
+
+class _OperationsLogScreenState extends State<OperationsLogScreen> {
+  final _search = TextEditingController();
+  String _period = 'يوم';
+  String _kind = 'الكل';
+  @override
+  void initState() {
+    super.initState();
+    AppState.i.addListener(_refresh);
+    _search.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    AppState.i.removeListener(_refresh);
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  bool _periodMatches(Map<String, dynamic> entry) {
+    if (_period == 'الكل') return true;
+    final normalized = _period == 'يوم'
+        ? 'يومي'
+        : _period == 'أسبوع'
+            ? 'أسبوعي'
+            : 'شهري';
+    return _inLocalPeriod(entry, normalized);
+  }
+
+  List<Map<String, dynamic>> get _entries {
+    final query = _search.text.trim().toLowerCase();
+    final rows = AppState.i.transactions.where((entry) {
+      final type = '${entry['type'] ?? ''}';
+      final typeOk = _kind == 'الكل' ||
+          (_kind == 'المستحقات' && type == 'charge') ||
+          (_kind == 'التسديدات' && type == 'income');
+      final searchable =
+          '${_operationCustomer(entry)} ${entry['username'] ?? ''} ${entry['phone'] ?? ''} ${entry['description'] ?? ''} ${entry['category'] ?? ''} ${entry['amount'] ?? ''}'
+              .toLowerCase();
+      return typeOk &&
+          _periodMatches(entry) &&
+          (query.isEmpty || searchable.contains(query));
+    }).toList();
+    rows.sort((a, b) => (_localTransactionDate(b) ?? DateTime(0))
+        .compareTo(_localTransactionDate(a) ?? DateTime(0)));
+    return rows;
+  }
+
+  Map<String, List<Map<String, dynamic>>> get _groupedEntries {
+    final grouped = <String, List<Map<String, dynamic>>>{};
+    for (final entry in _entries) {
+      final date = _localTransactionDate(entry);
+      final key = date == null
+          ? 'تاريخ غير محدد'
+          : DateFormat('yyyy/MM/dd', 'en').format(date);
+      grouped.putIfAbsent(key, () => []).add(entry);
+    }
+    return grouped;
+  }
+
+  String _operationTitle(Map<String, dynamic> entry) {
+    final type = '${entry['type'] ?? ''}'.toLowerCase();
+    final description = '${entry['description'] ?? entry['note'] ?? ''}'.trim();
+    if (type == 'expense')
+      return description.isEmpty
+          ? '${entry['category'] ?? 'مصروف'}'
+          : description;
+    if (type == 'income') {
+      if (description.contains('تفعيل') || description.contains('تجديد')) {
+        return description;
+      }
+      return 'دفعة';
+    }
+    if (type == 'charge') {
+      if (description.contains('تفعيل') ||
+          description.contains('تجديد') ||
+          description.toLowerCase().contains('renew')) {
+        return description;
+      }
+      return 'إضافة دين';
+    }
+    if (type == 'activation_paid') return 'تفعيل واصل';
+    if (type == 'activation_debt') return 'إضافة دين';
+    return '${entry['category'] ?? (description.isEmpty ? 'عملية' : description)}';
+  }
+
+  String _operationCustomer(Map<String, dynamic> entry) {
+    final direct =
+        '${entry['customerName'] ?? entry['subscriberName'] ?? ''}'.trim();
+    if (direct.isNotEmpty) return direct;
+    final id = '${entry['customerId'] ?? ''}';
+    for (final customer in AppState.i.customers) {
+      if ('${customer['id'] ?? ''}' == id) {
+        return '${customer['name'] ?? customer['firstname'] ?? 'مشترك'}';
+      }
+    }
+    return '';
+  }
+
+  Widget _operationCard(Map<String, dynamic> entry) {
+    final type = '${entry['type'] ?? ''}'.toLowerCase();
+    final color = type == 'expense'
+        ? const Color(0xFFD85A58)
+        : type == 'income' || type == 'activation_paid'
+            ? const Color(0xFF39A675)
+            : const Color(0xFFE4A13A);
+    final icon = type == 'expense'
+        ? Icons.trending_down_rounded
+        : type == 'income' || type == 'activation_paid'
+            ? Icons.payments_outlined
+            : Icons.add_card_outlined;
+    final amount = _localAmount(entry['amount']);
+    final customer = _operationCustomer(entry);
+    final date = _localTransactionDate(entry);
+    final time = date == null
+        ? ''
+        : DateFormat('yyyy/MM/dd  a hh:mm', 'en').format(date);
+    return Card(
+      margin: const EdgeInsets.fromLTRB(10, 2, 10, 7),
+      color: Theme.of(context).colorScheme.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+              decoration: BoxDecoration(
+                color: color.withOpacity(.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text('${_localMoney(amount)}',
+                  maxLines: 1,
+                  style: TextStyle(
+                      color: color, fontSize: 12, fontWeight: FontWeight.w800)),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(customer.isEmpty ? _operationTitle(entry) : customer,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 3),
+                  Text(_operationTitle(entry),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                          fontSize: 11,
+                          color:
+                              Theme.of(context).colorScheme.onSurfaceVariant)),
+                  if (time.isNotEmpty)
+                    Text(time,
+                        maxLines: 1,
+                        style: const TextStyle(
+                            fontSize: 10, color: Colors.black38)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            CircleAvatar(
+              radius: 17,
+              backgroundColor: color.withOpacity(.11),
+              child: Icon(icon, size: 17, color: color),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('سجل العمليات'), centerTitle: true),
+      body: Column(children: [
+        Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: TextField(
+                controller: _search,
+                textAlign: TextAlign.right,
+                decoration: InputDecoration(
+                    hintText: 'ابحث في سجل العمليات...',
+                    prefixIcon: const Icon(Icons.search),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18))))),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: ['الكل', 'يوم', 'أسبوع', 'شهر']
+                .map((period) => Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: ChoiceChip(
+                        label: Text(period),
+                        selected: _period == period,
+                        onSelected: (_) => setState(() => _period = period),
+                      ),
+                    ))
+                .toList(),
+          ),
+        ),
+        Padding(
+            padding: const EdgeInsets.all(8),
+            child: Chip(
+                avatar: const Icon(Icons.analytics_outlined, size: 18),
+                label: Text('إجمالي العمليات: ${_entries.length}'))),
+        const Divider(height: 1),
+        Expanded(
+            child: _entries.isEmpty
+                ? const Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.history_rounded,
+                        size: 62, color: Colors.black26),
+                    SizedBox(height: 10),
+                    Text('لا توجد عمليات مسجلة',
+                        style: TextStyle(color: Colors.grey, fontSize: 17))
+                  ]))
+                : ListView(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                    children: [
+                      for (final group in _groupedEntries.entries)
+                        Card(
+                          color: const Color(0xFFF7F2F8),
+                          elevation: 1,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(17)),
+                          child: ExpansionTile(
+                            initiallyExpanded: true,
+                            tilePadding:
+                                const EdgeInsets.symmetric(horizontal: 14),
+                            childrenPadding:
+                                const EdgeInsets.fromLTRB(5, 0, 5, 5),
+                            title: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text('${group.value.length} عملية',
+                                    style: const TextStyle(
+                                        color: Color(0xFF2396D7),
+                                        fontWeight: FontWeight.w700)),
+                                const SizedBox(width: 7),
+                                Text(group.key),
+                              ],
+                            ),
+                            children: group.value.map(_operationCard).toList(),
+                          ),
+                        ),
+                    ],
+                  )),
+      ]),
+      bottomNavigationBar: SafeArea(
+          child: Container(
+              color: const Color(0xFF2495E7),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    for (final kind in ['المستحقات', 'التسديدات', 'الكل'])
+                      _operationTab(kind)
+                  ]))),
+    );
+  }
+
+  Widget _operationTab(String kind) => InkWell(
+      onTap: () => setState(() => _kind = kind),
+      child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(
+                kind == 'المستحقات'
+                    ? Icons.account_balance_wallet_outlined
+                    : kind == 'التسديدات'
+                        ? Icons.payments_outlined
+                        : Icons.all_inclusive,
+                color: Colors.white),
+            const SizedBox(height: 4),
+            Text(kind,
+                style: const TextStyle(color: Colors.white, fontSize: 12))
+          ])));
+}
+
+class ProfitStatsScreen extends StatefulWidget {
+  const ProfitStatsScreen({super.key});
+  @override
+  State<ProfitStatsScreen> createState() => _ProfitStatsScreenState();
+}
+
+class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
+  String _period = 'يومي';
+  bool _showHelp = true;
+  @override
+  void initState() {
+    super.initState();
+    AppState.i.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    AppState.i.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppState.i;
+    final entries = state.transactions
+        .where((item) => _inLocalPeriod(item, _period))
+        .toList();
+    final income = entries
+        .where((item) => item['type'] == 'income')
+        .fold<double>(0, (sum, item) => sum + _localAmount(item['amount']));
+    final costs = entries
+        .where((item) => item['type'] == 'expense')
+        .fold<double>(0, (sum, item) => sum + _localAmount(item['amount']));
+    final plans = <String, List<Map<String, dynamic>>>{};
+    for (final subscription in state.subs) {
+      final bundle = subscription['bundle'];
+      final name = bundle is Map
+          ? '${bundle['displayValue'] ?? bundle['name'] ?? 'غير محدد'}'
+          : '${bundle ?? 'غير محدد'}';
+      (plans[name] ??= []).add(subscription);
+    }
+    final priceMap = state.settings['prices'] is Map
+        ? Map<String, dynamic>.from(state.settings['prices'] as Map)
+        : <String, dynamic>{};
+    final planNames = {...plans.keys, ...priceMap.keys}.toList()..sort();
+    return Scaffold(
+      appBar: AppBar(
+          backgroundColor: const Color(0xFF174FA8),
+          foregroundColor: Colors.white,
+          title: const Text('الأرباح'),
+          centerTitle: true,
+          actions: [
+            IconButton(
+                tooltip: 'الأسعار',
+                onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => SettingsScreen(
+                            onLocalLogout: LocalAuthService.instance.signOut))),
+                icon: const Icon(Icons.settings)),
+            IconButton(
+                tooltip: 'تحديث',
+                onPressed: _refresh,
+                icon: const Icon(Icons.refresh))
+          ]),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        if (_showHelp)
+          Card(
+              color: const Color(0xFFFFF7DE),
+              child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(children: [
+                          const Icon(Icons.info_outline, color: Colors.orange),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                              child: Text('كيف تستخدم هذه الصفحة؟',
+                                  textAlign: TextAlign.right,
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.bold))),
+                          IconButton(
+                              onPressed: () =>
+                                  setState(() => _showHelp = false),
+                              icon: const Icon(Icons.close))
+                        ]),
+                        const Text(
+                            '• اختر الفترة الزمنية لعرض الإحصائيات.\n• الإيرادات هي مبالغ التسديد المسجلة محلياً.\n• التكاليف هي المصروفات المسجلة.\n• صافي الربح = الإيرادات − التكاليف.\n• أسعار الاشتراكات تُقرأ من إعدادات التطبيق.',
+                            textAlign: TextAlign.right)
+                      ]))),
+        const SizedBox(height: 10),
+        Card(
+            child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: _periodPills(
+                    value: _period,
+                    onChanged: (value) => setState(() => _period = value),
+                    selectedColor: const Color(0xFFFFE69B)))),
+        Card(
+            elevation: 4,
+            child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(children: [
+                  Row(children: [
+                    Expanded(
+                        child: _profitMetric('التكاليف', costs,
+                            const Color(0xFFD84848), Icons.trending_down)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: _profitMetric('الإيرادات', income,
+                            const Color(0xFF3D9B57), Icons.trending_up))
+                  ]),
+                  const SizedBox(height: 12),
+                  _profitMetric(
+                      'صافي الربح',
+                      income - costs,
+                      const Color(0xFFE3A600),
+                      Icons.account_balance_wallet_outlined,
+                      wide: true)
+                ]))),
+        const SizedBox(height: 24),
+        const Text('تفاصيل الأرباح حسب نوع الاشتراك',
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 10),
+        if (planNames.isEmpty)
+          const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('لا توجد اشتراكات أو أسعار محفوظة لعرضها',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.grey)))
+        else
+          ...planNames.map((name) =>
+              _planCard(name, plans[name] ?? const [], priceMap[name], state)),
+        if (planNames.isNotEmpty)
+          const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                  'المصروفات تظهر في الإجمالي؛ لا تُوزّع على الباقات لعدم وجود تصنيف لها حسب نوع الاشتراك.',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 12, color: Colors.grey))),
+      ]),
+      bottomNavigationBar: SafeArea(
+          child: Container(
+              color: const Color(0xFFFFF7DE),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: _periodPills(
+                  value: _period,
+                  onChanged: (value) => setState(() => _period = value),
+                  selectedColor: const Color(0xFFFFE69B)))),
+    );
+  }
+
+  Widget _profitMetric(String title, double amount, Color color, IconData icon,
+          {bool wide = false}) =>
+      Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+              color: color.withOpacity(.09),
+              border: Border.all(color: color.withOpacity(.35), width: 1.5),
+              borderRadius: BorderRadius.circular(18)),
+          child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              Text(_localMoney(amount),
+                  style: TextStyle(
+                      color: color,
+                      fontSize: wide ? 20 : 17,
+                      fontWeight: FontWeight.w800))
+            ]),
+            const SizedBox(width: 10),
+            Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                    color: color.withOpacity(.13),
+                    borderRadius: BorderRadius.circular(12)),
+                child: Icon(icon, color: color))
+          ]));
+  Widget _planCard(String name, List<Map<String, dynamic>> subscriptions,
+      Object? configuredPrice, AppState state) {
+    final ids = <String>{};
+    for (final subscription in subscriptions) {
+      final legacy = subscription['_legacy'];
+      if (legacy is Map && '${legacy['id'] ?? ''}'.isNotEmpty)
+        ids.add('${legacy['id']}');
+    }
+    final collected = state.transactions
+        .where((item) =>
+            item['type'] == 'income' &&
+            ids.contains('${item['customerId'] ?? ''}') &&
+            _inLocalPeriod(item, _period))
+        .fold<double>(0, (sum, item) => sum + _localAmount(item['amount']));
+    final price = _localAmount(configuredPrice);
+    return Card(
+        color: const Color(0xFFE7E3E3),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: Colors.black54, width: 1.5)),
+        margin: const EdgeInsets.symmetric(vertical: 7),
+        child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Chip(
+                        avatar: const Icon(Icons.people, size: 17),
+                        label: Text('${subscriptions.length} مشترك')),
+                    const Spacer(),
+                    Text(name,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 17)),
+                    const SizedBox(width: 9),
+                    const Icon(Icons.wifi, color: Color(0xFF2785EA))
+                  ]),
+                  _profitPlanLine('مجمل الإيرادات', _localMoney(collected),
+                      const Color(0xFF3D9B57)),
+                  _profitPlanLine(
+                      'السعر المحدد',
+                      price > 0 ? _localMoney(price) : 'غير محدد',
+                      const Color(0xFF2785EA)),
+                  _profitPlanLine('التكاليف / صافي الربح',
+                      'تعرض ضمن الإجمالي أعلاه', const Color(0xFFE3A600))
+                ])));
+  }
+
+  Widget _profitPlanLine(String label, String value, Color color) => Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      decoration: BoxDecoration(
+          color: Colors.white.withOpacity(.65),
+          border: Border.all(color: color.withOpacity(.5)),
+          borderRadius: BorderRadius.circular(10)),
+      child: Row(children: [
+        Text(value,
+            style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+        const Spacer(),
+        Text(label, style: const TextStyle(fontWeight: FontWeight.w600))
+      ]));
+}
+
+String _whatsappNumber(String value) {
+  var digits = value.replaceAll(RegExp(r'\D'), '');
+  if (digits.startsWith('0')) digits = '964${digits.substring(1)}';
+  if (digits.length == 10 && digits.startsWith('7')) digits = '964$digits';
+  return digits;
+}
+
+String _messageDate(Object? value) {
+  final date = DateTime.tryParse('$value');
+  return date == null ? '—' : DateFormat('yyyy/MM/dd').format(date.toLocal());
+}
+
+int _whatsAppRemainingToday() {
+  final value = AppState.i.settings['whatsappLog'];
+  if (value is! List) return 100;
+  final now = DateTime.now();
+  final sentToday = value.whereType<Map>().where((row) {
+    final sentAt = DateTime.tryParse('${row['sentAt'] ?? ''}')?.toLocal();
+    return sentAt != null &&
+        sentAt.year == now.year &&
+        sentAt.month == now.month &&
+        sentAt.day == now.day;
+  }).length;
+  return (100 - sentToday).clamp(0, 100);
+}
+
+List<Map<String, dynamic>> _whatsappRecipients() {
+  final state = AppState.i;
+  final rows = <Map<String, dynamic>>[];
+  for (final item in state.subs) {
+    final customer = item['customer'] is Map
+        ? Map<String, dynamic>.from(item['customer'] as Map)
+        : <String, dynamic>{};
+    final legacy = item['_legacy'] is Map
+        ? Map<String, dynamic>.from(item['_legacy'] as Map)
+        : <String, dynamic>{};
+    final end = DateTime.tryParse('${item['expires'] ?? ''}');
+    final days = end == null
+        ? null
+        : DateTime(end.year, end.month, end.day)
+            .difference(DateTime(
+                DateTime.now().year, DateTime.now().month, DateTime.now().day))
+            .inDays;
+    final id =
+        '${item['self'] is Map ? (item['self'] as Map)['id'] ?? item['username'] : item['username']}';
+    rows.add({
+      'id': id,
+      'name':
+          '${customer['displayValue'] ?? legacy['name'] ?? item['username'] ?? 'مشترك'}',
+      'phone':
+          '${item['localPhone'] ?? legacy['phone'] ?? legacy['line'] ?? customer['phone'] ?? customer['phoneNumber'] ?? customer['mobile'] ?? customer['mobileNumber'] ?? item['phone'] ?? item['phoneNumber'] ?? ''}',
+      'startDate': '${item['startedAt'] ?? legacy['activationDate'] ?? ''}',
+      'endDate': '${item['expires'] ?? legacy['renewalDate'] ?? ''}',
+      'username': '${item['username'] ?? ''}',
+      'days': days,
+      'amount': item['localPrice'] ?? legacy['price'] ?? 0,
+      'subscriptionAmount': item['localPrice'] ?? legacy['price'] ?? 0,
+      'remaining': days,
+      'debt': state.debtFor(id, username: '${item['username'] ?? ''}'),
+      'status': item['status'] == 'Expired'
+          ? 'منتهية'
+          : days != null && days >= 0 && days <= 3
+              ? 'قريبة'
+              : 'فعالة',
+      'manual': false
+    });
+  }
+  for (final customer in state.unmatchedCustomers) {
+    final end = DateTime.tryParse(
+        '${customer['renewalDate'] ?? customer['expiryDate'] ?? ''}');
+    final days = end == null
+        ? null
+        : DateTime(end.year, end.month, end.day)
+            .difference(DateTime(
+                DateTime.now().year, DateTime.now().month, DateTime.now().day))
+            .inDays;
+    final id = '${customer['id'] ?? customer['username'] ?? ''}';
+    rows.add({
+      'id': 'local:$id',
+      'name': '${customer['name'] ?? customer['firstname'] ?? 'مشترك'}',
+      'phone': '${customer['phone'] ?? customer['line'] ?? ''}',
+      'startDate':
+          '${customer['activationDate'] ?? customer['startDate'] ?? ''}',
+      'endDate': '${customer['renewalDate'] ?? customer['expiryDate'] ?? ''}',
+      'username': '${customer['username'] ?? customer['user'] ?? ''}',
+      'days': days,
+      'amount': customer['price'] ?? 0,
+      'subscriptionAmount': customer['price'] ?? 0,
+      'remaining': days,
+      'debt': state.debtForCustomer(customer),
+      'status': state.debtForCustomer(customer) > 0
+          ? 'مديون'
+          : days != null && days < 0
+              ? 'منتهية'
+              : days != null && days <= 3
+                  ? 'قريبة'
+                  : 'فعالة',
+      'manual': true
+    });
+  }
+  return rows;
+}
+
+class WhatsAppSectionScreen extends StatefulWidget {
+  const WhatsAppSectionScreen({super.key});
+  @override
+  State<WhatsAppSectionScreen> createState() => _WhatsAppSectionScreenState();
+}
+
+class _WhatsAppSectionScreenState extends State<WhatsAppSectionScreen> {
+  @override
+  void initState() {
+    super.initState();
+    AppState.i.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    AppState.i.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggle(String key, bool value) =>
+      AppState.i.setSetting(key, value);
+  List<Map<String, dynamic>> get _queue {
+    final value = AppState.i.settings['whatsappQueue'];
+    return value is List
+        ? value
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList()
+            .reversed
+            .toList()
+        : <Map<String, dynamic>>[];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = AppState.i.settings;
+    return Scaffold(
+        appBar: AppBar(
+            title: const Text('قسم الواتساب'),
+            centerTitle: true,
+            actions: [
+              IconButton(
+                  tooltip: 'السجل',
+                  onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const WhatsAppLogScreen())),
+                  icon: const Icon(Icons.history))
+            ]),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          Card(
+              elevation: 2,
+              child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(children: [
+                    Row(children: [
+                      const CircleAvatar(
+                          child: Icon(Icons.desktop_windows_outlined)),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                            Text('الحاسبة مطفأة',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF687C85))),
+                            Text('آخر ظهور للحاسبة: — — الرسائل تنتظر فتحها',
+                                textAlign: TextAlign.right,
+                                style:
+                                    TextStyle(fontSize: 12, color: Colors.grey))
+                          ])),
+                      const Icon(Icons.circle,
+                          color: Color(0xFF69848C), size: 13)
+                    ]),
+                    const SizedBox(height: 14),
+                    _whatsSwitch(
+                        'إشعارات الأحداث عبر الحاسبة',
+                        'تجديد/تفعيل/إضافة دين/تسديد: ترسل من الحاسبة بعد فتحها.',
+                        'whatsappComputerEventsEnabled',
+                        settings['whatsappComputerEventsEnabled'] == true),
+                    _whatsSwitch(
+                        'التذكير التلقائي عبر الحاسبة',
+                        'تذكير المشترك قبل الانتهاء؛ يحتاج الحاسبة المتصلة للعمل.',
+                        'whatsappAutomaticRemindersEnabled',
+                        settings['whatsappAutomaticRemindersEnabled'] == true),
+                    const Divider(),
+                    Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                      Chip(
+                          label: Text('${_queue.length} بانتظار الحاسبة'),
+                          backgroundColor: const Color(0xFFFFE8BC)),
+                      const SizedBox(width: 8),
+                      const Chip(
+                          label: Text('0 فشل'),
+                          backgroundColor: Color(0xFFFFE2E2))
+                    ])
+                  ]))),
+          const SizedBox(height: 14),
+          Card(
+              child: ListTile(
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const WhatsAppQueueScreen())),
+                  leading: const CircleAvatar(child: Icon(Icons.access_time)),
+                  title: const Text('الرسائل المجدولة',
+                      textAlign: TextAlign.right),
+                  subtitle: Text(
+                      _queue.isEmpty
+                          ? 'لا يوجد بانتظار الإرسال — اضغط للعرض'
+                          : 'عدد الرسائل بانتظار الإرسال: ${_queue.length}',
+                      textAlign: TextAlign.right),
+                  trailing: const Icon(Icons.keyboard_arrow_up))),
+          const SizedBox(height: 14),
+          Card(
+              child: ListTile(
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const WhatsAppComposeScreen())),
+                  contentPadding: const EdgeInsets.all(18),
+                  leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFE3F0E5),
+                      child: Icon(Icons.campaign_outlined,
+                          color: Color(0xFF56A267))),
+                  title: const Text('إرسال إشعار جماعي',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text(
+                      'رسائل واتساب لمجموعة مشتركين — تُفتح للمراجعة والإرسال يدوياً',
+                      textAlign: TextAlign.right),
+                  trailing: const Icon(Icons.chevron_left))),
+          const SizedBox(height: 12),
+          const Padding(
+              padding: EdgeInsets.all(8),
+              child: Text(
+                  'ملاحظة: لا يوجد اتصال مبرمج بالحاسبة في هذا الإصدار؛ تبقى خيارات الحاسبة محفوظة محلياً، ويحتاج إرسال الرسائل إلى فتح واتساب وموافقتك على الإرسال.',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 12, color: Colors.grey))),
+        ]));
+  }
+
+  Widget _whatsSwitch(String title, String subtitle, String key, bool value) =>
+      Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(children: [
+            Switch(value: value, onChanged: (next) => _toggle(key, next)),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                  Text(title,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(subtitle,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontSize: 12, color: Colors.grey))
+                ]))
+          ]));
+}
+
+class WhatsAppComposeScreen extends StatefulWidget {
+  const WhatsAppComposeScreen({super.key});
+  @override
+  State<WhatsAppComposeScreen> createState() => _WhatsAppComposeScreenState();
+}
+
+class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen> {
+  late final TextEditingController _message;
+  Set<String> _selected = {};
+  String _segment = 'يدوي';
+  int _delay = 2;
+  static const _templateKey = 'whatsappGroupMessage';
+  static const _defaultTemplate =
+      'تحية {name}، مبلغ الاشتراك {subscriptionAmount}، تاريخ البداية {startDate}، الانتهاء {endDate}، المتبقي {remaining}، الدين {debt}';
+  @override
+  void initState() {
+    super.initState();
+    _message = TextEditingController(
+        text: '${AppState.i.settings[_templateKey] ?? _defaultTemplate}');
+  }
+
+  @override
+  void dispose() {
+    _message.dispose();
+    super.dispose();
+  }
+
+  Future<void> _choose() async {
+    final result = await Navigator.push<WhatsAppRecipientSelection>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => WhatsAppRecipientsScreen(
+                initial: _selected, segment: _segment, initialDelay: _delay)));
+    if (result != null) {
+      setState(() {
+        _selected = result.recipients;
+        _delay = result.delayMinutes;
+      });
+    }
+  }
+
+  Future<void> _startSend() async {
+    await AppState.i.setSetting(_templateKey, _message.text);
+    final eligible = _whatsappRecipients()
+        .where((item) => _selected.contains('${item['id']}'))
+        .toList();
+    if (eligible.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('اختر مستلمين أولاً')));
+      return;
+    }
+    final remaining = _whatsAppRemainingToday();
+    if (eligible.length > remaining) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('المتبقي اليوم $remaining رسالة فقط')));
+      return;
+    }
+    final missingPhone = eligible
+        .where((item) => _whatsappNumber('${item['phone'] ?? ''}').isEmpty)
+        .toList();
+    if (missingPhone.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              'أضف أرقام الهاتف إلى ${missingPhone.length} مشترك قبل الإرسال')));
+      return;
+    }
+    final chosen = eligible;
+    final first = chosen.first;
+    final phone = _whatsappNumber('${first['phone'] ?? ''}');
+    if (phone.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('رقم الهاتف غير محفوظ لهذا المشترك')));
+      return;
+    }
+    final queueValue = AppState.i.settings['whatsappQueue'];
+    final queue = queueValue is List
+        ? queueValue
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList()
+        : <Map<String, dynamic>>[];
+    final job = {
+      'id': DateTime.now().microsecondsSinceEpoch.toString(),
+      'createdAt': DateTime.now().toIso8601String(),
+      'recipients': chosen.map((item) => '${item['id']}').toList(),
+      'count': chosen.length,
+      'message': _message.text,
+      'delayMinutes': _delay,
+      'status': 'بانتظار الإرسال اليدوي',
+      'nextRecipient': 0
+    };
+    queue.add(job);
+    await AppState.i.setSetting('whatsappQueue', queue);
+    final message = _messageFor(first);
+    final uri = Uri.https('wa.me', '/$phone', {'text': message});
+    final launched = await canLaunchUrl(uri) &&
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (mounted)
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(launched
+              ? 'حُفظت مجموعة من ${chosen.length} مستلم. أرسل الرسالة في واتساب ثم أكد الإرسال من قائمة الرسائل المجدولة.'
+              : 'حُفظت المجموعة، لكن تعذر فتح واتساب. افتح قائمة الرسائل المجدولة للمحاولة مرة أخرى.')));
+  }
+
+  String _messageFor(Map<String, dynamic> item) => _message.text
+      .replaceAll('{name}', '${item['name'] ?? ''}')
+      .replaceAll('{phone}', '${item['phone'] ?? ''}')
+      .replaceAll('{startDate}', _messageDate(item['startDate']))
+      .replaceAll('{endDate}', _messageDate(item['endDate']))
+      .replaceAll('{days}', '${item['days'] ?? '—'}')
+      .replaceAll('{debt}', _localMoney(_localAmount(item['debt'])))
+      .replaceAll('{amount}', _localMoney(_localAmount(item['amount'])))
+      .replaceAll('{subscriptionAmount}',
+          _localMoney(_localAmount(item['subscriptionAmount'])))
+      .replaceAll('{remaining}', '${item['remaining'] ?? '—'} يوم');
+  @override
+  Widget build(BuildContext context) {
+    final all = _whatsappRecipients();
+    final counts = {
+      'الكل': all.length,
+      'منتهية': all.where((item) => item['status'] == 'منتهية').length,
+      'قريبة': all.where((item) => item['status'] == 'قريبة').length,
+      'دين': all.where((item) => _localAmount(item['debt']) > 0).length,
+      'يدوي': all.where((item) => item['manual'] == true).length
+    };
+    return Scaffold(
+        appBar: AppBar(
+            title: const Text('إشعار جماعي — واتساب'), centerTitle: true),
+        body: ListView(padding: const EdgeInsets.all(14), children: [
+          Text('متبقي اليوم: ${_whatsAppRemainingToday()}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12)),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            TextButton.icon(
+                onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const WhatsAppLogScreen())),
+                icon: const Icon(Icons.history),
+                label: const Text('السجل'))
+          ]),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: ['يدوي', 'دين', 'قريبة', 'منتهية', 'الكل']
+                  .map((key) => Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: ChoiceChip(
+                          label: Text('${counts[key] ?? 0}  $key'),
+                          selected: _segment == key,
+                          selectedColor: const Color(0xFF28C76F),
+                          onSelected: (_) => setState(() => _segment = key),
+                        ),
+                      ))
+                  .toList(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+              color: const Color(0xFFF4E7F5),
+              child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text('رسالة يدوية',
+                            textAlign: TextAlign.right,
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 10),
+                        TextField(
+                            controller: _message,
+                            maxLines: 4,
+                            textAlign: TextAlign.right,
+                            decoration: const InputDecoration(
+                                hintText: 'اكتب نص الرسالة...',
+                                filled: true,
+                                fillColor: Colors.white,
+                                border: OutlineInputBorder())),
+                        const SizedBox(height: 10),
+                        Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              '{name}',
+                              '{startDate}',
+                              '{phone}',
+                              '{endDate}',
+                              '{days}',
+                              '{debt}',
+                              '{amount}',
+                              '{remaining}',
+                              '{subscriptionAmount}',
+                            ]
+                                .map((token) => ActionChip(
+                                    label: Text(token),
+                                    onPressed: () {
+                                      final text = _message.text;
+                                      _message.text = '$text $token';
+                                      _message.selection =
+                                          TextSelection.collapsed(
+                                              offset: _message.text.length);
+                                    }))
+                                .toList()),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                            onPressed: () => setState(
+                                () => _message.text = _defaultTemplate),
+                            icon: const Icon(Icons.restore),
+                            label: const Text('استعادة النص الافتراضي'))
+                      ]))),
+          Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: FilledButton.tonalIcon(
+                      onPressed: _choose,
+                      icon: const Icon(Icons.person_search),
+                      label: Text(_selected.isEmpty
+                          ? 'اختيار المستلمين'
+                          : 'المستلمون المحددون: ${_selected.length}')))),
+          if (_selected.isNotEmpty)
+            ..._whatsappRecipients()
+                .where((item) => _selected.contains('${item['id']}'))
+                .take(5)
+                .map((item) => ListTile(
+                    dense: true,
+                    title: Text('${item['name']}', textAlign: TextAlign.right),
+                    subtitle: Text('${item['phone'] ?? ''}',
+                        textAlign: TextAlign.right),
+                    trailing:
+                        const Icon(Icons.check_circle, color: Colors.green))),
+        ]),
+        bottomNavigationBar: SafeArea(
+            child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    reverse: true,
+                    child: Row(children: [
+                      const Text('الفاصل بين كل رسالة:',
+                          style: TextStyle(fontSize: 11)),
+                      for (final day in [1, 2, 3, 5, 10])
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text('$day د',
+                                style: const TextStyle(fontSize: 10)),
+                            selected: _delay == day,
+                            onSelected: (_) => setState(() => _delay = day),
+                          ),
+                        ),
+                    ]),
+                  ),
+                  SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                          onPressed: _selected.isEmpty ? null : _startSend,
+                          icon: const Icon(Icons.send),
+                          label: Text(_selected.isEmpty
+                              ? 'اختر مستلمين للإرسال'
+                              : 'حفظ المجموعة وفتح واتساب')))
+                ]))));
+  }
+}
+
+class WhatsAppRecipientSelection {
+  const WhatsAppRecipientSelection(this.recipients, this.delayMinutes);
+
+  final Set<String> recipients;
+  final int delayMinutes;
+}
+
+class WhatsAppRecipientsScreen extends StatefulWidget {
+  final Set<String> initial;
+  final String segment;
+  final int initialDelay;
+  const WhatsAppRecipientsScreen({
+    super.key,
+    required this.initial,
+    required this.segment,
+    required this.initialDelay,
+  });
+  @override
+  State<WhatsAppRecipientsScreen> createState() =>
+      _WhatsAppRecipientsScreenState();
+}
+
+class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
+  late Set<String> _selected;
+  late String _segment;
+  late int _delay;
+  final _search = TextEditingController();
+  @override
+  void initState() {
+    super.initState();
+    _selected = {...widget.initial};
+    _segment = widget.segment;
+    _delay = widget.initialDelay;
+    _search.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  int _countFor(String segment) {
+    final rows = _whatsappRecipients();
+    if (segment == 'الكل') return rows.length;
+    if (segment == 'منتهية') {
+      return rows.where((item) => item['status'] == 'منتهية').length;
+    }
+    if (segment == 'قريبة') {
+      return rows.where((item) => item['status'] == 'قريبة').length;
+    }
+    if (segment == 'دين') {
+      return rows.where((item) => _localAmount(item['debt']) > 0).length;
+    }
+    return rows.where((item) => item['manual'] == true).length;
+  }
+
+  List<Map<String, dynamic>> get _items => _whatsappRecipients().where((item) {
+        final query = _search.text.trim().toLowerCase();
+        final matchSegment = _segment == 'الكل' ||
+            (_segment == 'منتهية' && item['status'] == 'منتهية') ||
+            (_segment == 'قريبة' && item['status'] == 'قريبة') ||
+            (_segment == 'دين' && _localAmount(item['debt']) > 0) ||
+            (_segment == 'يدوي' && item['manual'] == true);
+        return matchSegment &&
+            (query.isEmpty ||
+                '${item['name']} ${item['phone']} ${item['username']}'
+                    .toLowerCase()
+                    .contains(query));
+      }).toList();
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('إشعار جماعي — واتساب',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            Text('اختر المشتركين للإرسال',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400)),
+          ],
+        ),
+        centerTitle: true,
+        actions: [
+          TextButton(
+            onPressed: () => setState(() {
+              final ids = _items.map((item) => '${item['id']}').toSet();
+              if (ids.every(_selected.contains)) {
+                _selected.removeAll(ids);
+              } else {
+                _selected.addAll(ids);
+              }
+            }),
+            child: const Text('تحديد الكل'),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            child: Row(
+              children: ['يدوي', 'دين', 'قريبة', 'منتهية', 'الكل']
+                  .map((item) => Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: ChoiceChip(
+                          label: Text('${_countFor(item)}  $item',
+                              style: const TextStyle(fontSize: 11)),
+                          selected: _segment == item,
+                          selectedColor: const Color(0xFF28C76F),
+                          onSelected: (_) => setState(() => _segment = item),
+                        ),
+                      ))
+                  .toList(),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+            child: TextField(
+              controller: _search,
+              textAlign: TextAlign.right,
+              decoration: const InputDecoration(
+                hintText: 'بحث بالاسم أو الرقم...',
+                prefixIcon: Icon(Icons.search),
+                filled: true,
+                isDense: true,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            child: Row(
+              children: [
+                Text('${_items.length} مشترك'),
+                const Spacer(),
+                Text('المحدد: ${_selected.length}',
+                    style: const TextStyle(
+                        color: Color(0xFF38A876), fontWeight: FontWeight.bold)),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.all(12),
+              itemCount: _items.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 7),
+              itemBuilder: (context, index) {
+                final item = _items[index];
+                final id = '${item['id']}';
+                final days = item['days'];
+                final expired = item['status'] == 'منتهية';
+                final nearEnd = item['status'] == 'قريبة';
+                final badgeColor = expired
+                    ? const Color(0xFFD95A62)
+                    : nearEnd
+                        ? const Color(0xFFE0A126)
+                        : const Color(0xFF28A77A);
+                final selected = _selected.contains(id);
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 7),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(17),
+                      side: BorderSide(
+                          color: selected
+                              ? const Color(0xFF28C76F)
+                              : const Color(0xFFE4E0E8))),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(17),
+                    onTap: () => setState(() {
+                      if (selected) {
+                        _selected.remove(id);
+                      } else {
+                        _selected.add(id);
+                      }
+                    }),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 9),
+                      child: Row(
+                        textDirection: ui.TextDirection.rtl,
+                        children: [
+                          Checkbox(
+                            value: selected,
+                            onChanged: (value) => setState(() {
+                              if (value == true) {
+                                _selected.add(id);
+                              } else {
+                                _selected.remove(id);
+                              }
+                            }),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text('${item['name']}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.right,
+                                    style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700)),
+                                const SizedBox(height: 3),
+                                Text(
+                                    '${item['phone'] ?? 'لا يوجد رقم محفوظ'}  ☎',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.right,
+                                    style: const TextStyle(
+                                        fontSize: 11, color: Colors.black54)),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            constraints: const BoxConstraints(minWidth: 52),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 5),
+                            decoration: BoxDecoration(
+                                color: badgeColor.withOpacity(.11),
+                                borderRadius: BorderRadius.circular(20)),
+                            child: Text(
+                              expired
+                                  ? 'منتهي'
+                                  : days == null
+                                      ? '—'
+                                      : '$days يوم',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  color: badgeColor,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(top: BorderSide(color: Color(0xFFE6E4EA)))),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              reverse: true,
+              child: Row(children: [
+                const Text('الفاصل بين كل رسالة:',
+                    style: TextStyle(fontSize: 11)),
+                for (final minutes in [1, 2, 3, 5, 10])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: ChoiceChip(
+                      label: Text('$minutes د',
+                          style: const TextStyle(fontSize: 10)),
+                      selected: _delay == minutes,
+                      selectedColor: const Color(0xFF28C76F),
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() => _delay = minutes),
+                    ),
+                  ),
+              ]),
+            ),
+            const SizedBox(height: 4),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _selected.isEmpty
+                    ? null
+                    : () => Navigator.pop(context,
+                        WhatsAppRecipientSelection({..._selected}, _delay)),
+                icon: const Icon(Icons.send_rounded),
+                label: Text(_selected.isEmpty
+                    ? 'اختر مستلمين للإرسال'
+                    : 'تم اختيار ${_selected.length} مستلم — متابعة'),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class WhatsAppQueueScreen extends StatefulWidget {
+  const WhatsAppQueueScreen({super.key});
+  @override
+  State<WhatsAppQueueScreen> createState() => _WhatsAppQueueScreenState();
+}
+
+class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
+  List<Map<String, dynamic>> get _items {
+    final value = AppState.i.settings['whatsappQueue'];
+    return value is List
+        ? value
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList()
+        : <Map<String, dynamic>>[];
+  }
+
+  Future<void> _remove(String id) async {
+    final next = _items.where((item) => '${item['id']}' != id).toList();
+    await AppState.i.setSetting('whatsappQueue', next);
+    if (mounted) setState(() {});
+  }
+
+  Future<Map<String, dynamic>?> _personFor(Map<String, dynamic> job) async {
+    final selected = job['recipients'];
+    if (selected is! List) return null;
+    final index = (job['nextRecipient'] as num?)?.toInt() ?? 0;
+    if (index >= selected.length) return null;
+    final id = '${selected[index]}';
+    for (final item in _whatsappRecipients()) {
+      if ('${item['id']}' == id) return item;
+    }
+    return null;
+  }
+
+  Future<void> _openNext(Map<String, dynamic> job) async {
+    final person = await _personFor(job);
+    if (person == null) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تعذر العثور على بيانات المستلم')));
+      return;
+    }
+    final nextAt = DateTime.tryParse('${job['nextSendAt'] ?? ''}');
+    if (nextAt != null && nextAt.isAfter(DateTime.now())) {
+      final remaining = nextAt.difference(DateTime.now()).inSeconds;
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('انتظر $remaining ثانية قبل فتح الرسالة التالية')));
+      return;
+    }
+    final phone = _whatsappNumber('${person['phone'] ?? ''}');
+    if (phone.isEmpty) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('رقم الهاتف غير محفوظ لهذا المشترك')));
+      return;
+    }
+    var text = '${job['message'] ?? ''}';
+    text = text
+        .replaceAll('{name}', '${person['name'] ?? ''}')
+        .replaceAll('{phone}', '${person['phone'] ?? ''}')
+        .replaceAll('{startDate}', _messageDate(person['startDate']))
+        .replaceAll('{endDate}', _messageDate(person['endDate']))
+        .replaceAll('{days}', '${person['days'] ?? '—'}')
+        .replaceAll('{debt}', _localMoney(_localAmount(person['debt'])));
+    final uri = Uri.https('wa.me', '/$phone', {'text': text});
+    if (!await canLaunchUrl(uri)) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')));
+      return;
+    }
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _markSent(Map<String, dynamic> job) async {
+    final person = await _personFor(job);
+    if (person == null) return;
+    final logValue = AppState.i.settings['whatsappLog'];
+    final log = logValue is List
+        ? logValue
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList()
+        : <Map<String, dynamic>>[];
+    log.add({
+      'name': person['name'],
+      'phone': person['phone'],
+      'message': job['message'],
+      'sentAt': DateTime.now().toIso8601String(),
+      'jobId': job['id'],
+      'manualConfirmation': true,
+    });
+    await AppState.i.setSetting('whatsappLog', log.take(500).toList());
+    final id = '${job['id']}';
+    final queue = _items;
+    final updated = <Map<String, dynamic>>[];
+    for (final entry in queue) {
+      if ('${entry['id']}' != id) {
+        updated.add(entry);
+        continue;
+      }
+      final recipients = entry['recipients'] is List
+          ? (entry['recipients'] as List)
+          : const [];
+      final next = ((entry['nextRecipient'] as num?)?.toInt() ?? 0) + 1;
+      if (next >= recipients.length) continue;
+      entry['nextRecipient'] = next;
+      entry['nextSendAt'] = DateTime.now()
+          .add(Duration(minutes: (entry['delayMinutes'] as num?)?.toInt() ?? 1))
+          .toIso8601String();
+      updated.add(entry);
+    }
+    await AppState.i.setSetting('whatsappQueue', updated);
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+      appBar: AppBar(title: const Text('الرسائل المجدولة'), centerTitle: true),
+      body: _items.isEmpty
+          ? const Center(child: Text('لا توجد رسائل بانتظار الإرسال'))
+          : ListView(
+              padding: const EdgeInsets.all(12),
+              children: _items.reversed
+                  .map((item) => Card(
+                      child: ListTile(
+                          title: Text('مجموعة من ${item['count'] ?? 0} مستلم',
+                              textAlign: TextAlign.right),
+                          subtitle: Text(
+                              '${item['status'] ?? 'بانتظار الإرسال اليدوي'} · فاصل ${item['delayMinutes'] ?? 1} دقيقة',
+                              textAlign: TextAlign.right),
+                          trailing:
+                              Row(mainAxisSize: MainAxisSize.min, children: [
+                            IconButton(
+                                tooltip: 'فتح الرسالة التالية',
+                                onPressed: () => _openNext(item),
+                                icon: const Icon(Icons.open_in_new)),
+                            IconButton(
+                                tooltip: 'تأكيد أن الرسالة أُرسلت',
+                                onPressed: () => _markSent(item),
+                                icon: const Icon(Icons.check_circle_outline,
+                                    color: Colors.green)),
+                            IconButton(
+                                tooltip: 'حذف المجموعة',
+                                onPressed: () => _remove('${item['id']}'),
+                                icon: const Icon(Icons.delete_outline,
+                                    color: Colors.red)),
+                          ]))))
+                  .toList()));
+}
+
+class WhatsAppLogScreen extends StatelessWidget {
+  const WhatsAppLogScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final value = AppState.i.settings['whatsappLog'];
+    final rows = value is List
+        ? value
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList()
+            .reversed
+            .toList()
+        : <Map<String, dynamic>>[];
+    return Scaffold(
+      appBar: AppBar(title: const Text('السجل'), centerTitle: true),
+      body: rows.isEmpty
+          ? const Center(
+              child: Text('لا يوجد سجل محلي بعد.',
+                  style: TextStyle(color: Colors.grey)))
+          : ListView.separated(
+              padding: const EdgeInsets.all(12),
+              itemCount: rows.length,
+              separatorBuilder: (_, __) => const Divider(),
+              itemBuilder: (context, index) {
+                final row = rows[index];
+                final date = DateTime.tryParse('${row['sentAt'] ?? ''}');
+                return ListTile(
+                  leading: const Icon(Icons.check_circle, color: Colors.green),
+                  title:
+                      Text('${row['name'] ?? ''}', textAlign: TextAlign.right),
+                  subtitle: Text(
+                      '${row['phone'] ?? ''} · ${date == null ? '' : DateFormat('yyyy/MM/dd HH:mm').format(date)}',
+                      textAlign: TextAlign.right),
+                );
+              },
+            ),
+    );
+  }
+}
+
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
+  int _index = 0;
+  bool _showingRenewal = false;
+  bool _portalConnected = false;
+  bool _subscriberDebtsOnly = false;
+  String _subscriberFilter = 'all';
+  String _subscriberSort = 'name';
+  int _subscriberPageVersion = 0;
+  static const _titles = [
+    'الرئيسية',
+    'المشتركون',
+    'اختبار سرعة الإنترنت',
+    'فحص جودة الإنترنت',
+    'الإعدادات',
+  ];
+  static const _icons = [
+    Icons.home_outlined,
+    Icons.people_outline_rounded,
+    Icons.speed_rounded,
+    Icons.network_ping_rounded,
+    Icons.settings_outlined,
+  ];
+  static const _iconColors = [
+    Color(0xFF2785EA),
+    Color(0xFF8E43BE),
+    Color(0xFF12A394),
+    Color(0xFF3288E9),
+    Color(0xFF697586),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    AppState.i.addListener(_onState);
+    _restorePortal();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    AppState.i.removeListener(_onState);
+    super.dispose();
+  }
+
+  Future<void> _restorePortal() async {
+    if (await AppState.i.restore()) {
+      _portalConnected = true;
+      await AppState.i.refresh();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _portalConnected) {
+      AppState.i.refresh();
+    }
+  }
+
+  void _onState() {
+    _portalConnected = AppState.i.partnerId != null;
+    if (mounted) setState(() {});
+    if (!_showingRenewal && mounted) _drainRenewals();
+  }
+
+  Future<void> _drainRenewals() async {
+    _showingRenewal = true;
+    while (mounted) {
+      final item = AppState.i.takePending();
+      if (item == null) break;
+      final id = item['self']['id'].toString();
+      final name = '${item['customer']?['displayValue'] ?? item['username']}';
+      final collector =
+          '${AppState.i.settings['agentDisplayName'] ?? LocalAuthService.instance.username ?? ''}'
+              .trim();
+      final choice = await showExternalRenewalDialog(context, name);
+      if (choice == RenewalChoice.debt && mounted) {
+        final result = await showAddDebtDialog(
+          context,
+          AppState.i.debts[id] ?? 0,
+        );
+        if (result != null) {
+          await AppState.i.addDebt(id, result.amount, note: result.note);
+          await AppState.i.recordActivation(
+            subscription: item,
+            onDebt: true,
+            amount: result.amount,
+            receivedFrom: name,
+            collectedBy: collector,
+          );
+        }
+      } else if (choice == RenewalChoice.paid) {
+        final price = item['localPrice'];
+        await AppState.i.recordActivation(
+          subscription: item,
+          onDebt: false,
+          amount: price is num ? price.toDouble() : 0,
+          receivedFrom: name,
+          collectedBy: collector,
+        );
+      }
+    }
+    _showingRenewal = false;
+  }
+
+  void _selectTab(int index) {
+    setState(() => _index = index);
+  }
+
+  void _showSubscribersTab({
+    bool debtsOnly = false,
+    String filter = 'all',
+    String sort = 'name',
+  }) {
+    setState(() {
+      _index = 1;
+      _subscriberDebtsOnly = debtsOnly;
+      _subscriberFilter = filter;
+      _subscriberSort = sort;
+      _subscriberPageVersion++;
+    });
+  }
+
+  List<int> _navigationOrder() {
+    const fallback = [0, 1, 2, 3, 4];
+    final value = AppState.i.settings['bottomNavOrder'];
+    if (value is! List) return fallback;
+    final order = value.whereType<num>().map((item) => item.toInt()).toList();
+    if (order.length != 5 ||
+        order.toSet().length != 5 ||
+        order.any((item) => item < 0 || item > 4) ||
+        order[0] != 0 ||
+        order[1] != 1) {
+      return fallback;
+    }
+    return order;
+  }
+
+  Widget _pageFor(int index) => switch (index) {
+        0 => HomeScreen(
+            onOpenSubscribers: (debtsOnly) =>
+                _showSubscribersTab(debtsOnly: debtsOnly),
+          ),
+        1 => SubscribersScreen(
+            key: ValueKey('subscribers-$_subscriberPageVersion'),
+            debtsOnly: _subscriberDebtsOnly,
+            initialFilter: _subscriberFilter,
+            initialSort: _subscriberSort,
+            onNavigate: _selectTab,
+          ),
+        2 => const SpeedTestScreen(),
+        3 => const PingScreen(),
+        _ => SettingsScreen(onLocalLogout: LocalAuthService.instance.signOut),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    const destinations = [
+      NavigationDestination(icon: Icon(Icons.home_outlined), label: 'الرئيسية'),
+      NavigationDestination(
+          icon: Icon(Icons.people_outline_rounded), label: 'المشتركون'),
+      NavigationDestination(
+          icon: Icon(Icons.speed_rounded), label: 'سرعة النت'),
+      NavigationDestination(
+          icon: Icon(Icons.network_ping_rounded), label: 'فحص البنك'),
+      NavigationDestination(
+          icon: Icon(Icons.settings_outlined), label: 'الإعدادات'),
+    ];
+    final order = _navigationOrder();
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      appBar: AppBar(
+        backgroundColor: _index == 2 ? const Color(0xFF0C1738) : null,
+        foregroundColor: _index == 2 ? Colors.white : null,
+        title: _index == 3
+            ? const Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('فحص جودة الإنترنت', style: TextStyle(fontSize: 17)),
+                  Text('Ping · زمن الاستجابة وفقد الرزم',
+                      style: TextStyle(fontSize: 11)),
+                ],
+              )
+            : Text(_titles[_index]),
+        centerTitle: true,
+        actions: _index == 0
+            ? [
+                IconButton(
+                  tooltip: 'البحث عن مشترك',
+                  onPressed: () => _selectTab(1),
+                  icon: const Icon(Icons.search_rounded),
+                ),
+              ]
+            : null,
+      ),
+      drawer: _drawer(context),
+      body: IndexedStack(
+        index: _index,
+        children: List.generate(_titles.length, _pageFor),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: order.indexOf(_index),
+        onDestinationSelected: (position) => _selectTab(order[position]),
+        destinations: order.map((index) => destinations[index]).toList(),
+      ),
+    );
+  }
+
+  Widget _drawer(BuildContext context) {
+    final savedAgentName =
+        '${AppState.i.settings['agentDisplayName'] ?? ''}'.trim();
+    final username = savedAgentName.isEmpty
+        ? LocalAuthService.instance.username ?? 'الوكيل'
+        : savedAgentName;
+    final now = DateTime.now();
+    final greeting = now.hour < 12 ? 'صباح الخير' : 'مساء الخير';
+    final greetingIcon =
+        now.hour < 12 ? Icons.wb_sunny_rounded : Icons.nightlight_round;
+    final total = NumberFormat.decimalPattern('en').format(AppState.i.total);
+    final debt = NumberFormat('#,##0', 'en').format(AppState.i.totalDebt);
+    return Drawer(
+      child: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            Container(
+              height: 232,
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF174FA8), Color(0xFF2D91E8)],
+                ),
+              ),
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: -22,
+                    top: -24,
+                    child: Container(
+                      width: 115,
+                      height: 115,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withOpacity(.06),
+                      ),
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              username,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              textDirection: ui.TextDirection.rtl,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          const Icon(Icons.verified_rounded,
+                              color: Color(0xFF8EC9FF), size: 21),
+                          IconButton(
+                            tooltip: 'تعديل اسم الوكيل',
+                            onPressed: () => _editAgentName(context, username),
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints.tightFor(
+                                width: 34, height: 34),
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(Icons.edit_rounded,
+                                color: Colors.white, size: 18),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            tooltip: AppState.i.settings['themeMode'] == 'dark'
+                                ? 'إطفاء الوضع الداكن'
+                                : 'تشغيل الوضع الداكن',
+                            onPressed: () => AppState.i.setSetting(
+                              'themeMode',
+                              AppState.i.settings['themeMode'] == 'dark'
+                                  ? 'light'
+                                  : 'dark',
+                            ),
+                            icon: Icon(
+                              AppState.i.settings['themeMode'] == 'dark'
+                                  ? Icons.light_mode_rounded
+                                  : Icons.dark_mode_rounded,
+                              color: Colors.white,
+                              size: 21,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Text(greeting,
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 18)),
+                          const SizedBox(width: 8),
+                          Icon(greetingIcon,
+                              color: const Color(0xFFFFDD54), size: 24),
+                        ],
+                      ),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.all(13),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(.12),
+                          borderRadius: BorderRadius.circular(18),
+                          border:
+                              Border.all(color: Colors.white.withOpacity(.22)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.groups_outlined,
+                                    color: Colors.white, size: 19),
+                                const SizedBox(width: 8),
+                                Text('عدد المشتركين: $total',
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700)),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                    Icons.account_balance_wallet_outlined,
+                                    color: Colors.white,
+                                    size: 19),
+                                const SizedBox(width: 8),
+                                Text('إجمالي الديون: $debt د.ع',
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700)),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (var index = 0; index < _titles.length; index++)
+              _drawerTile(
+                _titles[index],
+                _icons[index],
+                _iconColors[index],
+                () {
+                  _selectTab(index);
+                  Navigator.pop(context);
+                },
+                selected: _index == index,
+              ),
+            const Divider(height: 17),
+            _drawerTile(
+                'حسابي', Icons.person_outline_rounded, const Color(0xFF9C41B5),
+                () {
+              Navigator.pop(context);
+              _showAccount(context);
+            }),
+            _drawerTile('ربط حساب المشروع الوطني', Icons.link_rounded,
+                const Color(0xFF119D85), () {
+              Navigator.pop(context);
+              Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const LinkPanelScreen()));
+            }),
+            _drawerTile('قسم الواتساب', Icons.chat_bubble_outline_rounded,
+                const Color(0xFF21B77A), () {
+              Navigator.pop(context);
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const WhatsAppSectionScreen(),
+                ),
+              );
+            }),
+            _drawerTile('سجل العمليات المحلية', Icons.receipt_long_rounded,
+                const Color(0xFF45A75D), () {
+              Navigator.pop(context);
+              _showHistory(context);
+            }),
+            _drawerTile(
+                'الأرباح', Icons.attach_money_rounded, const Color(0xFFF0A51B),
+                () {
+              Navigator.pop(context);
+              _showFinance(context, expensesOnly: false);
+            }),
+            _drawerTile('سجل المصروفات', Icons.account_balance_wallet_outlined,
+                const Color(0xFFE64D57), () {
+              Navigator.pop(context);
+              _showFinance(context, expensesOnly: true);
+            }),
+            _drawerTile(
+                'الملاحظات', Icons.note_alt_outlined, const Color(0xFF9745B5),
+                () {
+              Navigator.pop(context);
+              _showNotes(context);
+            }),
+            _drawerTile('استيراد من إكسل', Icons.file_upload_outlined,
+                const Color(0xFF45A75D), () {
+              Navigator.pop(context);
+              _importExcel(context);
+            }),
+            _drawerTile('تصدير إلى إكسل', Icons.file_download_outlined,
+                const Color(0xFF3288E9), () {
+              Navigator.pop(context);
+              _exportExcel(context);
+            }),
+            const Divider(height: 17),
+            ExpansionTile(
+              leading: const Icon(Icons.analytics_outlined),
+              title: const Text('حالة المشتركين',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+              children: [
+                _drawerSubtile('الكل · ${AppState.i.total}', 'all'),
+                _drawerSubtile('المتصلون · ${AppState.i.connected}', 'online'),
+                _drawerSubtile(
+                    'غير المتصلين · ${AppState.i.disconnected}', 'offline'),
+                _drawerSubtile(
+                    'قرب الانتهاء · ${AppState.i.nearEnd}', 'nearEnd'),
+                _drawerSubtile('منتهية · ${AppState.i.expired}', 'expired'),
+              ],
+            ),
+            ExpansionTile(
+              leading: const Icon(Icons.sort_rounded),
+              title: const Text('ترتيب بحسب',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+              children: [
+                for (final item in const [
+                  ('الاسم (أ-ي)', 'name'),
+                  ('الأيام المتبقية', 'days'),
+                  ('تاريخ البدء', 'start'),
+                  ('المبلغ المستحق', 'debt'),
+                  ('سعر الاشتراك', 'price'),
+                  ('رقم الهاتف', 'phone'),
+                ])
+                  ListTile(
+                    dense: true,
+                    title: Text(item.$1, textAlign: TextAlign.right),
+                    onTap: () => _openSubscribers(
+                      context,
+                      sort: item.$2,
+                    ),
+                  ),
+              ],
+            ),
+            ExpansionTile(
+              leading: const Icon(Icons.filter_list_rounded),
+              title: const Text('فلترة المشتركين',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: const Text('تصفية حسب حالة الاشتراك',
+                  textAlign: TextAlign.right),
+              children: [
+                _drawerSubtile('الكل', 'all'),
+                _drawerSubtile('المتصلون', 'online'),
+                _drawerSubtile('غير المتصلين', 'offline'),
+                _drawerSubtile('قرب الانتهاء', 'nearEnd'),
+                _drawerSubtile('منتهية', 'expired'),
+              ],
+            ),
+            _drawerTile('اختبار سرعة الإنترنت', Icons.speed_rounded,
+                const Color(0xFF12A394), () {
+              _selectTab(2);
+              Navigator.pop(context);
+            }),
+            _drawerTile(
+                'PING', Icons.network_ping_rounded, const Color(0xFF3288E9),
+                () {
+              _selectTab(3);
+              Navigator.pop(context);
+            }),
+            const Divider(height: 17),
+            const ListTile(
+              dense: true,
+              title: Text('المعلومات القانونية',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: Colors.grey)),
+            ),
+            _drawerTile('سياسة الخصوصية', Icons.privacy_tip_outlined,
+                const Color(0xFF3288E9), () {
+              Navigator.pop(context);
+              _showInfo(context, 'سياسة الخصوصية',
+                  'تُحفظ بيانات المشتركين والحركات والإعدادات محلياً على جهازك. تُستخدم بيانات حساب المشروع الوطني للاتصال بالبوابة عند طلب التحديث، ولا تُضمّن كلمات المرور أو رموز الدخول في ملف النسخة الاحتياطية.');
+            }),
+            _drawerTile(
+                'شروط الاستخدام', Icons.gavel_rounded, const Color(0xFF3288E9),
+                () {
+              Navigator.pop(context);
+              _showInfo(context, 'شروط الاستخدام',
+                  'استخدم التطبيق لإدارة بيانات حسابك واشتراكاتك المصرح لك بإدارتها. راجع تفاصيل العمليات قبل اعتمادها، واحتفظ بنسخة احتياطية من بياناتك.');
+            }),
+            _drawerTile('تواصل معنا', Icons.support_agent_rounded,
+                const Color(0xFF3288E9), () {
+              Navigator.pop(context);
+              _showInfo(context, 'تواصل معنا',
+                  'للدعم، أضف رقم المكتب من إعدادات الطباعة حتى يظهر ضمن إيصالاتك.');
+            }),
+            _drawerTile('الأسئلة الشائعة', Icons.help_outline_rounded,
+                const Color(0xFF8054B8), () {
+              Navigator.pop(context);
+              _showInfo(context, 'الأسئلة الشائعة',
+                  '• ربط البوابة: من القائمة اختر ربط حساب المشروع الوطني.\n• الباك اب: من الإعدادات ثم النسخ والاستعادة.\n• بيانات الدخول: تُحفظ بأمان على الجهاز ولا تدخل في ملف النسخة الاحتياطية.\n• التحديث: اسحب قائمة المشتركين للأسفل.');
+            }),
+            _drawerTile('إعدادات التطبيق', Icons.settings_suggest_outlined,
+                const Color(0xFF3288E9), () {
+              _selectTab(4);
+              Navigator.pop(context);
+            }),
+            _drawerTile('تسجيل الخروج المحلي', Icons.logout_rounded,
+                const Color(0xFFE64D57), () {
+              Navigator.pop(context);
+              LocalAuthService.instance.signOut();
+            }),
+            _drawerTile('حذف الحساب', Icons.person_remove_alt_1_outlined,
+                const Color(0xFFE64D57), () {
+              Navigator.pop(context);
+              _confirmDeleteLocalAccount(context);
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _drawerSubtile(String label, String filter) => ListTile(
+        dense: true,
+        contentPadding: const EdgeInsetsDirectional.only(start: 50, end: 18),
+        title: Text(label, textAlign: TextAlign.right),
+        onTap: () => _openSubscribers(context, filter: filter),
+      );
+
+  Future<void> _editAgentName(BuildContext context, String currentName) async {
+    final controller = TextEditingController(text: currentName);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('تعديل اسم المستخدم'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textAlign: TextAlign.right,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
+          decoration: const InputDecoration(labelText: 'اسم الوكيل'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    final name = result?.trim() ?? '';
+    if (name.isNotEmpty) {
+      await AppState.i.setSetting('agentDisplayName', name);
+    } else if (result != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('اكتب اسم الوكيل قبل الحفظ')),
+      );
+    }
+  }
+
+  Future<void> _confirmDeleteLocalAccount(BuildContext context) async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف حساب الدخول المحلي؟'),
+        content: const Text(
+          'سيُحذف اسم المستخدم وكلمة المرور المحفوظان لهذا الجهاز، ثم تعود إلى شاشة إنشاء حساب محلي. بيانات المشتركين وسجل العمليات والباك اب تبقى محفوظة.',
+          textAlign: TextAlign.right,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton.tonal(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف حساب الدخول'),
+          ),
+        ],
+      ),
+    );
+    if (approved == true) {
+      await LocalAuthService.instance.deleteLocalAccount();
+    }
+  }
+
+  void _openSubscribers(
+    BuildContext context, {
+    String filter = 'all',
+    String sort = 'name',
+  }) {
+    Navigator.pop(context);
+    _showSubscribersTab(filter: filter, sort: sort);
+  }
+
+  void _showAccount(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AccountStatsScreen()),
+    );
+  }
+
+  void _showFinance(BuildContext context, {required bool expensesOnly}) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => expensesOnly
+            ? const ExpenseLedgerScreen()
+            : const ProfitStatsScreen(),
+      ),
+    );
+  }
+
+  void _showNotes(BuildContext context) {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => NotesScreen(
+          onNavigate: (index) {
+            Navigator.pop(context);
+            _selectTab(index);
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exportExcel(BuildContext context) async {
+    try {
+      final book = xl.Excel.createExcel();
+      final sheet = book['المشتركون'];
+      sheet.appendRow(const [
+        'firstname',
+        'username',
+        'expiration',
+        'profile',
+        'phone',
+        'amount',
+        'debt',
+      ].map(xl.TextCellValue.new).toList());
+      for (final item in AppState.i.subs) {
+        final customer = item['customer'];
+        final bundle = item['bundle'];
+        final id = ((item['self'] as Map?)?['id'] ?? '').toString();
+        final username = '${item['username'] ?? ''}';
+        sheet.appendRow([
+          xl.TextCellValue(
+              '${(customer as Map?)?['displayValue'] ?? username}'),
+          xl.TextCellValue(username),
+          xl.TextCellValue('${item['expires'] ?? ''}'),
+          xl.TextCellValue(bundle is Map
+              ? '${bundle['displayValue'] ?? bundle['name'] ?? ''}'
+              : '$bundle'),
+          xl.TextCellValue('${item['localPhone'] ?? ''}'),
+          xl.TextCellValue('${item['localPrice'] ?? 0}'),
+          xl.TextCellValue('${AppState.i.debtFor(id, username: username)}'),
+        ]);
+      }
+      for (final item in AppState.i.unmatchedCustomers) {
+        sheet.appendRow([
+          xl.TextCellValue('${item['name'] ?? ''}'),
+          xl.TextCellValue('${item['username'] ?? item['user'] ?? ''}'),
+          xl.TextCellValue(
+              '${item['renewalDate'] ?? item['expiryDate'] ?? ''}'),
+          xl.TextCellValue(
+              '${item['subscriptionName'] ?? item['package'] ?? ''}'),
+          xl.TextCellValue('${item['phone'] ?? item['line'] ?? ''}'),
+          xl.TextCellValue('${item['price'] ?? 0}'),
+          xl.TextCellValue('${AppState.i.debtForCustomer(item)}'),
+        ]);
+      }
+      final bytes = book.encode();
+      if (bytes == null) throw const FormatException('تعذر تجهيز ملف إكسل');
+      final saved = await FilePicker.saveFile(
+        fileName:
+            'المشتركون-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.xlsx',
+        bytes: Uint8List.fromList(bytes),
+        type: FileType.custom,
+        allowedExtensions: const ['xlsx'],
+        dialogTitle: 'تصدير المشتركين إلى إكسل',
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(saved == null ? 'أُلغي التصدير' : 'تم حفظ ملف إكسل'),
+        ));
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تصدير إكسل: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _importExcel(BuildContext context) async {
+    try {
+      final picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['xlsx'],
+        dialogTitle: 'اختر ملف المشتركين Excel',
+        withData: true,
+      );
+      if (picked == null || picked.files.isEmpty) return;
+      final bytes = picked.files.single.bytes;
+      if (bytes == null) {
+        throw const FormatException('تعذر قراءة ملف Excel المحدد');
+      }
+      final book = xl.Excel.decodeBytes(bytes);
+      if (book.tables.isEmpty) {
+        throw const FormatException('الملف لا يحتوي ورقة بيانات');
+      }
+      final sheet = book.tables.values.first;
+      final rows = sheet.rows;
+      if (rows.length < 2) {
+        throw const FormatException('لا توجد صفوف مشتركين في الملف');
+      }
+      final headers = rows.first
+          .map((cell) => '${cell?.value ?? ''}'.trim().toLowerCase())
+          .toList();
+      final required = const [
+        'firstname',
+        'username',
+        'expiration',
+        'profile',
+        'phone',
+      ];
+      final indexes = <String, int>{};
+      for (final name in required) {
+        final index = headers.indexOf(name);
+        if (index < 0) {
+          throw FormatException('العمود المطلوب غير موجود: $name');
+        }
+        indexes[name] = index;
+      }
+      String cellValue(List<xl.Data?> row, String key) {
+        final index = indexes[key]!;
+        return index < row.length ? '${row[index]?.value ?? ''}'.trim() : '';
+      }
+
+      final imported = <Map<String, dynamic>>[];
+      var skipped = 0;
+      for (final row in rows.skip(1)) {
+        final name = cellValue(row, 'firstname');
+        if (name.isEmpty) continue;
+        final expiry = _parseExcelDate(cellValue(row, 'expiration'));
+        if (expiry == null) {
+          skipped++;
+          continue;
+        }
+        final profile = cellValue(row, 'profile');
+        final username = cellValue(row, 'username');
+        imported.add({
+          'id': DateTime.now().microsecondsSinceEpoch.toString() +
+              imported.length.toString(),
+          'name': name,
+          'phone': cellValue(row, 'phone'),
+          'username': username,
+          'profile': profile,
+          'subscriptionName': profile,
+          'package': profile,
+          'activationDate': DateFormat('yyyy-MM-dd').format(DateTime.now()),
+          'renewalDate': DateFormat('yyyy-MM-dd').format(expiry),
+          'status': expiry.isBefore(DateTime.now()) ? 'expired' : 'active',
+          'price': 0,
+          'openingDebt': 0,
+        });
+      }
+      final count = await AppState.i.importLocalCustomers(imported);
+      if (context.mounted) {
+        _showInfo(
+          context,
+          'اكتمل استيراد إكسل',
+          'أُضيف $count مشترك محلي. الصفوف المتجاوزة بسبب تاريخ انتهاء غير صالح: $skipped.',
+        );
+      }
+    } on FormatException catch (error) {
+      if (context.mounted)
+        _showInfo(context, 'تعذر استيراد إكسل', error.message);
+    } catch (_) {
+      if (context.mounted) {
+        _showInfo(context, 'تعذر استيراد إكسل',
+            'تحقق من أن الملف بصيغة .xlsx وأن الأعمدة هي firstname, username, expiration, profile, phone.');
+      }
+    }
+  }
+
+  DateTime? _parseExcelDate(String value) {
+    var normalized = value.trim();
+    const arabic = '٠١٢٣٤٥٦٧٨٩';
+    for (var index = 0; index < arabic.length; index++) {
+      normalized = normalized.replaceAll(arabic[index], '$index');
+    }
+    final direct = DateTime.tryParse(normalized);
+    if (direct != null) return direct;
+    for (final pattern in ['dd/MM/yyyy', 'd/M/yyyy', 'MM/dd/yyyy']) {
+      try {
+        return DateFormat(pattern, 'en').parseStrict(normalized);
+      } on FormatException {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  void _showInfo(BuildContext context, String title, String message) =>
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(title),
+          content: Text(message, textAlign: TextAlign.right),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إغلاق'),
+            ),
+          ],
+        ),
+      );
+
+  Widget _drawerTile(
+    String title,
+    IconData icon,
+    Color color,
+    VoidCallback onTap, {
+    bool selected = false,
+  }) =>
+      ListTile(
+        minVerticalPadding: 8,
+        selected: selected,
+        selectedTileColor: color.withOpacity(.07),
+        title: Text(title, textAlign: TextAlign.right),
+        leading: Container(
+          width: 43,
+          height: 43,
+          decoration: BoxDecoration(
+            color: color.withOpacity(.13),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(icon, color: color),
+        ),
+        trailing: Icon(Icons.chevron_left_rounded,
+            color: Theme.of(context).colorScheme.onSurfaceVariant),
+        onTap: onTap,
+      );
+
+  void _showHistory(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => const OperationsLogScreen()),
+    );
+  }
+}

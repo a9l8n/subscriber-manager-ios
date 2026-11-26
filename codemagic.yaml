@@ -1,0 +1,22 @@
+workflows:
+  ios-wakeel:
+    name: Wakeel iOS IPA
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+      ios_signing:
+        distribution_type: ad_hoc
+        bundle_identifier: com.subscribermanager.app
+    scripts:
+      - name: Fill any missing iOS files (does not overwrite existing)
+        script: flutter create --platforms=ios --org com.subscribermanager --project-name wakeel_app .
+      - name: Get packages
+        script: flutter pub get
+      - name: Apply signing profiles
+        script: xcode-project use-profiles
+      - name: Build IPA
+        script: flutter build ipa --release --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
