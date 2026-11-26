@@ -141,7 +141,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final amount = double.tryParse('${item['amount'] ?? 0}') ?? 0;
       if (amount <= 0) return false;
       final type = _txType(item);
-      return kind == 'paid' ? type == 'income' : type == 'charge';
+      return kind == 'paid' && type == 'income';
     }).toList()
       ..sort((a, b) => _activationDate(b).compareTo(_activationDate(a)));
     if (events.isEmpty) return null;
@@ -370,7 +370,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ? ' '
                     : date == null || date.millisecondsSinceEpoch == 0
                         ? ''
-                        : DateFormat('yyyy/MM/dd · HH:mm', 'en').format(date),
+                        : _fmt12(date),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.right,
@@ -1153,7 +1153,7 @@ class _ActivationDetailScreen extends StatelessWidget {
     ]);
     final formattedDate = date == null || date!.millisecondsSinceEpoch == 0
         ? _value([item['date'], item['createdAt'], item['timestamp']])
-        : DateFormat('yyyy/MM/dd · HH:mm', 'en').format(date!);
+        : _fmt12(date!);
     final fields = <(String, String)>[
       ('اسم المشترك', name.isEmpty ? 'غير محفوظ' : name),
       (
@@ -1322,4 +1322,11 @@ class _FullRecentScreen extends StatelessWidget {
             ),
     );
   }
+}
+
+String _fmt12(DateTime d) {
+  final l = d.toLocal();
+  final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
+  final m = l.minute.toString().padLeft(2, '0');
+  return '${DateFormat('yyyy/MM/dd', 'en').format(l)} · $h:$m ${l.hour < 12 ? 'ص' : 'م'}';
 }

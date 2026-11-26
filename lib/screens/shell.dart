@@ -3987,13 +3987,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                           Flexible(
                             child: Text(
                               username,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              maxLines: 2,
+                              softWrap: true,
+                              overflow: TextOverflow.visible,
                               textAlign: TextAlign.right,
                               textDirection: ui.TextDirection.rtl,
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 21,
+                                fontSize: 18,
                                 fontWeight: FontWeight.w900,
                               ),
                             ),
