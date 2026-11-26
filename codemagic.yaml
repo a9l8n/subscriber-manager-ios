@@ -16,7 +16,14 @@ workflows:
       - name: Apply app icon
         script: dart run flutter_launcher_icons
       - name: Build unsigned iOS app
-        script: flutter build ios --release --no-codesign
+        script: |
+          flutter build ios --release --no-codesign -v > /tmp/ios_build.log 2>&1 || {
+            echo "=== xcodebuild errors ==="
+            grep -n -B3 -A8 "error:" /tmp/ios_build.log | head -120
+            echo "=== tail ==="
+            tail -60 /tmp/ios_build.log
+            exit 1
+          }
       - name: Package IPA for Zeus
         script: |
           APP_PATH="$CM_BUILD_DIR/build/ios/iphoneos/Runner.app"
