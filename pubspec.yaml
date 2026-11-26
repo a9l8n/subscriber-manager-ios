@@ -1,7 +1,7 @@
 name: wakeel_app
 description: تطبيق إدارة مشتركي الإنترنت
 publish_to: none
-version: 3.0.51+351
+version: 3.0.52+352
 environment:
   sdk: ">=3.3.0 <4.0.0"
 dependencies:
@@ -37,6 +37,8 @@ flutter_launcher_icons:
   ios: true
   image_path: "assets/brand/app_icon.png"
   remove_alpha_ios: true
+  image_path_ios_dark_transparent: "assets/brand/app_icon_dark.png"
+  image_path_ios_tinted_grayscale: "assets/brand/app_icon_tinted.png"
 
 flutter:
   uses-material-design: true
