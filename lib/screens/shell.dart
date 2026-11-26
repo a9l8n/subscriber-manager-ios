@@ -146,25 +146,24 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
     return Scaffold(
       appBar: AppBar(
           title: const Text('حسابي'),
-          centerTitle: true,
-          backgroundColor: blue,
-          foregroundColor: Colors.white),
+          centerTitle: true),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (_showHelp)
             Card(
-              color: const Color(0xFFE4F3FF),
+              elevation: 0,
+              color: const Color(0x262D91E8),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(18),
-                  side: const BorderSide(color: Color(0xFF91C8ED))),
+                  side: const BorderSide(color: Color(0x662D91E8))),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(children: [
-                        const Icon(Icons.info_outline, color: blue),
+                        const Icon(Icons.info_outline, color: Color(0xFF2D91E8)),
                         const SizedBox(width: 8),
                         const Expanded(
                             child: Text('كيف تستخدم هذه الصفحة؟',
@@ -1642,8 +1641,7 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
                     children: [
                       for (final group in _groupedEntries.entries)
                         Card(
-                          color: const Color(0xFFF7F2F8),
-                          elevation: 1,
+                          elevation: 0,
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(17)),
                           child: ExpansionTile(
@@ -1671,7 +1669,11 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
       ]),
       bottomNavigationBar: SafeArea(
           child: Container(
-              color: const Color(0xFF2495E7),
+              decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
+                  border: Border(
+                      top: BorderSide(
+                          color: Theme.of(context).colorScheme.outlineVariant))),
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -1693,10 +1695,18 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
                     : kind == 'التسديدات'
                         ? Icons.payments_outlined
                         : Icons.all_inclusive,
-                color: Colors.white),
+                color: _kind == kind
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.onSurfaceVariant),
             const SizedBox(height: 4),
             Text(kind,
-                style: const TextStyle(color: Colors.white, fontSize: 12))
+                style: TextStyle(
+                    color: _kind == kind
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight:
+                        _kind == kind ? FontWeight.w800 : FontWeight.w500,
+                    fontSize: 12))
           ])));
 }
 
@@ -1751,8 +1761,6 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
     final planNames = {...plans.keys, ...priceMap.keys}.toList()..sort();
     return Scaffold(
       appBar: AppBar(
-          backgroundColor: const Color(0xFF174FA8),
-          foregroundColor: Colors.white,
           title: const Text('الأرباح'),
           centerTitle: true,
           actions: [
@@ -1772,7 +1780,8 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         if (_showHelp)
           Card(
-              color: const Color(0xFFFFF7DE),
+              elevation: 0,
+              color: const Color(0x26FFB300),
               child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(
@@ -1802,7 +1811,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                 child: _periodPills(
                     value: _period,
                     onChanged: (value) => setState(() => _period = value),
-                    selectedColor: const Color(0xFFFFE69B)))),
+                    selectedColor: const Color(0x66FFB300)))),
         Card(
             elevation: 4,
             child: Padding(
@@ -1849,12 +1858,16 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
       ]),
       bottomNavigationBar: SafeArea(
           child: Container(
-              color: const Color(0xFFFFF7DE),
+              decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
+                  border: Border(
+                      top: BorderSide(
+                          color: Theme.of(context).colorScheme.outlineVariant))),
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: _periodPills(
                   value: _period,
                   onChanged: (value) => setState(() => _period = value),
-                  selectedColor: const Color(0xFFFFE69B)))),
+                  selectedColor: const Color(0x66FFB300)))),
     );
   }
 
@@ -1910,10 +1923,11 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
         .fold<double>(0, (sum, item) => sum + _localAmount(item['amount']));
     final price = _localAmount(configuredPrice);
     return Card(
-        color: const Color(0xFFE7E3E3),
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: Colors.black54, width: 1.5)),
+            side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+                width: 1.5)),
         margin: const EdgeInsets.symmetric(vertical: 7),
         child: Padding(
             padding: const EdgeInsets.all(14),
@@ -1946,7 +1960,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-          color: Colors.white.withOpacity(.65),
+          color: Theme.of(context).colorScheme.onSurface.withOpacity(.05),
           border: Border.all(color: color.withOpacity(.5)),
           borderRadius: BorderRadius.circular(10)),
       child: Row(children: [
