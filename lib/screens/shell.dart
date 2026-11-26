@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../widgets/fx.dart';
 import 'sync_progress_screen.dart';
+import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/local_auth.dart';
 import '../widgets/add_debt_dialog.dart';
@@ -3085,6 +3086,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             collectedBy: collector,
           );
           if (mounted) unawaited(showSuccessCheck(context, 'تم تسجيل الدين'));
+          await _externalWhatsApp(item, name, paid: false, amount: result.amount);
         }
       } else if (choice == RenewalChoice.paid) {
         final price = item['localPrice'];
@@ -3096,9 +3098,31 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           collectedBy: collector,
         );
         if (mounted) unawaited(showSuccessCheck(context, 'تم تسجيل الدفعة'));
+        await _externalWhatsApp(item, name, paid: true,
+            amount: price is num ? price.toDouble() : 0);
       }
     }
     _showingRenewal = false;
+  }
+
+  Future<void> _externalWhatsApp(
+    Map<String, dynamic> item,
+    String name, {
+    required bool paid,
+    required double amount,
+  }) async {
+    if (AppState.i.settings['notifyOnRenewal'] == false) return;
+    final phone = _whatsappNumber(Subscriber.fromPortal(item).phone);
+    if (phone.isEmpty) return;
+    final money = NumberFormat('#,###', 'en').format(amount);
+    final text = 'مرحباً $name\n'
+        'تم تفعيل اشتراكك ${paid ? 'بعد استلام المبلغ' : 'بالدين'}.\n'
+        '${amount > 0 ? 'المبلغ: $money د.ع\n' : ''}'
+        '${paid ? 'تم استلام المبلغ، شكراً لك.' : 'تم تسجيل المبلغ عليك ديناً.'}';
+    await launchUrl(
+      Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'),
+      mode: LaunchMode.externalApplication,
+    );
   }
 
   void _selectTab(int index) {
