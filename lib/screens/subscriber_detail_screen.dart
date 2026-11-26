@@ -9,6 +9,7 @@ import '../services/app_state.dart';
 import '../services/ftth_api.dart';
 import '../widgets/add_debt_dialog.dart';
 import '../widgets/direct_renew_dialog.dart';
+import 'receipt_screen.dart';
 import 'renew_webview_screen.dart';
 
 class SubscriberDetailScreen extends StatefulWidget {
@@ -99,7 +100,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   }
 
   Future<void> _refreshCustomerPhone() async {
-    if (sub.phone.trim().isNotEmpty ||
+    if (cleanPhone(sub.phone).isNotEmpty ||
         sub.customerId.isEmpty ||
         sub.panelId == null) {
       return;
@@ -921,11 +922,35 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     );
   }
 
-  void _printDetails() => ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('الطباعة العربية غير مهيأة لهذا الإصدار.'),
-        ),
-      );
+  /// يبحث عن رقم الهاتف: من المشترك، ثم من اللوحة، ثم من سجلات التطبيق المحلية.
+  Future<void> _resolvePhone() async {
+    if (cleanPhone(sub.phone).isNotEmpty) return;
+    await _refreshCustomerPhone();
+    if (cleanPhone(sub.phone).isNotEmpty) return;
+    final user = sub.username.trim().toLowerCase();
+    final name = sub.name.trim();
+    for (final c in AppState.i.customers) {
+      final sameUser = user.isNotEmpty &&
+          '${c['username'] ?? c['user'] ?? ''}'.trim().toLowerCase() == user;
+      final samePortal = sub.portalId.isNotEmpty &&
+          '${c['portalSubscriptionId'] ?? ''}' == sub.portalId;
+      final sameName = name.isNotEmpty && '${c['name'] ?? ''}'.trim() == name;
+      if (!(sameUser || samePortal || sameName)) continue;
+      final phone = cleanPhone(c['phone'] ?? c['line']);
+      if (phone.isNotEmpty) {
+        sub.phone = phone;
+        return;
+      }
+    }
+  }
+
+  Future<void> _printDetails() async {
+    await _resolvePhone();
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => ReceiptScreen(sub: sub)),
+    );
+  }
 
   void _unsupportedPortalAction() => showDialog<void>(
         context: context,
