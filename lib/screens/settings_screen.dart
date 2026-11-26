@@ -14,6 +14,7 @@ import '../services/notification_service.dart';
 import 'link_panel_screen.dart';
 import 'month_archive_screen.dart';
 import '../services/message_templates.dart';
+import '../services/desktop_drive_auth.dart';
 
 enum _ImportAction { merge, replace }
 
@@ -43,6 +44,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _checkICloud() async {
     final available = await CloudBackupService.instance.isICloudAvailable();
     if (mounted) setState(() => _iCloudAvailable = available);
+  }
+
+  Future<void> _editDesktopClient() async {
+    final id = TextEditingController(
+        text: await DesktopDriveAuth.instance.savedClientId());
+    final secret = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('بيانات Google للويندوز'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text(
+              'من console.cloud.google.com: فعّل Google Drive API، ثم Credentials ← Create OAuth client ID ← نوع Desktop app، وانسخ المعرّف والسرّ هنا.',
+              style: TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: id,
+              textDirection: ui.TextDirection.ltr,
+              decoration: const InputDecoration(labelText: 'Client ID'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: secret,
+              obscureText: true,
+              textDirection: ui.TextDirection.ltr,
+              decoration: const InputDecoration(labelText: 'Client secret'),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('حفظ')),
+        ],
+      ),
+    );
+    final idText = id.text;
+    final secretText = secret.text;
+    id.dispose();
+    secret.dispose();
+    if (ok == true && idText.trim().isNotEmpty && secretText.trim().isNotEmpty) {
+      await DesktopDriveAuth.instance.saveClient(idText, secretText);
+      if (mounted) _message('تم حفظ بيانات Google. فعّل النسخ التلقائي الآن');
+    }
   }
 
   Future<void> _connectGoogleDrive() async {
@@ -935,6 +985,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     'تبقى قاعدة البيانات محفوظة محلياً على الجهاز. عند تفعيل النسخ التلقائي تُرفع نسخة JSON بعد حفظ التغييرات إلى Google Drive أو iCloud Drive. لا تتضمن النسخة كلمات المرور أو رموز الدخول.',
                   ),
                 ),
+                if (defaultTargetPlatform == TargetPlatform.windows)
+                  ListTile(
+                    leading: const Icon(Icons.vpn_key_outlined),
+                    title: const Text('بيانات Google للويندوز'),
+                    subtitle: const Text(
+                        'معرّف عميل Desktop app من Google Cloud (مرة واحدة)'),
+                    onTap: _editDesktopClient,
+                  ),
                 SwitchListTile(
                   secondary: const Icon(Icons.cloud_upload_outlined),
                   title: const Text('نسخ تلقائي إلى Google Drive'),

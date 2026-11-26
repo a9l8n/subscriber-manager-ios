@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 
+import 'desktop_drive_auth.dart';
+
 /// Google Drive backup on Android/iOS and iCloud Documents on iOS.
 /// OAuth access tokens are kept only in memory and are never written to disk.
 class CloudBackupService extends ChangeNotifier {
@@ -33,7 +35,11 @@ class CloudBackupService extends ChangeNotifier {
   String? _lastUploadedJson;
   String? _knownDriveFileId;
 
+  /// الويندوز: ربط Drive عبر المتصفح (google_sign_in لا يدعمه)
+  bool get _desktop => !kIsWeb && Platform.isWindows;
+
   Future<void> initialize() async {
+    if (_desktop) return;
     if (_initialized) return;
     await _google.initialize(
       clientId: Platform.isIOS ? _iosClientId : null,
@@ -43,6 +49,14 @@ class CloudBackupService extends ChangeNotifier {
   }
 
   Future<String> connectGoogleDrive() async {
+    if (_desktop) {
+      final email = await DesktopDriveAuth.instance.signIn();
+      _knownDriveFileId = null;
+      _lastUploadedJson = null;
+      lastError = null;
+      notifyListeners();
+      return email;
+    }
     await initialize();
     if (!_google.supportsAuthenticate()) {
       throw const FormatException('تسجيل Google غير مدعوم على هذا الجهاز');
@@ -60,6 +74,13 @@ class CloudBackupService extends ChangeNotifier {
   }
 
   Future<void> disconnectGoogleDrive() async {
+    if (_desktop) {
+      await DesktopDriveAuth.instance.signOut();
+      _knownDriveFileId = null;
+      _lastUploadedJson = null;
+      notifyListeners();
+      return;
+    }
     await initialize();
     await _google.signOut();
     _account = null;
@@ -99,6 +120,16 @@ class CloudBackupService extends ChangeNotifier {
       const [_driveScope],
     ))
         .accessToken;
+  }
+
+  /// توكن Drive لكل المنصات (null إذا لا يوجد تفويض وغير مسموح بنافذة)
+  Future<String?> _driveToken({required bool allowPrompt}) async {
+    if (_desktop) {
+      return DesktopDriveAuth.instance.accessToken(allowPrompt: allowPrompt);
+    }
+    final account = await _getAccount(allowPrompt: allowPrompt);
+    if (account == null) return null;
+    return _accessToken(account, allowPrompt: allowPrompt);
   }
 
   void scheduleAutoBackup({
@@ -157,11 +188,7 @@ class CloudBackupService extends ChangeNotifier {
     required bool allowPrompt,
   }) async {
     if (_lastUploadedJson == json) return;
-    final account = await _getAccount(allowPrompt: allowPrompt);
-    if (account == null) {
-      throw const FormatException('اربط حساب Google حتى يتم النسخ إلى Drive');
-    }
-    final token = await _accessToken(account, allowPrompt: allowPrompt);
+    final token = await _driveToken(allowPrompt: allowPrompt);
     if (token == null || token.isEmpty) {
       throw const FormatException('انتهى تفويض Drive؛ أعد ربط حساب Google');
     }
@@ -243,9 +270,7 @@ class CloudBackupService extends ChangeNotifier {
   }
 
   Future<String?> downloadGoogleDriveBackup({bool allowPrompt = true}) async {
-    final account = await _getAccount(allowPrompt: allowPrompt);
-    if (account == null) return null;
-    final token = await _accessToken(account, allowPrompt: allowPrompt);
+    final token = await _driveToken(allowPrompt: allowPrompt);
     if (token == null || token.isEmpty) return null;
     final id = _knownDriveFileId ?? await _findDriveBackup(token);
     if (id == null) return null;
