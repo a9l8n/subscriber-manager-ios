@@ -27,7 +27,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   int? _latency;
   int? _jitter;
   double _dataMb = 0;
-  double _live = 0; // القراءة اللحظية للعدّاد
+  double _liveSpeed = 0; // القراءة اللحظية للعدّاد
   final List<double> _samples = [];
   int _lastSampleMs = 0;
   DateTime? _finishedAt;
@@ -67,7 +67,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _latency = null;
       _jitter = null;
       _dataMb = 0;
-      _live = 0;
+      _liveSpeed = 0;
       _samples.clear();
       _lastSampleMs = 0;
       _error = null;
@@ -119,7 +119,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           final v = got * 8 / ms / 1000;
           _set(() {
             _download = v;
-            _live = v;
+            _liveSpeed = v;
             if (ms - _lastSampleMs >= 120) {
               _lastSampleMs = ms;
               _samples.add(v);
@@ -131,7 +131,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _dataMb += got / 1e6;
       _set(() {
         _download = got * 8 / dw.elapsedMilliseconds / 1000;
-        _live = 0;
+        _liveSpeed = 0;
         _samples.clear();
         _phase = _Phase.upload;
       });
@@ -155,7 +155,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           final v = sent * 8 / ms / 1000;
           _set(() {
             _upload = v;
-            _live = v;
+            _liveSpeed = v;
             _samples.add(v);
           });
         }
@@ -165,7 +165,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _dataMb += sent / 1e6;
       _set(() {
         _upload = sent * 8 / uw.elapsedMilliseconds / 1000;
-        _live = 0;
+        _liveSpeed = 0;
         _finishedAt = DateTime.now();
         _phase = _Phase.done;
       });
@@ -255,7 +255,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 128),
           children: [
             _serverCard(),
-            if (_phase == _Phase.done) ..._results() else ..._live(),
+            if (_phase == _Phase.done) ..._results() else ..._liveWidgets(),
           ],
         ),
       ),
@@ -283,7 +283,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       );
 
   // ───────── الحالة الحية ─────────
-  List<Widget> _live() => [
+  List<Widget> _liveWidgets() => [
         const SizedBox(height: 18),
         Center(
           child: Container(
@@ -350,7 +350,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     return SizedBox(
       height: 330,
       child: TweenAnimationBuilder<double>(
-        tween: Tween(end: _running ? _live : 0),
+        tween: Tween(end: _running ? _liveSpeed : 0),
         duration: const Duration(milliseconds: 450),
         curve: Curves.easeOutCubic,
         builder: (context, shown, _) => AnimatedBuilder(
