@@ -722,12 +722,30 @@ class AppState extends ChangeNotifier {
           : '${raw ?? ''}')
       .trim();
 
+  /// يبحث بأي مفتاح اسمه فيه zone داخل الخريطة (حتى المتداخلة)
+  static String _findZone(dynamic m, [int depth = 0]) {
+    if (m is! Map || depth > 3) return '';
+    for (final e in m.entries) {
+      if ('${e.key}'.toLowerCase().contains('zone')) {
+        final v = _dv(e.value);
+        if (v.isNotEmpty) return v;
+      }
+    }
+    for (final e in m.entries) {
+      if (e.value is Map) {
+        final v = _findZone(e.value, depth + 1);
+        if (v.isNotEmpty) return v;
+      }
+    }
+    return '';
+  }
+
   String zoneFor(String id) {
     final v = zoneCache[id] ?? '';
     if (v.isNotEmpty && v != '-') return v;
     for (final row in subs) {
       if ('${_map(row['self'])['id'] ?? ''}' == id) {
-        final z = _dv(row['zone']);
+        final z = _findZone(row);
         if (z.isNotEmpty) return z;
         // رقم الزون ضمن اسم المستخدم: FBG1959F9P4Q ← 1959
         final m = RegExp(r'(\d{4})(?=F\d)', caseSensitive: false)
@@ -777,8 +795,12 @@ class AppState extends ChangeNotifier {
                   : '${raw ?? ''}')
               .trim();
           fatCache[id] = fat.isEmpty ? '-' : fat;
-          var z = _dv(d['zone']);
-          if (z.isEmpty) z = _dv(d['zoneId']);
+          var z = _findZone(d);
+          if (settings['ftthDeviceSample'] == null) {
+            final sv = settings;
+            sv['ftthDeviceSample'] = jsonEncode(d);
+            localState['settings'] = sv;
+          }
           zoneCache[id] = z.isEmpty ? '-' : z;
         } catch (_) {}
         fatDone++;
