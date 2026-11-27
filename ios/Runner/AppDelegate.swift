@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import UserNotifications
+import BackgroundTasks
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -9,6 +10,13 @@ import UserNotifications
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
+    BGTaskScheduler.shared.register(
+      forTaskWithIdentifier: BackgroundRefresh.identifier,
+      using: nil
+    ) { task in
+      BackgroundRefresh.handle(task as! BGAppRefreshTask)
+    }
+    BackgroundRefresh.schedule()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -106,5 +114,57 @@ private final class ICloudBackupPlugin: NSObject, FlutterPlugin {
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+}
+
+/// تحديث خلفي: يشغّل محرك Flutter بدون واجهة لفحص عطل الفات وإرسال الإشعار.
+enum BackgroundRefresh {
+  static let identifier = "com.subscribermanager.app.refresh"
+  private static var engine: FlutterEngine?
+  private static var currentTask: BGAppRefreshTask?
+
+  static func schedule() {
+    let request = BGAppRefreshTaskRequest(identifier: identifier)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+    try? BGTaskScheduler.shared.submit(request)
+  }
+
+  static func handle(_ task: BGAppRefreshTask) {
+    schedule()
+    currentTask = task
+    task.expirationHandler = { finish(success: false) }
+    DispatchQueue.main.async {
+      let bg = FlutterEngine(name: "wakeel_bg", project: nil, allowHeadlessExecution: true)
+      engine = bg
+      let started = bg.run(
+        withEntrypoint: "backgroundMain",
+        libraryURI: "package:wakeel_app/main.dart"
+      )
+      if !started {
+        finish(success: false)
+        return
+      }
+      GeneratedPluginRegistrant.register(with: bg)
+      let channel = FlutterMethodChannel(
+        name: "com.subscribermanager.app/bg",
+        binaryMessenger: bg.binaryMessenger
+      )
+      channel.setMethodCallHandler { call, result in
+        if call.method == "done" {
+          result(nil)
+          finish(success: true)
+        } else {
+          result(FlutterMethodNotImplemented)
+        }
+      }
+    }
+  }
+
+  private static func finish(success: Bool) {
+    guard let task = currentTask else { return }
+    currentTask = nil
+    engine?.destroyContext()
+    engine = nil
+    task.setTaskCompleted(success: success)
   }
 }

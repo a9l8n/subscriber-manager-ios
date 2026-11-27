@@ -1,5 +1,5 @@
-import 'package:background_fetch/background_fetch.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
@@ -8,37 +8,17 @@ import 'screens/auth_gate.dart';
 import 'services/app_state.dart';
 import 'services/notification_service.dart';
 
+/// نقطة دخول التحديث الخلفي (يشغّلها iOS عبر BGAppRefreshTask من AppDelegate).
 @pragma('vm:entry-point')
-void backgroundFetchHeadless(HeadlessTask task) async {
-  final id = task.taskId;
-  if (task.timeout) {
-    BackgroundFetch.finish(id);
-    return;
-  }
+Future<void> backgroundMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
   try {
+    await initializeDateFormatting('ar');
     await NotificationService.i.init();
     await AppState.i.backgroundCheck();
   } catch (_) {}
-  BackgroundFetch.finish(id);
-}
-
-Future<void> _initBackgroundFetch() async {
   try {
-    await BackgroundFetch.configure(
-      BackgroundFetchConfig(
-        minimumFetchInterval: 15,
-        stopOnTerminate: false,
-        enableHeadless: true,
-        requiredNetworkType: NetworkType.ANY,
-      ),
-      (String id) async {
-        try {
-          await AppState.i.backgroundCheck();
-        } catch (_) {}
-        BackgroundFetch.finish(id);
-      },
-      (String id) async => BackgroundFetch.finish(id),
-    );
+    await const MethodChannel('com.subscribermanager.app/bg').invokeMethod('done');
   } catch (_) {}
 }
 
@@ -51,8 +31,6 @@ Future<void> main() async {
     await NotificationService.i.requestPermission();
   } catch (_) {}
   runApp(const WakeelApp());
-  _initBackgroundFetch();
-  BackgroundFetch.registerHeadlessTask(backgroundFetchHeadless);
 }
 
 class WakeelApp extends StatelessWidget {

@@ -85,11 +85,10 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
-		<string>processing</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.transistorsoft.fetch</string>
+		<string>com.subscribermanager.app.refresh</string>
 	</array>
 </dict>
 </plist>
