@@ -346,6 +346,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _restoreFromDrive() async {
+    setState(() => _busy = true);
+    try {
+      final json = await CloudBackupService.instance
+          .downloadGoogleDriveBackup(allowPrompt: true);
+      if (json == null) {
+        if (mounted) _message('لا توجد نسخة في Google Drive');
+        return;
+      }
+      final decoded = jsonDecode(json);
+      if (decoded is! Map ||
+          decoded['customers'] is! List ||
+          decoded['transactions'] is! List) {
+        throw const FormatException('النسخة الموجودة في Drive غير صالحة');
+      }
+      final backup = Map<String, dynamic>.from(decoded);
+      if (!mounted) return;
+      final choice = await showDialog<_ImportAction>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('استعادة من Google Drive'),
+          content: Text(
+            'النسخة تحتوي على ${(backup['customers'] as List).length} مشترك و'
+            '${(backup['transactions'] as List).length} حركة. دمج أو استبدال؟ '
+            'عند الاستبدال تُحفظ نسخة رجوع محلية أولاً.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            OutlinedButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _ImportAction.merge),
+              child: const Text('دمج'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _ImportAction.replace),
+              child: const Text('استبدال'),
+            ),
+          ],
+        ),
+      );
+      if (choice == null) return;
+      await AppState.i.importBackup(backup, merge: choice == _ImportAction.merge);
+      if (mounted) _message('تمت الاستعادة من Google Drive');
+    } on FormatException catch (e) {
+      if (mounted) _message(e.message);
+    } catch (e) {
+      if (mounted) _message('تعذرت الاستعادة من Drive: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _message(String text) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -1146,6 +1202,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : _restoreFromDrive,
+                      icon: const Icon(Icons.cloud_download_rounded),
+                      label: const Text('استعادة من Google Drive'),
+                    ),
                   ),
                 ),
                 if (_busy)
