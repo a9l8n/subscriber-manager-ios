@@ -51,10 +51,14 @@ class GlassNavBar extends StatelessWidget {
         ? Colors.white.withOpacity(.16)
         : Colors.black.withOpacity(.08);
     final idle = dark ? Colors.white.withOpacity(.78) : cs.onSurfaceVariant;
+    final inset = MediaQuery.of(context).padding.bottom;
+    // أنزل الشريط: نقلل المسافة السفلية (الآيفون ≈34) إلى ≈14
+    final lift = inset > 18 ? inset - 20 : inset;
     return SafeArea(
       top: false,
+      bottom: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        padding: EdgeInsets.fromLTRB(14, 0, 14, lift + 2),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(34),
           child: BackdropFilter(
