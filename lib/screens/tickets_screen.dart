@@ -400,7 +400,16 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         title: Text(_dv(t['self']).isEmpty ? 'تذكرة' : _dv(t['self'])),
         actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
       ),
-      bottomNavigationBar: SafeArea(
+      bottomNavigationBar: '${t['status'] ?? ''}'.toLowerCase() == 'closed'
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Text('التذكرة مغلقة — لا يمكن إضافة تعليق',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: cs.onSurfaceVariant)),
+              ),
+            )
+          : SafeArea(
         child: Padding(
           padding: EdgeInsets.only(
               left: 10,
