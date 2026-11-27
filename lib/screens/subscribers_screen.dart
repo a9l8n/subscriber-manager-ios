@@ -18,7 +18,7 @@ enum _Filter { all, online, offline, nearEnd, expired }
 
 enum _Period { all, today, twoDays, week, month }
 
-enum _Sort { name, days, start, debt, price, phone }
+enum _Sort { name, days, start, debt, price, phone, expired, nearEnd }
 
 class SubscribersScreen extends StatefulWidget {
   final bool debtsOnly;
@@ -60,6 +60,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       'debt' => _Sort.debt,
       'price' => _Sort.price,
       'phone' => _Sort.phone,
+      'expired' => _Sort.expired,
+      'nearEnd' => _Sort.nearEnd,
       _ => _Sort.name,
     };
   }
@@ -180,6 +182,18 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         list.sort((a, b) => b.price.compareTo(a.price));
       case _Sort.phone:
         list.sort((a, b) => a.phone.compareTo(b.phone));
+      case _Sort.expired:
+        list.sort((a, b) {
+          final ea = a.status == SubStatus.expired ? 0 : 1;
+          final eb = b.status == SubStatus.expired ? 0 : 1;
+          return ea != eb ? ea.compareTo(eb) : a.daysLeft.compareTo(b.daysLeft);
+        });
+      case _Sort.nearEnd:
+        list.sort((a, b) {
+          final ea = a.status == SubStatus.nearEnd ? 0 : 1;
+          final eb = b.status == SubStatus.nearEnd ? 0 : 1;
+          return ea != eb ? ea.compareTo(eb) : a.daysLeft.compareTo(b.daysLeft);
+        });
     }
     return list;
   }
@@ -765,8 +779,18 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               (_Sort.debt, 'المبلغ المستحق', Icons.payments_outlined),
               (_Sort.price, 'سعر الاشتراك', Icons.price_change_outlined),
               (_Sort.phone, 'رقم الهاتف', Icons.phone_outlined),
+              (_Sort.expired, 'المنتهية صلاحيتهم', Icons.warning_amber_rounded),
+              (_Sort.nearEnd, 'على وشك الانتهاء', Icons.schedule_rounded),
             ])
               ListTile(
+                selected: _sort == option.$1,
+                selectedTileColor: Theme.of(sheetContext)
+                    .colorScheme
+                    .primaryContainer
+                    .withOpacity(.55),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 22),
                 leading: Icon(option.$3),
                 title: Text(option.$2, textAlign: TextAlign.right),
                 trailing: Icon(
