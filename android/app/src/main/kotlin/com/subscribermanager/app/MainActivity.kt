@@ -1,5 +1,31 @@
 package com.subscribermanager.app
 
-import io.flutter.embedding.android.FlutterActivity
+import android.os.Bundle
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import io.flutter.embedding.android.FlutterFragmentActivity
+import java.util.concurrent.TimeUnit
 
-class MainActivity : FlutterActivity()
+// FlutterFragmentActivity مطلوب لبصمة/Face ID (local_auth)
+class MainActivity : FlutterFragmentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        scheduleBackgroundRefresh()
+    }
+
+    private fun scheduleBackgroundRefresh() {
+        val request = PeriodicWorkRequestBuilder<BackgroundRefreshWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(
+                Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+            )
+            .build()
+        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            "wakeel_background_refresh",
+            ExistingPeriodicWorkPolicy.KEEP,
+            request
+        )
+    }
+}

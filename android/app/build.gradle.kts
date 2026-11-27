@@ -30,11 +30,19 @@ android {
         versionName = flutter.versionName
     }
 
+    // مفتاح توقيع ثابت: حتى تتحدّث النسخ فوق بعض ويشتغل تسجيل Google
+    signingConfigs {
+        create("wakeel") {
+            storeFile = file("wakeel-release.keystore")
+            storePassword = "wakeel-sm-2026"
+            keyAlias = "wakeel"
+            keyPassword = "wakeel-sm-2026"
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("wakeel")
         }
     }
 }
@@ -47,6 +55,7 @@ kotlin {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 }
 
 flutter {

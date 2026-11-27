@@ -61,10 +61,12 @@ workflows:
         script: flutter pub get
       - name: Apply app icon
         script: dart run flutter_launcher_icons -f tools_android_icon.yaml
-      - name: Build APK (debug-key signed)
-        script: flutter build apk --release
+      - name: Build APK (fixed release key)
+        script: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk "$CM_BUILD_DIR/Wakeel-Android.apk"
     artifacts:
-      - build/app/outputs/flutter-apk/*.apk
+      - Wakeel-Android.apk
 
   windows-wakeel:
     name: Wakeel Windows (zip)
