@@ -1,4 +1,5 @@
 import '../core/money.dart';
+import '../widgets/glass_nav.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:ui' as ui;
@@ -956,24 +957,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: 1,
-        onDestinationSelected: (index) {
+      bottomNavigationBar: GlassNavBar(
+        order: GlassNavBar.savedOrder(),
+        selected: 1,
+        onSelect: (index) {
           Navigator.pop(context);
           if (index != 1) widget.onNavigate?.call(index);
         },
-        destinations: const [
-          NavigationDestination(
-              icon: Icon(Icons.home_outlined), label: 'الرئيسية'),
-          NavigationDestination(
-              icon: Icon(Icons.people_outline_rounded), label: 'المشتركون'),
-          NavigationDestination(
-              icon: Icon(Icons.speed_rounded), label: 'سرعة النت'),
-          NavigationDestination(
-              icon: Icon(Icons.network_ping_rounded), label: 'فحص البنك'),
-          NavigationDestination(
-              icon: Icon(Icons.settings_outlined), label: 'الإعدادات'),
-        ],
       ),
     );
   }

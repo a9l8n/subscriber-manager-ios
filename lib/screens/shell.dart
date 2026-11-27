@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../widgets/fx.dart';
+import '../widgets/glass_nav.dart';
 import 'sync_progress_screen.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
@@ -3948,106 +3949,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   /// شريط سفلي عائم زجاجي (يتكيّف مع الداكن والفاتح)
-  Widget _glassNav(BuildContext context, List<int> order) {
-    const items = <(IconData, IconData, String)>[
-      (Icons.home_outlined, Icons.home_rounded, 'الرئيسية'),
-      (Icons.people_outline_rounded, Icons.people_rounded, 'المشتركون'),
-      (Icons.speed_rounded, Icons.speed_rounded, 'سرعة النت'),
-      (Icons.network_ping_rounded, Icons.network_ping_rounded, 'فحص البنك'),
-      (Icons.settings_outlined, Icons.settings_rounded, 'الإعدادات'),
-    ];
-    final cs = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final accent = dark ? const Color(0xFF5BD6A0) : cs.primary;
-    final glass = dark
-        ? Colors.white.withOpacity(.10)
-        : Colors.white.withOpacity(.72);
-    final border = dark
-        ? Colors.white.withOpacity(.16)
-        : Colors.black.withOpacity(.08);
-    final idle = dark ? Colors.white.withOpacity(.78) : cs.onSurfaceVariant;
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(34),
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-            child: Container(
-              height: 74,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              decoration: BoxDecoration(
-                color: glass,
-                borderRadius: BorderRadius.circular(34),
-                border: Border.all(color: border),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(dark ? .35 : .10),
-                    blurRadius: 24,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  for (final index in order)
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _selectTab(index),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          margin: const EdgeInsets.symmetric(
-                              horizontal: 2, vertical: 7),
-                          decoration: BoxDecoration(
-                            color: _index == index
-                                ? accent.withOpacity(dark ? .20 : .16)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(26),
-                            border: Border.all(
-                              color: _index == index
-                                  ? accent.withOpacity(.35)
-                                  : Colors.transparent,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                _index == index
-                                    ? items[index].$2
-                                    : items[index].$1,
-                                size: 25,
-                                color: _index == index ? accent : idle,
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                items[index].$3,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: _index == index
-                                      ? FontWeight.w800
-                                      : FontWeight.w600,
-                                  color: _index == index ? accent : idle,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _glassNav(BuildContext context, List<int> order) => GlassNavBar(
+        order: order,
+        selected: _index,
+        onSelect: _selectTab,
+      );
 
   Widget _drawer(BuildContext context) {
     final savedAgentName =

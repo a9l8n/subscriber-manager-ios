@@ -1,0 +1,136 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+
+import '../services/app_state.dart';
+
+/// الشريط السفلي العائم الزجاجي — مشترك بين الشاشة الرئيسية وتفاصيل المشترك.
+class GlassNavBar extends StatelessWidget {
+  final List<int> order;
+  final int selected;
+  final ValueChanged<int> onSelect;
+  const GlassNavBar({
+    super.key,
+    required this.order,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  /// الترتيب المحفوظ للتبويبات (الرئيسية والمشتركون ثابتان بالأول).
+  static List<int> savedOrder() {
+    const fallback = [0, 1, 2, 3, 4];
+    final value = AppState.i.settings['bottomNavOrder'];
+    if (value is! List) return fallback;
+    final order = value.whereType<num>().map((item) => item.toInt()).toList();
+    if (order.length != 5 ||
+        order.toSet().length != 5 ||
+        order.any((item) => item < 0 || item > 4) ||
+        order[0] != 0 ||
+        order[1] != 1) {
+      return fallback;
+    }
+    return order;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const items = <(IconData, IconData, String)>[
+      (Icons.home_outlined, Icons.home_rounded, 'الرئيسية'),
+      (Icons.people_outline_rounded, Icons.people_rounded, 'المشتركون'),
+      (Icons.speed_rounded, Icons.speed_rounded, 'سرعة النت'),
+      (Icons.network_ping_rounded, Icons.network_ping_rounded, 'فحص البنك'),
+      (Icons.settings_outlined, Icons.settings_rounded, 'الإعدادات'),
+    ];
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final accent = dark ? const Color(0xFF5BD6A0) : cs.primary;
+    final glass = dark
+        ? Colors.white.withOpacity(.10)
+        : Colors.white.withOpacity(.72);
+    final border = dark
+        ? Colors.white.withOpacity(.16)
+        : Colors.black.withOpacity(.08);
+    final idle = dark ? Colors.white.withOpacity(.78) : cs.onSurfaceVariant;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(34),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+            child: Container(
+              height: 74,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                color: glass,
+                borderRadius: BorderRadius.circular(34),
+                border: Border.all(color: border),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(dark ? .35 : .10),
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  for (final index in order)
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onSelect(index),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          margin: const EdgeInsets.symmetric(
+                              horizontal: 2, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: selected == index
+                                ? accent.withOpacity(dark ? .20 : .16)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(26),
+                            border: Border.all(
+                              color: selected == index
+                                  ? accent.withOpacity(.35)
+                                  : Colors.transparent,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                selected == index
+                                    ? items[index].$2
+                                    : items[index].$1,
+                                size: 25,
+                                color: selected == index ? accent : idle,
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                items[index].$3,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: selected == index
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                  color: selected == index ? accent : idle,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
