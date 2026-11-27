@@ -256,6 +256,11 @@ class FtthApi {
       _postJson('/api/support/tickets/${Uri.encodeComponent(ticketId)}/comments',
           {'body': body, 'ticketId': ticketId});
 
+  Future<void> addTicketAttachments(String ticketId, List<String> ids) =>
+      _postJson(
+          '/api/support/tickets/${Uri.encodeComponent(ticketId)}/add-attachments',
+          {'ticketId': ticketId, 'attachmentsIds': ids});
+
   static String _uuid4() {
     final r = Random.secure();
     final b = List<int>.generate(16, (_) => r.nextInt(256));

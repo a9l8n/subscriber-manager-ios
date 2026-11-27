@@ -11,6 +11,31 @@ Map<String, dynamic> _m(Map<String, dynamic> t) =>
 
 String _dv(dynamic v) => v is Map ? '${v['displayValue'] ?? ''}' : (v == null ? '' : '$v');
 
+String _commentText(Map<String, dynamic> c) {
+  for (final k in ['body', 'text', 'comment', 'message', 'content', 'note', 'description']) {
+    final v = c[k];
+    if (v is String && v.trim().isNotEmpty) return v;
+  }
+  var best = '';
+  c.forEach((k, v) {
+    if (v is String &&
+        v.length > best.length &&
+        !RegExp(r'^[0-9a-fA-F-]{30,}$').hasMatch(v) &&
+        !RegExp(r'^\d{4}-\d\d-\d\dT').hasMatch(v)) {
+      best = v;
+    }
+  });
+  return best;
+}
+
+String _commentAuthor(Map<String, dynamic> c) {
+  for (final k in ['createdBy', 'author', 'user', 'sender', 'owner']) {
+    final v = _dv(c[k]);
+    if (v.isNotEmpty) return v;
+  }
+  return '';
+}
+
 String _date(dynamic v) {
   final d = DateTime.tryParse('${v ?? ''}')?.toLocal();
   return d == null ? '' : DateFormat('yyyy/MM/dd').format(d);
@@ -241,6 +266,39 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
   String? _error;
   final _reply = TextEditingController();
   bool _sending = false;
+  final _replyPhotos = <File>[];
+
+  Future<void> _pickReply(ImageSource src) async {
+    try {
+      final x = await ImagePicker().pickImage(source: src, imageQuality: 80, maxWidth: 1800);
+      if (x != null) setState(() => _replyPhotos.add(File(x.path)));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('تعذر فتح الكاميرا/الاستوديو')));
+      }
+    }
+  }
+
+  void _replyPhotoSheet() {
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('من الاستوديو'),
+            onTap: () { Navigator.pop(context); _pickReply(ImageSource.gallery); },
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: const Text('تصوير بالكاميرا'),
+            onTap: () { Navigator.pop(context); _pickReply(ImageSource.camera); },
+          ),
+        ]),
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -250,16 +308,28 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
 
   Future<void> _send() async {
     final txt = _reply.text.trim();
-    if (txt.isEmpty || _sending) return;
+    if ((txt.isEmpty && _replyPhotos.isEmpty) || _sending) return;
     setState(() => _sending = true);
+    var step = 'الرد';
     try {
-      await AppState.i.api.postTicketComment(widget.id, txt);
-      _reply.clear();
+      if (txt.isNotEmpty) {
+        await AppState.i.api.postTicketComment(widget.id, txt);
+        _reply.clear();
+      }
+      if (_replyPhotos.isNotEmpty) {
+        step = 'رفع الصور';
+        final ids = <String>[];
+        for (final f in _replyPhotos) {
+          ids.add(await AppState.i.api.uploadFile(f));
+        }
+        await AppState.i.api.addTicketAttachments(widget.id, ids);
+        _replyPhotos.clear();
+      }
       await _load();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تعذر إرسال الرد')));
+            .showSnackBar(SnackBar(content: Text('تعذر إرسال $step ($e)')));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -312,6 +382,14 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
               bottom: MediaQuery.of(context).viewInsets.bottom + 6,
               top: 6),
           child: Row(children: [
+            IconButton(
+              onPressed: _sending ? null : _replyPhotoSheet,
+              icon: Badge(
+                isLabelVisible: _replyPhotos.isNotEmpty,
+                label: Text('${_replyPhotos.length}'),
+                child: const Icon(Icons.add_a_photo_outlined),
+              ),
+            ),
             Expanded(
               child: TextField(
                 controller: _reply,
@@ -363,7 +441,10 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
             child: Padding(
               padding: const EdgeInsets.all(10),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${c['text'] ?? c['comment'] ?? c['body'] ?? c['content'] ?? ''}'),
+                if (_commentAuthor(c).isNotEmpty)
+                  Text(_commentAuthor(c),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cs.primary)),
+                Text(_commentText(c).isEmpty ? '(تعليق بدون نص)' : _commentText(c)),
                 const SizedBox(height: 4),
                 Text(_date(c['createdAt']),
                     style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
