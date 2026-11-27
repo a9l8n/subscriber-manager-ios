@@ -11,21 +11,44 @@ Map<String, dynamic> _m(Map<String, dynamic> t) =>
 
 String _dv(dynamic v) => v is Map ? '${v['displayValue'] ?? ''}' : (v == null ? '' : '$v');
 
+bool _isClosed(dynamic status) {
+  final x = '$status'.toLowerCase();
+  return x == 'closed' || x == 'resolved';
+}
+
+void _collectStrings(dynamic v, List<String> out, [int depth = 0]) {
+  if (depth > 3) return;
+  if (v is String) {
+    if (!RegExp(r'^[0-9a-fA-F-]{30,}$').hasMatch(v) &&
+        !RegExp(r'^\d{4}-\d\d-\d\d').hasMatch(v) &&
+        v.trim().isNotEmpty) {
+      out.add(v);
+    }
+  } else if (v is Map) {
+    v.forEach((k, x) {
+      final key = '$k'.toLowerCase();
+      if (key.contains('id') && key != 'displayvalue') return;
+      _collectStrings(x, out, depth + 1);
+    });
+  } else if (v is List) {
+    for (final x in v) {
+      _collectStrings(x, out, depth + 1);
+    }
+  }
+}
+
 String _commentText(Map<String, dynamic> c) {
   for (final k in ['body', 'text', 'comment', 'message', 'content', 'note', 'description']) {
     final v = c[k];
     if (v is String && v.trim().isNotEmpty) return v;
   }
-  var best = '';
+  final found = <String>[];
   c.forEach((k, v) {
-    if (v is String &&
-        v.length > best.length &&
-        !RegExp(r'^[0-9a-fA-F-]{30,}$').hasMatch(v) &&
-        !RegExp(r'^\d{4}-\d\d-\d\dT').hasMatch(v)) {
-      best = v;
-    }
+    if (['createdBy', 'author', 'user', 'sender', 'owner', 'createdAt', 'updatedAt'].contains(k)) return;
+    _collectStrings(v, found);
   });
-  return best;
+  found.sort((a, b) => b.length.compareTo(a.length));
+  return found.isEmpty ? '' : found.first;
 }
 
 String _commentAuthor(Map<String, dynamic> c) {
@@ -165,7 +188,7 @@ class _TicketsScreenState extends State<TicketsScreen>
     final items = _filter == 0
         ? all
         : all.where((e) {
-            final closed = '${_m(e)['status'] ?? ''}'.toLowerCase() == 'closed';
+            final closed = _isClosed(_m(e)['status'] ?? '');
             return _filter == 2 ? closed : !closed;
           }).toList();
     final hasMore = all.length < _total[tab]!;
@@ -214,7 +237,7 @@ class _TicketsScreenState extends State<TicketsScreen>
     final t = _m(raw);
     final cs = Theme.of(context).colorScheme;
     final status = '${t['status'] ?? ''}';
-    final closed = status.toLowerCase() == 'closed';
+    final closed = _isClosed(status);
     final title = _dv(t['self']).isNotEmpty ? _dv(t['self']) : _dv(t['category']);
     final id = '${(t['self'] is Map ? t['self']['id'] : t['id']) ?? ''}';
     return Card(
@@ -400,7 +423,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         title: Text(_dv(t['self']).isEmpty ? 'تذكرة' : _dv(t['self'])),
         actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
       ),
-      bottomNavigationBar: '${t['status'] ?? ''}'.toLowerCase() == 'closed'
+      bottomNavigationBar: _isClosed(t['status'] ?? '')
           ? SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -480,6 +503,9 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                   Text(_commentAuthor(c),
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cs.primary)),
                 Text(_commentText(c).isEmpty ? '(تعليق بدون نص)' : _commentText(c)),
+                if (_commentText(c).isEmpty)
+                  Text('حقول: ${c.keys.join(', ')}',
+                      style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant)),
                 const SizedBox(height: 4),
                 Text(_date(c['createdAt']),
                     style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
