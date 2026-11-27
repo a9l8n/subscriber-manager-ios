@@ -52,6 +52,28 @@ class AppState extends ChangeNotifier {
           .where((customer) => debtForCustomer(customer) > 0)
           .length;
 
+  /// المشتركون المسجلون عندي فقط (عميل محلي أو دين/حركة مسجلة): مدينون ودافعون
+  ({int debtors, int paid}) get recordedCounts {
+    final histIds = <String>{
+      for (final h in _list(settings['ftthHistory'])) '${h['subId']}'
+    };
+    var debtors = 0, paid = 0;
+    for (final item in subs) {
+      final id = '${_map(item['self'])['id'] ?? ''}';
+      final recorded = _match(item) != null ||
+          debts.containsKey(id) ||
+          histIds.contains(id);
+      if (!recorded) continue;
+      debtFor(id, username: '${item['username'] ?? ''}') > 0
+          ? debtors++
+          : paid++;
+    }
+    for (final c in unmatchedCustomers) {
+      debtForCustomer(c) > 0 ? debtors++ : paid++;
+    }
+    return (debtors: debtors, paid: paid);
+  }
+
   int get expiredDebtorsCount => subs.where((item) {
         if (item['status'] != 'Expired') return false;
         final id = '${_map(item['self'])['id'] ?? ''}';

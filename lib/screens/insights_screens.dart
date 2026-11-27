@@ -383,10 +383,9 @@ class _ReportScreenState extends State<ReportScreen> {
               box('المصاريف', _money(st.expenses), const Color(0xFF6C6CF0)),
             ]),
             Row(children: [
-              box('مفعّلون دافعون (بلا دين)',
-                  '${AppState.i.total - AppState.i.debtorsCount}',
+              box('مفعّلون دافعون (بلا دين)', '${AppState.i.recordedCounts.paid}',
                   const Color(0xFF28C76F)),
-              box('مفعّلون مدينون', '${AppState.i.debtorsCount}',
+              box('مفعّلون مدينون', '${AppState.i.recordedCounts.debtors}',
                   const Color(0xFFE5484D)),
             ]),
             const SizedBox(height: 10),
