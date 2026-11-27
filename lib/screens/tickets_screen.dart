@@ -112,7 +112,7 @@ class _TicketsScreenState extends State<TicketsScreen>
         _fill(idx);
       }
     });
-    _load(0, reset: true);
+    _load(0, reset: true).then((_) => _fill(0));
   }
 
   @override
@@ -123,7 +123,21 @@ class _TicketsScreenState extends State<TicketsScreen>
 
   /// عند اختيار «مفتوحة/مغلقة» نحمّل صفحات إضافية تلقائياً حتى نجد تذاكر مطابقة.
   Future<void> _fill(int tab) async {
-    if (_filter == 0) return;
+    if (_filter == 0) {
+      // «الكل»: نحمّل حتى ~120 تذكرة حتى تظهر المفتوحة القديمة أيضاً
+      var g = 0;
+      while (mounted && g++ < 10) {
+        if (_items[tab]!.length >= 120 ||
+            _items[tab]!.length >= _total[tab]! ||
+            _error[tab] != null) break;
+        if (_loading[tab] == true) {
+          await Future.delayed(const Duration(milliseconds: 300));
+          continue;
+        }
+        await _load(tab);
+      }
+      return;
+    }
     var guard = 0;
     while (mounted && guard++ < 15) {
       final all = _items[tab]!;
