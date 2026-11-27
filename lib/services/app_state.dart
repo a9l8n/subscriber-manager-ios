@@ -729,6 +729,10 @@ class AppState extends ChangeNotifier {
       if ('${_map(row['self'])['id'] ?? ''}' == id) {
         final z = _dv(row['zone']);
         if (z.isNotEmpty) return z;
+        // رقم الزون ضمن اسم المستخدم: FBG1959F9P4Q ← 1959
+        final m = RegExp(r'(\d{4})(?=F\d)', caseSensitive: false)
+            .firstMatch('${row['username'] ?? ''}');
+        if (m != null) return m.group(1)!;
       }
     }
     return '';
