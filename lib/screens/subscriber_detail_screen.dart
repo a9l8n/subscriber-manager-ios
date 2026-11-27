@@ -1035,6 +1035,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     );
   }
 
+  /// المبالغ بالآلاف: 35 → 35,000 (أقل من 1000 تُضرب بـ 1000، والصفر يبقى صفراً)
+  double? _thousands(double? v) =>
+      v == null ? null : (v > 0 && v < 1000 ? v * 1000 : v);
+
   Future<void> _editData() async {
     final phoneC = TextEditingController(text: sub.phone);
     final debtC = TextEditingController(
@@ -1067,7 +1071,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                     labelText: 'الدين الحالي (د.ع)',
-                    helperText: 'اكتب الدين الصحيح، يُسجَّل الفرق بالسجل',
+                    helperText: 'اكتب الدين الصحيح (35 = 35,000)، يُسجَّل الفرق بالسجل',
                     border: OutlineInputBorder()),
               ),
             ]),
@@ -1087,7 +1091,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final phone = phoneC.text.trim();
     final digits = debtC.text.trim().replaceAllMapped(
         RegExp(r'[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x0660}');
-    final target = double.tryParse(digits.replaceAll(',', '')) ?? sub.debt;
+    final target = _thousands(double.tryParse(digits.replaceAll(',', ''))) ?? sub.debt;
     final id = sub.portalId.isEmpty ? sub.id : sub.portalId;
     if (phone.isNotEmpty && phone != sub.phone) {
       await AppState.i.savePortalCustomerPhone(
@@ -1169,7 +1173,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               prefixIcon: const Icon(Icons.money_off_csred_outlined,
                   color: Color(0xFFE94242)),
               helperText:
-                  'اكتب الدين الصحيح الحالي؛ يُسجَّل الفرق بالسجل. اتركه 0 لتصفير الدين.',
+                  'اكتب الدين الصحيح الحالي (35 = 35,000)؛ يُسجَّل الفرق بالسجل. اتركه 0 لتصفير الدين.',
               helperMaxLines: 2,
               border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14)),
@@ -1190,7 +1194,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (ok != true || !mounted) return;
     final digits = c.text.trim().replaceAllMapped(
         RegExp(r'[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x0660}');
-    final target = double.tryParse(digits.replaceAll(',', '')) ?? 0;
+    final target = _thousands(double.tryParse(digits.replaceAll(',', ''))) ?? 0;
     await _applyDebtTarget(target);
   }
 
