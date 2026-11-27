@@ -187,6 +187,12 @@ class AppState extends ChangeNotifier {
     debts = _numberMap(settings['ftthDebts']);
     fatCache = _stringMap(settings['ftthFatCache']);
     zoneCache = _stringMap(settings['ftthZoneCache']);
+    if (settings['zoneScanV'] != 2) {
+      zoneCache.clear();
+      final sv = settings;
+      sv['zoneScanV'] = 2;
+      localState['settings'] = sv;
+    }
     _pending
       ..clear()
       ..addAll(_list(settings['ftthPendingExternal']));
