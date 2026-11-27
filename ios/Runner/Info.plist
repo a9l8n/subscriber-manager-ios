@@ -90,5 +90,9 @@
 	<array>
 		<string>com.subscribermanager.app.refresh</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>لتصوير صورة وإرفاقها بتذكرة الصيانة</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>لاختيار صورة من الاستوديو وإرفاقها بتذكرة الصيانة</string>
 </dict>
 </plist>
