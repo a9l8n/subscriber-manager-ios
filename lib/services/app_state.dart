@@ -670,7 +670,10 @@ class AppState extends ChangeNotifier {
 
   String fatFor(String id) {
     final v = fatCache[id] ?? '';
-    return v == '-' ? '' : v;
+    if (v == '-') return '';
+    // قد تكون القيمة المحفوظة نصاً لخريطة: {id: ..., displayValue: FAT1}
+    final m = RegExp(r'displayValue:\s*([^,}]+)').firstMatch(v);
+    return (m != null ? m.group(1)! : v).trim();
   }
 
   String _normFat(String v) =>
@@ -697,7 +700,11 @@ class AppState extends ChangeNotifier {
       await Future.wait(chunk.map((id) async {
         try {
           final d = await api.deviceDetails(id);
-          final fat = '${d['fat'] ?? ''}'.trim();
+          final raw = d['fat'];
+          final fat = (raw is Map
+                  ? '${raw['displayValue'] ?? ''}'
+                  : '${raw ?? ''}')
+              .trim();
           fatCache[id] = fat.isEmpty ? '-' : fat;
         } catch (_) {}
         fatDone++;
