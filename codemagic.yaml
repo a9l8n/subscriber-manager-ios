@@ -68,6 +68,44 @@ workflows:
     artifacts:
       - Wakeel-Android.apk
 
+  android-crash-probe:
+    name: Wakeel Android crash probe (emulator logcat)
+    max_build_duration: 40
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      java: 21
+    scripts:
+      - name: Write local.properties
+        script: |
+          echo "flutter.sdk=$FLUTTER_ROOT" > "$CM_BUILD_DIR/android/local.properties"
+          echo "sdk.dir=$ANDROID_SDK_ROOT" >> "$CM_BUILD_DIR/android/local.properties"
+      - name: Get packages
+        script: flutter pub get
+      - name: Build APK
+        script: flutter build apk --release
+      - name: Start emulator, launch app, dump logcat
+        script: |
+          set +e
+          export PATH="$ANDROID_SDK_ROOT/emulator:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null 2>&1
+          sdkmanager "system-images;android-34;google_apis;arm64-v8a" "emulator" > /tmp/sdk.log 2>&1 || tail -20 /tmp/sdk.log
+          echo no | avdmanager create avd -n probe -k "system-images;android-34;google_apis;arm64-v8a" --force
+          nohup emulator -avd probe -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/emu.log 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 90); do
+            [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break
+            sleep 5
+          done
+          adb install -r build/app/outputs/flutter-apk/app-release.apk
+          adb logcat -c
+          adb shell monkey -p com.subscribermanager.app -c android.intent.category.LAUNCHER 1
+          sleep 25
+          echo "=========== LOGCAT (crash related) ==========="
+          adb logcat -d -v time | grep -E "AndroidRuntime|FATAL|flutter|Flutter|com.subscribermanager|Exception|Error" | head -150
+          echo "=========== PROCESS ALIVE? ==========="
+          adb shell pidof com.subscribermanager.app || echo "NOT RUNNING"
+
   windows-wakeel:
     name: Wakeel Windows (zip)
     max_build_duration: 60
