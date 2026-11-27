@@ -271,18 +271,25 @@ class _ReportScreenState extends State<ReportScreen> {
     );
   }
 
-  /// عدد التفعيلات (مدفوع/دين) خلال الفترة، أو الكل إذا [all]
+  /// عدد عمليات التفعيل/التسديد (مدفوع) والدين خلال الفترة، أو الكل إذا [all]
   ({int paid, int debt}) _activations({bool all = false}) {
     var paid = 0, debt = 0;
     final from = _from;
-    for (final t in AppState.i.transactions) {
+    final hist = AppState.i.settings['ftthHistory'];
+    final recs = <Map>[
+      ...AppState.i.transactions,
+      if (hist is List) ...hist.whereType<Map>(),
+    ];
+    for (final t in recs) {
       final ty = '${t['type']}';
-      if (ty != 'activation_paid' && ty != 'activation_debt') continue;
+      final isPaid = ty == 'activation_paid' || ty == 'income';
+      final isDebt = ty == 'activation_debt' || ty == 'charge';
+      if (!isPaid && !isDebt) continue;
       if (!all) {
         final d = DateTime.tryParse('${t['createdAt'] ?? ''}')?.toLocal();
         if (d == null || d.isBefore(from)) continue;
       }
-      ty == 'activation_paid' ? paid++ : debt++;
+      isPaid ? paid++ : debt++;
     }
     return (paid: paid, debt: debt);
   }
