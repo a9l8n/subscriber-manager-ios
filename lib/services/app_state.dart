@@ -569,7 +569,9 @@ class AppState extends ChangeNotifier {
         .where((h) => '${h['subId'] ?? ''}' != id)
         .toList();
     localState['settings'] = saved;
-    subs = subs.where((x) => x.portalId != id && x.id != id).toList();
+    subs = subs
+        .where((x) => '${(x['self'] is Map ? x['self']['id'] : x['id']) ?? ''}' != id)
+        .toList();
     await _persist();
     notifyListeners();
   }
