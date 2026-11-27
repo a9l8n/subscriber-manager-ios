@@ -229,12 +229,22 @@ class _TicketsScreenState extends State<TicketsScreen>
 
   Widget _list(int tab) {
     final all = _items[tab]!;
-    final items = _filter == 0
+    final filtered = _filter == 0
         ? all
         : all.where((e) {
             final closed = _isClosed(_m(e)['status'] ?? '');
             return _filter == 2 ? closed : !closed;
           }).toList();
+    bool waiting(Map<String, dynamic> e) =>
+        '${_m(e)['status'] ?? ''}'.toLowerCase() == 'waiting for response';
+    final wait = filtered.where(waiting).toList();
+    final rest = filtered.where((e) => !waiting(e)).toList();
+    final items = <dynamic>[
+      if (wait.isNotEmpty) 'بانتظار الرد (${wait.length})',
+      ...wait,
+      if (wait.isNotEmpty && rest.isNotEmpty) 'باقي التذاكر',
+      ...rest,
+    ];
     final hasMore = all.length < _total[tab]!;
     if (_loading[tab] == true && all.isEmpty) {
       return const Center(child: CircularProgressIndicator());
@@ -271,7 +281,16 @@ class _TicketsScreenState extends State<TicketsScreen>
               ),
             );
           }
-          return _card(items[i]);
+          final it = items[i];
+          if (it is String) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
+              child: Text(it,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 15)),
+            );
+          }
+          return _card(it as Map<String, dynamic>);
         },
       ),
     );
