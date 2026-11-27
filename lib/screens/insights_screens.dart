@@ -109,6 +109,41 @@ class _FatMapScreenState extends State<FatMapScreen> {
     );
   }
 
+  Widget _nameList(String title, List<Map<String, dynamic>> rows, Color color) {
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final names = rows.map(_subName).toList()
+      ..sort((a, b) => a.compareTo(b));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+                color: color.withOpacity(.12),
+                borderRadius: BorderRadius.circular(10)),
+            child: Text('$title (${names.length})',
+                style: TextStyle(fontWeight: FontWeight.w900, color: color)),
+          ),
+          const SizedBox(height: 4),
+          for (var i = 0; i < names.length; i++)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 4),
+              child: Row(children: [
+                SizedBox(
+                    width: 26,
+                    child: Text('${i + 1}',
+                        style: TextStyle(color: color, fontWeight: FontWeight.w800))),
+                Expanded(child: Text(names[i])),
+              ]),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _zoneHeader(String zone, List<_FatGroup> gs) {
     final cs = Theme.of(context).colorScheme;
     final on = gs.fold<int>(0, (a, g) => a + g.online.length);
@@ -171,35 +206,8 @@ class _FatMapScreenState extends State<FatMapScreen> {
                 )
               : null,
           children: [
-            if (g.offline.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('المنقطعون',
-                          style: TextStyle(fontWeight: FontWeight.w800)),
-                      for (final r in g.offline)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 3),
-                          child: Text('• ${_subName(r)}',
-                              style: const TextStyle(color: Color(0xFFE5484D))),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            if (g.online.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text('المتصلون: ${g.online.length}',
-                      style: TextStyle(color: cs.onSurfaceVariant)),
-                ),
-              ),
+            _nameList('المنقطعون', g.offline, const Color(0xFFE5484D)),
+            _nameList('المتصلون', g.online, const Color(0xFF28C76F)),
           ],
         ),
       ),
