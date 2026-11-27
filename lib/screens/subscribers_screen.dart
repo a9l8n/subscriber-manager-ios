@@ -151,11 +151,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         return false;
       }
       if (fatQ != null) {
-        if (item.fatName.toLowerCase() != 'fat${int.parse(fatQ.group(1)!)}') {
-          return false;
-        }
+        if (!state.fatMatches(item.portalId, fatQ.group(1)!)) return false;
       } else if (query.isNotEmpty &&
-          !'${item.name} ${item.phone} ${item.username} ${item.fatName}'
+          !'${item.name} ${item.phone} ${item.username} ${state.fatFor(item.portalId)}'
               .toLowerCase()
               .contains(query)) {
         return false;
@@ -250,6 +248,17 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 ],
                 const SizedBox(height: 12),
                 _searchRow(),
+                if (state.fatLoading) ...[
+                  const SizedBox(height: 10),
+                  LinearProgressIndicator(
+                      value: state.fatTotal == 0
+                          ? null
+                          : state.fatDone / state.fatTotal),
+                  const SizedBox(height: 4),
+                  Text(
+                      'جاري تحميل بيانات الـ FAT: ${state.fatDone}/${state.fatTotal}',
+                      style: const TextStyle(fontSize: 12)),
+                ],
                 const SizedBox(height: 12),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
@@ -457,7 +466,13 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             textDirection: ui.TextDirection.rtl,
             child: TextField(
               controller: _search,
-              onChanged: (_) => setState(() {}),
+              onChanged: (v) {
+                if (RegExp(r'^\s*(fat|فات)', caseSensitive: false)
+                    .hasMatch(v)) {
+                  AppState.i.loadFats();
+                }
+                setState(() {});
+              },
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 hintText: 'ابحث باسم المشترك أو اليوزر أو FAT',

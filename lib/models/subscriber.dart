@@ -101,13 +101,6 @@ class Subscriber {
     }
   }
 
-  /// اسم الـ FAT المستخرج من اليوزر (مثل ...1958F17P3 أو ...1958FAT2 → FAT17 / FAT2).
-  String get fatName {
-    final m = RegExp(r'\d{4}(?:FAT|F)(\d{1,3})', caseSensitive: false)
-        .firstMatch(username);
-    return m == null ? '' : 'FAT${int.parse(m.group(1)!)}';
-  }
-
   DateTime get periodBegin => periodStart(periodEnd);
 
   int get daysLeft {

@@ -147,6 +147,7 @@ class AppState extends ChangeNotifier {
     }
     _snapshot = _stringMap(settings['ftthExpiresSnapshot']);
     debts = _numberMap(settings['ftthDebts']);
+    fatCache = _stringMap(settings['ftthFatCache']);
     _pending
       ..clear()
       ..addAll(_list(settings['ftthPendingExternal']));
@@ -655,6 +656,56 @@ class AppState extends ChangeNotifier {
         'collectedBy': collectedBy!.trim(),
     });
     localState['transactions'] = records;
+    await _persist();
+    notifyListeners();
+  }
+
+  /// FAT لكل اشتراك (من تفاصيل الجهاز) — يُجلب عند البحث ويُحفظ محلياً.
+  Map<String, String> fatCache = {};
+  bool fatLoading = false;
+  int fatDone = 0;
+  int fatTotal = 0;
+
+  String fatFor(String id) {
+    final v = fatCache[id] ?? '';
+    return v == '-' ? '' : v;
+  }
+
+  String _normFat(String v) =>
+      v.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+  bool fatMatches(String id, String number) =>
+      _normFat(fatFor(id)) == 'fat${int.tryParse(number) ?? number}';
+
+  Future<void> loadFats() async {
+    if (fatLoading) return;
+    final ids = <String>[
+      for (final row in subs)
+        if ('${_map(row['self'])['id'] ?? ''}'.isNotEmpty &&
+            !fatCache.containsKey('${_map(row['self'])['id']}'))
+          '${_map(row['self'])['id']}'
+    ];
+    if (ids.isEmpty) return;
+    fatLoading = true;
+    fatDone = 0;
+    fatTotal = ids.length;
+    notifyListeners();
+    for (var i = 0; i < ids.length; i += 6) {
+      final chunk = ids.sublist(i, i + 6 > ids.length ? ids.length : i + 6);
+      await Future.wait(chunk.map((id) async {
+        try {
+          final d = await api.deviceDetails(id);
+          final fat = '${d['fat'] ?? ''}'.trim();
+          fatCache[id] = fat.isEmpty ? '-' : fat;
+        } catch (_) {}
+        fatDone++;
+      }));
+      notifyListeners();
+    }
+    fatLoading = false;
+    final saved = settings;
+    saved['ftthFatCache'] = fatCache;
+    localState['settings'] = saved;
     await _persist();
     notifyListeners();
   }

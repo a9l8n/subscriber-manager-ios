@@ -15,8 +15,19 @@ class GlobalSearchScreen extends StatefulWidget {
 class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   final _c = TextEditingController();
 
+  void _onState() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    AppState.i.addListener(_onState);
+  }
+
   @override
   void dispose() {
+    AppState.i.removeListener(_onState);
     _c.dispose();
     super.dispose();
   }
@@ -65,12 +76,13 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
       for (final row in st.subs) {
         final sub = _toSub(row, st);
         if (fatQ != null) {
-          if (sub.fatName.toLowerCase() == 'fat${int.parse(fatQ.group(1)!)}') {
+          if (st.fatMatches('${(row['self'] as Map?)?['id'] ?? ''}',
+              fatQ.group(1)!)) {
             subs.add(sub);
           }
           continue;
         }
-        final hay = _norm('${sub.name} ${sub.phone} ${sub.username} ${sub.fatName} '
+        final hay = _norm('${sub.name} ${sub.phone} ${sub.username} ${st.fatFor('${(row['self'] as Map?)?['id'] ?? ''}')} '
             '${sub.deviceName} ${sub.ip} ${sub.planType} ${sub.debt.toStringAsFixed(0)} '
             '${sub.price.toStringAsFixed(0)} ${row.toString()}');
         if (words.every(hay.contains)) subs.add(sub);
@@ -92,7 +104,12 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
         title: TextField(
           controller: _c,
           autofocus: true,
-          onChanged: (_) => setState(() {}),
+          onChanged: (v) {
+            if (RegExp(r'^\s*(fat|فات)', caseSensitive: false).hasMatch(v)) {
+              AppState.i.loadFats();
+            }
+            setState(() {});
+          },
           decoration: InputDecoration(
             hintText: 'ابحث عن أي شي: اسم، يوزر، رقم، باقة، مبلغ…',
             border: InputBorder.none,
@@ -104,6 +121,14 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
           ),
         ),
       ),
+      bottomNavigationBar: st.fatLoading
+          ? Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                  'جاري تحميل بيانات الـ FAT: ${st.fatDone}/${st.fatTotal}',
+                  textAlign: TextAlign.center),
+            )
+          : null,
       body: q.isEmpty
           ? const Center(child: Text('اكتب أي كلمة للبحث بكل التطبيق'))
           : subs.isEmpty && txs.isEmpty

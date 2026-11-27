@@ -862,12 +862,17 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 copy: sub.username.isNotEmpty,
               ),
               _row('اسم الجهاز', _deviceName()),
-              _row(
-                'آيبي المشترك (IP)',
-                sub.connected
+              Builder(builder: (_) {
+                final ip = sub.connected
                     ? _value(_device?['ipAddress'] ?? sub.ip)
-                    : 'لا توجد جلسة نشطة الآن',
-              ),
+                    : '';
+                final valid = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(ip);
+                return _row(
+                  'آيبي المشترك (IP)',
+                  sub.connected ? ip : 'لا توجد جلسة نشطة الآن',
+                  linkUrl: valid ? 'http://$ip' : null,
+                );
+              }),
               _row('مبلغ الاشتراك', _money(sub.price)),
               _row('نوع الاشتراك', sub.planType),
               _row('تاريخ التفعيل', _date(sub.periodBegin)),
@@ -1297,7 +1302,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       );
 
   Widget _row(String label, String value,
-          {Color? valueColor, bool copy = false}) =>
+          {Color? valueColor, bool copy = false, String? linkUrl}) =>
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 7),
         child: Row(
@@ -1313,14 +1318,39 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             ),
             const SizedBox(width: 12),
             Flexible(
-              child: Text(
-                value.isEmpty ? '—' : value,
-                textAlign: TextAlign.end,
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: valueColor,
-                ),
-              ),
+              child: linkUrl != null
+                  ? InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => launchUrl(Uri.parse(linkUrl),
+                          mode: LaunchMode.externalApplication),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.open_in_browser_rounded,
+                              size: 22, color: Color(0xFF1E7BE0)),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              value,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF1E7BE0),
+                                decoration: TextDecoration.underline,
+                                decorationColor: Color(0xFF1E7BE0),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : Text(
+                      value.isEmpty ? '—' : value,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: valueColor,
+                      ),
+                    ),
             ),
             if (copy)
               InkWell(
