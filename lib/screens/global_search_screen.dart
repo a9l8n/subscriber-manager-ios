@@ -61,13 +61,20 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
     final txs = <Map<String, dynamic>>[];
     if (q.isNotEmpty) {
       final words = q.split(RegExp(r'\s+'));
+      final fatQ = RegExp(r'^(?:fat|فات)\s*0*(\d+)$').firstMatch(q);
       for (final row in st.subs) {
         final sub = _toSub(row, st);
-        final hay = _norm('${sub.name} ${sub.phone} ${sub.username} '
+        if (fatQ != null) {
+          if (sub.fatName.toLowerCase() == 'fat${int.parse(fatQ.group(1)!)}') {
+            subs.add(sub);
+          }
+          continue;
+        }
+        final hay = _norm('${sub.name} ${sub.phone} ${sub.username} ${sub.fatName} '
             '${sub.deviceName} ${sub.ip} ${sub.planType} ${sub.debt.toStringAsFixed(0)} '
             '${sub.price.toStringAsFixed(0)} ${row.toString()}');
         if (words.every(hay.contains)) subs.add(sub);
-        if (subs.length >= 60) break;
+        if (subs.length >= 200) break;
       }
       for (final t in st.transactions.reversed) {
         final hay = _norm('${t['customerName'] ?? ''} ${t['description'] ?? ''} '

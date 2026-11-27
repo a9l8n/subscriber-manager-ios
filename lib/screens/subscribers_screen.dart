@@ -144,15 +144,20 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     ];
     final smart = _SmartQuery.parse(_search.text);
     final query = smart.text;
+    final fatQ = RegExp(r'^(?:fat|فات)\s*0*(\d+)$').firstMatch(query.trim());
     final list = all.where((item) {
       if (widget.debtsOnly && item.debt <= 0) return false;
       if (_panel == _Panel.portal && item.raw['_localOnly'] == true) {
         return false;
       }
-      if (query.isNotEmpty &&
-          !'${item.name} ${item.phone} ${item.username}'.toLowerCase().contains(
-                query,
-              )) {
+      if (fatQ != null) {
+        if (item.fatName.toLowerCase() != 'fat${int.parse(fatQ.group(1)!)}') {
+          return false;
+        }
+      } else if (query.isNotEmpty &&
+          !'${item.name} ${item.phone} ${item.username} ${item.fatName}'
+              .toLowerCase()
+              .contains(query)) {
         return false;
       }
       if (!smart.accepts(item)) return false;
@@ -455,7 +460,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               onChanged: (_) => setState(() {}),
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
-                hintText: 'ابحث باسم المشترك أو اليوزر',
+                hintText: 'ابحث باسم المشترك أو اليوزر أو FAT',
                 filled: true,
                 fillColor: cs.surface,
                 contentPadding: const EdgeInsets.symmetric(vertical: 16),
