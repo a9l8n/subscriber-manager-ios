@@ -1222,9 +1222,11 @@ class _ActivationDetailScreen extends StatelessWidget {
       ('اسم المشترك', name.isEmpty ? 'غير محفوظ' : name),
       (
         'اليوزر',
-        _value([item['username'], item['user']]).isEmpty
+        _value([item['username'], item['user'], AppState.i.usernameForTx(item)])
+                .isEmpty
             ? 'غير محفوظ'
-            : _value([item['username'], item['user']])
+            : _value(
+                [item['username'], item['user'], AppState.i.usernameForTx(item)])
       ),
       ('المبلغ', '${NumberFormat('#,##0', 'en').format(amount)} د.ع'),
       ('التاريخ', formattedDate.isEmpty ? 'غير محفوظ' : formattedDate),

@@ -895,6 +895,7 @@ class AppState extends ChangeNotifier {
     records.add({
       'id': now.microsecondsSinceEpoch.toString(),
       'customerId': '${customer['id'] ?? ''}',
+      'username': '${customer['username'] ?? ''}',
       'type': type,
       'amount': amount,
       'date': _date(now),
@@ -902,6 +903,33 @@ class AppState extends ChangeNotifier {
       'description': note,
     });
     localState['transactions'] = records;
+  }
+
+  /// يوزر الحركة: المحفوظ فيها، وإلا من العميل المحلي أو اشتراك البوابة (بالرقم ثم الاسم)
+  String usernameForTx(Map<String, dynamic> t) {
+    final own = '${t['username'] ?? ''}'.trim();
+    if (own.isNotEmpty && own != 'null') return own;
+    final cid = '${t['customerId'] ?? ''}';
+    Map<String, dynamic>? local;
+    for (final c in customers) {
+      if ('${c['id']}' == cid) local = c;
+    }
+    final lu = '${local?['username'] ?? ''}'.trim();
+    if (lu.isNotEmpty) return lu;
+    final pid = '${local?['portalSubscriptionId'] ?? cid}';
+    for (final row in subs) {
+      if ('${_map(row['self'])['id'] ?? ''}' == pid) {
+        return '${row['username'] ?? ''}'.trim();
+      }
+    }
+    final name = _norm(local?['name'] ?? t['customerName']);
+    if (name.isNotEmpty) {
+      final hit = subs
+          .where((r) => _norm(_map(r['customer'])['displayValue']) == name)
+          .toList();
+      if (hit.length == 1) return '${hit.first['username'] ?? ''}'.trim();
+    }
+    return '';
   }
 
   Future<void> addExpense({
