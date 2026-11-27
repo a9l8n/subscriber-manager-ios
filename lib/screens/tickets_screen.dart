@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
@@ -316,6 +317,43 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
   final _reply = TextEditingController();
   bool _sending = false;
   final _replyPhotos = <File>[];
+  String? _locLink;
+  bool _locBusy = false;
+
+  Future<void> _getLocation() async {
+    if (_locBusy) return;
+    setState(() => _locBusy = true);
+    String? err;
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        err = 'شغّل خدمة الموقع (GPS)';
+      } else {
+        var perm = await Geolocator.checkPermission();
+        if (perm == LocationPermission.denied) {
+          perm = await Geolocator.requestPermission();
+        }
+        if (perm == LocationPermission.denied ||
+            perm == LocationPermission.deniedForever) {
+          err = 'لم يتم السماح بالوصول للموقع';
+        } else {
+          final p = await Geolocator.getCurrentPosition(
+              locationSettings: const LocationSettings(
+                  accuracy: LocationAccuracy.high,
+                  timeLimit: Duration(seconds: 20)));
+          _locLink =
+              'https://www.google.com/maps?q=${p.latitude.toStringAsFixed(6)},${p.longitude.toStringAsFixed(6)}';
+        }
+      }
+    } catch (_) {
+      err = 'تعذر تحديد الموقع';
+    }
+    if (mounted) {
+      setState(() => _locBusy = false);
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      }
+    }
+  }
 
   Future<void> _pickReply(ImageSource src) async {
     try {
@@ -357,13 +395,18 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
 
   Future<void> _send() async {
     final txt = _reply.text.trim();
-    if ((txt.isEmpty && _replyPhotos.isEmpty) || _sending) return;
+    if ((txt.isEmpty && _replyPhotos.isEmpty && _locLink == null) || _sending) return;
     setState(() => _sending = true);
     var step = 'الرد';
     try {
-      if (txt.isNotEmpty) {
-        await AppState.i.api.postTicketComment(widget.id, txt);
+      if (txt.isNotEmpty || _locLink != null) {
+        final body = [
+          if (txt.isNotEmpty) txt,
+          if (_locLink != null) '📍 الموقع: $_locLink',
+        ].join('\n');
+        await AppState.i.api.postTicketComment(widget.id, body);
         _reply.clear();
+        _locLink = null;
       }
       if (_replyPhotos.isNotEmpty) {
         step = 'رفع الصور';
@@ -440,6 +483,18 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
               bottom: MediaQuery.of(context).viewInsets.bottom + 6,
               top: 6),
           child: Row(children: [
+            IconButton(
+              onPressed: (_sending || _locBusy) ? null : _getLocation,
+              icon: _locBusy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(_locLink == null
+                      ? Icons.location_on_outlined
+                      : Icons.location_on,
+                      color: _locLink == null ? null : Colors.green),
+            ),
             IconButton(
               onPressed: _sending ? null : _replyPhotoSheet,
               icon: Badge(

@@ -92,6 +92,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>لتصوير صورة وإرفاقها بتذكرة الصيانة</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>لإرسال موقعك مع تعليق تذكرة الصيانة</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>لاختيار صورة من الاستوديو وإرفاقها بتذكرة الصيانة</string>
 </dict>
