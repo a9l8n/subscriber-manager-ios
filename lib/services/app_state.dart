@@ -946,6 +946,17 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// تُستدعى من التحديث الخلفي في iOS: تحدّث البيانات وتفحص عطل الفات.
+  Future<void> backgroundCheck() async {
+    try {
+      await loadLocal();
+      if (!await restore()) return;
+      await refresh().timeout(const Duration(seconds: 25));
+      await _checkFatOutages().timeout(const Duration(seconds: 3),
+          onTimeout: () {});
+    } catch (_) {}
+  }
+
   Future<void> refresh() async {
     if (loading) return;
     loading = true;

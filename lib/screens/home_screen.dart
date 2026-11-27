@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
 import '../widgets/fx.dart';
+import '../widgets/anim_icon.dart';
 import 'sync_progress_screen.dart';
 import 'external_activations_screen.dart';
 import 'link_panel_screen.dart';
@@ -745,7 +746,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 top: 0,
                 bottom: 0,
                 child: Center(
-                  child: Icon(icon,
+                  child: AnimStatIcon(
+                      icon: icon,
                       size: wide ? 58 : 52,
                       color: Colors.white.withOpacity(.26)),
                 ),
