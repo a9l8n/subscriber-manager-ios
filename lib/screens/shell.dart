@@ -17,6 +17,7 @@ import '../services/reminder_log.dart';
 import '../services/local_auth.dart';
 import '../widgets/add_debt_dialog.dart';
 import '../widgets/external_renewal_dialog.dart';
+import 'global_search_screen.dart';
 import 'home_screen.dart';
 import 'link_panel_screen.dart';
 import 'ping_screen.dart';
@@ -3919,8 +3920,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         actions: _index == 0
             ? [
                 IconButton(
-                  tooltip: 'البحث عن مشترك',
-                  onPressed: () => _selectTab(1),
+                  tooltip: 'بحث شامل',
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                        builder: (_) => const GlobalSearchScreen()),
+                  ),
                   icon: const Icon(Icons.search_rounded),
                 ),
               ]
