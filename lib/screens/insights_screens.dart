@@ -271,6 +271,22 @@ class _ReportScreenState extends State<ReportScreen> {
     );
   }
 
+  /// عدد التفعيلات (مدفوع/دين) خلال الفترة، أو الكل إذا [all]
+  ({int paid, int debt}) _activations({bool all = false}) {
+    var paid = 0, debt = 0;
+    final from = _from;
+    for (final t in AppState.i.transactions) {
+      final ty = '${t['type']}';
+      if (ty != 'activation_paid' && ty != 'activation_debt') continue;
+      if (!all) {
+        final d = DateTime.tryParse('${t['createdAt'] ?? ''}')?.toLocal();
+        if (d == null || d.isBefore(from)) continue;
+      }
+      ty == 'activation_paid' ? paid++ : debt++;
+    }
+    return (paid: paid, debt: debt);
+  }
+
   List<({String name, double debt})> _topDebtors() {
     final s = AppState.i;
     final list = <({String name, double debt})>[];
@@ -382,6 +398,21 @@ class _ReportScreenState extends State<ReportScreen> {
               box('ديون مُسقطة', _money(st.waived), const Color(0xFFF2A116)),
               box('المصاريف', _money(st.expenses), const Color(0xFF6C6CF0)),
             ]),
+            Row(children: [
+              box('تفعيل مدفوع', '${_activations().paid}',
+                  const Color(0xFF28C76F)),
+              box('تفعيل دين', '${_activations().debt}',
+                  const Color(0xFFE5484D)),
+            ]),
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                    'إجمالي كل الفترات: ${_activations(all: true).paid} مدفوع · ${_activations(all: true).debt} دين',
+                    style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ),
+            ),
             const SizedBox(height: 10),
             Card(
               child: Padding(
