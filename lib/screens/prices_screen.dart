@@ -1,3 +1,4 @@
+import '../core/money.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
@@ -177,8 +178,8 @@ Future<void> _showPlanDialog(BuildContext context, {_Plan? plan}) async {
     ),
   );
   final n = name.text.trim();
-  final p = double.tryParse(price.text.replaceAll(',', '').trim()) ?? 0;
-  final c = double.tryParse(cost.text.replaceAll(',', '').trim()) ?? 0;
+  final p = parseMoney(price.text) ?? 0;
+  final c = parseMoney(cost.text) ?? 0;
   final d = desc.text.trim();
   name.dispose();
   desc.dispose();

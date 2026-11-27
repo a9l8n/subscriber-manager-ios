@@ -1,3 +1,4 @@
+import '../core/money.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:ui' as ui;
@@ -557,8 +558,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(15))),
                       onPressed: () {
-                        final raw = controller.text.trim().replaceAll(',', '');
-                        final parsed = double.tryParse(raw);
+                        final parsed = parseMoney(controller.text);
                         if (parsed == null || parsed <= 0) {
                           ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(

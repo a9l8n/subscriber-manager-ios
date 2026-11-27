@@ -1,3 +1,4 @@
+import '../core/money.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
@@ -77,8 +78,8 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
   if (ok != true) return;
   await state.closeMonth(
     month: month,
-    ownerDue: double.tryParse(due.text.trim()) ?? 0,
-    ownerPaid: double.tryParse(paid.text.trim()) ?? 0,
+    ownerDue: (parseMoney(due.text) ?? 0),
+    ownerPaid: (parseMoney(paid.text) ?? 0),
     note: note.text,
   );
   if (context.mounted) {

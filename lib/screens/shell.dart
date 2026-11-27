@@ -1,3 +1,4 @@
+import '../core/money.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -1398,8 +1399,7 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
                 child: const Text('إلغاء')),
             FilledButton(
                 onPressed: () {
-                  final amount =
-                      double.tryParse(_amount.text.trim().replaceAll(',', ''));
+                  final amount = parseMoney(_amount.text);
                   if (amount == null || amount <= 0) return;
                   Navigator.pop(
                       context, (_category, amount, _note.text.trim()));

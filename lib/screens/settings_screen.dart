@@ -1,3 +1,4 @@
+import '../core/money.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -429,9 +430,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           FilledButton(
             onPressed: () {
-              final amount = double.tryParse(
-                controller.text.replaceAll(',', '').trim(),
-              );
+              final amount = parseMoney(controller.text);
               if (amount != null && amount >= 0) {
                 Navigator.pop(dialogContext, amount);
               }
@@ -1158,7 +1157,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _section('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.0.62 · build 362'),
+                  subtitle: Text('الإصدار 3.0.63 · build 363'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
