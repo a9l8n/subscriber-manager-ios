@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../services/app_state.dart';
 import '../widgets/fx.dart';
 import 'sync_progress_screen.dart';
+import 'external_activations_screen.dart';
 import 'link_panel_screen.dart';
 import 'shell.dart';
 import 'subscribers_screen.dart';
@@ -965,17 +966,54 @@ class _HomeScreenState extends State<HomeScreen> {
                         fontWeight: FontWeight.w900),
                   ),
                   const SizedBox(height: 7),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                    decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(.18),
-                        borderRadius: BorderRadius.circular(18)),
-                    child: Text(
-                      '${NumberFormat.decimalPattern('en').format(state.subs.length)} مشترك',
-                      style: const TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.w700),
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(.18),
+                            borderRadius: BorderRadius.circular(18)),
+                        child: Text(
+                          '${NumberFormat.decimalPattern('en').format(state.subs.length)} مشترك',
+                          style: const TextStyle(
+                              color: Colors.white, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      if (state.pendingExternal.isNotEmpty) ...[
+                        const SizedBox(width: 9),
+                        GestureDetector(
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    const ExternalActivationsScreen()),
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF0A24B),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                  color: Colors.white.withOpacity(.85),
+                                  width: 1.4),
+                            ),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Text(
+                                '${state.pendingExternal.length} تفعيل خارجي',
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w900),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(Icons.cell_tower_rounded,
+                                  color: Colors.white, size: 17),
+                            ]),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),
