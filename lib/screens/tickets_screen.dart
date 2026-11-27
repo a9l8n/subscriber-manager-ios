@@ -103,8 +103,12 @@ class _TicketsScreenState extends State<TicketsScreen>
   void initState() {
     super.initState();
     _tabs.addListener(() {
-      if (!_tabs.indexIsChanging && !_loaded.contains(_tabs.index)) {
-        _load(_tabs.index, reset: true);
+      if (_tabs.indexIsChanging) return;
+      final idx = _tabs.index;
+      if (!_loaded.contains(idx)) {
+        _load(idx, reset: true).then((_) => _fill(idx));
+      } else {
+        _fill(idx);
       }
     });
     _load(0, reset: true);
@@ -114,6 +118,25 @@ class _TicketsScreenState extends State<TicketsScreen>
   void dispose() {
     _tabs.dispose();
     super.dispose();
+  }
+
+  /// عند اختيار «مفتوحة/مغلقة» نحمّل صفحات إضافية تلقائياً حتى نجد تذاكر مطابقة.
+  Future<void> _fill(int tab) async {
+    if (_filter == 0) return;
+    var guard = 0;
+    while (mounted && guard++ < 15) {
+      final all = _items[tab]!;
+      final matched = all.where((e) {
+        final closed = _isClosed(_m(e)['status'] ?? '');
+        return _filter == 2 ? closed : !closed;
+      }).length;
+      if (matched >= 12 || all.length >= _total[tab]! || _error[tab] != null) break;
+      if (_loading[tab] == true) {
+        await Future.delayed(const Duration(milliseconds: 300));
+        continue;
+      }
+      await _load(tab);
+    }
   }
 
   Future<void> _load(int tab, {bool reset = false}) async {
@@ -169,7 +192,10 @@ class _TicketsScreenState extends State<TicketsScreen>
                 child: ChoiceChip(
                   label: Text(e.$2),
                   selected: _filter == e.$1,
-                  onSelected: (_) => setState(() => _filter = e.$1),
+                  onSelected: (_) {
+                    setState(() => _filter = e.$1);
+                    _fill(_tabs.index);
+                  },
                 ),
               ),
           ]),
