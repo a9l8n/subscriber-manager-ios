@@ -1105,10 +1105,22 @@ class AppState extends ChangeNotifier {
           final old = _map(prevRaw[id]);
           if (first || old.isEmpty && false) continue;
           if (old.isNotEmpty && old['u'] == upd && old['s'] == status) continue;
-          if (old.isEmpty) continue;
           final who = '${_map(t['customer'])['displayValue'] ?? ''}';
           final title = '${_map(t['self'])['displayValue'] ?? 'تذكرة صيانة'}';
           final closed = status.toLowerCase() == 'closed';
+          if (old.isEmpty) {
+            final created = DateTime.tryParse('${t['createdAt'] ?? ''}');
+            final fresh = created == null ||
+                DateTime.now().difference(created.toLocal()).inDays < 2;
+            if (!fresh || closed) continue;
+            final by = '${_map(t['createdBy'])['displayValue'] ?? ''}';
+            await NotificationService.i.showNow(
+              id.hashCode & 0x7fffffff,
+              'تذكرة صيانة جديدة',
+              '$title${who.isEmpty ? (by.isEmpty ? '' : ' · $by') : ' · $who'}',
+            );
+            continue;
+          }
           await NotificationService.i.showNow(
             id.hashCode & 0x7fffffff,
             closed ? 'تم إغلاق تذكرة الصيانة' : 'تحديث جديد على تذكرة الصيانة',
