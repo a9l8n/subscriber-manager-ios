@@ -13,6 +13,33 @@ Map<String, dynamic> _m(Map<String, dynamic> t) =>
 
 String _dv(dynamic v) => v is Map ? '${v['displayValue'] ?? ''}' : (v == null ? '' : '$v');
 
+String _optId(Map<String, dynamic> o) {
+  final m = o['model'] is Map ? Map<String, dynamic>.from(o['model']) : o;
+  final self = m['self'];
+  if (self is Map && self['id'] != null) return '${self['id']}';
+  return '${m['id'] ?? m['value'] ?? ''}';
+}
+
+String _optName(Map<String, dynamic> o) {
+  final m = o['model'] is Map ? Map<String, dynamic>.from(o['model']) : o;
+  final self = m['self'];
+  for (final v in [
+    if (self is Map) self['displayValue'],
+    m['displayValue'],
+    m['name'],
+    m['title'],
+    m['label'],
+    m['code'],
+    m['text'],
+  ]) {
+    final s = v is Map ? '${v['displayValue'] ?? v['name'] ?? ''}' : '${v ?? ''}';
+    if (s.isNotEmpty && s != 'null') return s;
+  }
+  final out = <String>[];
+  _collectStrings(m, out);
+  return out.isEmpty ? _optId(o) : out.first;
+}
+
 bool _isClosed(dynamic status) {
   final x = '$status'.toLowerCase();
   return x == 'closed' || x == 'resolved';
@@ -856,7 +883,7 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
                 decoration: const InputDecoration(labelText: 'النوع', border: OutlineInputBorder()),
                 items: [
                   for (final c in _cats)
-                    DropdownMenuItem(value: '${c['id']}', child: Text(_dv(c['displayValue'] ?? c['name'] ?? c['id']))),
+                    DropdownMenuItem(value: _optId(c), child: Text(_optName(c))),
                 ],
                 onChanged: (v) => setState(() => _cat = v),
               ),
@@ -867,7 +894,7 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
                 decoration: const InputDecoration(labelText: 'المنطقة', border: OutlineInputBorder()),
                 items: [
                   for (final z in _zones)
-                    DropdownMenuItem(value: '${z['id']}', child: Text(_dv(z['displayValue'] ?? z['name'] ?? z['id']))),
+                    DropdownMenuItem(value: _optId(z), child: Text(_optName(z))),
                 ],
                 onChanged: (v) => setState(() => _zone = v),
               ),
