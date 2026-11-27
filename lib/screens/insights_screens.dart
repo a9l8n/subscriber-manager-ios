@@ -47,7 +47,7 @@ class _FatMapScreenState extends State<FatMapScreen> {
       if (row['status'] != 'Active') continue;
       final id = _subId(row);
       if (id.isEmpty) continue;
-      final fat = s.fatFor(id);
+      final fat = s.fatLabel(id);
       if (fat.isEmpty) continue;
       final g = map.putIfAbsent(fat, () => _FatGroup(fat));
       final online =

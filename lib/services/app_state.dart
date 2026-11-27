@@ -148,6 +148,7 @@ class AppState extends ChangeNotifier {
     _snapshot = _stringMap(settings['ftthExpiresSnapshot']);
     debts = _numberMap(settings['ftthDebts']);
     fatCache = _stringMap(settings['ftthFatCache']);
+    zoneCache = _stringMap(settings['ftthZoneCache']);
     _pending
       ..clear()
       ..addAll(_list(settings['ftthPendingExternal']));
@@ -676,6 +677,33 @@ class AppState extends ChangeNotifier {
     return (m != null ? m.group(1)! : v).trim();
   }
 
+  Map<String, String> zoneCache = {};
+
+  static String _dv(dynamic raw) => (raw is Map
+          ? '${raw['displayValue'] ?? raw['name'] ?? raw['id'] ?? ''}'
+          : '${raw ?? ''}')
+      .trim();
+
+  String zoneFor(String id) {
+    final v = zoneCache[id] ?? '';
+    if (v.isNotEmpty && v != '-') return v;
+    for (final row in subs) {
+      if ('${_map(row['self'])['id'] ?? ''}' == id) {
+        final z = _dv(row['zone']);
+        if (z.isNotEmpty) return z;
+      }
+    }
+    return '';
+  }
+
+  /// اسم الفات مع رقم الزون: «1958 FAT1»
+  String fatLabel(String id) {
+    final f = fatFor(id);
+    if (f.isEmpty) return '';
+    final z = zoneFor(id);
+    return z.isEmpty ? f : '$z $f';
+  }
+
   String _normFat(String v) =>
       v.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
@@ -687,7 +715,8 @@ class AppState extends ChangeNotifier {
     final ids = <String>[
       for (final row in subs)
         if ('${_map(row['self'])['id'] ?? ''}'.isNotEmpty &&
-            !fatCache.containsKey('${_map(row['self'])['id']}'))
+            (!fatCache.containsKey('${_map(row['self'])['id']}') ||
+                !zoneCache.containsKey('${_map(row['self'])['id']}')))
           '${_map(row['self'])['id']}'
     ];
     if (ids.isEmpty) return;
@@ -706,6 +735,9 @@ class AppState extends ChangeNotifier {
                   : '${raw ?? ''}')
               .trim();
           fatCache[id] = fat.isEmpty ? '-' : fat;
+          var z = _dv(d['zone']);
+          if (z.isEmpty) z = _dv(d['zoneId']);
+          zoneCache[id] = z.isEmpty ? '-' : z;
         } catch (_) {}
         fatDone++;
       }));
@@ -714,6 +746,7 @@ class AppState extends ChangeNotifier {
     fatLoading = false;
     final saved = settings;
     saved['ftthFatCache'] = fatCache;
+    saved['ftthZoneCache'] = zoneCache;
     localState['settings'] = saved;
     await _persist();
     notifyListeners();
@@ -925,7 +958,7 @@ class AppState extends ChangeNotifier {
           now.add({'id': id});
           continue;
         }
-        final fat = fatFor(id);
+        final fat = fatLabel(id);
         if (fat.isEmpty) continue;
         offCount[fat] = (offCount[fat] ?? 0) + 1;
         if (prev.contains(id)) {
