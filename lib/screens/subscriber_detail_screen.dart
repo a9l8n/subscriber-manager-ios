@@ -756,10 +756,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             _toggleSuspension,
             loading: _actionLoading,
           ),
-          _toolbarIcon('إسقاط الدين', Icons.money_off_csred_outlined,
-              const Color(0xFFE94242), _waiveDebt),
+          _toolbarIcon('إدارة المديونية', Icons.money_off_csred_outlined,
+              const Color(0xFFE94242), _manageDebt),
           _toolbarIcon('حذف', Icons.delete_outline, const Color(0xFFE94242),
-              _unsupportedPortalAction),
+              _deleteSubscriber),
         ],
       ),
       body: ListView(
@@ -1093,6 +1093,14 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       );
       sub.phone = phone;
     }
+    await _applyDebtTarget(target, silent: true);
+    if (!mounted) return;
+    setState(() {});
+    await showSuccessCheck(context, 'تم حفظ التعديل');
+  }
+
+  Future<void> _applyDebtTarget(double target, {bool silent = false}) async {
+    final id = sub.portalId.isEmpty ? sub.id : sub.portalId;
     if (target != sub.debt) {
       if (target < sub.debt) {
         final diff = sub.debt - target;
@@ -1131,43 +1139,82 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     }
     if (!mounted) return;
     setState(() {});
-    await showSuccessCheck(context, 'تم حفظ التعديل');
+    if (!silent) await showSuccessCheck(context, 'تم حفظ التعديل');
   }
 
-  Future<void> _waiveDebt() async {
-    if (sub.debt <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ماكو دين على هذا المشترك')));
-      return;
-    }
+  Future<void> _manageDebt() async {
+    final c = TextEditingController(
+        text: sub.debt > 0 ? sub.debt.toStringAsFixed(0) : '');
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('إسقاط الدين'),
-          content: Text(
-              'سيُصفَّر دين ${sub.name} (${sub.debt.toStringAsFixed(0)} د.ع) ويُسجَّل كإسقاط دين، ولا يُحسب كمبلغ مقبوض.'),
+          title: const Row(children: [
+            Icon(Icons.money_off_csred_outlined, color: Color(0xFFE94242)),
+            SizedBox(width: 10),
+            Text('إدارة المديونية'),
+          ]),
+          content: TextField(
+            controller: c,
+            keyboardType: TextInputType.number,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: 'مبلغ المديونية',
+              prefixIcon: const Icon(Icons.money_off_csred_outlined,
+                  color: Color(0xFFE94242)),
+              helperText:
+                  'اكتب الدين الصحيح الحالي؛ يُسجَّل الفرق بالسجل. اتركه 0 لتصفير الدين.',
+              helperMaxLines: 2,
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14)),
+            ),
+          ),
           actions: [
+            FilledButton.icon(
+                onPressed: () => Navigator.pop(context, true),
+                icon: const Icon(Icons.save_outlined),
+                label: const Text('حفظ')),
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('إلغاء')),
-            FilledButton(
-                style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFE94242)),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final digits = c.text.trim().replaceAllMapped(
+        RegExp(r'[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x0660}');
+    final target = double.tryParse(digits.replaceAll(',', '')) ?? 0;
+    await _applyDebtTarget(target);
+  }
+
+  Future<void> _deleteSubscriber() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => Directionality(
+        textDirection: ui.TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تأكيد الحذف'),
+          content: Text(
+              'هل أنت متأكد من حذف المشترك ${sub.name}؟\n\nسيتم حذف جميع بيانات المشترك وسجل معاملاته.'),
+          actions: [
+            TextButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('إسقاط الدين')),
+                child: const Text('حذف',
+                    style: TextStyle(color: Color(0xFFE94242)))),
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('إلغاء')),
           ],
         ),
       ),
     );
     if (ok != true || !mounted) return;
     final id = sub.portalId.isEmpty ? sub.id : sub.portalId;
-    final v = await AppState.i
-        .setDebt(id, 0, username: sub.username, note: 'إسقاط دين');
+    await AppState.i.deleteSubscriberData(id, username: sub.username);
     if (!mounted) return;
-    setState(() => sub.debt = v);
-    await showSuccessCheck(context, 'تم إسقاط الدين');
+    Navigator.of(context).pop();
   }
 
   void _unsupportedPortalAction() => showDialog<void>(

@@ -548,6 +548,31 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// يحذف بيانات المشترك المحلية وسجل معاملاته (لا يمس اشتراك البوابة).
+  Future<void> deleteSubscriberData(String id, {String? username}) async {
+    final local = _match({
+      'self': {'id': id},
+      'username': username ?? '',
+    });
+    if (local != null) {
+      final cid = '${local['id'] ?? ''}';
+      localState['customers'] =
+          customers.where((c) => '${c['id'] ?? ''}' != cid).toList();
+      localState['transactions'] = transactions
+          .where((t) => '${t['customerId'] ?? ''}' != cid)
+          .toList();
+    }
+    debts.remove(id);
+    final saved = settings;
+    saved['ftthHistory'] = _list(settings['ftthHistory'])
+        .where((h) => '${h['subId'] ?? ''}' != id)
+        .toList();
+    localState['settings'] = saved;
+    subs = subs.where((x) => x.portalId != id && x.id != id).toList();
+    await _persist();
+    notifyListeners();
+  }
+
   /// يضبط الدين على قيمة محددة ويسجّل الفرق (استحقاق أو إسقاط دين).
   Future<double> setDebt(
     String id,
