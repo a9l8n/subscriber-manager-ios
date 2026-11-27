@@ -19,6 +19,9 @@ workflows:
         script: |
           if ! flutter build ios --release --no-codesign > /tmp/ios_build.log 2>&1; then
             echo "flutter build reported a signing check failure; building directly with xcodebuild (no signing)"
+            echo "----- flutter build log (errors/pods) -----"
+            grep -n -i "error\|pod install\|CocoaPods\|background_fetch\|\[!\]" /tmp/ios_build.log | head -40 || true
+            echo "----- end -----"
             grep -n -i "development team\|requires a development\|Signing for" /tmp/ios_build.log | head -20 || true
             xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner \
               -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
