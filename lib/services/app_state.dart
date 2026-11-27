@@ -1087,12 +1087,47 @@ class AppState extends ChangeNotifier {
   }
 
   /// تُستدعى من التحديث الخلفي في iOS: تحدّث البيانات وتفحص عطل الفات.
+  /// إشعار عند تحديث تذكرة صيانة (تعليق جديد من الشركة أو تغيّر الحالة)
+  Future<void> _checkTickets() async {
+    try {
+      final prevRaw = _map(settings['ticketSnapshot']);
+      final first = prevRaw.isEmpty;
+      final next = <String, dynamic>{};
+      for (var tab = 0; tab < 3; tab++) {
+        final r = await api.tickets(tab: tab, pageSize: 12);
+        for (final raw in r.items) {
+          final t = raw['model'] is Map ? _map(raw['model']) : raw;
+          final id = '${_map(t['self'])['id'] ?? t['id'] ?? ''}';
+          if (id.isEmpty || next.containsKey(id)) continue;
+          final status = '${t['status'] ?? ''}';
+          final upd = '${t['updatedAt'] ?? ''}';
+          next[id] = {'s': status, 'u': upd};
+          final old = _map(prevRaw[id]);
+          if (first || old.isEmpty && false) continue;
+          if (old.isNotEmpty && old['u'] == upd && old['s'] == status) continue;
+          if (old.isEmpty) continue;
+          final who = '${_map(t['customer'])['displayValue'] ?? ''}';
+          final title = '${_map(t['self'])['displayValue'] ?? 'تذكرة صيانة'}';
+          final closed = status.toLowerCase() == 'closed';
+          await NotificationService.i.showNow(
+            id.hashCode & 0x7fffffff,
+            closed ? 'تم إغلاق تذكرة الصيانة' : 'تحديث جديد على تذكرة الصيانة',
+            '$title${who.isEmpty ? '' : ' · $who'}',
+          );
+        }
+      }
+      if (next.isNotEmpty) await setSetting('ticketSnapshot', next);
+    } catch (_) {}
+  }
+
   Future<void> backgroundCheck() async {
     try {
       await loadLocal();
       if (!await restore()) return;
       await refresh().timeout(const Duration(seconds: 25));
       await _checkFatOutages().timeout(const Duration(seconds: 3),
+          onTimeout: () {});
+      await _checkTickets().timeout(const Duration(seconds: 8),
           onTimeout: () {});
     } catch (_) {}
   }
@@ -1120,6 +1155,7 @@ class AppState extends ChangeNotifier {
       await _persist();
       unawaited(_scheduleExpiryAlerts());
       unawaited(_checkFatOutages());
+      unawaited(_checkTickets());
     } on FtthApiException catch (e) {
       error = e.status == 401
           ? 'انتهت جلسة الدخول؛ أعد ربط حساب الوكيل'
