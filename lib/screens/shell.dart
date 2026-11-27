@@ -3915,7 +3915,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                       style: TextStyle(fontSize: 11)),
                 ],
               )
-            : Text(_titles[_index]),
+            : _index == 1
+                ? const SizedBox.shrink()
+                : Text(_titles[_index]),
         centerTitle: true,
         actions: _index == 0
             ? [

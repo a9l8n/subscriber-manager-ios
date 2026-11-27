@@ -18,6 +18,8 @@ enum _Filter { all, online, offline, nearEnd, expired }
 
 enum _Period { all, today, twoDays, week, month }
 
+enum _Panel { all, portal }
+
 enum _Sort { name, days, start, debt, price, phone, expired, nearEnd }
 
 class SubscribersScreen extends StatefulWidget {
@@ -42,6 +44,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   final _search = TextEditingController();
   _Filter _filter = _Filter.all;
   _Sort _sort = _Sort.name;
+  _Panel _panel = _Panel.all;
   _Period _period = _Period.all;
 
   @override
@@ -143,6 +146,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final query = smart.text;
     final list = all.where((item) {
       if (widget.debtsOnly && item.debt <= 0) return false;
+      if (_panel == _Panel.portal && item.raw['_localOnly'] == true) {
+        return false;
+      }
       if (query.isNotEmpty &&
           !'${item.name} ${item.phone} ${item.username}'.toLowerCase().contains(
                 query,
@@ -215,6 +221,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(14, 14, 14, 128),
               children: [
+                _panelPills(state),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     _statTile('الكل', state.total, Icons.groups_rounded,
@@ -231,124 +239,19 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                         const Color(0xFFE5484D), _Filter.expired),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  textDirection: ui.TextDirection.ltr,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: _chooseSort,
-                      icon: const Icon(Icons.sort_rounded),
-                      label: const Text('ترتيب'),
-                    ),
-                    const SizedBox(width: 4),
-                    IconButton(
-                      tooltip: 'تفعيلات خارجية',
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const ExternalActivationsScreen(),
-                        ),
-                      ),
-                      icon: Badge(
-                        isLabelVisible: state.pendingExternal.isNotEmpty,
-                        label: Text('${state.pendingExternal.length}'),
-                        child: const Icon(Icons.cell_tower_rounded),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: TextField(
-                        controller: _search,
-                        onChanged: (_) => setState(() {}),
-                        textInputAction: TextInputAction.search,
-                        textAlign: TextAlign.right,
-                        decoration: InputDecoration(
-                          hintText: 'ابحث… أو اكتب: ديون فوق 50 ألف',
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          suffixIcon: _search.text.isEmpty
-                              ? null
-                              : IconButton(
-                                  onPressed: () {
-                                    _search.clear();
-                                    setState(() {});
-                                  },
-                                  icon: const Icon(Icons.close_rounded),
-                                ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 7,
-                  children: [
-                    for (final e in const {
-                      _Period.all: 'كل الفترات',
-                      _Period.today: 'ينتهي اليوم/غداً',
-                      _Period.twoDays: 'باقي يومين',
-                      _Period.week: 'خلال أسبوع',
-                      _Period.month: 'خلال شهر',
-                    }.entries)
-                      ChoiceChip(
-                        label: Text(e.value,
-                            style: const TextStyle(fontSize: 12)),
-                        selected: _period == e.key,
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) => setState(() => _period = e.key),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
+                if (state.pendingExternal.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  _externalBanner(state),
+                ],
+                const SizedBox(height: 12),
+                _searchRow(),
+                const SizedBox(height: 12),
                 Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 38),
-                    padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 12, 5),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      textDirection: ui.TextDirection.rtl,
-                      children: [
-                        Text(
-                          'عدد المشتركين',
-                          maxLines: 1,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.onSurface,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            decoration: TextDecoration.none,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          constraints: const BoxConstraints(minWidth: 28),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color:
-                                Theme.of(context).colorScheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            '${items.length}',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onPrimaryContainer,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              decoration: TextDecoration.none,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    'عدد المشتركين: ${items.length}',
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w800),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -387,6 +290,209 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           );
         },
       );
+
+  Widget _panelPills(AppState state) {
+    final cs = Theme.of(context).colorScheme;
+    Widget pill(String label, int n, IconData icon, bool selected,
+        VoidCallback onTap) {
+      final fg = selected ? Colors.white : cs.onSurface;
+      return GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF3B82F6) : cs.surface,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(
+                color: selected
+                    ? const Color(0xFF3B82F6)
+                    : cs.outlineVariant.withOpacity(.7),
+                width: 1.3),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                        color: const Color(0xFF3B82F6).withOpacity(.35),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4))
+                  ]
+                : null,
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: selected
+                    ? Colors.white.withOpacity(.22)
+                    : cs.primaryContainer.withOpacity(.6),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text('$n',
+                  style: TextStyle(
+                      color: selected ? Colors.white : const Color(0xFF2F6BE8),
+                      fontWeight: FontWeight.w900,
+                      fontSize: 15)),
+            ),
+            const SizedBox(width: 8),
+            Text(label,
+                style: TextStyle(
+                    color: fg, fontWeight: FontWeight.w800, fontSize: 16)),
+            const SizedBox(width: 7),
+            Icon(icon,
+                size: 22,
+                color: selected ? Colors.white : const Color(0xFF2F6BE8)),
+          ]),
+        ),
+      );
+    }
+
+    final all = state.subs.length + state.unmatchedCustomers.length;
+    return Row(children: [
+      pill('الكل', all, Icons.groups_rounded, _panel == _Panel.all,
+          () => setState(() => _panel = _Panel.all)),
+      const SizedBox(width: 10),
+      pill('المشروع الوطني', state.subs.length, Icons.public_rounded,
+          _panel == _Panel.portal,
+          () => setState(() => _panel = _Panel.portal)),
+    ]);
+  }
+
+  Widget _externalBanner(AppState state) => GestureDetector(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+              builder: (_) => const ExternalActivationsScreen()),
+        ),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+                colors: [Color(0xFFE8832E), Color(0xFFF0A24B)]),
+            borderRadius: BorderRadius.circular(26),
+            boxShadow: [
+              BoxShadow(
+                  color: const Color(0xFFE8832E).withOpacity(.35),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6)),
+            ],
+          ),
+          child: Row(children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
+              decoration: BoxDecoration(
+                  color: Colors.white, borderRadius: BorderRadius.circular(20)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text('${state.pendingExternal.length}',
+                    style: const TextStyle(
+                        color: Color(0xFFE8832E),
+                        fontWeight: FontWeight.w900,
+                        fontSize: 17)),
+                const Icon(Icons.chevron_left_rounded,
+                    color: Color(0xFFE8832E)),
+              ]),
+            ),
+            const Spacer(),
+            Expanded(
+              flex: 8,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('تفعيلات خارجية — المشروع الوطني',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 16)),
+                  const SizedBox(height: 3),
+                  Text('تجديد تمّ من موقع اللوحة — راجِعه وأضِف الدين',
+                      style: TextStyle(
+                          color: Colors.white.withOpacity(.92),
+                          fontSize: 13)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Container(
+              width: 50,
+              height: 50,
+              decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(.25),
+                  shape: BoxShape.circle),
+              child: const Icon(Icons.cell_tower_rounded,
+                  color: Colors.white, size: 26),
+            ),
+          ]),
+        ),
+      );
+
+  Widget _searchRow() {
+    final cs = Theme.of(context).colorScheme;
+    return Row(
+      textDirection: ui.TextDirection.ltr,
+      children: [
+        GestureDetector(
+          onTap: _chooseSort,
+          child: Container(
+            height: 54,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            decoration: BoxDecoration(
+              color: cs.surface,
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(color: cs.outlineVariant.withOpacity(.7)),
+            ),
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.sort_rounded, color: Color(0xFF2F6BE8)),
+              SizedBox(width: 8),
+              Text('ترتيب',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            ]),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Directionality(
+            textDirection: ui.TextDirection.rtl,
+            child: TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'ابحث باسم المشترك أو اليوزر',
+                filled: true,
+                fillColor: cs.surface,
+                contentPadding: const EdgeInsets.symmetric(vertical: 16),
+                prefixIcon: Container(
+                  margin: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: cs.primaryContainer.withOpacity(.7),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: const Icon(Icons.search_rounded,
+                      color: Color(0xFF2F6BE8)),
+                ),
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        onPressed: () {
+                          _search.clear();
+                          setState(() {});
+                        },
+                        icon: const Icon(Icons.close_rounded)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(26),
+                  borderSide:
+                      BorderSide(color: cs.outlineVariant.withOpacity(.7)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(26),
+                  borderSide:
+                      BorderSide(color: cs.outlineVariant.withOpacity(.7)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _statTile(
       String label, int count, IconData icon, Color color, _Filter filter) {
@@ -543,6 +649,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final showDebt = AppState.i.settings['showDebtOnCards'] != false;
     final needsReminder =
         item.status == SubStatus.expired || item.daysLeft <= 1;
+    final pendingExt = AppState.i.pendingExternal.any((e) =>
+        '${(e['self'] as Map?)?['id'] ?? ''}' == item.portalId &&
+        item.portalId.isNotEmpty);
     final status = item.suspended
         ? 'موقوف مؤقتاً'
         : item.status == SubStatus.expired
@@ -555,13 +664,15 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     return Card(
       margin: const EdgeInsets.only(bottom: 9),
       color: Color.alphaBlend(
-        color.withOpacity(isDark ? .24 : .14),
+        color.withOpacity(isDark ? .24 : .22),
         isDark ? const Color(0xFF171A21) : colors.surface,
       ),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(21),
-        side: BorderSide(color: color.withOpacity(isDark ? .5 : .25)),
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide.none,
       ),
+      elevation: 3,
+      shadowColor: color.withOpacity(.25),
       child: InkWell(
         borderRadius: BorderRadius.circular(21),
         onTap: () => Navigator.of(context).push(
@@ -574,7 +685,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.all(11),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
           child: Row(
             textDirection: ui.TextDirection.ltr,
             children: [
@@ -590,7 +701,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
-                      '${item.start.day}',
+                      item.status == SubStatus.expired
+                          ? '0'
+                          : '${item.end.difference(DateTime.now()).inHours.clamp(0, 100000) % 24}',
                       style: TextStyle(
                         color: color.withOpacity(.82),
                         fontWeight: FontWeight.w600,
@@ -614,7 +727,25 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 ),
               ),
               const SizedBox(width: 9),
-              if (needsReminder) ...[
+              if (pendingExt) ...[
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                        builder: (_) => const ExternalActivationsScreen()),
+                  ),
+                  child: Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                        color: const Color(0xFF2FB36B).withOpacity(.22),
+                        shape: BoxShape.circle),
+                    child: const Icon(Icons.check_circle_rounded,
+                        color: Color(0xFF2FB36B), size: 34),
+                  ),
+                ),
+                const SizedBox(width: 9),
+              ] else if (needsReminder) ...[
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => _sendExpiryReminder(item),
@@ -666,7 +797,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                               textAlign: TextAlign.right,
                               style: TextStyle(
                                 color: colors.onSurface,
-                                fontSize: 14,
+                                fontSize: 18,
                                 fontWeight: FontWeight.w800,
                                 decoration: TextDecoration.none,
                               ),
@@ -674,81 +805,26 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                           ),
                         ],
                       ),
-                      if (item.phone.isNotEmpty || item.username.isNotEmpty)
+                      if (showDebt)
                         Padding(
-                          padding: const EdgeInsets.only(top: 3),
+                          padding: const EdgeInsets.only(top: 6),
                           child: Text(
-                            [item.username, item.phone]
-                                .where((v) => v.isNotEmpty)
-                                .join(' · '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            '$debt د.ع',
                             textAlign: TextAlign.right,
                             style: TextStyle(
-                              color: colors.onSurfaceVariant,
-                              fontSize: 12,
-                              decoration: TextDecoration.none,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 4),
-                      if (_carried(item) != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 3),
-                          child: Text(
-                            '🚩 دين سابق من شهر ${_carried(item)} لم يُسدَّد',
-                            textAlign: TextAlign.right,
-                            style: const TextStyle(
-                              color: Color(0xFFD93A3A),
-                              fontSize: 11.5,
+                              color: item.debt > 0
+                                  ? AppTheme.expired
+                                  : colors.onSurface,
+                              fontSize: 17,
                               fontWeight: FontWeight.w800,
                               decoration: TextDecoration.none,
                             ),
                           ),
                         ),
-                      if (_suggestion(item) != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 3),
-                          child: Text(
-                            '💡 ${_suggestion(item)}',
-                            textAlign: TextAlign.right,
-                            style: TextStyle(
-                              color: colors.primary,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              decoration: TextDecoration.none,
-                            ),
-                          ),
-                        ),
-                      Text(
-                        item.status == SubStatus.expired
-                            ? status
-                            : '$status · ${item.daysLeft} يوم متبقي',
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                          color: color,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          decoration: TextDecoration.none,
-                        ),
-                      ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(width: 7),
-              if (showDebt)
-                Text(
-                  '$debt د.ع',
-                  textAlign: TextAlign.end,
-                  style: TextStyle(
-                    color: item.debt > 0
-                        ? AppTheme.expired
-                        : Theme.of(context).colorScheme.onSurface,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
             ],
           ),
         ),
