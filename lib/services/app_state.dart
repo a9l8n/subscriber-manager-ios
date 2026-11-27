@@ -548,6 +548,36 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// يضبط الدين على قيمة محددة ويسجّل الفرق (استحقاق أو إسقاط دين).
+  Future<double> setDebt(
+    String id,
+    double target, {
+    String? username,
+    String note = '',
+  }) async {
+    final t = target < 0 ? 0.0 : target;
+    final current = debtFor(id, username: username);
+    final diff = t - current;
+    final local = _match({
+      'self': {'id': id},
+      'username': username ?? '',
+    });
+    if (diff.abs() > 0.0001) {
+      final type = diff > 0 ? 'charge' : 'waiver';
+      final n = note.trim().isEmpty ? 'تعديل الدين' : note.trim();
+      if (local == null) {
+        debts[id] = t;
+        _logPortal(id, type, diff.abs(), n);
+      } else {
+        _addTransaction(local, type, diff.abs(), n);
+      }
+    }
+    if (local != null) local['debt'] = t;
+    await _persist();
+    notifyListeners();
+    return t;
+  }
+
   Future<void> addPayment(
     String id,
     double amount, {

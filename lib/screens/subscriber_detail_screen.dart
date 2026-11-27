@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -741,8 +742,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         title: const SizedBox.shrink(),
         actions: [
           _toolbarIcon('سجل العمليات', Icons.history, null, _showHistory),
-          _toolbarIcon('تعديل البيانات', Icons.edit_outlined, null,
-              _unsupportedPortalAction),
+          _toolbarIcon('تعديل البيانات', Icons.edit_outlined, null, _editData),
           _toolbarIcon('مشاركة التفاصيل عبر واتساب', Icons.share_outlined,
               const Color(0xFF4AA969), _shareDetails),
           _toolbarIcon('طباعة', Icons.print_outlined, const Color(0xFF9B35A8),
@@ -756,8 +756,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             _toggleSuspension,
             loading: _actionLoading,
           ),
-          _toolbarIcon('تعليق الاشتراك', Icons.money_off_csred_outlined,
-              const Color(0xFFE94242), _unsupportedPortalAction),
+          _toolbarIcon('إسقاط الدين', Icons.money_off_csred_outlined,
+              const Color(0xFFE94242), _waiveDebt),
           _toolbarIcon('حذف', Icons.delete_outline, const Color(0xFFE94242),
               _unsupportedPortalAction),
         ],
@@ -1028,6 +1028,114 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => ReceiptScreen(sub: sub)),
     );
+  }
+
+  Future<void> _editData() async {
+    final phoneC = TextEditingController(text: sub.phone);
+    final debtC = TextEditingController(
+        text: sub.debt == sub.debt.roundToDouble()
+            ? sub.debt.toStringAsFixed(0)
+            : sub.debt.toString());
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => Directionality(
+        textDirection: ui.TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تعديل بيانات المشترك'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(sub.name,
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: phoneC,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                    labelText: 'رقم الهاتف', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: debtC,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                    labelText: 'الدين الحالي (د.ع)',
+                    helperText: 'اكتب الدين الصحيح، يُسجَّل الفرق بالسجل',
+                    border: OutlineInputBorder()),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('إلغاء')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('حفظ')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final phone = phoneC.text.trim();
+    final digits = debtC.text.trim().replaceAllMapped(
+        RegExp(r'[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x0660}');
+    final target = double.tryParse(digits.replaceAll(',', '')) ?? sub.debt;
+    final id = sub.portalId.isEmpty ? sub.id : sub.portalId;
+    if (phone.isNotEmpty && phone != sub.phone) {
+      await AppState.i.savePortalCustomerPhone(
+        portalSubscriptionId: id,
+        username: sub.username,
+        name: sub.name,
+        phone: phone,
+      );
+      sub.phone = phone;
+    }
+    if (target != sub.debt) {
+      final v = await AppState.i.setDebt(id, target, username: sub.username);
+      sub.debt = v;
+    }
+    if (!mounted) return;
+    setState(() {});
+    await showSuccessCheck(context, 'تم حفظ التعديل');
+  }
+
+  Future<void> _waiveDebt() async {
+    if (sub.debt <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ماكو دين على هذا المشترك')));
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => Directionality(
+        textDirection: ui.TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('إسقاط الدين'),
+          content: Text(
+              'سيُصفَّر دين ${sub.name} (${sub.debt.toStringAsFixed(0)} د.ع) ويُسجَّل كإسقاط دين، ولا يُحسب كمبلغ مقبوض.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('إلغاء')),
+            FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFE94242)),
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('إسقاط الدين')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final id = sub.portalId.isEmpty ? sub.id : sub.portalId;
+    final v = await AppState.i
+        .setDebt(id, 0, username: sub.username, note: 'إسقاط دين');
+    if (!mounted) return;
+    setState(() => sub.debt = v);
+    await showSuccessCheck(context, 'تم إسقاط الدين');
   }
 
   void _unsupportedPortalAction() => showDialog<void>(
