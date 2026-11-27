@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -17,17 +18,16 @@ bool _isClosed(dynamic status) {
 }
 
 void _collectStrings(dynamic v, List<String> out, [int depth = 0]) {
-  if (depth > 3) return;
+  if (depth > 5) return;
   if (v is String) {
     if (!RegExp(r'^[0-9a-fA-F-]{30,}$').hasMatch(v) &&
         !RegExp(r'^\d{4}-\d\d-\d\d').hasMatch(v) &&
+        !RegExp(r'^[\d.\s]+$').hasMatch(v) &&
         v.trim().isNotEmpty) {
       out.add(v);
     }
   } else if (v is Map) {
     v.forEach((k, x) {
-      final key = '$k'.toLowerCase();
-      if (key.contains('id') && key != 'displayvalue') return;
       _collectStrings(x, out, depth + 1);
     });
   } else if (v is List) {
@@ -504,7 +504,10 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cs.primary)),
                 Text(_commentText(c).isEmpty ? '(تعليق بدون نص)' : _commentText(c)),
                 if (_commentText(c).isEmpty)
-                  Text('حقول: ${c.keys.join(', ')}',
+                  SelectableText(
+                      jsonEncode(c).length > 400
+                          ? jsonEncode(c).substring(0, 400)
+                          : jsonEncode(c),
                       style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant)),
                 const SizedBox(height: 4),
                 Text(_date(c['createdAt']),
