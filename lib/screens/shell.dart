@@ -3736,17 +3736,23 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     Color(0xFF697586),
   ];
 
+  Timer? _poll;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     AppState.i.addListener(_onState);
     _restorePortal();
+    _poll = Timer.periodic(const Duration(minutes: 5), (_) {
+      if (_portalConnected && !AppState.i.loading) AppState.i.refresh();
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _poll?.cancel();
     AppState.i.removeListener(_onState);
     super.dispose();
   }

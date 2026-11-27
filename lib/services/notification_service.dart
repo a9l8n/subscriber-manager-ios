@@ -83,6 +83,27 @@ class NotificationService {
 
   /// ملخص صباحي (الساعة 8:30) للأيام السبعة القادمة: كم اشتراكاً ينتهي ذلك اليوم.
   /// يجب استدعاؤه بعد [scheduleExpiry] لأن الأخير يمسح كل التنبيهات.
+  /// إشعار فوري (تنبيه عطل فات).
+  Future<void> showNow(int id, String title, String body) async {
+    await init();
+    await _plugin.show(
+      id,
+      title,
+      body,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'fat_outage',
+          'تنبيه أعطال الفات',
+          channelDescription: 'انقطاع عدة مشتركين على نفس الفات',
+          importance: Importance.max,
+          priority: Priority.high,
+        ),
+        iOS: DarwinNotificationDetails(
+            presentAlert: true, presentSound: true, presentBadge: true),
+      ),
+    );
+  }
+
   Future<void> scheduleDigest(List<DateTime> ends) async {
     await init();
     final now = tz.TZDateTime.now(tz.local);

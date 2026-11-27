@@ -891,6 +891,61 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  final Set<String> _fatAlerted = {};
+
+  /// إذا انقطع عدد من المشتركين (الحد من الإعدادات) على نفس الفات بين تحديثين → إشعار.
+  Future<void> _checkFatOutages() async {
+    try {
+      if (settings['fatAlertEnabled'] == false) return;
+      final t = settings['fatAlertThreshold'];
+      final threshold = t is num ? t.toInt().clamp(2, 50) : 3;
+      await loadFats();
+      final prev = _list(settings['ftthOnlineSnapshot'])
+          .map((e) => '${e['id']}')
+          .toSet();
+      final now = <Map<String, dynamic>>[];
+      final offCount = <String, int>{};
+      final newlyOff = <String, List<String>>{};
+      for (final row in subs) {
+        if (row['status'] != 'Active') continue;
+        final id = '${_map(row['self'])['id'] ?? ''}';
+        if (id.isEmpty) continue;
+        final online =
+            row['hasActiveSession'] == true && !subscriptionSuspended(id);
+        if (online) {
+          now.add({'id': id});
+          continue;
+        }
+        final fat = fatFor(id);
+        if (fat.isEmpty) continue;
+        offCount[fat] = (offCount[fat] ?? 0) + 1;
+        if (prev.contains(id)) {
+          final name = '${_map(row['customer'])['displayValue'] ?? row['username'] ?? ''}';
+          (newlyOff[fat] ??= []).add(name);
+        }
+      }
+      for (final fat in offCount.keys) {
+        final fresh = newlyOff[fat] ?? const <String>[];
+        if (fresh.length >= threshold && !_fatAlerted.contains(fat)) {
+          _fatAlerted.add(fat);
+          final names = fresh.take(3).join('، ');
+          await NotificationService.i.showNow(
+            fat.hashCode & 0x7fffffff,
+            'احتمال عطل بالفات $fat',
+            'انقطع ${fresh.length} مشتركين بنفس الوقت: $names'
+                '${fresh.length > 3 ? ' …' : ''}',
+          );
+        } else if (offCount[fat]! < threshold) {
+          _fatAlerted.remove(fat);
+        }
+      }
+      final saved = settings;
+      saved['ftthOnlineSnapshot'] = now;
+      localState['settings'] = saved;
+      await _persist();
+    } catch (_) {}
+  }
+
   Future<void> refresh() async {
     if (loading) return;
     loading = true;
@@ -913,6 +968,7 @@ class AppState extends ChangeNotifier {
       _detectRenewals();
       await _persist();
       unawaited(_scheduleExpiryAlerts());
+      unawaited(_checkFatOutages());
     } on FtthApiException catch (e) {
       error = e.status == 401
           ? 'انتهت جلسة الدخول؛ أعد ربط حساب الوكيل'

@@ -911,6 +911,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   settings['notifyExpiringSoon'] != false,
                 ),
                 _switchTile(
+                  'تنبيه عطل الفات',
+                  'إشعار إذا انقطع عدة مشتركين على نفس الفات بنفس الوقت (يعمل والتطبيق مفتوح أو بالخلفية القريبة)',
+                  'fatAlertEnabled',
+                  settings['fatAlertEnabled'] != false,
+                  onChanged: (v) async {
+                    await _toggle('fatAlertEnabled', v);
+                    if (v) await NotificationService.i.requestPermission();
+                  },
+                ),
+                ListTile(
+                  title: const Text('عدد المنقطعين لإطلاق التنبيه'),
+                  subtitle: const Text('منقطعين مع بعض على نفس الفات'),
+                  trailing: DropdownButton<int>(
+                    value: ((settings['fatAlertThreshold'] is num
+                                ? (settings['fatAlertThreshold'] as num).toInt()
+                                : 3)
+                            .clamp(2, 10)),
+                    items: [
+                      for (var n = 2; n <= 10; n++)
+                        DropdownMenuItem(value: n, child: Text('$n')),
+                    ],
+                    onChanged: (n) async {
+                      if (n == null) return;
+                      await AppState.i.setSetting('fatAlertThreshold', n);
+                    },
+                  ),
+                ),
+                _switchTile(
                   'تذكير الديون المسجلة',
                   'تفضيل محفوظ محلياً على هذا الجهاز',
                   'notifyDailyDebt',
