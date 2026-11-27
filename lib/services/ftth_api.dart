@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -152,6 +154,115 @@ class FtthApi {
         response.statusCode,
       );
     }
+  }
+
+  // ---------- إرسال عام (JSON / رفع ملف) ----------
+  Future<void> _ensureToken() async {
+    if (_accessToken == null ||
+        (_expiresAt?.isBefore(DateTime.now()) ?? true)) {
+      await _relogin();
+    }
+  }
+
+  Future<dynamic> _postJson(String path, Map<String, dynamic> body) async {
+    await _ensureToken();
+    Future<http.Response> send() => _http
+        .post(
+          Uri.parse('$_host$path'),
+          headers: {
+            ..._baseHeaders,
+            'Authorization': 'Bearer $_accessToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 30));
+    var res = await send();
+    if (res.statusCode == 401) {
+      await _relogin();
+      res = await send();
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw FtthApiException('تعذر تنفيذ الطلب', res.statusCode);
+    }
+    final t = utf8.decode(res.bodyBytes);
+    if (t.trim().isEmpty) return null;
+    try {
+      return jsonDecode(t);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// رفع ملف (صورة) والحصول على معرّفه
+  Future<String> uploadFile(File f) async {
+    await _ensureToken();
+    Future<http.Response> send() async {
+      final req = http.MultipartRequest('POST', Uri.parse('$_host/api/files'))
+        ..headers.addAll(
+            {..._baseHeaders, 'Authorization': 'Bearer $_accessToken'})
+        ..files.add(await http.MultipartFile.fromPath('file', f.path));
+      return http.Response.fromStream(
+          await _http.send(req).timeout(const Duration(seconds: 60)));
+    }
+
+    var res = await send();
+    if (res.statusCode == 401) {
+      await _relogin();
+      res = await send();
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw FtthApiException('تعذر رفع الصورة', res.statusCode);
+    }
+    final j = jsonDecode(utf8.decode(res.bodyBytes));
+    final id = j is Map ? (j['id'] ?? (j['model'] is Map ? j['model']['id'] : null)) : null;
+    if (id == null) throw FtthApiException('رد غير متوقع عند رفع الصورة');
+    return '$id';
+  }
+
+  Future<List<Map<String, dynamic>>> ticketCategories() async {
+    final r = await _get('/api/support/tickets/categories');
+    final l = r is Map ? (r['items'] ?? r['model'] ?? []) : r;
+    return (l as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> zones() async {
+    final r = await _get('/api/locations/zones');
+    final l = r is Map ? (r['items'] ?? r['model'] ?? []) : r;
+    return (l as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<String> createTicket({
+    required String categoryId,
+    required String summary,
+    required String details,
+    required String zoneId,
+    List<String> attachmentsIds = const [],
+  }) async {
+    final id = _uuid4();
+    await _postJson('/api/support/tickets', {
+      'ticketId': id,
+      'categoryId': categoryId,
+      'summary': summary,
+      'details': details,
+      'zoneId': zoneId,
+      'customerId': null,
+      'attachmentsIds': attachmentsIds,
+    });
+    return id;
+  }
+
+  Future<void> postTicketComment(String ticketId, String body) =>
+      _postJson('/api/support/tickets/${Uri.encodeComponent(ticketId)}/comments',
+          {'body': body, 'ticketId': ticketId});
+
+  static String _uuid4() {
+    final r = Random.secure();
+    final b = List<int>.generate(16, (_) => r.nextInt(256));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
   }
 
   Future<void> suspendSubscription(String subscriptionId) => _postAction(

@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
@@ -93,6 +96,18 @@ class _TicketsScreenState extends State<TicketsScreen>
           Tab(text: 'معيّنة لي'),
           Tab(text: 'أنشأتها'),
         ]),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () async {
+          final id = await Navigator.push<String>(context,
+              MaterialPageRoute(builder: (_) => const CreateTicketScreen()));
+          if (id != null) {
+            _load(0, reset: true);
+            _load(2, reset: true);
+          }
+        },
+        icon: const Icon(Icons.add),
+        label: const Text('تذكرة جديدة'),
       ),
       body: TabBarView(
         controller: _tabs,
@@ -224,6 +239,32 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
   Map<String, dynamic>? _t;
   List<Map<String, dynamic>> _comments = [];
   String? _error;
+  final _reply = TextEditingController();
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _reply.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final txt = _reply.text.trim();
+    if (txt.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await AppState.i.api.postTicketComment(widget.id, txt);
+      _reply.clear();
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('تعذر إرسال الرد')));
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
 
   @override
   void initState() {
@@ -263,6 +304,36 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         title: Text(_dv(t['self']).isEmpty ? 'تذكرة' : _dv(t['self'])),
         actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
       ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(
+              left: 10,
+              right: 10,
+              bottom: MediaQuery.of(context).viewInsets.bottom + 6,
+              top: 6),
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _reply,
+                minLines: 1,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                    hintText: 'اكتب رد...', border: OutlineInputBorder()),
+              ),
+            ),
+            const SizedBox(width: 6),
+            IconButton.filled(
+              onPressed: _sending ? null : _send,
+              icon: _sending
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.send),
+            ),
+          ]),
+        ),
+      ),
       body: ListView(padding: const EdgeInsets.all(14), children: [
         if (_error != null)
           Padding(
@@ -300,6 +371,193 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
             ),
           ),
       ]),
+    );
+  }
+}
+
+
+/// إنشاء تذكرة صيانة جديدة (مشاكلي: بالمنطقة)
+class CreateTicketScreen extends StatefulWidget {
+  const CreateTicketScreen({super.key});
+  @override
+  State<CreateTicketScreen> createState() => _CreateTicketScreenState();
+}
+
+class _CreateTicketScreenState extends State<CreateTicketScreen> {
+  List<Map<String, dynamic>> _cats = [];
+  List<Map<String, dynamic>> _zones = [];
+  String? _cat;
+  String? _zone;
+  final _summary = TextEditingController();
+  final _details = TextEditingController();
+  final _photos = <File>[];
+  bool _loading = true;
+  bool _busy = false;
+  String? _err;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  @override
+  void dispose() {
+    _summary.dispose();
+    _details.dispose();
+    super.dispose();
+  }
+
+  Future<void> _init() async {
+    try {
+      final c = await AppState.i.api.ticketCategories();
+      final z = await AppState.i.api.zones();
+      if (mounted) setState(() { _cats = c; _zones = z; _loading = false; });
+    } catch (_) {
+      if (mounted) setState(() { _err = 'تعذر تحميل الأنواع والمناطق'; _loading = false; });
+    }
+  }
+
+  Future<void> _pick(ImageSource src) async {
+    try {
+      final x = await ImagePicker().pickImage(source: src, imageQuality: 80, maxWidth: 1800);
+      if (x != null) setState(() => _photos.add(File(x.path)));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('تعذر فتح الكاميرا/الاستوديو')));
+      }
+    }
+  }
+
+  void _photoSheet() {
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('من الاستوديو'),
+            onTap: () { Navigator.pop(context); _pick(ImageSource.gallery); },
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: const Text('تصوير بالكاميرا'),
+            onTap: () { Navigator.pop(context); _pick(ImageSource.camera); },
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _submit() async {
+    if (_cat == null || _zone == null || _summary.text.trim().isEmpty) {
+      setState(() => _err = 'اختر النوع والمنطقة واكتب العنوان');
+      return;
+    }
+    setState(() { _busy = true; _err = null; });
+    try {
+      final ids = <String>[];
+      for (final f in _photos) {
+        ids.add(await AppState.i.api.uploadFile(f));
+      }
+      final id = await AppState.i.api.createTicket(
+        categoryId: _cat!,
+        summary: _summary.text.trim(),
+        details: _details.text.trim(),
+        zoneId: _zone!,
+        attachmentsIds: ids,
+      );
+      if (mounted) Navigator.pop(context, id);
+    } catch (e) {
+      if (mounted) setState(() { _busy = false; _err = 'تعذر إنشاء التذكرة'; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('تذكرة جديدة')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(padding: const EdgeInsets.all(14), children: [
+              DropdownButtonFormField<String>(
+                value: _cat,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'النوع', border: OutlineInputBorder()),
+                items: [
+                  for (final c in _cats)
+                    DropdownMenuItem(value: '${c['id']}', child: Text(_dv(c['displayValue'] ?? c['name'] ?? c['id']))),
+                ],
+                onChanged: (v) => setState(() => _cat = v),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: _zone,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'المنطقة', border: OutlineInputBorder()),
+                items: [
+                  for (final z in _zones)
+                    DropdownMenuItem(value: '${z['id']}', child: Text(_dv(z['displayValue'] ?? z['name'] ?? z['id']))),
+                ],
+                onChanged: (v) => setState(() => _zone = v),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _summary,
+                decoration: const InputDecoration(labelText: 'العنوان', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _details,
+                minLines: 4,
+                maxLines: 8,
+                decoration: const InputDecoration(labelText: 'التفاصيل', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (var i = 0; i < _photos.length; i++)
+                  Stack(children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.file(_photos[i], width: 80, height: 80, fit: BoxFit.cover),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      child: InkWell(
+                        onTap: () => setState(() => _photos.removeAt(i)),
+                        child: const CircleAvatar(
+                            radius: 10,
+                            backgroundColor: Colors.black54,
+                            child: Icon(Icons.close, size: 14, color: Colors.white)),
+                      ),
+                    ),
+                  ]),
+              ]),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _photoSheet,
+                icon: const Icon(Icons.add_a_photo_outlined),
+                label: const Text('إرفاق صورة'),
+              ),
+              if (_err != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(_err!, style: TextStyle(color: cs.error)),
+                ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: _busy ? null : _submit,
+                child: _busy
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('إنشاء التذكرة'),
+              ),
+            ]),
     );
   }
 }
