@@ -125,7 +125,7 @@ enum BackgroundRefresh {
 
   static func schedule() {
     let request = BGAppRefreshTaskRequest(identifier: identifier)
-    request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: 5 * 60)
     try? BGTaskScheduler.shared.submit(request)
   }
 
