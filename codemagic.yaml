@@ -22,16 +22,6 @@ workflows:
             echo "----- flutter build log (errors/pods) -----"
             grep -n -i "error\|pod install\|CocoaPods\|background_fetch\|\[!\]" /tmp/ios_build.log | head -40 || true
             echo "----- end -----"
-            echo "----- DIAG registrant -----"
-            sed -n 1,30p ios/Runner/GeneratedPluginRegistrant.m || true
-            echo "----- DIAG podfile.lock -----"
-            grep -n -i "background_fetch\|TSBackgroundFetch" ios/Podfile.lock || true
-            echo "----- DIAG pods headers -----"
-            ls ios/Pods/Headers/Public 2>/dev/null | head -60 || true
-            ls ios/Pods/Headers/Public/background_fetch 2>/dev/null || true
-            echo "----- DIAG flutter log tail -----"
-            grep -v "CDN:" /tmp/ios_build.log | tail -40 || true
-            echo "----- DIAG end -----"
             grep -n -i "development team\|requires a development\|Signing for" /tmp/ios_build.log | head -20 || true
             xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner \
               -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
