@@ -70,6 +70,7 @@ class _TicketsScreenState extends State<TicketsScreen>
   late final TabController _tabs = TabController(length: 3, vsync: this);
   final _items = <int, List<Map<String, dynamic>>>{0: [], 1: [], 2: []};
   final _total = <int, int>{0: 0, 1: 0, 2: 0};
+  int _filter = 0; // 0 الكل، 1 مفتوحة، 2 مغلقة
   final _loading = <int, bool>{0: false, 1: false, 2: false};
   final _error = <int, String?>{};
   final _loaded = <int>{};
@@ -134,19 +135,44 @@ class _TicketsScreenState extends State<TicketsScreen>
         icon: const Icon(Icons.add),
         label: const Text('تذكرة جديدة'),
       ),
-      body: TabBarView(
-        controller: _tabs,
-        children: [for (var i = 0; i < 3; i++) _list(i)],
-      ),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Row(children: [
+            for (final e in const [(0, 'الكل'), (1, 'مفتوحة'), (2, 'مغلقة')])
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: ChoiceChip(
+                  label: Text(e.$2),
+                  selected: _filter == e.$1,
+                  onSelected: (_) => setState(() => _filter = e.$1),
+                ),
+              ),
+          ]),
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [for (var i = 0; i < 3; i++) _list(i)],
+          ),
+        ),
+      ]),
     );
   }
 
   Widget _list(int tab) {
-    final items = _items[tab]!;
-    if (_loading[tab] == true && items.isEmpty) {
+    final all = _items[tab]!;
+    final items = _filter == 0
+        ? all
+        : all.where((e) {
+            final closed = '${_m(e)['status'] ?? ''}'.toLowerCase() == 'closed';
+            return _filter == 2 ? closed : !closed;
+          }).toList();
+    final hasMore = all.length < _total[tab]!;
+    if (_loading[tab] == true && all.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_error[tab] != null && items.isEmpty) {
+    if (_error[tab] != null && all.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -160,14 +186,14 @@ class _TicketsScreenState extends State<TicketsScreen>
         ),
       );
     }
-    if (items.isEmpty) {
+    if (items.isEmpty && !hasMore) {
       return const Center(child: Text('لا توجد تذاكر'));
     }
     return RefreshIndicator(
       onRefresh: () => _load(tab, reset: true),
       child: ListView.builder(
         padding: const EdgeInsets.all(12),
-        itemCount: items.length + (items.length < _total[tab]! ? 1 : 0),
+        itemCount: items.length + (hasMore ? 1 : 0),
         itemBuilder: (context, i) {
           if (i == items.length) {
             return Padding(
