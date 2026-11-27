@@ -793,14 +793,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 contentPadding: const EdgeInsets.symmetric(horizontal: 22),
                 leading: Icon(option.$3),
                 title: Text(option.$2, textAlign: TextAlign.right),
-                trailing: Icon(
-                  _sort == option.$1
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  color: _sort == option.$1
-                      ? Theme.of(sheetContext).colorScheme.primary
-                      : Theme.of(sheetContext).colorScheme.outline,
-                ),
+                trailing: _sort == option.$1
+                    ? Icon(Icons.check_circle_rounded,
+                        size: 30,
+                        color: Theme.of(sheetContext).colorScheme.primary)
+                    : null,
                 onTap: () => Navigator.pop(sheetContext, option.$1),
               ),
           ],
