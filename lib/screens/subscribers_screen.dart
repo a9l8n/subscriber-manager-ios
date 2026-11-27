@@ -721,9 +721,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
-                      item.status == SubStatus.expired
-                          ? '0'
-                          : '${item.end.difference(DateTime.now()).inHours.clamp(0, 100000) % 24}',
+                      '${item.start.toLocal().day}',
                       style: TextStyle(
                         color: color.withOpacity(.82),
                         fontWeight: FontWeight.w600,
