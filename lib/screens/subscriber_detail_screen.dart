@@ -172,6 +172,54 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     }
   }
 
+  Future<void> _disconnectSession() async {
+    if (_actionLoading) return;
+    if (sub.portalId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('لا تتوفر بيانات ربط هذا المشترك بالبوابة.')),
+      );
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('قطع اتصال المشترك؟'),
+        content: const Text('سيتم قطع جلسته الحالية وسيعيد الاتصال تلقائياً.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('قطع'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _actionLoading = true);
+    try {
+      await AppState.i.api.disconnectSubscription(sub.portalId);
+      if (mounted) unawaited(showSuccessCheck(context, 'تم قطع الاتصال'));
+    } on FtthApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(e.status == 401
+                ? 'انتهت جلسة البوابة؛ أعد ربط حساب الوكيل.'
+                : 'رفضت البوابة الطلب (HTTP ${e.status}).')));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('تعذر الاتصال ببوابة المشروع الوطني.')));
+      }
+    } finally {
+      if (mounted) setState(() => _actionLoading = false);
+    }
+  }
+
   Future<void> _toggleSuspension() async {
     if (_actionLoading) return;
     if (sub.portalId.isEmpty || sub.customerId.isEmpty) {
@@ -757,6 +805,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             _toggleSuspension,
             loading: _actionLoading,
           ),
+          _toolbarIcon('قطع الاتصال', Icons.power_settings_new_rounded,
+              const Color(0xFFE9AC18), _disconnectSession,
+              loading: _actionLoading),
           _toolbarIcon('إدارة المديونية', Icons.money_off_csred_outlined,
               const Color(0xFFE94242), _manageDebt),
           _toolbarIcon('حذف', Icons.delete_outline, const Color(0xFFE94242),

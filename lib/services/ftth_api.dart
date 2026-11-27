@@ -158,6 +158,11 @@ class FtthApi {
         '/api/subscriptions/${Uri.encodeComponent(subscriptionId)}/suspend',
       );
 
+  /// قطع جلسة المشترك (يعيد الاتصال تلقائياً) — نفس إجراء "قطع الاتصال" في البوابة
+  Future<void> disconnectSubscription(String subscriptionId) => _postAction(
+        '/api/subscriptions/${Uri.encodeComponent(subscriptionId)}/disconnect',
+      );
+
   Future<void> unsuspendSubscription(String subscriptionId) => _postAction(
         '/api/subscriptions/${Uri.encodeComponent(subscriptionId)}/unsuspend',
       );
