@@ -9,6 +9,7 @@ import 'external_activations_screen.dart';
 import 'insights_screens.dart';
 import 'link_panel_screen.dart';
 import 'ops_log_screen.dart';
+import 'tickets_screen.dart';
 import 'shell.dart';
 import 'subscribers_screen.dart';
 
@@ -147,6 +148,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 'سجل العمليات',
                 () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => const OpsLogScreen()))),
+            btn(
+                Icons.build_circle_outlined,
+                'الصيانة',
+                () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const TicketsScreen()))),
           ]),
         ]),
       ),

@@ -210,6 +210,40 @@ class FtthApi {
     );
   }
 
+  /// تذاكر الدعم. tab: 0 الخاصة بي (مشتركيني) · 1 المعيّنة لي · 2 التي أنشأتها
+  Future<({int total, List<Map<String, dynamic>> items})> tickets({
+    int tab = 0,
+    int page = 1,
+    int pageSize = 12,
+  }) async {
+    final j = await _get('/api/support/tickets', {
+      'pageSize': pageSize,
+      'pageNumber': page,
+      'sortCriteria.property': 'createdAt',
+      'sortCriteria.direction': 'desc',
+      'additionalFilter': tab,
+    });
+    final items = (j['items'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    return (total: (j['totalCount'] as num?)?.toInt() ?? items.length, items: items);
+  }
+
+  Future<Map<String, dynamic>> ticketDetails(String id) async {
+    final j = await _get('/api/support/tickets/${Uri.encodeComponent(id)}');
+    return Map<String, dynamic>.from((j['model'] ?? j) as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> ticketComments(String id) async {
+    final j = await _get('/api/support/tickets/${Uri.encodeComponent(id)}/comments',
+        {'pageSize': 50, 'pageNumber': 1});
+    return (j['items'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
   /// كل الاشتراكات (يمرّ على كل الصفحات)
   Future<List<Map<String, dynamic>>> allSubscriptions({String? status}) async {
     final out = <Map<String, dynamic>>[];
