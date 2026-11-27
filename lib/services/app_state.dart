@@ -52,32 +52,40 @@ class AppState extends ChangeNotifier {
           .where((customer) => debtForCustomer(customer) > 0)
           .length;
 
-  /// المشتركون اللي تعاملت معهم أنا فقط (لهم حركة مسجلة: تسديد/دين/تفعيل/إعفاء،
-  /// أو عليهم دين). المفعّلون عن طريق الشركة بلا حركات لا يدخلون.
+  /// الدافعون: سجّلت منهم تسديد/تفعيل مدفوع فعلاً وما عليهم دين.
+  /// المدينون: عليهم دين مسجل عندي. المفعّلون عن طريق الشركة بلا حركات لا يدخلون.
   ({int debtors, int paid}) get recordedCounts {
-    final txIds = <String>{
+    bool received(Map t) =>
+        t['type'] == 'income' || t['type'] == 'activation_paid';
+    final paidTx = <String>{
       for (final t in transactions)
-        if (t['type'] != 'expense') '${t['customerId'] ?? ''}'
+        if (received(t)) '${t['customerId'] ?? ''}'
     };
-    final histIds = <String>{
-      for (final h in _list(settings['ftthHistory'])) '${h['subId']}'
+    final paidHist = <String>{
+      for (final h in _list(settings['ftthHistory']))
+        if (received(h)) '${h['subId']}'
     };
     var debtors = 0, paid = 0;
     for (final item in subs) {
       final id = '${_map(item['self'])['id'] ?? ''}';
       final debt = debtFor(id, username: '${item['username'] ?? ''}');
+      if (debt > 0) {
+        debtors++;
+        continue;
+      }
       final local = _match(item);
-      final mine = debt > 0 ||
-          histIds.contains(id) ||
-          txIds.contains(id) ||
-          (local != null && txIds.contains('${local['id'] ?? ''}'));
-      if (!mine) continue;
-      debt > 0 ? debtors++ : paid++;
+      if (paidHist.contains(id) ||
+          paidTx.contains(id) ||
+          (local != null && paidTx.contains('${local['id'] ?? ''}'))) {
+        paid++;
+      }
     }
     for (final c in unmatchedCustomers) {
-      final debt = debtForCustomer(c);
-      if (debt <= 0 && !txIds.contains('${c['id'] ?? ''}')) continue;
-      debt > 0 ? debtors++ : paid++;
+      if (debtForCustomer(c) > 0) {
+        debtors++;
+      } else if (paidTx.contains('${c['id'] ?? ''}')) {
+        paid++;
+      }
     }
     return (debtors: debtors, paid: paid);
   }
