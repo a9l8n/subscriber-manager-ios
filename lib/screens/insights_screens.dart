@@ -271,29 +271,6 @@ class _ReportScreenState extends State<ReportScreen> {
     );
   }
 
-  /// عدد عمليات التفعيل/التسديد (مدفوع) والدين خلال الفترة، أو الكل إذا [all]
-  ({int paid, int debt}) _activations({bool all = false}) {
-    var paid = 0, debt = 0;
-    final from = _from;
-    final hist = AppState.i.settings['ftthHistory'];
-    final recs = <Map>[
-      ...AppState.i.transactions,
-      if (hist is List) ...hist.whereType<Map>(),
-    ];
-    for (final t in recs) {
-      final ty = '${t['type']}';
-      final isPaid = ty == 'activation_paid' || ty == 'income';
-      final isDebt = ty == 'activation_debt' || ty == 'charge';
-      if (!isPaid && !isDebt) continue;
-      if (!all) {
-        final d = DateTime.tryParse('${t['createdAt'] ?? ''}')?.toLocal();
-        if (d == null || d.isBefore(from)) continue;
-      }
-      isPaid ? paid++ : debt++;
-    }
-    return (paid: paid, debt: debt);
-  }
-
   List<({String name, double debt})> _topDebtors() {
     final s = AppState.i;
     final list = <({String name, double debt})>[];
@@ -406,20 +383,12 @@ class _ReportScreenState extends State<ReportScreen> {
               box('المصاريف', _money(st.expenses), const Color(0xFF6C6CF0)),
             ]),
             Row(children: [
-              box('تفعيل مدفوع', '${_activations().paid}',
+              box('مفعّلون دافعون (بلا دين)',
+                  '${AppState.i.total - AppState.i.debtorsCount}',
                   const Color(0xFF28C76F)),
-              box('تفعيل دين', '${_activations().debt}',
+              box('مفعّلون مدينون', '${AppState.i.debtorsCount}',
                   const Color(0xFFE5484D)),
             ]),
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                    'إجمالي كل الفترات: ${_activations(all: true).paid} مدفوع · ${_activations(all: true).debt} دين',
-                    style: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant)),
-              ),
-            ),
             const SizedBox(height: 10),
             Card(
               child: Padding(
