@@ -34,7 +34,8 @@ class _AnimStatIconState extends State<AnimStatIcon>
     if (MediaQuery.of(context).disableAnimations) {
       return Icon(widget.icon, size: widget.size, color: widget.color);
     }
-    return AnimatedBuilder(
+    return RepaintBoundary(
+        child: AnimatedBuilder(
       animation: _c,
       builder: (context, _) {
         final t = _c.value;
@@ -46,15 +47,12 @@ class _AnimStatIconState extends State<AnimStatIcon>
         if (i == Icons.wifi_rounded) {
           // موجات تتوهج بالتسلسل
           final k = (t * 3).floor();
-          return Opacity(
-              opacity: .75 + .25 * math.sin(t * 2 * math.pi * 3).abs(),
-              child: Transform.scale(
-                  scale: 1 + (k == 2 ? .04 : 0), child: icon(1)));
+          return Transform.scale(
+              scale: 1 + (k == 2 ? .04 : 0),
+              child: icon(.75 + .25 * math.sin(t * 2 * math.pi * 3).abs()));
         }
         if (i == Icons.wifi_off_rounded) {
-          return Opacity(
-              opacity: .6 + .4 * (0.5 + 0.5 * math.sin(t * 2 * math.pi)),
-              child: icon(1));
+          return icon(.6 + .4 * (0.5 + 0.5 * math.sin(t * 2 * math.pi)));
         }
         if (i == Icons.schedule_rounded) {
           return Transform.rotate(angle: math.sin(t * 2 * math.pi) * .12, child: icon(1));
@@ -68,6 +66,6 @@ class _AnimStatIconState extends State<AnimStatIcon>
         final s = 1 + .07 * math.sin(t * 2 * math.pi);
         return Transform.scale(scale: s, child: icon(1));
       },
-    );
+    ));
   }
 }

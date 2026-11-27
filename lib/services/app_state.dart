@@ -682,7 +682,7 @@ class AppState extends ChangeNotifier {
   bool fatMatches(String id, String number) =>
       _normFat(fatFor(id)) == 'fat${int.tryParse(number) ?? number}';
 
-  Future<void> loadFats() async {
+  Future<void> loadFats({bool quiet = false}) async {
     if (fatLoading) return;
     final ids = <String>[
       for (final row in subs)
@@ -694,7 +694,7 @@ class AppState extends ChangeNotifier {
     fatLoading = true;
     fatDone = 0;
     fatTotal = ids.length;
-    notifyListeners();
+    if (!quiet) notifyListeners();
     for (var i = 0; i < ids.length; i += 6) {
       final chunk = ids.sublist(i, i + 6 > ids.length ? ids.length : i + 6);
       await Future.wait(chunk.map((id) async {
@@ -709,7 +709,7 @@ class AppState extends ChangeNotifier {
         } catch (_) {}
         fatDone++;
       }));
-      notifyListeners();
+      if (!quiet) notifyListeners();
     }
     fatLoading = false;
     final saved = settings;
@@ -908,7 +908,7 @@ class AppState extends ChangeNotifier {
       if (settings['fatAlertEnabled'] == false) return;
       final t = settings['fatAlertThreshold'];
       final threshold = t is num ? t.toInt().clamp(2, 50) : 3;
-      await loadFats();
+      await loadFats(quiet: true);
       final prev = _list(settings['ftthOnlineSnapshot'])
           .map((e) => '${e['id']}')
           .toSet();
