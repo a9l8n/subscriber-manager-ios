@@ -455,13 +455,13 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final ping = _ratePing(_latency);
     return Row(children: [
       Expanded(
-          child: _gauge('الرفع', _fmt(_upload), 'Mbps', _orange,
-              (_upload ?? 0) / 100, up,
-              spinning: _phase == _Phase.upload)),
-      Expanded(
           child: _gauge('التحميل', _fmt(_download), 'Mbps', _cyan,
               (_download ?? 0) / 100, down,
               spinning: _phase == _Phase.download)),
+      Expanded(
+          child: _gauge('الرفع', _fmt(_upload), 'Mbps', _orange,
+              (_upload ?? 0) / 100, up,
+              spinning: _phase == _Phase.upload)),
       Expanded(
           child: _gauge('اختبار الاتصال', _latency?.toString() ?? '--', 'ms',
               _pink, _latency == null ? 0 : 1 - (_latency! / 200), ping,
