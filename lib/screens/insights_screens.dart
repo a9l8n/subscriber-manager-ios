@@ -26,10 +26,11 @@ class FatMapScreen extends StatefulWidget {
 }
 
 class _FatGroup {
+  final String zone;
   final String fat;
   final List<Map<String, dynamic>> online = [];
   final List<Map<String, dynamic>> offline = [];
-  _FatGroup(this.fat);
+  _FatGroup(this.zone, this.fat);
   int get total => online.length + offline.length;
 }
 
@@ -47,16 +48,21 @@ class _FatMapScreenState extends State<FatMapScreen> {
       if (row['status'] != 'Active') continue;
       final id = _subId(row);
       if (id.isEmpty) continue;
-      final fat = s.fatLabel(id);
+      final fat = s.fatFor(id);
       if (fat.isEmpty) continue;
-      final g = map.putIfAbsent(fat, () => _FatGroup(fat));
+      final zone = s.zoneFor(id);
+      final g = map.putIfAbsent('$zone|$fat', () => _FatGroup(zone, fat));
       final online =
           row['hasActiveSession'] == true && !s.subscriptionSuspended(id);
       (online ? g.online : g.offline).add(row);
     }
     final list = map.values.toList()
       ..sort((a, b) {
-        final c = b.offline.length.compareTo(a.offline.length);
+        final z = a.zone.compareTo(b.zone);
+        if (z != 0) return z;
+        int n(String v) =>
+            int.tryParse(v.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+        final c = n(a.fat).compareTo(n(b.fat));
         return c != 0 ? c : a.fat.compareTo(b.fat);
       });
     return list;
@@ -90,11 +96,34 @@ class _FatMapScreenState extends State<FatMapScreen> {
                   child: Text('لا توجد بيانات فات بعد. اسحب للتحديث أو انتظر التحميل.',
                       textAlign: TextAlign.center),
                 ),
-              for (final g in groups) _tile(g, threshold),
+              for (var i = 0; i < groups.length; i++) ...[
+                if (i == 0 || groups[i].zone != groups[i - 1].zone)
+                  _zoneHeader(groups[i].zone,
+                      groups.where((x) => x.zone == groups[i].zone).toList()),
+                _tile(groups[i], threshold),
+              ],
             ],
           );
         },
       ),
+    );
+  }
+
+  Widget _zoneHeader(String zone, List<_FatGroup> gs) {
+    final cs = Theme.of(context).colorScheme;
+    final on = gs.fold<int>(0, (a, g) => a + g.online.length);
+    final off = gs.fold<int>(0, (a, g) => a + g.offline.length);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+      child: Row(children: [
+        Icon(Icons.hub_rounded, color: cs.primary),
+        const SizedBox(width: 8),
+        Text(zone.isEmpty ? 'زون غير معروف' : 'زون $zone',
+            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+        const Spacer(),
+        Text('$on متصل · $off منقطع',
+            style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
+      ]),
     );
   }
 
