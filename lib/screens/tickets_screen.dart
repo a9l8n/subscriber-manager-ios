@@ -297,12 +297,11 @@ class _TicketsScreenState extends State<TicketsScreen>
           }
           final it = items[i];
           if (it is String) {
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
-              child: Text(it,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 15)),
-            );
+            return _header(
+                it,
+                it.startsWith('بانتظار')
+                    ? const Color(0xFFE9A200)
+                    : const Color(0xFF9096A3));
           }
           return _card(it as Map<String, dynamic>);
         },
@@ -310,60 +309,135 @@ class _TicketsScreenState extends State<TicketsScreen>
     );
   }
 
+  Color _stColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'waiting for response':
+        return const Color(0xFFE9A200);
+      case 'open':
+      case 'new':
+        return const Color(0xFF1E9E6A);
+      case 'in progress':
+        return const Color(0xFF3B6FE0);
+    }
+    return const Color(0xFF9096A3);
+  }
+
   Widget _card(Map<String, dynamic> raw) {
     final t = _m(raw);
     final cs = Theme.of(context).colorScheme;
     final status = '${t['status'] ?? ''}';
     final closed = _isClosed(status);
+    final col = _stColor(status);
     final title = _dv(t['self']).isNotEmpty ? _dv(t['self']) : _dv(t['category']);
     final id = '${(t['self'] is Map ? t['self']['id'] : t['id']) ?? ''}';
-    return Card(
+    final cust = _dv(t['customer']);
+    final zone = _dv(t['zone']);
+    final date = _date(t['createdAt']);
+    return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: id.isEmpty
-            ? null
-            : () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => TicketDetailScreen(id: id, preview: t))),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.outlineVariant.withOpacity(0.6)),
+        boxShadow: [
+          BoxShadow(
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 2)),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: id.isEmpty
+              ? null
+              : () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => TicketDetailScreen(id: id, preview: t))),
+          child: IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Container(width: 5, color: col),
               Expanded(
-                  child: Text(title,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w700, fontSize: 15))),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(
-                  color: closed
-                      ? cs.surfaceContainerHighest
-                      : const Color(0x33E9AC18),
-                  borderRadius: BorderRadius.circular(999),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          Expanded(
+                              child: Text(title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 15,
+                                      color: closed
+                                          ? cs.onSurfaceVariant
+                                          : cs.onSurface))),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: col.withOpacity(0.13),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(
+                                      color: col, shape: BoxShape.circle)),
+                              const SizedBox(width: 5),
+                              Text(_statusAr(status),
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: col)),
+                            ]),
+                          ),
+                        ]),
+                        if (cust.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          _meta(Icons.person_outline, cust),
+                        ],
+                        if ('${t['details'] ?? ''}'.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text('${t['details']}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 13, color: cs.onSurfaceVariant)),
+                        ],
+                        const SizedBox(height: 10),
+                        Row(children: [
+                          if (zone.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: cs.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                Icon(Icons.place_outlined,
+                                    size: 13, color: cs.onSurfaceVariant),
+                                const SizedBox(width: 3),
+                                Text(zone,
+                                    style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: cs.onSurfaceVariant)),
+                              ]),
+                            ),
+                          const Spacer(),
+                          if (date.isNotEmpty)
+                            _meta(Icons.event_outlined, date),
+                        ]),
+                      ]),
                 ),
-                child: Text(_statusAr(status),
-                    style: TextStyle(
-                        fontSize: 12,
-                        color: closed ? cs.onSurfaceVariant : const Color(0xFFB07A00))),
               ),
             ]),
-            if ('${t['details'] ?? ''}'.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text('${t['details']}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-            ],
-            const SizedBox(height: 8),
-            Wrap(spacing: 14, runSpacing: 4, children: [
-              if (_dv(t['customer']).isNotEmpty)
-                _meta(Icons.person_outline, _dv(t['customer'])),
-              if (_dv(t['zone']).isNotEmpty)
-                _meta(Icons.place_outlined, _dv(t['zone'])),
-              if (_date(t['createdAt']).isNotEmpty)
-                _meta(Icons.event_outlined, _date(t['createdAt'])),
-            ]),
-          ]),
+          ),
         ),
       ),
     );
@@ -372,10 +446,28 @@ class _TicketsScreenState extends State<TicketsScreen>
   Widget _meta(IconData i, String s) => Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(i, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
         const SizedBox(width: 4),
-        Text(s,
-            style: TextStyle(
-                fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        Flexible(
+          child: Text(s,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 12.5,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ),
       ]);
+
+  Widget _header(String text, Color c) => Padding(
+        padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),
+        child: Row(children: [
+          Container(
+              width: 4,
+              height: 18,
+              decoration: BoxDecoration(
+                  color: c, borderRadius: BorderRadius.circular(4))),
+          const SizedBox(width: 8),
+          Text(text,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        ]),
+      );
 }
 
 class TicketDetailScreen extends StatefulWidget {
