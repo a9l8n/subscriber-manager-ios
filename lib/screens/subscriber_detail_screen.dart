@@ -1094,8 +1094,40 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       sub.phone = phone;
     }
     if (target != sub.debt) {
-      final v = await AppState.i.setDebt(id, target, username: sub.username);
-      sub.debt = v;
+      if (target < sub.debt) {
+        final diff = sub.debt - target;
+        final received = await showDialog<bool>(
+          context: context,
+          builder: (context) => Directionality(
+            textDirection: ui.TextDirection.rtl,
+            child: AlertDialog(
+              title: const Text('نوع التخفيض'),
+              content: Text(
+                  'الدين ينقص ${diff.toStringAsFixed(0)} د.ع. هل هذا المبلغ استلمته من المشترك، أو إسقاط بدون استلام؟'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('إسقاط')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('استلمته (قبض)')),
+              ],
+            ),
+          ),
+        );
+        if (received == null || !mounted) return;
+        if (received) {
+          await AppState.i.addPayment(id, diff,
+              username: sub.username, note: 'دفعة من تعديل الدين');
+          sub.debt = target;
+        } else {
+          sub.debt =
+              await AppState.i.setDebt(id, target, username: sub.username);
+        }
+      } else {
+        sub.debt =
+            await AppState.i.setDebt(id, target, username: sub.username);
+      }
     }
     if (!mounted) return;
     setState(() {});
