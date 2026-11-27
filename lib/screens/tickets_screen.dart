@@ -95,6 +95,7 @@ class _TicketsScreenState extends State<TicketsScreen>
   final _items = <int, List<Map<String, dynamic>>>{0: [], 1: [], 2: []};
   final _total = <int, int>{0: 0, 1: 0, 2: 0};
   int _filter = 0; // 0 الكل، 1 مفتوحة، 2 مغلقة
+  bool _serverFilter = true;
   final _loading = <int, bool>{0: false, 1: false, 2: false};
   final _error = <int, String?>{};
   final _loaded = <int>{};
@@ -148,7 +149,15 @@ class _TicketsScreenState extends State<TicketsScreen>
     });
     try {
       final page = (_items[tab]!.length ~/ 12) + 1;
-      final r = await AppState.i.api.tickets(tab: tab, page: page);
+      final st = (_filter == 0 || !_serverFilter) ? null : _filter;
+      ({int total, List<Map<String, dynamic>> items}) r;
+      try {
+        r = await AppState.i.api.tickets(tab: tab, page: page, status: st);
+      } catch (e) {
+        if (st == null) rethrow;
+        _serverFilter = false; // الخادم رفض الفلتر → نفلتر داخل التطبيق
+        r = await AppState.i.api.tickets(tab: tab, page: page);
+      }
       _items[tab]!.addAll(r.items);
       _total[tab] = r.total;
       _loaded.add(tab);
@@ -193,8 +202,16 @@ class _TicketsScreenState extends State<TicketsScreen>
                   label: Text(e.$2),
                   selected: _filter == e.$1,
                   onSelected: (_) {
-                    setState(() => _filter = e.$1);
-                    _fill(_tabs.index);
+                    setState(() {
+                      _filter = e.$1;
+                      _loaded.clear();
+                      for (final k in _items.keys) {
+                        _items[k] = [];
+                        _total[k] = 0;
+                      }
+                    });
+                    final idx = _tabs.index;
+                    _load(idx, reset: true).then((_) => _fill(idx));
                   },
                 ),
               ),

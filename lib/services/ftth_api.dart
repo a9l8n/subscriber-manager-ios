@@ -331,6 +331,7 @@ class FtthApi {
     int tab = 0,
     int page = 1,
     int pageSize = 12,
+    int? status, // 1 مفتوحة · 2 مغلقة (حسب فلتر البوابة)
   }) async {
     final j = await _get('/api/support/tickets', {
       'pageSize': pageSize,
@@ -338,6 +339,7 @@ class FtthApi {
       'sortCriteria.property': 'createdAt',
       'sortCriteria.direction': 'desc',
       'additionalFilter': tab,
+      if (status != null) 'status': status,
     });
     final items = (j['items'] as List? ?? const [])
         .whereType<Map>()
