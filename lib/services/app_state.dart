@@ -191,7 +191,7 @@ class AppState extends ChangeNotifier {
       googleDriveEnabled:
           cloudSettings['cloudBackupGoogleDriveEnabled'] == true,
       iCloudEnabled:
-          Platform.isIOS && cloudSettings['cloudBackupICloudEnabled'] == true,
+          Platform.isIOS && cloudSettings['cloudBackupICloudEnabled'] != false,
     );
   }
 

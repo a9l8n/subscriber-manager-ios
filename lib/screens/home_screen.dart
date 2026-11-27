@@ -8,6 +8,7 @@ import 'sync_progress_screen.dart';
 import 'external_activations_screen.dart';
 import 'insights_screens.dart';
 import 'link_panel_screen.dart';
+import 'ops_log_screen.dart';
 import 'shell.dart';
 import 'subscribers_screen.dart';
 
@@ -138,6 +139,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 'خريطة الفاتات',
                 () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => const FatMapScreen()))),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            btn(
+                Icons.history_rounded,
+                'سجل العمليات',
+                () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const OpsLogScreen()))),
           ]),
         ]),
       ),
@@ -656,6 +665,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 8),
                 _briefingCard(),
                 const SizedBox(height: 8),
+                const BackupWarning(),
                 _quickActions(),
                 const SizedBox(height: 15),
                 Row(children: [

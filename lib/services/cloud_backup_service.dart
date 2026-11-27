@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'desktop_drive_auth.dart';
 
@@ -153,6 +154,15 @@ class CloudBackupService extends ChangeNotifier {
     });
   }
 
+  static Future<DateTime?> lastBackupAt() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      return DateTime.tryParse(sp.getString('lastBackupAt') ?? '');
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> uploadNow({
     required String json,
     required bool googleDriveEnabled,
@@ -174,6 +184,10 @@ class CloudBackupService extends ChangeNotifier {
       if (iCloudEnabled) await uploadICloud(json);
       _lastUploadedJson = json;
       lastSuccess = DateTime.now().toLocal().toString().substring(0, 16);
+      try {
+        final sp = await SharedPreferences.getInstance();
+        await sp.setString('lastBackupAt', DateTime.now().toIso8601String());
+      } catch (_) {}
     } catch (error) {
       lastError = _arabicError(error);
       rethrow;
