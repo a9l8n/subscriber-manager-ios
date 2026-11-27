@@ -43,6 +43,9 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("wakeel")
+            // بدون R8: يمنع كرش المكتبات (الإشعارات/Gson) في نسخة الريليز
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }

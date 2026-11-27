@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        scheduleBackgroundRefresh()
+        try { scheduleBackgroundRefresh() } catch (_: Throwable) {}
     }
 
     private fun scheduleBackgroundRefresh() {
