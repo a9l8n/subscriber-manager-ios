@@ -6,6 +6,7 @@ import '../widgets/fx.dart';
 import '../widgets/anim_icon.dart';
 import 'sync_progress_screen.dart';
 import 'external_activations_screen.dart';
+import 'insights_screens.dart';
 import 'link_panel_screen.dart';
 import 'shell.dart';
 import 'subscribers_screen.dart';
@@ -124,6 +125,19 @@ class _HomeScreenState extends State<HomeScreen> {
                     builder: (_) =>
                         const DebtorsScreen(mode: DebtorsMode.payment))),
                 primary: true),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            btn(
+                Icons.assessment_rounded,
+                'التقرير',
+                () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const ReportScreen()))),
+            btn(
+                Icons.cell_tower_rounded,
+                'خريطة الفاتات',
+                () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const FatMapScreen()))),
           ]),
         ]),
       ),
