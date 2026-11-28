@@ -21,6 +21,7 @@ import '../widgets/add_debt_dialog.dart';
 import '../widgets/external_renewal_dialog.dart';
 import 'global_search_screen.dart';
 import 'home_screen.dart';
+import 'ops_log_screen.dart';
 import 'link_panel_screen.dart';
 import 'ping_screen.dart';
 import 'settings_screen.dart';
@@ -3928,6 +3929,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         centerTitle: true,
         actions: _index == 0
             ? [
+                IconButton(
+                  tooltip: 'سجل العمليات',
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                        builder: (_) => const OpsLogScreen()),
+                  ),
+                  icon: const Icon(Icons.history_rounded),
+                ),
                 IconButton(
                   tooltip: 'بحث شامل',
                   onPressed: () => Navigator.of(context).push(

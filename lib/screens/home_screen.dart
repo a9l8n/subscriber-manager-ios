@@ -23,6 +23,247 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   bool _hideBalances = false;
+  int _waitingTickets = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadWaitingTickets();
+  }
+
+  Future<void> _loadWaitingTickets() async {
+    try {
+      final r = await AppState.i.api.tickets(tab: 0, pageSize: 30);
+      var n = 0;
+      for (final raw in r.items) {
+        final t = raw['model'] is Map ? raw['model'] as Map : raw;
+        if ('${t['status'] ?? ''}'.toLowerCase() == 'waiting for response') n++;
+      }
+      if (mounted) setState(() => _waitingTickets = n);
+    } catch (_) {}
+  }
+
+  static const _blue = Color(0xFF2F6AE8);
+
+  String _money(num v) => NumberFormat('#,###', 'en').format(v);
+
+  void _push(Widget w) =>
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
+
+  Widget _walletCard(AppState state) {
+    final cs = Theme.of(context).colorScheme;
+    final b = homeBriefing();
+    Widget cell(String label, String value, Color color, VoidCallback onTap) =>
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest.withOpacity(.55),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label,
+                    style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(value,
+                      style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: color)),
+                ),
+              ]),
+            ),
+          ),
+        );
+    final bal = _hideBalances || state.balance == null
+        ? '—'
+        : _money(state.balance!);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+        boxShadow: [
+          BoxShadow(
+              color: Colors.black.withOpacity(.04),
+              blurRadius: 10,
+              offset: const Offset(0, 2)),
+        ],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('رصيد المحفظة',
+              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+          const Spacer(),
+          InkWell(
+            onTap: () => setState(() => _hideBalances = !_hideBalances),
+            child: Icon(
+                _hideBalances
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 20,
+                color: cs.onSurfaceVariant),
+          ),
+        ]),
+        const SizedBox(height: 4),
+        Row(crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(bal,
+                  style: const TextStyle(
+                      fontSize: 27, fontWeight: FontWeight.w800)),
+              const SizedBox(width: 6),
+              Text('د.ع',
+                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+            ]),
+        const SizedBox(height: 10),
+        Row(children: [
+          cell('فعّال', '${state.total - state.expired}',
+              const Color(0xFF1E9E6A),
+              () => _openSubscribers(filter: 'online', sort: 'name')),
+          cell('منتهي', '${state.expired}', const Color(0xFFD64545),
+              () => _openSubscribers(filter: 'expired', sort: 'days')),
+          cell('ديون', _money(b.debt), const Color(0xFF5B4BD6),
+              () => _openSubscribers(debtsOnly: true)),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _registerButton() => PressScale(
+        onTap: () => _push(const DebtorsScreen(mode: DebtorsMode.payment)),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.symmetric(vertical: 15),
+          decoration: BoxDecoration(
+            color: _blue,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(Icons.south_rounded, color: Colors.white, size: 24),
+            SizedBox(width: 10),
+            Text('تسجيل واصل',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800)),
+          ]),
+        ),
+      );
+
+  Widget _toolsRow() {
+    final cs = Theme.of(context).colorScheme;
+    Widget tool(IconData icon, String label, VoidCallback onTap) => Expanded(
+          child: PressScale(
+            onTap: onTap,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+              ),
+              child: Column(children: [
+                Icon(icon, size: 24, color: _blue),
+                const SizedBox(height: 5),
+                Text(label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontSize: 11.5, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(children: [
+        tool(Icons.chat_rounded, 'واتساب',
+            () => _push(const ReminderSectionsScreen())),
+        tool(Icons.cell_tower_rounded, 'الفاتات',
+            () => _push(const FatMapScreen())),
+        tool(Icons.assessment_rounded, 'التقرير',
+            () => _push(const ReportScreen())),
+        tool(Icons.build_circle_outlined, 'الصيانة',
+            () => _push(const TicketsScreen())),
+      ]),
+    );
+  }
+
+  Widget _attentionSection() {
+    final cs = Theme.of(context).colorScheme;
+    final b = homeBriefing();
+    Widget row(IconData icon, Color tint, String title, String sub,
+            VoidCallback onTap) =>
+        Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          decoration: BoxDecoration(
+            color: cs.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                      color: tint.withOpacity(.14),
+                      borderRadius: BorderRadius.circular(11)),
+                  child: Icon(icon, color: tint, size: 21),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title,
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w800)),
+                    if (sub.isNotEmpty)
+                      Text(sub,
+                          style: TextStyle(
+                              fontSize: 12, color: cs.onSurfaceVariant)),
+                  ]),
+                ),
+                Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
+              ]),
+            ),
+          ),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Padding(
+        padding: EdgeInsets.fromLTRB(2, 2, 2, 8),
+        child: Text('يحتاج انتباهك اليوم',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+      ),
+      row(Icons.schedule_rounded, const Color(0xFFE9A200),
+          '${b.soon} اشتراكات تنتهي اليوم أو غداً', 'أرسل التذكير من واتساب',
+          () => _push(const ReminderSectionsScreen())),
+      if (_waitingTickets > 0)
+        row(Icons.confirmation_number_outlined, const Color(0xFFE9A200),
+            '$_waitingTickets تذكرة بانتظار ردك', 'افتح الصيانة للرد',
+            () => _push(const TicketsScreen())),
+      if (b.expiredDebt > 0)
+        row(Icons.event_busy_rounded, const Color(0xFFD64545),
+            '${b.expiredDebt} منتهي وعليه دين', 'يحتاج تجديد أو تسديد',
+            () => _push(const ReminderSectionsScreen())),
+      row(Icons.payments_outlined, const Color(0xFF1E9E6A),
+          'المقبوض اليوم ${_money(b.collected)}', '',
+          () => _push(const OpsLogScreen())),
+      const SizedBox(height: 6),
+    ]);
+  }
 
   Widget _briefingCard() {
     final b = homeBriefing();
@@ -620,59 +861,11 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 128),
               children: [
                 if (state.error != null) _errorBanner(state.error!),
-                _stat(
-                  'المشتركون الكلي',
-                  state.total,
-                  const [Color(0xFF3283F1), Color(0xFF54A3FF)],
-                  Icons.groups_rounded,
-                  wide: true,
-                  onTap: _openSubscribers,
-                ),
-                Row(children: [
-                  Expanded(
-                    child: _stat(
-                      'المتصلون',
-                      state.connected,
-                      const [Color(0xFF21B77A), Color(0xFF49D59A)],
-                      Icons.wifi_rounded,
-                      onTap: () => _openSubscribers(filter: 'online', sort: 'name'),
-                    ),
-                  ),
-                  Expanded(
-                    child: _stat(
-                      'غير المتصلين',
-                      state.disconnected,
-                      const [Color(0xFF8994A3), Color(0xFFADB7C5)],
-                      Icons.wifi_off_rounded,
-                      onTap: () => _openSubscribers(filter: 'offline', sort: 'name'),
-                    ),
-                  ),
-                ]),
-                Row(children: [
-                  Expanded(
-                    child: _stat(
-                      'منتهي الاشتراك',
-                      state.expired,
-                      const [Color(0xFFEF5365), Color(0xFFFF7C91)],
-                      Icons.event_busy_rounded,
-                      onTap: () => _openSubscribers(filter: 'expired', sort: 'days'),
-                    ),
-                  ),
-                  Expanded(
-                    child: _stat(
-                      'قرب الانتهاء',
-                      state.nearEnd,
-                      const [Color(0xFFF19A32), Color(0xFFFFBD69)],
-                      Icons.schedule_rounded,
-                      onTap: () => _openSubscribers(filter: 'nearEnd', sort: 'days'),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 8),
-                _briefingCard(),
-                const SizedBox(height: 8),
+                _walletCard(state),
+                _registerButton(),
+                _toolsRow(),
+                _attentionSection(),
                 const BackupWarning(),
-                _quickActions(),
                 const SizedBox(height: 15),
                 Row(children: [
                   const Expanded(
