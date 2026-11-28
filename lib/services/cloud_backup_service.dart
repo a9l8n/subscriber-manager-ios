@@ -134,7 +134,7 @@ class CloudBackupService extends ChangeNotifier {
   }
 
   void scheduleAutoBackup({
-    required String json,
+    required Future<String> Function() buildJson,
     required bool googleDriveEnabled,
     required bool iCloudEnabled,
   }) {
@@ -142,6 +142,7 @@ class CloudBackupService extends ChangeNotifier {
     if (!googleDriveEnabled && !iCloudEnabled) return;
     _pendingUpload = Timer(const Duration(seconds: 3), () async {
       try {
+        final json = await buildJson();
         await uploadNow(
           json: json,
           googleDriveEnabled: googleDriveEnabled,

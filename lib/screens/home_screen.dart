@@ -24,11 +24,14 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   bool _hideBalances = false;
   int _waitingTickets = 0;
+  dynamic _brief; // ملخص اليوم يُحسب مرة واحدة لكل رسم
 
   @override
   void initState() {
     super.initState();
-    _loadWaitingTickets();
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted) _loadWaitingTickets();
+    });
   }
 
   Future<void> _loadWaitingTickets() async {
@@ -52,7 +55,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _walletCard(AppState state) {
     final cs = Theme.of(context).colorScheme;
-    final b = homeBriefing();
+    final b = _brief ?? homeBriefing();
     Widget cell(String label, String value, Color color, VoidCallback onTap) =>
         Expanded(
           child: InkWell(
@@ -200,7 +203,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _attentionSection() {
     final cs = Theme.of(context).colorScheme;
-    final b = homeBriefing();
+    final b = _brief ?? homeBriefing();
     Widget row(IconData icon, Color tint, String title, String sub,
             VoidCallback onTap) =>
         Container(
@@ -855,6 +858,7 @@ class _HomeScreenState extends State<HomeScreen> {
         listenable: AppState.i,
         builder: (context, _) {
           final state = AppState.i;
+          _brief = homeBriefing();
           return RefreshIndicator(
             onRefresh: state.refresh,
             child: ListView(

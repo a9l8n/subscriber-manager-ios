@@ -11,6 +11,11 @@ import 'cloud_backup_service.dart';
 import 'ftth_api.dart';
 
 /// يقرأ نفس قاعدة بيانات البرنامج السابق ويدعم ملف النسخة JSON v1.
+String _encodeJson(Object? v) => jsonEncode(v);
+
+bool _differsJson(List<Object?> pair) =>
+    jsonEncode(pair[0]) != jsonEncode(pair[1]);
+
 class AppState extends ChangeNotifier {
   static final AppState i = AppState._();
   AppState._();
@@ -177,7 +182,7 @@ class AppState extends ChangeNotifier {
           final original = Map<String, dynamic>.from(decoded);
           localState = _normalize(original);
           transactionMigrationApplied =
-              jsonEncode(original) != jsonEncode(localState);
+              await compute(_differsJson, <Object?>[original, localState]);
         }
       } catch (_) {
         localState = _emptyState();
@@ -219,7 +224,16 @@ class AppState extends ChangeNotifier {
     return true;
   })();
 
-  Future<void> _persist() async {
+  Future<void> _persistTail = Future.value();
+
+  /// الحفظ متسلسل حتى لا يكتب حفظ أقدم فوق أحدث، والترميز يجري خارج خيط الواجهة.
+  Future<void> _persist() {
+    final next = _persistTail.then((_) => _persistNow());
+    _persistTail = next.catchError((_) {});
+    return next;
+  }
+
+  Future<void> _persistNow() async {
     if (!_mergerSet) return;
     if (!_ready) await loadLocal();
     final savedSettings = settings;
@@ -229,17 +243,18 @@ class AppState extends ChangeNotifier {
     if (partnerId != null) savedSettings['ftthPartnerId'] = partnerId;
     localState['settings'] = savedSettings;
     localState = _normalize(localState);
+    final encoded = await compute(_encodeJson, localState);
     await _db!.insert(
         'app_state',
         {
           'id': 'app',
-          'json': jsonEncode(localState),
+          'json': encoded,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         },
         conflictAlgorithm: ConflictAlgorithm.replace);
     final cloudSettings = settings;
     CloudBackupService.instance.scheduleAutoBackup(
-      json: jsonEncode(exportBackup()),
+      buildJson: () => compute(_encodeJson, exportBackup()),
       googleDriveEnabled:
           cloudSettings['cloudBackupGoogleDriveEnabled'] == true,
       iCloudEnabled:
@@ -1172,9 +1187,7 @@ class AppState extends ChangeNotifier {
       balance = result[2] as double;
       _detectRenewals();
       await _persist();
-      unawaited(_scheduleExpiryAlerts());
-      unawaited(_checkFatOutages());
-      unawaited(_checkTickets());
+      unawaited(_deferredChecks());
     } on FtthApiException catch (e) {
       error = e.status == 401
           ? 'انتهت جلسة الدخول؛ أعد ربط حساب الوكيل'
@@ -1184,6 +1197,23 @@ class AppState extends ChangeNotifier {
     } finally {
       loading = false;
       notifyListeners();
+    }
+  }
+
+  bool _deferredRunning = false;
+
+  /// فحوصات ثانوية تُؤجَّل ثواني بعد الفتح وتجري تباعاً حتى لا تتزاحم مع رسم الواجهة.
+  Future<void> _deferredChecks() async {
+    if (_deferredRunning) return;
+    _deferredRunning = true;
+    try {
+      await Future.delayed(const Duration(seconds: 6));
+      await _scheduleExpiryAlerts();
+      await _checkFatOutages();
+      await _checkTickets();
+    } catch (_) {
+    } finally {
+      _deferredRunning = false;
     }
   }
 
