@@ -904,19 +904,40 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ]),
                 const SizedBox(height: 8),
-                _debtPanel(state),
-                const SizedBox(height: 12),
-                _portalPanel(state),
-                if (state.unmatchedCustomers.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _localPanel(state.unmatchedCustomers.length),
-                ],
-                const SizedBox(height: 12),
-                _addPanelButton(),
-                const SizedBox(height: 12),
-                _latestActivations(state),
-                const SizedBox(height: 12),
-                _recentLists(state),
+                SizedBox(
+                  height: 226,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    clipBehavior: Clip.none,
+                    children: [
+                      Align(
+                        alignment: Alignment.topCenter,
+                        child: SizedBox(width: 310, child: _debtPanel(state)),
+                      ),
+                      const SizedBox(width: 10),
+                      Align(
+                        alignment: Alignment.topCenter,
+                        child: SizedBox(width: 310, child: _portalPanel(state)),
+                      ),
+                      const SizedBox(width: 10),
+                      Align(
+                        alignment: Alignment.topCenter,
+                        child: SizedBox(
+                            width: 150,
+                            height: 204,
+                            child: _addPanelTile()),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(2, 0, 2, 8),
+                  child: Text('النشاط الأخير',
+                      style:
+                          TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                ),
+                _activitySection(state),
               ],
             ),
           );
@@ -1282,6 +1303,82 @@ class _HomeScreenState extends State<HomeScreen> {
               color: Theme.of(context).colorScheme.primary, small: true),
         ]),
       );
+
+  Widget _addPanelTile() => OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          side: BorderSide(
+              color: Theme.of(context).colorScheme.primary.withOpacity(.55)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        ),
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const LinkPanelScreen()),
+        ),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(Icons.add_rounded,
+              color: Theme.of(context).colorScheme.primary, size: 34),
+          const SizedBox(height: 6),
+          const Text('ربط لوحة جديدة',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+        ]),
+      );
+
+  int _activityTab = 0; // 0 الواصل · 1 الديون
+
+  Widget _activitySection(AppState state) {
+    final cs = Theme.of(context).colorScheme;
+    Widget tab(int i, String label, String total, Color color) => Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _activityTab = i),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: _activityTab == i ? cs.surface : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(children: [
+                Text(label,
+                    style: TextStyle(
+                        fontWeight: _activityTab == i
+                            ? FontWeight.w900
+                            : FontWeight.w600,
+                        fontSize: 13.5)),
+                Text(total,
+                    style: TextStyle(
+                        color: color, fontSize: 12, fontWeight: FontWeight.w800)),
+              ]),
+            ),
+          ),
+        );
+    final paid = _activityTab == 0;
+    return Column(children: [
+      Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest.withOpacity(.6),
+          borderRadius: BorderRadius.circular(15),
+        ),
+        child: Row(children: [
+          tab(0, 'الواصل', '${_totalOf(state, paid: true)} د.ع',
+              const Color(0xFF22A06B)),
+          tab(1, 'الديون', '${_totalOf(state, paid: false)} د.ع',
+              const Color(0xFFD64545)),
+        ]),
+      ),
+      const SizedBox(height: 10),
+      _recentCard(
+        title: paid ? 'آخر الواصل' : 'آخر الديون',
+        subtitle: paid ? 'أحدث الدفعات' : 'أحدث الديون',
+        rows: _recentRows(state, paid: paid),
+        color: paid ? const Color(0xFF22A06B) : const Color(0xFFE5736B),
+        showPhone: !paid,
+        onAll: () => _openFullList(state, paid: paid),
+      ),
+    ]);
+  }
 
   Widget _addPanelButton() => OutlinedButton(
         style: OutlinedButton.styleFrom(
