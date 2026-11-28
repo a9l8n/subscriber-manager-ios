@@ -1219,11 +1219,11 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  final Set<String> _inAppIds = {};
+  final Map<String, DateTime> _inAppIds = {};
 
   /// يُستدعى بعد تجديد/تمديد نُفّذ من داخل التطبيق حتى لا يُعدّ «تفعيلاً خارجياً».
   void markInAppRenewal(String subscriptionId) {
-    if (subscriptionId.isNotEmpty) _inAppIds.add(subscriptionId);
+    if (subscriptionId.isNotEmpty) _inAppIds[subscriptionId] = DateTime.now();
   }
 
   void _detectRenewals() {
@@ -1233,9 +1233,20 @@ class AppState extends ChangeNotifier {
       final expires = '${item['expires'] ?? ''}';
       if (id.isEmpty || expires.isEmpty) continue;
       fresh[id] = expires;
-      if (_inAppIds.remove(id)) continue;
       final old = DateTime.tryParse(_snapshot[id] ?? '');
       final current = DateTime.tryParse(expires);
+      final mark = _inAppIds[id];
+      if (mark != null) {
+        // العلامة تبقى 15 دقيقة، وتُستهلك فقط عند ظهور التاريخ الجديد من السيرفر
+        final changed = old != null &&
+            current != null &&
+            current.isAfter(old.add(const Duration(hours: 1)));
+        if (changed || DateTime.now().difference(mark).inMinutes > 15) {
+          _inAppIds.remove(id);
+        }
+        if (changed || old == null) continue;
+        if (DateTime.now().difference(mark).inMinutes <= 15) continue;
+      }
       if (old != null &&
           current != null &&
           current.isAfter(old.add(const Duration(hours: 1))) &&
