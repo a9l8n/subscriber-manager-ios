@@ -43,6 +43,28 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   bool _actionLoading = false;
 
   Subscriber get sub => widget.sub;
+  Subscriber? _fresh; // بيانات المشترك بعد التجديد (تاريخ الانتهاء الجديد)
+
+  /// يجلب بيانات المشترك الحديثة من البوابة بعد التجديد حتى تحمل الرسالة التاريخ الجديد.
+  Future<void> _loadFreshAfterRenewal() async {
+    final oldEnd = sub.end;
+    for (var i = 0; i < 3; i++) {
+      try {
+        await AppState.i.refresh().timeout(const Duration(seconds: 20));
+      } catch (_) {}
+      for (final item in AppState.i.subs) {
+        final self = item['self'];
+        if (self is Map && '${self['id']}' == sub.portalId) {
+          final f = Subscriber.fromPortal(item);
+          if (f.end.isAfter(oldEnd)) {
+            _fresh = f;
+            return;
+          }
+        }
+      }
+      await Future.delayed(const Duration(seconds: 3));
+    }
+  }
 
   @override
   void initState() {
@@ -410,8 +432,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       }
       if (!mounted) return;
       unawaited(showSuccessCheck(context, 'تم $verb الاشتراك'));
-      unawaited(AppState.i.refresh());
       if (_notify('notifyOnRenewal')) {
+        await _loadFreshAfterRenewal();
+        if (!mounted) return;
         final paid = payment == RenewPayment.paid;
         await _openWhatsAppMessage(_tpl(
           MessageTemplates.subscriptionRenewal,
@@ -419,6 +442,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           amount: quote.price,
           unpaid: !paid,
         ));
+      } else {
+        unawaited(AppState.i.refresh());
       }
     } on FtthApiException catch (e) {
       if (!mounted) return;
@@ -695,10 +720,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         key,
         name: sub.name,
         phone: sub.phone,
-        startDate: _waDate(sub.periodBegin),
-        endDate: _waDate(sub.periodEnd),
+        startDate: _waDate((_fresh ?? sub).periodBegin),
+        endDate: _waDate((_fresh ?? sub).periodEnd),
         remaining: _waRemaining(),
-        days: sub.daysLeft,
+        days: (_fresh ?? sub).daysLeft,
         debt: sub.debt,
         amount: amount,
         subscriptionAmount: subscriptionAmount ?? sub.price,
@@ -740,8 +765,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
   String _waRemaining() {
     if (AppState.i.settings['hideHoursInWhatsApp'] != true) return _remaining();
-    if (sub.status == SubStatus.expired) return 'منتهي';
-    final left = sub.end.difference(DateTime.now());
+    final s = _fresh ?? sub;
+    if (s.status == SubStatus.expired) return 'منتهي';
+    final left = s.end.difference(DateTime.now());
     if (left.isNegative) return 'منتهي';
     return '${left.inDays} يوم';
   }
@@ -755,8 +781,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   }
 
   String _remaining() {
-    if (sub.status == SubStatus.expired) return 'منتهي';
-    final left = sub.end.difference(DateTime.now());
+    final s = _fresh ?? sub;
+    if (s.status == SubStatus.expired) return 'منتهي';
+    final left = s.end.difference(DateTime.now());
     if (left.isNegative) return 'منتهي';
     return '${left.inDays} يوم · ${left.inHours % 24} ساعة · ${left.inMinutes % 60} دقيقة';
   }
