@@ -213,7 +213,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  static bool _mergerSet = (() {
+    CloudBackupService.merger = (local, remote) =>
+        _mergeState(_normalize(local), _normalize(remote));
+    return true;
+  })();
+
   Future<void> _persist() async {
+    if (!_mergerSet) return;
     if (!_ready) await loadLocal();
     final savedSettings = settings;
     savedSettings['ftthExpiresSnapshot'] = _snapshot;

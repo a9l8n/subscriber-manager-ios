@@ -197,6 +197,51 @@ class CloudBackupService extends ChangeNotifier {
     }
   }
 
+  /// يمنع جهاز قديم من استبدال نسخة Drive ببيانات أقدم: إذا كانت النسخة
+  /// الموجودة رُفعت من جهاز آخر نضمّ بياناتها إلى بيانات هذا الجهاز أولاً.
+  static Map<String, dynamic> Function(
+      Map<String, dynamic> local, Map<String, dynamic> remote)? merger;
+
+  Future<String> _deviceId() async {
+    final sp = await SharedPreferences.getInstance();
+    var id = sp.getString('backupDeviceId');
+    if (id == null || id.isEmpty) {
+      id = '${DateTime.now().microsecondsSinceEpoch}-${identityHashCode(this)}';
+      await sp.setString('backupDeviceId', id);
+    }
+    return id;
+  }
+
+  Future<String> _mergeIfOtherDevice(
+      String json, String fileId, String token) async {
+    try {
+      final deviceId = await _deviceId();
+      var local = Map<String, dynamic>.from(jsonDecode(json) as Map);
+      final r = await http.get(
+        Uri.https('www.googleapis.com', '/drive/v3/files/$fileId',
+            {'alt': 'media'}),
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 30));
+      if (r.statusCode == 200 && merger != null) {
+        final remote = jsonDecode(utf8.decode(r.bodyBytes));
+        if (remote is Map) {
+          final rs = remote['settings'] is Map ? remote['settings'] as Map : {};
+          if ('${rs['backupDeviceId'] ?? ''}' != deviceId) {
+            local = merger!(local, Map<String, dynamic>.from(remote));
+          }
+        }
+      }
+      final settings = local['settings'] is Map
+          ? Map<String, dynamic>.from(local['settings'] as Map)
+          : <String, dynamic>{};
+      settings['backupDeviceId'] = deviceId;
+      local['settings'] = settings;
+      return jsonEncode(local);
+    } catch (_) {
+      return json;
+    }
+  }
+
   Future<void> _uploadGoogleDrive(
     String json, {
     required bool allowPrompt,
@@ -208,6 +253,9 @@ class CloudBackupService extends ChangeNotifier {
     }
 
     final fileId = _knownDriveFileId ?? await _findDriveBackup(token);
+    if (fileId != null) {
+      json = await _mergeIfOtherDevice(json, fileId, token);
+    }
     if (fileId == null) {
       final boundary = 'wakeel_${DateTime.now().microsecondsSinceEpoch}';
       final metadata = jsonEncode({
