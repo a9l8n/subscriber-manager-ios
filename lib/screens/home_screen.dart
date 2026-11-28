@@ -48,6 +48,43 @@ class _HomeScreenState extends State<HomeScreen> {
 
   static const _blue = Color(0xFF2F6AE8);
 
+  String _greeting() {
+    final h = DateTime.now().hour;
+    return h < 12 ? 'صباح الخير' : 'مساء الخير';
+  }
+
+  String _updatedAgo(AppState state) {
+    if (state.loading) return 'جارٍ التحديث…';
+    final t = state.lastRefreshAt;
+    if (t == null) return 'لم يُحدَّث بعد';
+    final m = DateTime.now().difference(t).inMinutes;
+    if (m < 1) return 'محدّث الآن';
+    if (m == 1) return 'محدّث قبل دقيقة';
+    if (m == 2) return 'محدّث قبل دقيقتين';
+    if (m < 11) return 'محدّث قبل $m دقائق';
+    if (m < 60) return 'محدّث قبل $m دقيقة';
+    final h = m ~/ 60;
+    if (h == 1) return 'محدّث قبل ساعة';
+    if (h == 2) return 'محدّث قبل ساعتين';
+    if (h < 11) return 'محدّث قبل $h ساعات';
+    if (h < 24) return 'محدّث قبل $h ساعة';
+    return 'محدّث قبل ${h ~/ 24} يوم';
+  }
+
+  Widget _greetingHeader() {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 2, 4, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(_greeting(),
+            style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+        const SizedBox(height: 2),
+        const Text('إدارة المشتركين',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+      ]),
+    );
+  }
+
   String _money(num v) => NumberFormat('#,###', 'en').format(v);
 
   void _push(Widget w) =>
@@ -106,6 +143,13 @@ class _HomeScreenState extends State<HomeScreen> {
           Text('رصيد المحفظة',
               style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
           const Spacer(),
+          Text(_updatedAgo(state),
+              style: TextStyle(
+                  fontSize: 11.5,
+                  color: state.error != null
+                      ? const Color(0xFFD64545)
+                      : const Color(0xFF1E9E6A))),
+          const SizedBox(width: 10),
           InkWell(
             onTap: () => setState(() => _hideBalances = !_hideBalances),
             child: Icon(
@@ -865,6 +909,7 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 128),
               children: [
                 if (state.error != null) _errorBanner(state.error!),
+                _greetingHeader(),
                 _walletCard(state),
                 _registerButton(),
                 _toolsRow(),

@@ -28,6 +28,7 @@ class AppState extends ChangeNotifier {
   double? balance;
   String? partnerId;
   bool loading = false;
+  DateTime? lastRefreshAt;
   String? error;
   Map<String, String> _snapshot = {};
   Map<String, double> debts = {};
@@ -1185,6 +1186,7 @@ class AppState extends ChangeNotifier {
       ];
       subs = _mergePortal(rows);
       balance = result[2] as double;
+      lastRefreshAt = DateTime.now();
       _detectRenewals();
       await _persist();
       unawaited(_deferredChecks());
