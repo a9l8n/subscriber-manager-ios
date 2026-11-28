@@ -924,57 +924,23 @@ class _HomeScreenState extends State<HomeScreen> {
                             fontSize: 20, fontWeight: FontWeight.w900)),
                   ),
                   _smallAction(
-                    Icons.tune_rounded,
-                    'إدارة',
+                      Icons.sync_rounded,
+                      'مزامنة',
+                      () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const SyncProgressScreen()))),
+                  const SizedBox(width: 6),
+                  _smallAction(
+                    Icons.add_rounded,
+                    'لوحة',
                     () => Navigator.push(
                       context,
                       MaterialPageRoute(
                           builder: (_) => const LinkPanelScreen()),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  _smallAction(
-                      Icons.sync_rounded,
-                      'مزامنة',
-                      () => Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => const SyncProgressScreen()))),
-                  const SizedBox(width: 5),
-                  IconButton.filledTonal(
-                    tooltip: _hideBalances ? 'إظهار الأرصدة' : 'إخفاء الأرصدة',
-                    onPressed: () =>
-                        setState(() => _hideBalances = !_hideBalances),
-                    icon: Icon(_hideBalances
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined),
-                  ),
                 ]),
                 const SizedBox(height: 8),
-                SizedBox(
-                  height: 226,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    clipBehavior: Clip.none,
-                    children: [
-                      Align(
-                        alignment: Alignment.topCenter,
-                        child: SizedBox(width: 310, child: _debtPanel(state)),
-                      ),
-                      const SizedBox(width: 10),
-                      Align(
-                        alignment: Alignment.topCenter,
-                        child: SizedBox(width: 310, child: _portalPanel(state)),
-                      ),
-                      const SizedBox(width: 10),
-                      Align(
-                        alignment: Alignment.topCenter,
-                        child: SizedBox(
-                            width: 150,
-                            height: 204,
-                            child: _addPanelTile()),
-                      ),
-                    ],
-                  ),
-                ),
+                _smartPanels(state),
                 const SizedBox(height: 16),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(2, 0, 2, 8),
@@ -1108,6 +1074,245 @@ class _HomeScreenState extends State<HomeScreen> {
         label: Text(label,
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
       );
+
+  Widget _panelRow({
+    required Color dot,
+    required IconData icon,
+    required Color tint,
+    required String title,
+    required String status,
+    required Color statusColor,
+    required String count,
+    required VoidCallback onTap,
+    Color? rowBg,
+    bool first = false,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(
+          color: rowBg,
+          border: first
+              ? null
+              : Border(
+                  top: BorderSide(color: cs.outlineVariant.withOpacity(.6))),
+        ),
+        child: Row(children: [
+          Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+          const SizedBox(width: 10),
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+                color: tint.withOpacity(.14),
+                borderRadius: BorderRadius.circular(11)),
+            child: Icon(icon, size: 20, color: tint),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title,
+                  style: const TextStyle(
+                      fontSize: 14.5, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(status,
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: statusColor)),
+            ]),
+          ),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(count,
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            Text('مشترك',
+                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+          ]),
+          const SizedBox(width: 6),
+          Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
+        ]),
+      ),
+    );
+  }
+
+  Widget _smartPanels(AppState state) {
+    final cs = Theme.of(context).colorScheme;
+    const red = Color(0xFFD64545);
+    const amber = Color(0xFFD9922B);
+    const green = Color(0xFF1E9E6A);
+    final nf = NumberFormat('#,##0', 'en');
+    final owing = state.debtorsCount;
+    final overdue = state.expiredDebtorsCount;
+    final near = state.nearEnd;
+    final expired = state.expired;
+    final all = state.subs.length;
+    final int active = all - expired < 0 ? 0 : all - expired;
+    final pend = state.pendingExternal.length;
+
+    // خطورة: 2 أحمر · 1 أصفر · 0 أخضر
+    final debtSev = overdue > 0 ? 2 : (owing > 0 ? 1 : 0);
+    final portalSev = pend > 0 ? 1 : (near > 0 ? 1 : 0);
+
+    String debtStatus() {
+      if (overdue > 0) {
+        return '$overdue منتهين · الإجمالي ${_hideBalances ? '—' : nf.format(state.totalDebt)}';
+      }
+      if (owing > 0) {
+        return 'الإجمالي ${_hideBalances ? '—' : nf.format(state.totalDebt)} د.ع';
+      }
+      return 'ماكو ديون';
+    }
+
+    String portalStatus() {
+      final parts = <String>[];
+      if (pend > 0) parts.add('$pend تفعيل خارجي');
+      if (near > 0) parts.add('$near تنتهي قريباً');
+      if (parts.isEmpty) parts.add('كل شي تمام');
+      return parts.join(' · ');
+    }
+
+    Color sevColor(int v) => v == 2 ? red : (v == 1 ? amber : green);
+
+    final rows = <(int, Widget Function(bool first))>[
+      (
+        debtSev,
+        (first) => _panelRow(
+              dot: sevColor(debtSev),
+              icon: Icons.edit_note_rounded,
+              tint: const Color(0xFF5B4BD6),
+              title: 'المشتركون المديونون',
+              status: debtStatus(),
+              statusColor: sevColor(debtSev),
+              count: '$owing',
+              rowBg: debtSev == 2 ? red.withOpacity(.08) : null,
+              first: first,
+              onTap: () => _openSubscribers(debtsOnly: true),
+            )
+      ),
+      (
+        portalSev,
+        (first) => _panelRow(
+              dot: sevColor(portalSev),
+              icon: Icons.public_rounded,
+              tint: _blue,
+              title: 'المشروع الوطني',
+              status: portalStatus(),
+              statusColor: sevColor(portalSev),
+              count: '$all',
+              rowBg: null,
+              first: first,
+              onTap: () => pend > 0
+                  ? _push(const ExternalActivationsScreen())
+                  : _openSubscribers(),
+            )
+      ),
+    ]..sort((a, b) => b.$1.compareTo(a.$1));
+
+    final summary = Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _blue,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('مجموع المشتركين',
+              style: TextStyle(
+                  color: Colors.white.withOpacity(.85), fontSize: 12.5)),
+          const Spacer(),
+          Text('${rows.length} لوحات',
+              style: TextStyle(
+                  color: Colors.white.withOpacity(.85), fontSize: 12.5)),
+        ]),
+        const SizedBox(height: 2),
+        Text(nf.format(all + 0),
+            style: const TextStyle(
+                color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: SizedBox(
+            height: 6,
+            child: Row(children: [
+              Expanded(
+                  flex: active == 0 ? 1 : active,
+                  child: Container(color: Colors.white)),
+              const SizedBox(width: 2),
+              Expanded(
+                  flex: expired == 0 ? 1 : expired,
+                  child: Container(color: Colors.white.withOpacity(.4))),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(children: [
+          Text('$active فعّال',
+              style: TextStyle(
+                  color: Colors.white.withOpacity(.9), fontSize: 12)),
+          const Spacer(),
+          Text('$expired منتهي · $near قريب',
+              style: TextStyle(
+                  color: Colors.white.withOpacity(.9), fontSize: 12)),
+        ]),
+      ]),
+    );
+
+    Widget quick(IconData icon, String label, VoidCallback onTap) => Expanded(
+          child: PressScale(
+            onTap: onTap,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+              ),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(icon, size: 18, color: _blue),
+                const SizedBox(width: 6),
+                Text(label,
+                    style: const TextStyle(
+                        fontSize: 12.5, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ),
+        );
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      summary,
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+        child: Text('مرتبة حسب الحاجة',
+            style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+      ),
+      Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+        ),
+        child: Column(children: [
+          for (var i = 0; i < rows.length; i++) rows[i].$2(i == 0),
+        ]),
+      ),
+      const SizedBox(height: 10),
+      Row(children: [
+        quick(Icons.notifications_active_outlined, 'ذكّر المنتهين',
+            () => _push(const ReminderSectionsScreen())),
+        quick(Icons.south_rounded, 'سجّل واصل',
+            () => _push(const DebtorsScreen(mode: DebtorsMode.payment))),
+      ]),
+    ]);
+  }
 
   Widget _debtPanel(AppState state) {
     final owingCount = state.debtorsCount;
