@@ -22,6 +22,18 @@ class NotificationService {
         requestSoundPermission: false,
       ),
     ));
+    // قنوات أندرويد بصوت صريح (القناة لا تتغير بعد إنشائها، لذا معرّف جديد)
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    await android?.createNotificationChannel(const AndroidNotificationChannel(
+      'alerts_v3',
+      'تنبيهات التطبيق',
+      description: 'تذاكر الصيانة وأعطال الفات وتنبيهات مهمة',
+      importance: Importance.max,
+      playSound: true,
+      sound: RawResourceAndroidNotificationSound('wakeel_alert'),
+      enableVibration: true,
+    ));
     _ready = true;
   }
 
@@ -44,6 +56,8 @@ class NotificationService {
       channelDescription: 'تنبيه قبل انتهاء اشتراك المشتركين',
       importance: Importance.high,
       priority: Priority.high,
+      playSound: true,
+      enableVibration: true,
     ),
     iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
   );
@@ -92,11 +106,14 @@ class NotificationService {
       body,
       const NotificationDetails(
         android: AndroidNotificationDetails(
-          'fat_outage',
-          'تنبيه أعطال الفات',
-          channelDescription: 'انقطاع عدة مشتركين على نفس الفات',
+          'alerts_v3',
+          'تنبيهات التطبيق',
+          channelDescription: 'تذاكر الصيانة وأعطال الفات وتنبيهات مهمة',
           importance: Importance.max,
           priority: Priority.high,
+          playSound: true,
+          sound: RawResourceAndroidNotificationSound('wakeel_alert'),
+          enableVibration: true,
         ),
         iOS: DarwinNotificationDetails(
             presentAlert: true, presentSound: true, presentBadge: true),

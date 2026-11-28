@@ -1,3 +1,4 @@
+import '../services/sfx.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -94,6 +95,15 @@ class SoftPageTransitions extends PageTransitionsBuilder {
 /// علامة صح متحركة تظهر لحظة نجاح عملية (تجديد، تسديد، دين) مع اهتزاز خفيف.
 Future<void> showSuccessCheck(BuildContext context, String message) async {
   HapticFeedback.mediumImpact();
+  if (message.contains('دين')) {
+    Sfx.debt();
+  } else if (message.contains('تجديد') || message.contains('تمديد')) {
+    Sfx.renew();
+  } else if (message.contains('تسديد') ||
+      message.contains('دفعة') ||
+      message.contains('تسجيل')) {
+    Sfx.paid();
+  }
   await showDialog<void>(
     context: context,
     barrierColor: Colors.black38,
