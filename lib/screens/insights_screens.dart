@@ -319,23 +319,6 @@ class _ReportScreenState extends State<ReportScreen> {
     return b.toString().trim();
   }
 
-  Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: _text()));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('تم نسخ التقرير')));
-  }
-
-  Future<void> _whatsapp() async {
-    final uri = Uri.https('wa.me', '/', {'text': _text()});
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')));
-    }
-  }
-
   /// تسجيل راجع الشركة المستلم عن شهر
   Future<void> _recordRebate(String defaultMonth) async {
     final now = DateTime.now();
@@ -634,24 +617,6 @@ class _ReportScreenState extends State<ReportScreen> {
                     ]),
               ),
             ),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _copy,
-                  icon: const Icon(Icons.copy_rounded),
-                  label: const Text('نسخ'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: _whatsapp,
-                  icon: const Icon(Icons.chat_rounded),
-                  label: const Text('واتساب'),
-                ),
-              ),
-            ]),
           ],
         ),
       ),
