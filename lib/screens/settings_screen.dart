@@ -22,6 +22,21 @@ enum _ImportAction { merge, replace }
 
 enum _DriveLinkChoice { restore, upload, cancel }
 
+class _Sec {
+  final String title;
+  final IconData icon;
+  final List<Widget> children;
+  const _Sec(this.title, this.icon, this.children);
+}
+
+class _Grp {
+  final String title;
+  final IconData icon;
+  final Color color;
+  final List<String> prefixes;
+  const _Grp(this.title, this.icon, this.color, this.prefixes);
+}
+
 class SettingsScreen extends StatefulWidget {
   final VoidCallback onLocalLogout;
   const SettingsScreen({
@@ -623,22 +638,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: AppState.i,
-        builder: (context, _) {
-          final settings = AppState.i.settings;
-          final plans = <String>{
-            ...AppState.i.subs.map(_planName),
-            ...AppState.i.customers.map((customer) =>
-                '${customer['subscriptionName'] ?? customer['package'] ?? ''}'
-                    .trim()),
-          }.where((name) => name.isNotEmpty).toList()
-            ..sort();
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 128),
-            children: [
-              _section('إعدادات الاشتراك', Icons.calendar_month_outlined, [
+  List<String> _plans() => <String>{
+        ...AppState.i.subs.map(_planName),
+        ...AppState.i.customers.map((customer) =>
+            '${customer['subscriptionName'] ?? customer['package'] ?? ''}'
+                .trim()),
+      }.where((name) => name.isNotEmpty).toList()
+        ..sort();
+
+  List<_Sec> _allSections(Map<String, dynamic> settings, List<String> plans) =>
+      [
+              _sec('إعدادات الاشتراك', Icons.calendar_month_outlined, [
                 _choiceTile(
                   title: 'نظام 30 يوم ثابت',
                   subtitle: 'تُحسب المدة من تاريخ تفعيل الاشتراك',
@@ -658,7 +668,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ]),
-              _section('إعدادات العرض', Icons.visibility_outlined, [
+              _sec('إعدادات العرض', Icons.visibility_outlined, [
                 _switchTile(
                   'الوضع الداكن',
                   'بدّل المظهر من داخل التطبيق واحفظ اختيارك على هذا الجهاز',
@@ -686,7 +696,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   settings['showDebtReminderBadge'] != false,
                 ),
               ]),
-              _section('تخصيص الشريط السفلي', Icons.view_week_outlined, [
+              _sec('تخصيص الشريط السفلي', Icons.view_week_outlined, [
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: Text(
@@ -749,7 +759,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     );
                   }),
               ]),
-              _section('الأسعار', Icons.price_change_outlined, [
+              _sec('الأسعار', Icons.price_change_outlined, [
                 ListTile(
                   leading: const Icon(Icons.chevron_left),
                   title: const Text('تعديل الأسعار',
@@ -775,7 +785,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: () => _editPrice(context, _defaultKey),
                 ),
               ]),
-              _section('بيانات المكتب (تدخل الرسائل تلقائياً)',
+              _sec('بيانات المكتب (تدخل الرسائل تلقائياً)',
                   Icons.business_outlined, [
                 _settingEditor(
                   context,
@@ -820,7 +830,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: Icons.map_outlined,
                 ),
               ]),
-              _section('إرسال إشعارات واتساب تلقائياً', Icons.chat_outlined, [
+              _sec('إرسال إشعارات واتساب تلقائياً', Icons.chat_outlined, [
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: Text(
@@ -943,7 +953,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
               ]),
-              _section('إعدادات النانو', Icons.router_outlined, [
+              _sec('إعدادات النانو', Icons.router_outlined, [
                 _switchTile(
                   'إظهار معلومات الإشارة المتوفرة',
                   'يعرض قدرة الإشارة والحالة التي توفرها البوابة في تفاصيل المشترك',
@@ -958,7 +968,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ]),
-              _section('التنبيهات', Icons.notifications_active_outlined, [
+              _sec('التنبيهات', Icons.notifications_active_outlined, [
                 _switchTile(
                   'تذكير قرب انتهاء الاشتراك',
                   'تفضيل محفوظ محلياً على هذا الجهاز',
@@ -1000,7 +1010,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   settings['notifyDailyDebt'] == true,
                 ),
               ]),
-              _section('إقفال الشهر والأرشيف', Icons.event_available_rounded, [
+              _sec('إقفال الشهر والأرشيف', Icons.event_available_rounded, [
                 ListTile(
                   leading: const Icon(Icons.lock_clock_rounded),
                   title: const Text('إقفال الشهر'),
@@ -1020,7 +1030,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ]),
-              _section('الأمان', Icons.lock_outline_rounded, [
+              _sec('الأمان', Icons.lock_outline_rounded, [
                 SwitchListTile(
                   secondary: const Icon(Icons.face_rounded),
                   title: const Text('قفل التطبيق ببصمة الوجه'),
@@ -1066,7 +1076,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
               ]),
-              _section('النسخ والاستعادة', Icons.backup_outlined, [
+              _sec('النسخ والاستعادة', Icons.backup_outlined, [
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 2, 16, 12),
                   child: Text(
@@ -1221,10 +1231,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: Center(child: CircularProgressIndicator()),
                   ),
               ]),
-              _section('معلومات التطبيق', Icons.info_outline_rounded, const [
+              _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.2.11 · build 416'),
+                  subtitle: Text('الإصدار 3.2.12 · build 417'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
@@ -1240,6 +1250,278 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   leading: Icon(Icons.storage_rounded),
                 ),
               ]),
+      ];
+
+  String _query = '';
+  final ValueNotifier<int> _rev = ValueNotifier<int>(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _rev.value++;
+  }
+
+  @override
+  void dispose() {
+    _rev.dispose();
+    super.dispose();
+  }
+
+  static const _groups = <_Grp>[
+    _Grp('الاشتراك والأسعار', Icons.calendar_month_outlined, Color(0xFF2F6AE8),
+        ['إعدادات الاشتراك', 'الأسعار', 'إقفال']),
+    _Grp('الرسائل والتنبيهات', Icons.chat_bubble_outline_rounded,
+        Color(0xFF1E9E6A), ['إرسال إشعارات', 'بيانات المكتب', 'التنبيهات']),
+    _Grp('المظهر', Icons.palette_outlined, Color(0xFFD9922B),
+        ['إعدادات العرض', 'تخصيص الشريط']),
+    _Grp('الأمان والنسخ', Icons.lock_outline_rounded, Color(0xFFD64545),
+        ['الأمان', 'النسخ']),
+    _Grp('النانو', Icons.router_outlined, Color(0xFF5B4BD6), ['إعدادات النانو']),
+    _Grp('عن التطبيق', Icons.info_outline_rounded, Color(0xFF6B7280),
+        ['معلومات']),
+  ];
+
+  List<_Sec> _secsOf(List<_Sec> all, _Grp g) => all
+      .where((s) => g.prefixes.any((p) => s.title.startsWith(p)))
+      .toList();
+
+  String _groupSubtitle(_Grp g, Map<String, dynamic> st) {
+    switch (g.title) {
+      case 'الاشتراك والأسعار':
+        return st['subscriptionPeriod'] == 'calendarMonth'
+            ? 'نظام الشهر'
+            : '30 يوم ثابت';
+      case 'الرسائل والتنبيهات':
+        final m = st['whatsappMode'] ?? 'manual';
+        return 'واتساب: ${m == 'off' ? 'متوقف' : m == 'manual' ? 'يدوي' : 'تلقائي'}';
+      case 'المظهر':
+        return st['themeMode'] == 'dark' ? 'الوضع الداكن' : 'الوضع الفاتح';
+      case 'الأمان والنسخ':
+        return CloudBackupService.instance.lastError != null
+            ? 'تحتاج انتباه'
+            : 'النسخ الاحتياطي والقفل';
+      case 'النانو':
+        return 'إعدادات الأجهزة';
+      default:
+        return 'النسخة 3.2.12';
+    }
+  }
+
+  Widget _statusCard(Map<String, dynamic> st) {
+    final cs = Theme.of(context).colorScheme;
+    final cloud = CloudBackupService.instance;
+    final problem = AppState.i.error != null || cloud.lastError != null;
+    final color = problem ? const Color(0xFFD64545) : const Color(0xFF1E9E6A);
+    final m = st['whatsappMode'] ?? 'manual';
+    Widget chip(IconData i, String t) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+            decoration: BoxDecoration(
+                color: cs.surface, borderRadius: BorderRadius.circular(11)),
+            child: Row(children: [
+              Icon(i, size: 16, color: color),
+              const SizedBox(width: 5),
+              Expanded(
+                  child: Text(t,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5))),
+            ]),
+          ),
+        );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+          color: color.withOpacity(.12),
+          borderRadius: BorderRadius.circular(18)),
+      child: Column(children: [
+        Row(children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+                color: cs.surface, borderRadius: BorderRadius.circular(13)),
+            child: Icon(problem ? Icons.warning_amber_rounded : Icons.wifi_rounded,
+                color: color, size: 23),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(problem ? 'يحتاج انتباهك' : 'كل شي شغال',
+                  style: TextStyle(
+                      fontSize: 15.5, fontWeight: FontWeight.w800, color: color)),
+              Text(
+                  problem
+                      ? (AppState.i.error ?? cloud.lastError ?? '')
+                      : 'البوابة متصلة · النسخة 3.2.12',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: color)),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        Row(children: [
+          chip(Icons.cloud_done_outlined,
+              cloud.lastSuccess == null ? 'لا نسخة بعد' : 'نسخة: ${cloud.lastSuccess}'),
+          const SizedBox(width: 6),
+          chip(Icons.chat_outlined,
+              'واتساب: ${m == 'off' ? 'متوقف' : m == 'manual' ? 'يدوي' : 'تلقائي'}'),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _searchField() => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          onChanged: (v) => setState(() => _query = v.trim()),
+          decoration: InputDecoration(
+            hintText: 'ابحث عن إعداد…',
+            prefixIcon: const Icon(Icons.search_rounded),
+            isDense: true,
+            filled: true,
+            fillColor:
+                Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(.5),
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none),
+          ),
+        ),
+      );
+
+  Widget _quickToggles(Map<String, dynamic> st) {
+    final cs = Theme.of(context).colorScheme;
+    Widget row(String t, bool v, ValueChanged<bool> on) => SwitchListTile(
+          dense: true,
+          title: Text(t, style: const TextStyle(fontSize: 14)),
+          value: v,
+          onChanged: on,
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+        child: Text('تبديل سريع',
+            style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+      ),
+      Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+        ),
+        child: Column(children: [
+          row('الوضع الداكن', st['themeMode'] == 'dark',
+              (v) => _toggle('themeMode', v ? 'dark' : 'light')),
+          row('إخفاء الوقت برسائل واتساب', st['hideTimeInWhatsApp'] == true,
+              (v) => _toggle('hideTimeInWhatsApp', v)),
+          row('إخفاء الساعات برسائل واتساب', st['hideHoursInWhatsApp'] == true,
+              (v) => _toggle('hideHoursInWhatsApp', v)),
+        ]),
+      ),
+    ]);
+  }
+
+  Widget _groupGrid(List<_Sec> all, Map<String, dynamic> st) {
+    final cs = Theme.of(context).colorScheme;
+    Widget tile(_Grp g) => InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => _groupPage(g),
+          )),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cs.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                    color: g.color.withOpacity(.14),
+                    borderRadius: BorderRadius.circular(11)),
+                child: Icon(g.icon, size: 20, color: g.color),
+              ),
+              const SizedBox(height: 9),
+              Text(g.title,
+                  style:
+                      const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(_groupSubtitle(g, st),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            ]),
+          ),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+        child: Text('الأقسام',
+            style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+      ),
+      for (var i = 0; i < _groups.length; i += 2)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: tile(_groups[i])),
+            const SizedBox(width: 8),
+            Expanded(
+                child: i + 1 < _groups.length
+                    ? tile(_groups[i + 1])
+                    : const SizedBox.shrink()),
+          ]),
+        ),
+    ]);
+  }
+
+  Widget _groupPage(_Grp g) => Scaffold(
+        appBar: AppBar(title: Text(g.title)),
+        body: ListenableBuilder(
+          listenable: Listenable.merge([AppState.i, _rev]),
+          builder: (context, _) {
+            final secs =
+                _secsOf(_allSections(AppState.i.settings, _plans()), g);
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 40),
+              children: [
+                for (final s in secs) _sectionCard(s, expanded: true),
+              ],
+            );
+          },
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: AppState.i,
+        builder: (context, _) {
+          final settings = AppState.i.settings;
+          final all = _allSections(settings, _plans());
+          final q = _query;
+          final results = q.isEmpty
+              ? const <_Sec>[]
+              : all.where((s) => s.title.contains(q)).toList();
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 128),
+            children: [
+              _searchField(),
+              if (q.isEmpty) ...[
+                _statusCard(settings),
+                _quickToggles(settings),
+                _groupGrid(all, settings),
+              ] else if (results.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: Text('ماكو نتائج')),
+                )
+              else
+                for (final s in results) _sectionCard(s, expanded: false),
               const SizedBox(height: 10),
               OutlinedButton.icon(
                 onPressed: _disconnectPortal,
@@ -1268,15 +1550,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
         },
       );
 
-  Widget _section(String title, IconData icon, List<Widget> children) => Card(
+  _Sec _sec(String title, IconData icon, List<Widget> children) =>
+      _Sec(title, icon, children);
+
+  Widget _sectionCard(_Sec s, {required bool expanded}) => Card(
         margin: const EdgeInsets.only(bottom: 10),
         clipBehavior: Clip.antiAlias,
         child: ExpansionTile(
-          initiallyExpanded: title == 'النسخ والاستعادة',
-          leading: Icon(icon),
-          title:
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-          children: children,
+          key: PageStorageKey('${s.title}$expanded'),
+          initiallyExpanded: expanded,
+          leading: Icon(s.icon),
+          title: Text(s.title,
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+          children: s.children,
         ),
       );
 
