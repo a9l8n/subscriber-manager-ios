@@ -1921,6 +1921,22 @@ class AppState extends ChangeNotifier {
     return sum;
   }
 
+  /// هل سُجّل راجع بهذا الشهر التقويمي (بغض النظر عن الشهر المختار بالتسجيل)؟
+  /// يُستعمل لإخفاء تذكير «نزل راجع الشركة؟» بعد تسجيله.
+  bool rebateHandledThisMonth() {
+    final now = DateTime.now();
+    final prev = monthKey(DateTime(now.year, now.month - 1, 1));
+    if (rebateRecorded(prev) > 0 || rebateRecorded(monthKey(now)) > 0) {
+      return true;
+    }
+    for (final t in transactions) {
+      if ('${t['type']}' != 'rebate') continue;
+      final d = DateTime.tryParse('${t['createdAt'] ?? ''}')?.toLocal();
+      if (d != null && d.year == now.year && d.month == now.month) return true;
+    }
+    return false;
+  }
+
   /// تسجيل راجع الشركة المستلم عن شهر (يُحسب دخلاً وليس مصروفاً).
   Future<void> addRebate({
     required double amount,

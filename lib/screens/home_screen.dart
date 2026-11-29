@@ -402,8 +402,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _rebateBanner() {
     final now = DateTime.now();
     if (now.day < 17) return const SizedBox.shrink();
-    final prev = AppState.monthKey(DateTime(now.year, now.month - 1, 1));
-    if (AppState.i.rebateRecorded(prev) > 0) return const SizedBox.shrink();
+    if (AppState.i.rebateHandledThisMonth()) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
     return PressScale(
       onTap: () => _push(const ReportScreen()),
@@ -571,8 +570,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final od = _overdueDays;
     final overdue = _overdueRows(AppState.i);
-    final prev = AppState.monthKey(DateTime(now.year, now.month - 1, 1));
-    final rebateDue = now.day >= 17 && AppState.i.rebateRecorded(prev) <= 0;
+    final rebateDue = now.day >= 17 && !AppState.i.rebateHandledThisMonth();
     final pend = AppState.i.pendingExternal.length;
     final rows = <Widget>[
       if (b.soon > 0)
