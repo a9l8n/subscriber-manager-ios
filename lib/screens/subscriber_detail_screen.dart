@@ -362,6 +362,68 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     );
   }
 
+  /// دفع التجديد/التمديد ببطاقة عبر تبادل. تُرجع true فقط إذا تأكد التجديد من البوابة.
+  /// لا يُسجَّل دين/واصل قبل هذا التأكد.
+  Future<bool> _payWithTabadul(RenewQuote quote) async {
+    String url;
+    try {
+      url = await AppState.i.api.startTabadul(quote);
+    } on FtthApiException catch (e) {
+      if (mounted) await _failedDialog(e.message, canOpenPanel: true);
+      return false;
+    } catch (_) {
+      if (mounted) {
+        await _failedDialog('تعذر إنشاء طلب الدفع. لم يُخصم شيء.',
+            canOpenPanel: true);
+      }
+      return false;
+    }
+    if (!mounted) return false;
+    // علامة «تجديد داخلي» قبل الدفع حتى لا يُحسب التحديث التلقائي تفعيلاً خارجياً
+    AppState.i.markInAppRenewal(sub.portalId);
+    var reached = false;
+    if (Platform.isWindows) {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      if (!mounted) return false;
+      reached = await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => AlertDialog(
+              title: const Text('الدفع عبر تبادل'),
+              content: const Text('أكمل الدفع في المتصفح ثم اضغط «تحقق».'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('إلغاء')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('تحقق')),
+              ],
+            ),
+          ) ??
+          false;
+    } else {
+      reached = await Navigator.of(context).push<bool>(MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => TabadulPaymentScreen(paymentUrl: url),
+          )) ??
+          false;
+    }
+    if (!mounted) return false;
+    _fresh = null;
+    await _loadFreshAfterRenewal();
+    final ok = _fresh != null && _fresh!.end.isAfter(sub.end);
+    if (!ok && mounted) {
+      await _failedDialog(
+        reached
+            ? 'لم يتأكد التجديد من البوابة بعد الدفع. تحقق من اللوحة قبل إعادة المحاولة حتى لا تُدفع مرتين.'
+            : 'لم يكتمل الدفع، ولم يتغير الاشتراك.',
+        canOpenPanel: reached,
+      );
+    }
+    return ok;
+  }
+
   /// زر واحد ذكي: المنتهي ← تجديد، الفعّال ← تمديد. السعر من اللوحة، والتنفيذ مرة واحدة.
   Future<void> _renewOrExtend() async {
     if (_actionLoading) return;
@@ -411,8 +473,12 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     var sent = false;
     try {
       sent = true; // بعد هذه النقطة قد تكون العملية وصلت حتى لو انقطع الرد
-      await AppState.i.api.renew(quote);
-      AppState.i.markInAppRenewal(sub.portalId);
+      if (choice.tabadul) {
+        if (!await _payWithTabadul(quote)) return;
+      } else {
+        await AppState.i.api.renew(quote);
+        AppState.i.markInAppRenewal(sub.portalId);
+      }
       final note = 'استحقاق $verb FTTH — ${quote.planName}';
       await AppState.i.addDebt(
         sub.portalId,

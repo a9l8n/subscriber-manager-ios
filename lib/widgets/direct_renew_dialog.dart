@@ -10,7 +10,7 @@ String _m(num v) => '${_fmt.format(v.round())} د.ع';
 
 /// نافذة تأكيد التجديد/التمديد المباشر. تُرجع طريقة الدفع، أو null عند الإلغاء.
 /// السعر يأتي من اللوحة نفسها (calculate-price) ولا يُدخَل يدوياً.
-Future<({RenewPayment payment, RenewQuote quote})?> showDirectRenewDialog(
+Future<({RenewPayment payment, RenewQuote quote, bool tabadul})?> showDirectRenewDialog(
   BuildContext context, {
   required RenewQuote quote,
   required String name,
@@ -20,7 +20,7 @@ Future<({RenewPayment payment, RenewQuote quote})?> showDirectRenewDialog(
       requote,
   List<({String id, String type})> plans = const [],
 }) =>
-    showDialog<({RenewPayment payment, RenewQuote quote})>(
+    showDialog<({RenewPayment payment, RenewQuote quote, bool tabadul})>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _DirectRenewDialog(
@@ -56,6 +56,7 @@ class _DirectRenewDialog extends StatefulWidget {
 
 class _DirectRenewDialogState extends State<_DirectRenewDialog> {
   RenewPayment _payment = RenewPayment.debt;
+  bool _tabadul = false; // false = محفظتي، true = بطاقة عبر تبادل
   late RenewQuote _quote = widget.quote;
   Map<String, String>? _service;
   late final String _originalPlanId =
@@ -117,7 +118,7 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
     final q = _quote;
     final verb = q.extend ? 'تمديد' : 'تجديد';
     final balance = widget.balance;
-    final enough = balance == null || balance >= q.total;
+    final enough = _tabadul || balance == null || balance >= q.total;
     final debtAfter = widget.previousDebt +
         (_payment == RenewPayment.debt ? q.price : 0);
     return AlertDialog(
@@ -178,10 +179,34 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
               ),
             _row('سعر $verb (من اللوحة)', _m(q.price)),
             if (q.total != q.price) _row('المبلغ المخصوم', _m(q.total)),
-            if (balance != null)
+            const SizedBox(height: 6),
+            const Text('الدفع للبوابة', style: TextStyle(fontSize: 13)),
+            const SizedBox(height: 6),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(
+                    value: false,
+                    icon: Icon(Icons.account_balance_wallet_outlined),
+                    label: Text('محفظتي')),
+                ButtonSegment(
+                    value: true,
+                    icon: Icon(Icons.credit_card),
+                    label: Text('تبادل')),
+              ],
+              selected: {_tabadul},
+              onSelectionChanged: (s) => setState(() => _tabadul = s.first),
+            ),
+            if (_tabadul)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text(
+                    'ستفتح صفحة تبادل لإدخال بيانات البطاقة بنفسك. لا يُخصم شيء من محفظتك.',
+                    style: TextStyle(fontSize: 12)),
+              ),
+            if (!_tabadul && balance != null)
               _row('رصيد المحفظة', _m(balance),
                   color: enough ? null : Colors.red),
-            if (balance != null && enough)
+            if (!_tabadul && balance != null && enough)
               _row('الرصيد بعد الخصم', _m(balance - q.total)),
             if (!enough)
               const Padding(
@@ -231,9 +256,10 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
         ),
         FilledButton(
           onPressed: enough && !_loading
-              ? () => Navigator.pop(context, (payment: _payment, quote: _quote))
+              ? () => Navigator.pop(context,
+                  (payment: _payment, quote: _quote, tabadul: _tabadul))
               : null,
-          child: Text('تأكيد وتنفيذ $verb'),
+          child: Text(_tabadul ? 'متابعة للدفع' : 'تأكيد وتنفيذ $verb'),
         ),
       ],
     );

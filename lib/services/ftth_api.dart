@@ -543,8 +543,12 @@ class FtthApi {
     );
   }
 
-  /// تنفيذ التجديد/التمديد: يخصم المبلغ من محفظة الوكيل. محاولة واحدة فقط (لا إعادة عند الأخطاء)
-  Future<void> renew(RenewQuote q) async {
+  static const tabadulStatusUrl =
+      'https://admin.ftth.iq/page/tabadul-payment-status';
+
+  /// طلب change واحد (محاولة واحدة؛ إعادة المحاولة فقط عند 401 لأنها تعني أن العملية لم تُنفَّذ)
+  Future<Map<String, dynamic>> _postChange(
+      RenewQuote q, Map<String, dynamic> paymentDetails) async {
     if (_accessToken == null || (_expiresAt?.isBefore(DateTime.now()) ?? true)) {
       await _relogin();
     }
@@ -554,7 +558,7 @@ class FtthApi {
       'services': q.services,
       'commitmentPeriodValue': q.commitment,
       'salesType': q.salesType,
-      'paymentDetails': {'paymentMethod': 'Wallet', 'walletSource': 'Partner'},
+      'paymentDetails': paymentDetails,
       'changeType': 1,
     });
     Future<http.Response> send() => _http
@@ -570,7 +574,6 @@ class FtthApi {
         .timeout(const Duration(seconds: 30));
     var res = await send();
     if (res.statusCode == 401) {
-      // 401 = لم تُنفَّذ العملية، فإعادة المحاولة بعد تجديد الدخول آمنة
       await _relogin();
       res = await send();
     }
@@ -578,8 +581,29 @@ class FtthApi {
       throw FtthApiException('رفضت اللوحة العملية', res.statusCode);
     }
     final j = jsonDecode(utf8.decode(res.bodyBytes));
-    if (j is Map && j['paymentUrl'] != null) {
+    return j is Map ? Map<String, dynamic>.from(j) : <String, dynamic>{};
+  }
+
+  /// تنفيذ التجديد/التمديد: يخصم المبلغ من محفظة الوكيل. محاولة واحدة فقط (لا إعادة عند الأخطاء)
+  Future<void> renew(RenewQuote q) async {
+    final j = await _postChange(
+        q, {'paymentMethod': 'Wallet', 'walletSource': 'Partner'});
+    if (j['paymentUrl'] != null) {
       throw FtthApiException('العملية تتطلب دفعاً خارجياً، أكملها من اللوحة');
     }
+  }
+
+  /// الدفع ببطاقة عبر «تبادل»: ينشئ طلب دفع ويعيد رابط صفحة الدفع.
+  /// لا يُخصم شيء حتى يدخل المستخدم بيانات بطاقته بنفسه في صفحة تبادل.
+  Future<String> startTabadul(RenewQuote q) async {
+    final j = await _postChange(q, {
+      'paymentMethod': 'Tabadul',
+      'statusPageBaseUrl': tabadulStatusUrl,
+    });
+    final url = '${j['paymentUrl'] ?? ''}';
+    if (!url.startsWith('https://')) {
+      throw FtthApiException('لم تُرجع اللوحة رابط دفع تبادل');
+    }
+    return url;
   }
 }
