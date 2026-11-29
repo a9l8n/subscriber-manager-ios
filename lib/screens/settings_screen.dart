@@ -1,4 +1,5 @@
 import '../core/money.dart';
+import '../core/theme.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -480,6 +481,109 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _message('تم فصل حساب البوابة، وبقي دخول التطبيق وبياناته المحلية محفوظة');
   }
 
+  Widget _themePicker(Map<String, dynamic> settings) {
+    final cur = AppTheme.paletteById(settings['themeName']);
+    final accent = settings['themeAccent'];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('ثيم الوضع الداكن',
+              style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final p in AppTheme.palettes)
+                GestureDetector(
+                  onTap: () => _toggle('themeName', p.id),
+                  child: Container(
+                    width: 74,
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: p.bg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                          color: p.id == cur.id
+                              ? Theme.of(context).colorScheme.primary
+                              : p.outline,
+                          width: p.id == cur.id ? 2.5 : 1),
+                    ),
+                    child: Column(children: [
+                      Container(
+                        height: 28,
+                        decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(8)),
+                      ),
+                      const SizedBox(height: 5),
+                      Container(
+                        height: 6,
+                        decoration: BoxDecoration(
+                            color: p.primary,
+                            borderRadius: BorderRadius.circular(3)),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(p.name,
+                          maxLines: 1,
+                          style: TextStyle(color: p.text, fontSize: 10.5)),
+                    ]),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const Text('اللون الرئيسي (الأزرار والتمييز)',
+              style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              GestureDetector(
+                onTap: () => _toggle('themeAccent', null),
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                        color: accent == null
+                            ? Theme.of(context).colorScheme.primary
+                            : Colors.grey,
+                        width: accent == null ? 2.5 : 1),
+                  ),
+                  child: const Icon(Icons.auto_awesome_rounded, size: 18),
+                ),
+              ),
+              for (final c in AppTheme.accents)
+                GestureDetector(
+                  onTap: () => _toggle('themeAccent', c),
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: Color(c),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: accent == c ? Colors.white : Colors.white24,
+                          width: accent == c ? 3 : 1.5),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+              'الثيم يخص الوضع الداكن، واللون الرئيسي يعمل بالوضعين. ألوان الحالة ثابتة.',
+              style: TextStyle(fontSize: 11.5, color: Colors.grey)),
+        ],
+      ),
+    );
+  }
+
   Future<void> _toggle(String key, Object? value) =>
       AppState.i.setSetting(key, value);
 
@@ -720,6 +824,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ]),
               _sec('إعدادات العرض', Icons.visibility_outlined, [
+                _themePicker(settings),
                 _switchTile(
                   'الوضع الداكن',
                   'بدّل المظهر من داخل التطبيق واحفظ اختيارك على هذا الجهاز',
@@ -1296,7 +1401,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.3.0 · build 420'),
+                  subtitle: Text('الإصدار 3.3.1 · build 421'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
@@ -1365,7 +1470,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case 'النانو':
         return 'إعدادات الأجهزة';
       default:
-        return 'النسخة 3.3.0';
+        return 'النسخة 3.3.1';
     }
   }
 
@@ -1416,7 +1521,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Text(
                   problem
                       ? (AppState.i.error ?? cloud.lastError ?? '')
-                      : 'البوابة متصلة · النسخة 3.3.0',
+                      : 'البوابة متصلة · النسخة 3.3.1',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: color)),
