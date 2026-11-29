@@ -345,6 +345,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
+        small(Icons.receipt_long_rounded, 'المديونون',
+            () => _openSubscribers(debtsOnly: true)),
         small(Icons.chat_rounded, 'واتساب',
             () => _push(const ReminderSectionsScreen())),
         small(Icons.assessment_rounded, 'التقرير',
