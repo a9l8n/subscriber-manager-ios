@@ -336,6 +336,58 @@ class _ReportScreenState extends State<ReportScreen> {
     }
   }
 
+  /// راجع الشركة: مشتركون مفعّلون بالشهر × مبلغ الراجع (يُحوَّل شهرياً لرصيد التفعيل)
+  Widget _rebateCard() {
+    final s = AppState.i;
+    final now = DateTime.now();
+    final prev = DateTime(now.year, now.month - 1, 1);
+    final cur = AppState.monthKey(now);
+    final old = AppState.monthKey(prev);
+    final rate = s.rebatePerActivation;
+    final nCur = s.activatedSubscribers(cur);
+    final nOld = s.activatedSubscribers(old);
+    Widget col(String label, int n) => Expanded(
+          child: Column(children: [
+            Text(label,
+                style: const TextStyle(fontSize: 12, color: Colors.white70)),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('${_money(n * rate)} د.ع',
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900)),
+            ),
+            Text('$n مشترك',
+                style: const TextStyle(fontSize: 12, color: Colors.white70)),
+          ]),
+        );
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF2F6AE8),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(children: [
+        Row(children: [
+          const Icon(Icons.savings_rounded, color: Colors.white, size: 20),
+          const SizedBox(width: 6),
+          const Text('راجع الشركة (ربحك)',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800)),
+          const Spacer(),
+          Text('${_money(rate)} لكل مفعّل',
+              style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        ]),
+        const SizedBox(height: 10),
+        Row(children: [col('هذا الشهر', nCur), col('الشهر الماضي', nOld)]),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -397,6 +449,8 @@ class _ReportScreenState extends State<ReportScreen> {
                   const Color(0xFFE5484D)),
             ]),
             const SizedBox(height: 10),
+            _rebateCard(),
+            const SizedBox(height: 4),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(14),

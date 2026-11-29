@@ -825,6 +825,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ]),
               _sec('إعدادات العرض', Icons.visibility_outlined, [
                 _themePicker(settings),
+                _settingEditor(
+                  context,
+                  title: 'راجع الشركة عن كل مشترك مفعّل',
+                  keyName: 'rebatePerActivation',
+                  value: '${settings['rebatePerActivation'] ?? '7000'} د.ع',
+                  icon: Icons.savings_outlined,
+                ),
                 _switchTile(
                   'الوضع الداكن',
                   'بدّل المظهر من داخل التطبيق واحفظ اختيارك على هذا الجهاز',
@@ -1411,7 +1418,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.3.3 · build 423'),
+                  subtitle: Text('الإصدار 3.4.0 · build 424'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
@@ -1480,7 +1487,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case 'النانو':
         return 'إعدادات الأجهزة';
       default:
-        return 'النسخة 3.3.3';
+        return 'النسخة 3.4.0';
     }
   }
 
@@ -1531,7 +1538,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Text(
                   problem
                       ? (AppState.i.error ?? cloud.lastError ?? '')
-                      : 'البوابة متصلة · النسخة 3.3.3',
+                      : 'البوابة متصلة · النسخة 3.4.0',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: color)),

@@ -1807,6 +1807,43 @@ class AppState extends ChangeNotifier {
     return out;
   }
 
+  /// راجع الشركة عن كل مشترك مفعّل بالشهر (الافتراضي 7,000 د.ع).
+  double get rebatePerActivation {
+    final raw = '${settings['rebatePerActivation'] ?? ''}'
+        .replaceAll(',', '')
+        .trim();
+    final v = double.tryParse(raw);
+    return v == null || v <= 0 ? 7000 : (v < 1000 ? v * 1000 : v);
+  }
+
+  /// عدد المشتركين المفعّلين (بدون تكرار) في الشهر: من حركات التطبيق + اشتراكات
+  /// البوابة التي بدأت دورتها في هذا الشهر (تشمل التفعيل الخارجي).
+  int activatedSubscribers(String month) {
+    final keys = <String>{};
+    for (final t in transactions) {
+      final type = '${t['type']}';
+      if (type != 'activation' &&
+          type != 'renewal' &&
+          type != 'activation_paid' &&
+          type != 'activation_debt') {
+        continue;
+      }
+      if (!_inMonth(t, month)) continue;
+      final u = '${t['username'] ?? ''}'.trim().toLowerCase();
+      keys.add(u.isNotEmpty && u != 'null' ? u : 'c:${t['customerId']}');
+    }
+    for (final row in subs) {
+      try {
+        final sub = Subscriber.fromPortal(row, suspended: false, debt: 0);
+        if (sub.name.isEmpty) continue;
+        if (monthKey(sub.periodBegin.toLocal()) != month) continue;
+        final u = sub.username.trim().toLowerCase();
+        keys.add(u.isNotEmpty ? u : 'p:${sub.portalId}');
+      } catch (_) {}
+    }
+    return keys.length;
+  }
+
   Map<String, dynamic> monthSummary(String month) {
     final tx = transactions.where((t) => _inMonth(t, month)).toList();
     bool isAct(Map<String, dynamic> t) =>
