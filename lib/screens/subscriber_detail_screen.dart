@@ -798,12 +798,12 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 20, color: filled ? Colors.white : color),
+                Icon(icon, size: 20, color: filled ? (ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black87) : color),
                 if (label.isNotEmpty) ...[
                   const SizedBox(width: 6),
                   Text(label,
                       style: TextStyle(
-                          color: filled ? Colors.white : color,
+                          color: filled ? (ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black87) : color,
                           fontWeight: FontWeight.w800,
                           fontSize: 15)),
                 ],
@@ -1106,7 +1106,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               Expanded(
                 flex: 5,
                 child: _bigBtn(_isExpired ? 'تجديد' : 'تمديد', Icons.refresh,
-                    const Color(0xFF2F6AE8), _renewOrExtend,
+                    Theme.of(context).colorScheme.primary, _renewOrExtend,
                     filled: true),
               ),
               const SizedBox(width: 8),
@@ -1579,17 +1579,17 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.open_in_browser_rounded,
-                              size: 22, color: Color(0xFF1E7BE0)),
+                          Icon(Icons.open_in_browser_rounded,
+                              size: 22, color: Theme.of(context).colorScheme.primary),
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
                               value,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w600,
-                                color: Color(0xFF1E7BE0),
+                                color: Theme.of(context).colorScheme.primary,
                                 decoration: TextDecoration.underline,
-                                decorationColor: Color(0xFF1E7BE0),
+                                decorationColor: Theme.of(context).colorScheme.primary,
                               ),
                             ),
                           ),

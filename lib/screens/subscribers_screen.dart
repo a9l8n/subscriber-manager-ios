@@ -229,7 +229,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 Row(
                   children: [
                     _statTile('الكل', state.total, Icons.groups_rounded,
-                        const Color(0xFF2F6BE8), _Filter.all),
+                        Theme.of(context).colorScheme.primary, _Filter.all),
                     _statTile('أونلاين', state.connected, Icons.wifi_rounded,
                         const Color(0xFF2FB36B), _Filter.online),
                     _statTile('أوفلاين', state.disconnected,
@@ -309,23 +309,23 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final cs = Theme.of(context).colorScheme;
     Widget pill(String label, int n, IconData icon, bool selected,
         VoidCallback onTap) {
-      final fg = selected ? Colors.white : cs.onSurface;
+      final fg = selected ? Theme.of(context).colorScheme.onPrimary : cs.onSurface;
       return GestureDetector(
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
-            color: selected ? const Color(0xFF3B82F6) : cs.surface,
+            color: selected ? Theme.of(context).colorScheme.primary : cs.surface,
             borderRadius: BorderRadius.circular(26),
             border: Border.all(
                 color: selected
-                    ? const Color(0xFF3B82F6)
+                    ? Theme.of(context).colorScheme.primary
                     : cs.outlineVariant.withOpacity(.7),
                 width: 1.3),
             boxShadow: selected
                 ? [
                     BoxShadow(
-                        color: const Color(0xFF3B82F6).withOpacity(.35),
+                        color: Theme.of(context).colorScheme.primary.withOpacity(.35),
                         blurRadius: 12,
                         offset: const Offset(0, 4))
                   ]
@@ -337,13 +337,13 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                   const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               decoration: BoxDecoration(
                 color: selected
-                    ? Colors.white.withOpacity(.22)
+                    ? Theme.of(context).colorScheme.onPrimary.withOpacity(.22)
                     : cs.primaryContainer.withOpacity(.6),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Text('$n',
                   style: TextStyle(
-                      color: selected ? Colors.white : const Color(0xFF2F6BE8),
+                      color: selected ? Theme.of(context).colorScheme.onPrimary : Theme.of(context).colorScheme.primary,
                       fontWeight: FontWeight.w900,
                       fontSize: 15)),
             ),
@@ -354,7 +354,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             const SizedBox(width: 7),
             Icon(icon,
                 size: 22,
-                color: selected ? Colors.white : const Color(0xFF2F6BE8)),
+                color: selected ? Theme.of(context).colorScheme.onPrimary : Theme.of(context).colorScheme.primary),
           ]),
         ),
       );
@@ -684,7 +684,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     return Dismissible(
       key: ValueKey('sw_${item.id}'),
       direction: DismissDirection.horizontal,
-      background: _swipeBg(const Color(0xFF2F6AE8), Icons.refresh_rounded,
+      background: _swipeBg(Theme.of(context).colorScheme.primary, Icons.refresh_rounded,
           'جدّد', Alignment.centerRight),
       secondaryBackground: _swipeBg(const Color(0xFF1D9E75),
           Icons.chat_rounded, 'تذكير واتساب', Alignment.centerLeft),
@@ -877,8 +877,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     );
   }
 
-  Widget _swipeBg(Color c, IconData icon, String label, Alignment a) =>
-      Container(
+  Widget _swipeBg(Color c, IconData icon, String label, Alignment a) {
+    final fg = ThemeData.estimateBrightnessForColor(c) == Brightness.dark
+        ? Colors.white
+        : Colors.black87;
+    return Container(
         margin: const EdgeInsets.only(bottom: 9),
         padding: const EdgeInsets.symmetric(horizontal: 22),
         alignment: a,
@@ -889,14 +892,14 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: Colors.white),
+            Icon(icon, color: fg),
             const SizedBox(width: 8),
             Text(label,
-                style: const TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.w800)),
+                style: TextStyle(color: fg, fontWeight: FontWeight.w800)),
           ],
         ),
       );
+  }
 
   Future<void> _chooseSort() async {
     final chosen = await showModalBottomSheet<_Sort>(
@@ -981,15 +984,18 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         Icons.event_busy_outlined,
         const Color(0xFFFF8D9C)
       ),
-      ('الإجمالي', '${state.total}', Icons.groups_outlined, Colors.white),
+      ('الإجمالي', '${state.total}', Icons.groups_outlined, Theme.of(context).colorScheme.onPrimary),
     ];
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
-          colors: [Color(0xFF1762B7), Color(0xFF2589E5)],
+          colors: [
+            Color.lerp(Theme.of(context).colorScheme.primary, Colors.black, .3)!,
+            Theme.of(context).colorScheme.primary
+          ],
         ),
         borderRadius: BorderRadius.circular(22),
         boxShadow: const [
@@ -1000,11 +1006,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             'المشروع الوطني',
             textAlign: TextAlign.right,
             style: TextStyle(
-              color: Colors.white,
+              color: Theme.of(context).colorScheme.onPrimary,
               fontSize: 19,
               fontWeight: FontWeight.w900,
               decoration: TextDecoration.none,
@@ -1015,7 +1021,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             'IP/Host: admin.ftth.iq  ·  اسحب للأسفل للتحديث',
             textAlign: TextAlign.right,
             style: TextStyle(
-              color: Colors.white.withOpacity(.78),
+              color: Theme.of(context).colorScheme.onPrimary.withOpacity(.78),
               fontSize: 11,
               decoration: TextDecoration.none,
             ),
@@ -1039,10 +1045,10 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(.14),
+                          color: Theme.of(context).colorScheme.onPrimary.withOpacity(.14),
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
-                            color: Colors.white.withOpacity(.2),
+                            color: Theme.of(context).colorScheme.onPrimary.withOpacity(.2),
                           ),
                         ),
                         child: Column(
@@ -1065,7 +1071,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: Colors.white.withOpacity(.86),
+                                color: Theme.of(context).colorScheme.onPrimary.withOpacity(.86),
                                 fontSize: 9,
                                 decoration: TextDecoration.none,
                               ),

@@ -46,7 +46,8 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {}
   }
 
-  static const _blue = Color(0xFF2F6AE8);
+  Color get _blue => Theme.of(context).colorScheme.primary;
+  Color get _on => Theme.of(context).colorScheme.onPrimary;
 
   String _greeting() {
     final h = DateTime.now().hour;
@@ -194,12 +195,12 @@ class _HomeScreenState extends State<HomeScreen> {
             color: _blue,
             borderRadius: BorderRadius.circular(18),
           ),
-          child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(Icons.south_rounded, color: Colors.white, size: 24),
-            SizedBox(width: 10),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(Icons.south_rounded, color: _on, size: 24),
+            const SizedBox(width: 10),
             Text('تسجيل واصل',
                 style: TextStyle(
-                    color: Colors.white,
+                    color: _on,
                     fontSize: 17,
                     fontWeight: FontWeight.w800)),
           ]),
@@ -1225,16 +1226,16 @@ class _HomeScreenState extends State<HomeScreen> {
         Row(children: [
           Text('مجموع المشتركين',
               style: TextStyle(
-                  color: Colors.white.withOpacity(.85), fontSize: 12.5)),
+                  color: _on.withOpacity(.85), fontSize: 12.5)),
           const Spacer(),
           Text('${rows.length} لوحات',
               style: TextStyle(
-                  color: Colors.white.withOpacity(.85), fontSize: 12.5)),
+                  color: _on.withOpacity(.85), fontSize: 12.5)),
         ]),
         const SizedBox(height: 2),
         Text(nf.format(all + 0),
-            style: const TextStyle(
-                color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
+            style: TextStyle(
+                color: _on, fontSize: 28, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         ClipRRect(
           borderRadius: BorderRadius.circular(99),
@@ -1243,11 +1244,11 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(children: [
               Expanded(
                   flex: active == 0 ? 1 : active,
-                  child: Container(color: Colors.white)),
+                  child: Container(color: _on)),
               const SizedBox(width: 2),
               Expanded(
                   flex: expired == 0 ? 1 : expired,
-                  child: Container(color: Colors.white.withOpacity(.4))),
+                  child: Container(color: _on.withOpacity(.4))),
             ]),
           ),
         ),
@@ -1255,11 +1256,11 @@ class _HomeScreenState extends State<HomeScreen> {
         Row(children: [
           Text('$active فعّال',
               style: TextStyle(
-                  color: Colors.white.withOpacity(.9), fontSize: 12)),
+                  color: _on.withOpacity(.9), fontSize: 12)),
           const Spacer(),
           Text('$expired منتهي · $near قريب',
               style: TextStyle(
-                  color: Colors.white.withOpacity(.9), fontSize: 12)),
+                  color: _on.withOpacity(.9), fontSize: 12)),
         ]),
       ]),
     );
@@ -1406,10 +1407,10 @@ class _HomeScreenState extends State<HomeScreen> {
         height: 222,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(26),
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF1554A0), Color(0xFF2879D9)],
+            colors: [Color.lerp(_blue, Colors.black, .35)!, _blue],
           ),
           boxShadow: const [
             BoxShadow(
@@ -1423,7 +1424,7 @@ class _HomeScreenState extends State<HomeScreen> {
               left: -22,
               bottom: -64,
               child: Icon(Icons.public_rounded,
-                  size: 180, color: Colors.white.withOpacity(.09)),
+                  size: 180, color: _on.withOpacity(.09)),
             ),
             Positioned(right: 50, top: -54, child: _circle(130, .06)),
             Padding(
@@ -1437,14 +1438,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        const Text('المشروع الوطني',
+                        Text('المشروع الوطني',
                             style: TextStyle(
-                                color: Colors.white,
+                                color: _on,
                                 fontSize: 19,
                                 fontWeight: FontWeight.w900)),
                         Text('FTTH - Earthlink',
                             style: TextStyle(
-                                color: Colors.white.withOpacity(.76),
+                                color: _on.withOpacity(.76),
                                 fontSize: 13)),
                       ],
                     ),
@@ -1454,14 +1455,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   const Spacer(),
                   Text('الرصيد',
                       style: TextStyle(
-                          color: Colors.white.withOpacity(.76), fontSize: 13)),
+                          color: _on.withOpacity(.76), fontSize: 13)),
                   const SizedBox(height: 3),
                   Text(
                     _hideBalances || state.balance == null
                         ? '— د.ع'
                         : '${NumberFormat('#,##0', 'en').format(state.balance)} د.ع',
-                    style: const TextStyle(
-                        color: Colors.white,
+                    style: TextStyle(
+                        color: _on,
                         fontSize: 31,
                         fontWeight: FontWeight.w900),
                   ),
@@ -1473,12 +1474,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         padding:
                             const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                         decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(.18),
+                            color: _on.withOpacity(.18),
                             borderRadius: BorderRadius.circular(18)),
                         child: Text(
                           '${NumberFormat.decimalPattern('en').format(state.subs.length)} مشترك',
-                          style: const TextStyle(
-                              color: Colors.white, fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                              color: _on, fontWeight: FontWeight.w700),
                         ),
                       ),
                       if (state.pendingExternal.isNotEmpty) ...[
@@ -1496,19 +1497,19 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: const Color(0xFFF0A24B),
                               borderRadius: BorderRadius.circular(18),
                               border: Border.all(
-                                  color: Colors.white.withOpacity(.85),
+                                  color: _on.withOpacity(.85),
                                   width: 1.4),
                             ),
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
                               Text(
                                 '${state.pendingExternal.length} تفعيل خارجي',
-                                style: const TextStyle(
-                                    color: Colors.white,
+                                style: TextStyle(
+                                    color: _on,
                                     fontWeight: FontWeight.w900),
                               ),
                               const SizedBox(width: 6),
-                              const Icon(Icons.cell_tower_rounded,
-                                  color: Colors.white, size: 17),
+                              Icon(Icons.cell_tower_rounded,
+                                  color: _on, size: 17),
                             ]),
                           ),
                         ),

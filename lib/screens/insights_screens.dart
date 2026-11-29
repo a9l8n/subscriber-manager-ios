@@ -481,7 +481,7 @@ class _ReportScreenState extends State<ReportScreen> {
                   ? 'زيادة ${_money(diff)}'
                   : 'ناقص ${_money(-diff)}';
       final diffColor = got <= 0
-          ? Colors.white70
+          ? Theme.of(context).colorScheme.onPrimary.withOpacity(.75)
           : diff == 0
               ? const Color(0xFF8DF0B8)
               : diff > 0
@@ -491,14 +491,14 @@ class _ReportScreenState extends State<ReportScreen> {
         margin: const EdgeInsets.only(top: 8),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(.14),
+          color: Theme.of(context).colorScheme.onPrimary.withOpacity(.14),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Column(children: [
           Row(children: [
             Text('$label · $month',
-                style: const TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.w800)),
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onPrimary, fontWeight: FontWeight.w800)),
             const Spacer(),
             Text(diffText,
                 style: TextStyle(
@@ -510,13 +510,13 @@ class _ReportScreenState extends State<ReportScreen> {
           Row(children: [
             Expanded(
               child: Text('المتوقع: ${_money(expected)}\n($n مشترك)',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onPrimary.withOpacity(.75), fontSize: 12)),
             ),
             Expanded(
               child: Text('المستلم: ${got <= 0 ? '—' : _money(got)}',
                   textAlign: TextAlign.left,
-                  style: const TextStyle(
-                      color: Colors.white,
+                  style: TextStyle(
+                      color: Theme.of(context).colorScheme.onPrimary,
                       fontSize: 14,
                       fontWeight: FontWeight.w800)),
             ),
@@ -526,8 +526,8 @@ class _ReportScreenState extends State<ReportScreen> {
             width: double.infinity,
             child: OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.white,
-                side: const BorderSide(color: Colors.white54),
+                foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                side: BorderSide(color: Theme.of(context).colorScheme.onPrimary.withOpacity(.55)),
                 padding: const EdgeInsets.symmetric(vertical: 8),
               ),
               onPressed: () => _showCounted(month),
@@ -544,21 +544,21 @@ class _ReportScreenState extends State<ReportScreen> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFF2F6AE8),
+        color: Theme.of(context).colorScheme.primary,
         borderRadius: BorderRadius.circular(18),
       ),
       child: Column(children: [
         Row(children: [
-          const Icon(Icons.savings_rounded, color: Colors.white, size: 20),
+          Icon(Icons.savings_rounded, color: Theme.of(context).colorScheme.onPrimary, size: 20),
           const SizedBox(width: 6),
-          const Text('راجع الشركة (ربحك)',
+          Text('راجع الشركة (ربحك)',
               style: TextStyle(
-                  color: Colors.white,
+                  color: Theme.of(context).colorScheme.onPrimary,
                   fontSize: 15,
                   fontWeight: FontWeight.w800)),
           const Spacer(),
           Text('${_money(rate)} لكل مفعّل',
-              style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              style: TextStyle(color: Theme.of(context).colorScheme.onPrimary.withOpacity(.75), fontSize: 12)),
         ]),
         if (needPrev)
           Container(
@@ -585,8 +585,8 @@ class _ReportScreenState extends State<ReportScreen> {
           width: double.infinity,
           child: FilledButton.icon(
             style: FilledButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: const Color(0xFF2F6AE8)),
+                backgroundColor: Theme.of(context).colorScheme.onPrimary,
+                foregroundColor: Theme.of(context).colorScheme.primary),
             onPressed: () => _recordRebate(old),
             icon: const Icon(Icons.add_rounded),
             label: const Text('سجّل راجع الشركة'),
@@ -598,12 +598,12 @@ class _ReportScreenState extends State<ReportScreen> {
             child: Row(children: [
               Expanded(
                 child: Text('${e['rebateMonth']} · ${_money(_amt(e['amount']))} د.ع',
-                    style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    style: TextStyle(color: Theme.of(context).colorScheme.onPrimary.withOpacity(.75), fontSize: 12)),
               ),
               InkWell(
                 onTap: () => AppState.i.deleteRebate('${e['id']}'),
-                child: const Icon(Icons.delete_outline,
-                    color: Colors.white70, size: 18),
+                child: Icon(Icons.delete_outline,
+                    color: Theme.of(context).colorScheme.onPrimary.withOpacity(.75), size: 18),
               ),
             ]),
           ),

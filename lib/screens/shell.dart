@@ -147,7 +147,7 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
             item['type'] == 'activation_paid' ||
             item['type'] == 'activation_debt')
         .length;
-    const blue = Color(0xFF1553A6);
+    final blue = Theme.of(context).colorScheme.primary;
     return Scaffold(
       appBar: AppBar(
           title: const Text('حسابي'),
@@ -168,7 +168,7 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(children: [
-                        const Icon(Icons.info_outline, color: Color(0xFF2D91E8)),
+                        Icon(Icons.info_outline, color: Theme.of(context).colorScheme.primary),
                         const SizedBox(width: 8),
                         const Expanded(
                             child: Text('كيف تستخدم هذه الصفحة؟',
@@ -1053,9 +1053,9 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                                 fontWeight: FontWeight.bold)),
                         const SizedBox(height: 8),
                         Text(_localMoney(_selectedExpenses),
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 27,
-                                color: Color(0xFF1553A6),
+                                color: Theme.of(context).colorScheme.primary,
                                 fontWeight: FontWeight.w800))
                       ])),
               const SizedBox(height: 12),
@@ -1290,8 +1290,8 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                 Text(_localMoney(_localAmount(item['amount'])),
                     maxLines: 1,
                     softWrap: false,
-                    style: const TextStyle(
-                        color: Color(0xFF246FB0),
+                    style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
                         fontSize: 13,
                         fontWeight: FontWeight.w800)),
                 const SizedBox(height: 3),
@@ -1660,8 +1660,8 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Text('${group.value.length} عملية',
-                                    style: const TextStyle(
-                                        color: Color(0xFF2396D7),
+                                    style: TextStyle(
+                                        color: Theme.of(context).colorScheme.primary,
                                         fontWeight: FontWeight.w700)),
                                 const SizedBox(width: 7),
                                 Text(group.key),
@@ -2045,14 +2045,14 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                         style: const TextStyle(
                             fontWeight: FontWeight.bold, fontSize: 17)),
                     const SizedBox(width: 9),
-                    const Icon(Icons.wifi, color: Color(0xFF2785EA))
+                    Icon(Icons.wifi, color: Theme.of(context).colorScheme.primary)
                   ]),
                   _profitPlanLine('مجمل الإيرادات', _localMoney(collected),
                       const Color(0xFF3D9B57)),
                   _profitPlanLine(
                       'السعر المحدد',
                       price > 0 ? _localMoney(price) : 'غير محدد',
-                      const Color(0xFF2785EA)),
+                      Theme.of(context).colorScheme.primary),
                   _profitPlanLine('التكاليف / صافي الربح',
                       'تعرض ضمن الإجمالي أعلاه', const Color(0xFFE3A600))
                 ])));
@@ -3984,11 +3984,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             Container(
               height: 232,
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xFF174FA8), Color(0xFF2D91E8)],
+                  colors: [
+                    Color.lerp(Theme.of(context).colorScheme.primary, Colors.black, .35)!,
+                    Theme.of(context).colorScheme.primary
+                  ],
                 ),
               ),
               child: Stack(

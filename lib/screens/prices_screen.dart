@@ -395,21 +395,21 @@ class PanelPlansScreen extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFE3F2FD),
+                          color: Theme.of(context).colorScheme.primary.withOpacity(.12),
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Row(children: [
                           Text('الاشتراك ${i + 1}',
-                              style: const TextStyle(
-                                  color: Color(0xFF1565C0),
+                              style: TextStyle(
+                                  color: Theme.of(context).colorScheme.primary,
                                   fontWeight: FontWeight.w900,
                                   fontSize: 16)),
                           const Spacer(),
                           IconButton(
                             onPressed: () =>
                                 _showPlanDialog(context, plan: plans[i]),
-                            icon: const Icon(Icons.edit_outlined,
-                                color: Color(0xFF1565C0)),
+                            icon: Icon(Icons.edit_outlined,
+                                color: Theme.of(context).colorScheme.primary),
                           ),
                           IconButton(
                             onPressed: () => _deletePlan(context, plans[i]),
@@ -428,8 +428,8 @@ class PanelPlansScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(color: Colors.black54),
                           ),
-                          child: const Icon(Icons.card_membership,
-                              color: Color(0xFF1565C0)),
+                          child: Icon(Icons.card_membership,
+                              color: Theme.of(context).colorScheme.primary),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
