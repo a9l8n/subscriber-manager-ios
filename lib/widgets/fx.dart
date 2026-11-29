@@ -346,10 +346,16 @@ void _showMoneyRain(BuildContext context, String message) {
     entry = OverlayEntry(builder: (_) => _PaidFx(amount: amount));
     overlay.insert(entry);
     // اهتزازات خفيفة متتابعة كأن الفلوس تنزل
+    HapticFeedback.heavyImpact();
     var n = 0;
-    Timer.periodic(const Duration(milliseconds: 110), (t) {
-      HapticFeedback.lightImpact();
-      if (++n >= 8) t.cancel();
+    Timer.periodic(const Duration(milliseconds: 100), (t) {
+      n++;
+      if (n <= 5) {
+        HapticFeedback.mediumImpact();
+      } else {
+        HapticFeedback.lightImpact();
+      }
+      if (n >= 11) t.cancel();
     });
     Future<void>.delayed(const Duration(milliseconds: 2800), () {
       try {
