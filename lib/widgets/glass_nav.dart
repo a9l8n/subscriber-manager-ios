@@ -43,14 +43,16 @@ class GlassNavBar extends StatelessWidget {
     ];
     final cs = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final accent = dark ? const Color(0xFF5BD6A0) : cs.primary;
+    // الشريط يتبع ثيم التطبيق: اللون الرئيسي للتمييز وسطح الثيم للزجاج
+    final accent = cs.primary;
     final glass = dark
-        ? Colors.white.withOpacity(.10)
+        ? Color.alphaBlend(
+            cs.primary.withOpacity(.07), cs.surface.withOpacity(.78))
         : Colors.white.withOpacity(.72);
     final border = dark
-        ? Colors.white.withOpacity(.16)
+        ? cs.primary.withOpacity(.28)
         : Colors.black.withOpacity(.08);
-    final idle = dark ? Colors.white.withOpacity(.78) : cs.onSurfaceVariant;
+    final idle = dark ? cs.onSurface.withOpacity(.72) : cs.onSurfaceVariant;
     final inset = MediaQuery.of(context).padding.bottom;
     // أنزل الشريط: نقلل المسافة السفلية (الآيفون ≈34) إلى ≈14
     final lift = inset > 18 ? inset - 20 : inset;
