@@ -490,20 +490,18 @@ class _ReportScreenState extends State<ReportScreen> {
                       fontWeight: FontWeight.w800)),
             ),
           ]),
-          const SizedBox(height: 4),
-          Align(
-            alignment: Alignment.centerRight,
-            child: InkWell(
-              onTap: () => _showCounted(month),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(vertical: 4),
-                child: Text('شنو المحسوب؟ ›',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 12.5,
-                        decoration: TextDecoration.underline,
-                        decorationColor: Colors.white70)),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Colors.white54),
+                padding: const EdgeInsets.symmetric(vertical: 8),
               ),
+              onPressed: () => _showCounted(month),
+              icon: const Icon(Icons.list_alt_rounded, size: 18),
+              label: Text('شنو المحسوب؟ ($n مشترك)'),
             ),
           ),
         ]),
