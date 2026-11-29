@@ -94,12 +94,15 @@ class SoftPageTransitions extends PageTransitionsBuilder {
 }
 
 /// علامة صح متحركة تظهر لحظة نجاح عملية (تجديد، تسديد، دين) مع اهتزاز خفيف.
-Future<void> showSuccessCheck(BuildContext context, String message) async {
+Future<void> showSuccessCheck(BuildContext context, String message,
+    {bool paid = false, double? amount}) async {
   // الاهتزاز لعمليات الدفع فقط (يأتي مع تأثير الواصل أدناه)
   if (message.contains('دين')) {
     Sfx.debt();
   } else if (message.contains('تجديد') || message.contains('تمديد')) {
     Sfx.renew();
+    // تجديد/تمديد مسجَّل واصل (مدفوع): نفس تأثير الدفع مع الاهتزاز
+    if (paid) _showMoneyRain(context, message, amount: amount);
   } else if (message.contains('تسديد') ||
       message.contains('دفعة') ||
       message.contains('تسجيل')) {
@@ -335,15 +338,16 @@ class _PulseDotState extends State<PulseDot>
 
 /// تأثير الواصل: ومضة خضراء بالحواف + مطر دولارات + رقم المبلغ يطير + اهتزازات.
 /// الشدة تتبع المبلغ: صغير أقل، وكبير (≥100,000) مطر كثيف وعملات ذهبية أكثر.
-void _showMoneyRain(BuildContext context, String message) {
+void _showMoneyRain(BuildContext context, String message, {double? amount}) {
   try {
     final m = RegExp(r'[\d,]{3,}').firstMatch(message);
-    final amount = m == null
-        ? 0.0
-        : double.tryParse(m.group(0)!.replaceAll(',', '')) ?? 0.0;
+    final amt = amount ??
+        (m == null
+            ? 0.0
+            : double.tryParse(m.group(0)!.replaceAll(',', '')) ?? 0.0);
     final overlay = Overlay.of(context, rootOverlay: true);
     late OverlayEntry entry;
-    entry = OverlayEntry(builder: (_) => _PaidFx(amount: amount));
+    entry = OverlayEntry(builder: (_) => _PaidFx(amount: amt));
     overlay.insert(entry);
     // اهتزازات خفيفة متتابعة كأن الفلوس تنزل
     HapticFeedback.heavyImpact();

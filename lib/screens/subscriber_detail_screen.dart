@@ -520,7 +520,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         sub.debt += quote.price;
       }
       if (!mounted) return;
-      unawaited(showSuccessCheck(context, 'تم $verb الاشتراك'));
+      unawaited(showSuccessCheck(context, 'تم $verb الاشتراك',
+          paid: payment == RenewPayment.paid, amount: quote.price));
       if (_notify('notifyOnRenewal')) {
         await _loadFreshAfterRenewal();
         if (!mounted) return;

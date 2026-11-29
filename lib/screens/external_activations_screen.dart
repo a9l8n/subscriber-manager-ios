@@ -209,7 +209,9 @@ class ExternalActivationsScreen extends StatelessWidget {
     await AppState.i.resolveExternal(id);
     if (!context.mounted) return;
     unawaited(showSuccessCheck(
-        context, company ? 'تم التأكيد بدون حساب' : debt ? 'تم تسجيل الدين' : 'تم تسجيل الدفعة'));
+        context,
+        company ? 'تم التأكيد بدون حساب' : debt ? 'تم تسجيل الدين' : 'تم تسجيل الدفعة',
+        amount: amount > 0 ? amount : null));
     if (company) return;
     if (AppState.i.settings['notifyOnRenewal'] == false) return;
     var phone = sub.phone.replaceAll(RegExp(r'\D'), '');
