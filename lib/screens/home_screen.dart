@@ -47,6 +47,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Color get _blue => Theme.of(context).colorScheme.primary;
+  Color get _deep {
+    var h = HSLColor.fromColor(Theme.of(context).colorScheme.primary);
+    for (var i = 0; i < 40; i++) {
+      final c = h.toColor();
+      final l = c.computeLuminance();
+      if (1.05 / (l + .05) >= 4.5) break;
+      h = h.withLightness((h.lightness - .02).clamp(0.0, 1.0));
+    }
+    return h.toColor();
+  }
+
   Color get _on => Theme.of(context).colorScheme.onPrimary;
 
   String _greeting() {
@@ -1249,23 +1260,23 @@ class _HomeScreenState extends State<HomeScreen> {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: _blue,
+        color: _deep,
         borderRadius: BorderRadius.circular(18),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Text('مجموع المشتركين',
               style: TextStyle(
-                  color: _on.withOpacity(.85), fontSize: 12.5)),
+                  color: Colors.white.withOpacity(.85), fontSize: 12.5)),
           const Spacer(),
           Text('${rows.length} لوحات',
               style: TextStyle(
-                  color: _on.withOpacity(.85), fontSize: 12.5)),
+                  color: Colors.white.withOpacity(.85), fontSize: 12.5)),
         ]),
         const SizedBox(height: 2),
         Text(nf.format(all + 0),
             style: TextStyle(
-                color: _on, fontSize: 28, fontWeight: FontWeight.w800)),
+                color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         ClipRRect(
           borderRadius: BorderRadius.circular(99),
@@ -1274,11 +1285,11 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(children: [
               Expanded(
                   flex: active == 0 ? 1 : active,
-                  child: Container(color: _on)),
+                  child: Container(color: Colors.white)),
               const SizedBox(width: 2),
               Expanded(
                   flex: expired == 0 ? 1 : expired,
-                  child: Container(color: _on.withOpacity(.4))),
+                  child: Container(color: Colors.white.withOpacity(.4))),
             ]),
           ),
         ),
@@ -1286,11 +1297,11 @@ class _HomeScreenState extends State<HomeScreen> {
         Row(children: [
           Text('$active فعّال',
               style: TextStyle(
-                  color: _on.withOpacity(.9), fontSize: 12)),
+                  color: Colors.white.withOpacity(.9), fontSize: 12)),
           const Spacer(),
           Text('$expired منتهي · $near قريب',
               style: TextStyle(
-                  color: _on.withOpacity(.9), fontSize: 12)),
+                  color: Colors.white.withOpacity(.9), fontSize: 12)),
         ]),
       ]),
     );
