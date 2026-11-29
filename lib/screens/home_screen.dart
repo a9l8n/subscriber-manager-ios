@@ -303,8 +303,8 @@ class _HomeScreenState extends State<HomeScreen> {
           child: PressScale(
             onTap: onTap,
             child: Container(
-              margin: const EdgeInsets.only(right: 8),
-              padding: const EdgeInsets.symmetric(vertical: 14),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              padding: const EdgeInsets.symmetric(vertical: 12),
               decoration: BoxDecoration(
                 color: cs.surface,
                 borderRadius: BorderRadius.circular(16),
@@ -320,37 +320,41 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         );
+    final st = AppState.i;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Row(children: [
-        Expanded(
-          flex: 16,
-          child: PressScale(
-            onTap: () => _push(const DebtorsScreen(mode: DebtorsMode.payment)),
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              decoration: BoxDecoration(
-                color: _deep,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: const Column(children: [
-                Icon(Icons.south_rounded, color: Colors.white, size: 24),
-                SizedBox(height: 4),
-                Text('تسجيل واصل',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800)),
-              ]),
+      child: Column(children: [
+        PressScale(
+          onTap: () => _push(const DebtorsScreen(mode: DebtorsMode.payment)),
+          child: Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            decoration: BoxDecoration(
+              color: _deep,
+              borderRadius: BorderRadius.circular(16),
             ),
+            child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(Icons.south_rounded, color: Colors.white, size: 24),
+              SizedBox(width: 8),
+              Text('تسجيل واصل',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800)),
+            ]),
           ),
         ),
-        small(Icons.receipt_long_rounded, 'المديونون',
-            () => _openSubscribers(debtsOnly: true)),
-        small(Icons.chat_rounded, 'واتساب',
-            () => _push(const ReminderSectionsScreen())),
-        small(Icons.assessment_rounded, 'التقرير',
-            () => _push(const ReportScreen())),
+        Row(children: [
+          small(Icons.payments_outlined, 'المقبوض',
+              () => _openFullList(st, paid: true)),
+          small(Icons.receipt_long_rounded, 'المديونون',
+              () => _openFullList(st, paid: false)),
+          small(Icons.chat_rounded, 'واتساب',
+              () => _push(const ReminderSectionsScreen())),
+          small(Icons.assessment_rounded, 'التقرير',
+              () => _push(const ReportScreen())),
+        ]),
       ]),
     );
   }
