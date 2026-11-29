@@ -75,9 +75,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final client = http.Client();
     _client = client;
     try {
-      // 1) الاتصال: خمس قياسات صغيرة لحساب التأخير والتذبذب
-      final pings = <int>[];
-      for (var i = 0; i < 5; i++) {
+      // 1) الاتصال: 12 قياس (أول اثنين للإحماء ويُهملان)، والنتيجة الوسيط
+      final all = <int>[];
+      for (var i = 0; i < 12; i++) {
         if (_cancel) return;
         final w = Stopwatch()..start();
         final r = await client
@@ -85,77 +85,113 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             .timeout(const Duration(seconds: 10));
         w.stop();
         if (r.statusCode != 200) throw const FormatException();
-        pings.add(w.elapsedMilliseconds);
+        all.add(w.elapsedMilliseconds);
         _dataMb += 0.001;
       }
-      final avg = pings.reduce((a, b) => a + b) / pings.length;
+      final pings = all.sublist(2)..sort();
+      final median = pings[pings.length ~/ 2];
+      final seq = all.sublist(2);
       var jit = 0.0;
-      for (var i = 1; i < pings.length; i++) {
-        jit += (pings[i] - pings[i - 1]).abs();
+      for (var i = 1; i < seq.length; i++) {
+        jit += (seq[i] - seq[i - 1]).abs();
       }
       _set(() {
-        _latency = pings.reduce(math.min);
-        _jitter = (jit / (pings.length - 1)).round();
-        if (avg < 0) _latency = 0;
+        _latency = median;
+        _jitter = (jit / (seq.length - 1)).round();
         _phase = _Phase.download;
       });
 
-      // 2) التحميل مع قراءة لحظية (مدة ~8 ثوانٍ)
+      // 2) التحميل: 4 اتصالات متوازية، 10 ثوانٍ، وتُهمل أول ثانيتين (بداية الاتصال)
+      const streams = 4;
+      const warmMs = 2000;
+      const totalMs = 10000;
       const downloadBytes = 25000000;
       final dw = Stopwatch()..start();
       var got = 0;
-      while (dw.elapsedMilliseconds < 8000) {
-        final streamed = await client
-            .send(http.Request(
-                'GET',
-                Uri.parse(
-                    'https://speed.cloudflare.com/__down?bytes=$downloadBytes')))
-            .timeout(const Duration(seconds: 30));
-        if (streamed.statusCode != 200) throw const FormatException();
-        await for (final chunk in streamed.stream) {
-          if (_cancel) return;
-          got += chunk.length;
-          final ms = dw.elapsedMilliseconds;
-          if (ms > 0) {
-            final v = got * 8 / ms / 1000;
-            _set(() {
-              _download = v;
-              _liveSpeed = v;
-              if (ms - _lastSampleMs >= 120) {
-                _lastSampleMs = ms;
-                _samples.add(v);
-              }
-            });
+      var gotAtWarm = 0;
+      int? warmAt;
+      var lastUi = 0;
+      var endMs = 0;
+      Future<void> dWorker() async {
+        while (dw.elapsedMilliseconds < totalMs && !_cancel) {
+          final streamed = await client
+              .send(http.Request(
+                  'GET',
+                  Uri.parse(
+                      'https://speed.cloudflare.com/__down?bytes=$downloadBytes')))
+              .timeout(const Duration(seconds: 30));
+          if (streamed.statusCode != 200) throw const FormatException();
+          await for (final chunk in streamed.stream) {
+            if (_cancel) return;
+            got += chunk.length;
+            final ms = dw.elapsedMilliseconds;
+            if (warmAt == null && ms >= warmMs) {
+              warmAt = ms;
+              gotAtWarm = got;
+            }
+            endMs = ms;
+            if (ms - lastUi >= 60) {
+              lastUi = ms;
+              final w = warmAt;
+              final v = (w != null && ms > w)
+                  ? (got - gotAtWarm) * 8 / (ms - w) / 1000
+                  : got * 8 / (ms == 0 ? 1 : ms) / 1000;
+              _set(() {
+                _download = v;
+                _liveSpeed = v;
+                if (ms - _lastSampleMs >= 120) {
+                  _lastSampleMs = ms;
+                  _samples.add(v);
+                }
+              });
+            }
+            if (ms >= totalMs) break;
           }
-          if (ms >= 8000) break;
         }
       }
+
+      await Future.wait(List.generate(streams, (_) => dWorker()));
       dw.stop();
+      if (_cancel) return;
       _dataMb += got / 1e6;
+      final dWarm = warmAt;
+      final dFinal = (dWarm != null && endMs > dWarm)
+          ? (got - gotAtWarm) * 8 / (endMs - dWarm) / 1000
+          : got * 8 / (endMs == 0 ? 1 : endMs) / 1000;
       _set(() {
-        _download = got * 8 / dw.elapsedMilliseconds / 1000;
+        _download = dFinal;
         _liveSpeed = 0;
         _samples.clear();
         _phase = _Phase.upload;
       });
 
-      // 3) الرفع: دفعات صغيرة متتالية لقراءة لحظية
-      final payload = Uint8List(500000);
+      // 3) الرفع: 4 اتصالات متوازية بدفعات 1MB، وتُهمل أول ثانيتين
+      final payload = Uint8List(1000000);
       final uw = Stopwatch()..start();
       var sent = 0;
-      while (uw.elapsedMilliseconds < 8000) {
-        if (_cancel) return;
-        final up = await client
-            .post(Uri.parse('https://speed.cloudflare.com/__up'),
-                body: payload)
-            .timeout(const Duration(seconds: 30));
-        if (up.statusCode < 200 || up.statusCode >= 300) {
-          throw const FormatException();
-        }
-        sent += payload.length;
-        final ms = uw.elapsedMilliseconds;
-        if (ms > 0) {
-          final v = sent * 8 / ms / 1000;
+      var sentAtWarm = 0;
+      int? uWarmAt;
+      var lastDone = 0;
+      Future<void> uWorker() async {
+        while (uw.elapsedMilliseconds < totalMs && !_cancel) {
+          final up = await client
+              .post(Uri.parse('https://speed.cloudflare.com/__up'),
+                  body: payload)
+              .timeout(const Duration(seconds: 30));
+          if (up.statusCode < 200 || up.statusCode >= 300) {
+            throw const FormatException();
+          }
+          sent += payload.length;
+          final ms = uw.elapsedMilliseconds;
+          lastDone = ms;
+          if (uWarmAt == null && ms >= warmMs) {
+            uWarmAt = ms;
+            sentAtWarm = sent;
+          }
+          final w = uWarmAt;
+          final v = (w != null && ms > w)
+              ? (sent - sentAtWarm) * 8 / (ms - w) / 1000
+              : sent * 8 / (ms == 0 ? 1 : ms) / 1000;
           _set(() {
             _upload = v;
             _liveSpeed = v;
@@ -163,11 +199,17 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           });
         }
       }
+
+      await Future.wait(List.generate(streams, (_) => uWorker()));
       uw.stop();
       if (_cancel) return;
       _dataMb += sent / 1e6;
+      final uWarm = uWarmAt;
+      final uFinal = (uWarm != null && lastDone > uWarm)
+          ? (sent - sentAtWarm) * 8 / (lastDone - uWarm) / 1000
+          : sent * 8 / (lastDone == 0 ? 1 : lastDone) / 1000;
       _set(() {
-        _upload = sent * 8 / uw.elapsedMilliseconds / 1000;
+        _upload = uFinal;
         _liveSpeed = 0;
         _finishedAt = DateTime.now();
         _phase = _Phase.done;
