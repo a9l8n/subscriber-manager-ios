@@ -2374,30 +2374,68 @@ Future<void> _bulkSuspend(
     return d != null && DateTime(d.year, d.month, d.day).isAfter(day);
   }
 
-  var skipPromised = suspend;
+  // المستثنون: يبدأ بأصحاب وعد التسديد الساري عند التعليق، وتكدر تعدّل يدوياً
+  final excluded = <String>{
+    if (suspend)
+      for (final r in all)
+        if (hasLivePromise(r)) '${r['portalId']}',
+  };
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
-      final n = skipPromised ? all.where((r) => !hasLivePromise(r)).length : all.length;
+      final n = all.where((r) => !excluded.contains('${r['portalId']}')).length;
       return AlertDialog(
-        title: Text(suspend ? 'تعليق كل المديونين؟' : 'استئناف كل المعلّقين؟'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(suspend
-              ? 'سيتم إرسال طلب تعليق إلى بوابة المشروع الوطني لـ $n مشترك. هذا يقطع الخدمة عنهم، ويمكنك استئنافهم لاحقاً.'
-              : 'سيتم إرسال طلب استئناف إلى بوابة المشروع الوطني لـ $n مشترك معلّق من المديونين، وترجع الخدمة لهم.'),
-          const SizedBox(height: 8),
-          if (suspend)
-            CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: skipPromised,
-            onChanged: (v) => setS(() => skipPromised = v ?? true),
-            title: const Text('استثناء من عنده وعد تسديد ساري',
-                style: TextStyle(fontSize: 13)),
-          ),
-          if (linkedOnly < rows.length)
-            Text('${rows.length - linkedOnly} غير مربوطين بالبوابة وسيُتخطّون.',
-                style: const TextStyle(fontSize: 12)),
-        ]),
+        title: Text(suspend ? 'تعليق المديونين' : 'استئناف المعلّقين'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(
+                suspend
+                    ? 'ألغِ التحديد عن من تريد استثناءه. المحدد سيُرسل طلب تعليقه إلى بوابة المشروع الوطني ويُقطع عنه الخدمة.'
+                    : 'ألغِ التحديد عن من تريد استثناءه. المحدد سيُرسل طلب استئنافه إلى البوابة وترجع له الخدمة.',
+                style: const TextStyle(fontSize: 13)),
+            if (suspend)
+              Text('أصحاب وعد التسديد الساري مستثنون تلقائياً.',
+                  style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 6),
+            if (all.isEmpty)
+              const Padding(
+                  padding: EdgeInsets.all(12), child: Text('ماكو مشتركين مناسبين.'))
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 300),
+                child: ListView(shrinkWrap: true, children: [
+                  for (final r in all)
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: !excluded.contains('${r['portalId']}'),
+                      onChanged: (v) => setS(() {
+                        if (v == true) {
+                          excluded.remove('${r['portalId']}');
+                        } else {
+                          excluded.add('${r['portalId']}');
+                        }
+                      }),
+                      title: Text('${r['name']}'.isEmpty ? 'غير معروف' : '${r['name']}',
+                          style: const TextStyle(fontSize: 13.5)),
+                      subtitle: Text(
+                          '${NumberFormat('#,##0', 'en').format(r['amount'])} د.ع'
+                          '${suspend && hasLivePromise(r) ? ' · وعد تسديد' : ''}',
+                          style: const TextStyle(fontSize: 11.5)),
+                    ),
+                ]),
+              ),
+            if (linkedOnly < rows.length)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                    '${rows.length - linkedOnly} غير مربوطين بالبوابة وسيُتخطّون.',
+                    style: const TextStyle(fontSize: 12)),
+              ),
+          ]),
+        ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -2411,7 +2449,7 @@ Future<void> _bulkSuspend(
   );
   if (confirmed != true || !context.mounted) return;
   final targets =
-      skipPromised ? all.where((r) => !hasLivePromise(r)).toList() : all;
+      all.where((r) => !excluded.contains('${r['portalId']}')).toList();
   final progress = ValueNotifier<int>(0);
   showDialog<void>(
     context: context,
