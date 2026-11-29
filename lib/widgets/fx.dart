@@ -1,5 +1,6 @@
 import '../services/sfx.dart';
 import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
@@ -103,7 +104,7 @@ Future<void> showSuccessCheck(BuildContext context, String message) async {
       message.contains('دفعة') ||
       message.contains('تسجيل')) {
     Sfx.paid();
-    _showMoneyRain(context);
+    _showMoneyRain(context, message);
   }
   await showDialog<void>(
     context: context,
@@ -332,13 +333,24 @@ class _PulseDotState extends State<PulseDot>
 }
 
 
-/// مطر دولارات يغطي الشاشة كلها عند تسجيل واصل (يختفي تلقائياً).
-void _showMoneyRain(BuildContext context) {
+/// تأثير الواصل: ومضة خضراء بالحواف + مطر دولارات + رقم المبلغ يطير + اهتزازات.
+/// الشدة تتبع المبلغ: صغير أقل، وكبير (≥100,000) مطر كثيف وعملات ذهبية أكثر.
+void _showMoneyRain(BuildContext context, String message) {
   try {
+    final m = RegExp(r'[\d,]{3,}').firstMatch(message);
+    final amount = m == null
+        ? 0.0
+        : double.tryParse(m.group(0)!.replaceAll(',', '')) ?? 0.0;
     final overlay = Overlay.of(context, rootOverlay: true);
     late OverlayEntry entry;
-    entry = OverlayEntry(builder: (_) => const _MoneyRain());
+    entry = OverlayEntry(builder: (_) => _PaidFx(amount: amount));
     overlay.insert(entry);
+    // اهتزازات خفيفة متتابعة كأن الفلوس تنزل
+    var n = 0;
+    Timer.periodic(const Duration(milliseconds: 110), (t) {
+      HapticFeedback.lightImpact();
+      if (++n >= 8) t.cancel();
+    });
     Future<void>.delayed(const Duration(milliseconds: 2800), () {
       try {
         entry.remove();
@@ -347,18 +359,22 @@ void _showMoneyRain(BuildContext context) {
   } catch (_) {}
 }
 
-class _MoneyRain extends StatefulWidget {
-  const _MoneyRain();
+class _PaidFx extends StatefulWidget {
+  final double amount;
+  const _PaidFx({required this.amount});
   @override
-  State<_MoneyRain> createState() => _MoneyRainState();
+  State<_PaidFx> createState() => _PaidFxState();
 }
 
-class _MoneyRainState extends State<_MoneyRain>
-    with SingleTickerProviderStateMixin {
+class _PaidFxState extends State<_PaidFx> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 2600))
     ..forward();
-  late final List<_Bill> _bills = List.generate(34, (i) => _Bill(i));
+  late final bool _big = widget.amount >= 100000;
+  late final int _count =
+      widget.amount <= 0 ? 28 : (widget.amount < 50000 ? 18 : (_big ? 60 : 34));
+  late final List<_Bill> _bills =
+      List.generate(_count, (i) => _Bill(i, goldEvery: _big ? 2 : 4));
 
   @override
   void dispose() {
@@ -371,9 +387,56 @@ class _MoneyRainState extends State<_MoneyRain>
         child: LayoutBuilder(
           builder: (_, box) => AnimatedBuilder(
             animation: _c,
-            builder: (_, __) => Stack(children: [
-              for (final b in _bills) b.build(_c.value, box.biggest),
-            ]),
+            builder: (_, __) {
+              final t = _c.value;
+              // ومضة الحواف: تظهر بسرعة ثم تخبو
+              final flash = t < .12 ? t / .12 : (t < .4 ? 1 - (t - .12) / .28 : 0.0);
+              // رقم المبلغ يرتفع ويختفي
+              final rise = Curves.easeOut.transform((t / .6).clamp(0.0, 1.0));
+              final txtOpacity = t < .08 ? t / .08 : (t < .55 ? 1.0 : (1 - (t - .55) / .25).clamp(0.0, 1.0));
+              final amount = widget.amount;
+              final label = amount > 0
+                  ? '+${NumberFormat.decimalPattern('en').format(amount.round())}'
+                  : '';
+              return Stack(children: [
+                Positioned.fill(
+                  child: Opacity(
+                    opacity: flash.clamp(0.0, 1.0),
+                    child: const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          radius: 1.0,
+                          colors: [Color(0x0022A06B), Color(0x7722A06B)],
+                          stops: [.6, 1],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                for (final b in _bills) b.build(t, box.biggest),
+                if (label.isNotEmpty)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: box.maxHeight * .42 - rise * 90,
+                    child: Opacity(
+                      opacity: txtOpacity.clamp(0.0, 1.0),
+                      child: Center(
+                        child: Text(label,
+                            style: const TextStyle(
+                              fontSize: 40,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF22A06B),
+                              decoration: TextDecoration.none,
+                              shadows: [
+                                Shadow(blurRadius: 12, color: Colors.black26)
+                              ],
+                            )),
+                      ),
+                    ),
+                  ),
+              ]);
+            },
           ),
         ),
       );
@@ -385,23 +448,23 @@ class _Bill {
     Icons.payments_rounded,
     Icons.monetization_on_rounded,
   ];
-  static const _colors = [
+  static const _greens = [
     Color(0xFF22A06B),
     Color(0xFF2E7D32),
-    Color(0xFFE9A200),
     Color(0xFF43A047),
   ];
+  static const _gold = Color(0xFFE9A200);
   final double x, delay, speed, size, turns;
   final IconData icon;
   final Color color;
-  _Bill(int i)
+  _Bill(int i, {required int goldEvery})
       : x = ((i * 37) % 100) / 100,
         delay = ((i * 53) % 45) / 100,
         speed = .75 + ((i * 29) % 25) / 100,
         size = 22 + ((i * 17) % 20).toDouble(),
         turns = (((i * 13) % 20) - 10) / 20,
         icon = _icons[i % 3],
-        color = _colors[i % 4];
+        color = i % goldEvery == 0 ? _gold : _greens[i % 3];
 
   Widget build(double t, Size area) {
     final p = ((t - delay) / (1 - delay) * speed).clamp(0.0, 1.0);
