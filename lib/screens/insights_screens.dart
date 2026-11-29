@@ -384,6 +384,31 @@ class _ReportScreenState extends State<ReportScreen> {
         ]),
         const SizedBox(height: 10),
         Row(children: [col('هذا الشهر', nCur), col('الشهر الماضي', nOld)]),
+        if (s.rebateRecorded(cur) > 0 || s.rebateRecorded(old) > 0) ...[
+          const Divider(color: Colors.white24, height: 18),
+          Row(children: [
+            const Icon(Icons.fact_check_outlined,
+                color: Colors.white70, size: 16),
+            const SizedBox(width: 6),
+            const Text('المسجّل فعلياً من الشركة',
+                style: TextStyle(color: Colors.white70, fontSize: 12)),
+          ]),
+          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(
+              child: Text('${_money(s.rebateRecorded(cur))} د.ع',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.w800)),
+            ),
+            Expanded(
+              child: Text('${_money(s.rebateRecorded(old))} د.ع',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.w800)),
+            ),
+          ]),
+        ],
       ]),
     );
   }

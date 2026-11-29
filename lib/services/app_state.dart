@@ -1816,6 +1816,19 @@ class AppState extends ChangeNotifier {
     return v == null || v <= 0 ? 7000 : (v < 1000 ? v * 1000 : v);
   }
 
+  /// الراجع المسجّل فعلياً: مصروفات «شراء الرصيد» التي وصفها يحتوي «راجع» (الشركه/الشركة).
+  double rebateRecorded(String month) {
+    var sum = 0.0;
+    for (final t in transactions) {
+      if ('${t['type']}' != 'expense') continue;
+      if (!_inMonth(t, month)) continue;
+      final note = '${t['description'] ?? t['note'] ?? ''}';
+      if (!note.contains('راجع')) continue;
+      sum += _num(t['amount']);
+    }
+    return sum;
+  }
+
   /// عدد المشتركين المفعّلين (بدون تكرار) في الشهر: من حركات التطبيق + اشتراكات
   /// البوابة التي بدأت دورتها في هذا الشهر (تشمل التفعيل الخارجي).
   int activatedSubscribers(String month) {
