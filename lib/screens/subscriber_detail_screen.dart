@@ -792,6 +792,24 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (sub.debt > 0.5) {
       await _debtPromise(remaining: sub.debt);
       if (!mounted) return;
+    } else if (sub.suspended || AppState.i.subscriptionSuspended(_pk)) {
+      final resume = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('تشغّله هسه؟'),
+          content: const Text('سُدّد دينه بالكامل وهو معلّق.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('لاحقاً')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('شغّله')),
+          ],
+        ),
+      );
+      if (resume == true && mounted) await _toggleSuspension();
+      if (!mounted) return;
     }
     if (result.$3 && _notify('notifyOnPayment')) {
       final note = result.$2.isEmpty ? '' : '\nملاحظة: ${result.$2}';

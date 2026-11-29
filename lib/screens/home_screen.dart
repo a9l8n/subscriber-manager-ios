@@ -488,11 +488,27 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  int get _overdueDays {
+    final v = AppState.i.settings['debtOverdueDays'];
+    return v is int && (v == 7 || v == 10 || v == 15) ? v : 10;
+  }
+
+  /// مديونون مربوطون بالبوابة، غير معلّقين، مرّ على دينهم عدد الأيام المحدد.
+  List<Map<String, dynamic>> _overdueRows(AppState state) {
+    final now = DateTime.now();
+    final n = _overdueDays;
+    return _recentRows(state, paid: false, limit: 0).where((r) {
+      final pid = '${r['portalId']}';
+      if (pid.isEmpty || state.subscriptionSuspended(pid)) return false;
+      return now.difference(r['date'] as DateTime).inDays >= n;
+    }).toList();
+  }
+
   Widget _attentionSection() {
     final cs = Theme.of(context).colorScheme;
     final b = _brief ?? homeBriefing();
     Widget row(IconData icon, Color tint, String title, String sub,
-            VoidCallback onTap) =>
+            VoidCallback onTap, {Widget? trailing}) =>
         Container(
           margin: const EdgeInsets.only(bottom: 8),
           decoration: BoxDecoration(
@@ -526,7 +542,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               fontSize: 12, color: cs.onSurfaceVariant)),
                   ]),
                 ),
-                Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
+                trailing ??
+                    Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
               ]),
             ),
           ),
@@ -552,6 +569,8 @@ class _HomeScreenState extends State<HomeScreen> {
         noPromise++;
       }
     }
+    final od = _overdueDays;
+    final overdue = _overdueRows(AppState.i);
     final prev = AppState.monthKey(DateTime(now.year, now.month - 1, 1));
     final rebateDue = now.day >= 17 && AppState.i.rebateRecorded(prev) <= 0;
     final pend = AppState.i.pendingExternal.length;
@@ -568,10 +587,34 @@ class _HomeScreenState extends State<HomeScreen> {
         row(Icons.event_available_rounded, _blue,
             '$promisesDue وعد تسديد حان موعده', 'ذكّرهم أو سجّل واصلهم',
             () => _openSubscribers(debtsOnly: true)),
-      if (noPromise > 0)
-        row(Icons.receipt_long_rounded, const Color(0xFFE9A200),
-            '$noPromise مديون بدون وعد تسديد', 'حدد لهم موعد من تفاصيل المشترك',
-            () => _openSubscribers(debtsOnly: true)),
+      if (overdue.isNotEmpty)
+        row(Icons.hourglass_bottom_rounded, const Color(0xFFD64545),
+            '${overdue.length} مرّ على دينهم $od أيام ولم يسدّدوا',
+            'اضغط لتعليقهم أو استثناء من تريد',
+            () => _push(_FullRecentScreen(
+                  title: 'مرّ على دينهم $od أيام',
+                  color: const Color(0xFFE5736B),
+                  showPhone: true,
+                  rows: overdue,
+                )),
+            trailing: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => AppState.i.setSetting(
+                  'debtOverdueDays', od == 7 ? 10 : (od == 10 ? 15 : 7)),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: cs.primary.withOpacity(.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: cs.primary.withOpacity(.5)),
+                ),
+                child: Text('$od أيام',
+                    style: TextStyle(
+                        color: cs.primary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800)),
+              ),
+            )),
       if (pend > 0)
         row(Icons.public_rounded, _blue, '$pend تفعيل خارجي بانتظار المراجعة',
             '', () => _push(const ExternalActivationsScreen())),
