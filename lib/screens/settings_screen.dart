@@ -1418,7 +1418,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.5.1 · build 427'),
+                  subtitle: Text('الإصدار 3.5.2 · build 428'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
@@ -1487,7 +1487,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case 'النانو':
         return 'إعدادات الأجهزة';
       default:
-        return 'النسخة 3.5.1';
+        return 'النسخة 3.5.2';
     }
   }
 
@@ -1538,7 +1538,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Text(
                   problem
                       ? (AppState.i.error ?? cloud.lastError ?? '')
-                      : 'البوابة متصلة · النسخة 3.5.1',
+                      : 'البوابة متصلة · النسخة 3.5.2',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: color)),
@@ -1652,14 +1652,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       for (var i = 0; i < _groups.length; i += 2)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Expanded(child: tile(_groups[i])),
-            const SizedBox(width: 8),
-            Expanded(
-                child: i + 1 < _groups.length
-                    ? tile(_groups[i + 1])
-                    : const SizedBox.shrink()),
-          ]),
+          child: IntrinsicHeight(
+            child:
+                Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(child: tile(_groups[i])),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: i + 1 < _groups.length
+                      ? tile(_groups[i + 1])
+                      : const SizedBox.shrink()),
+            ]),
+          ),
         ),
     ]);
   }
