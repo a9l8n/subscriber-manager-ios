@@ -373,7 +373,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                 ),
               ),
               if (!_running)
-                GestureDetector(
+                Align(
+                  alignment: const Alignment(0, -0.08),
+                  child: GestureDetector(
                   onTap: _run,
                   child: Container(
                     width: 132,
@@ -404,7 +406,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                       ],
                     ),
                   ),
-                )
+                ))
               else
                 Align(
                   alignment: const Alignment(0, .72),
