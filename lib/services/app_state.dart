@@ -873,6 +873,41 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// عداد تسديد الديون: يبدأ من 0 ويمشي كلما سُدّد دين حتى يصفّر الدين كله.
+  /// الأساس = أعلى مجموع دين بالدورة الحالية (يرتفع إذا انضاف دين جديد)،
+  /// وبعد التصفير الكامل تبدأ دورة جديدة عند أول دين جديد.
+  /// يرجع (الأساس، المسدَّد، النسبة 0..1).
+  ({double base, double paid, double frac}) debtRing(double cur) {
+    final st = settings;
+    var base = st['debtRingBase'] is num ? (st['debtRingBase'] as num).toDouble() : 0.0;
+    var done = st['debtRingDone'] == true;
+    var changed = false;
+    if (cur <= 0.5) {
+      if (!done && base > 0) {
+        done = true;
+        changed = true;
+      }
+      if (changed) _saveRingQuiet(base, done);
+      return (base: base, paid: base, frac: base > 0 ? 1.0 : 0.0);
+    }
+    if (done || base <= 0 || cur > base) {
+      base = cur;
+      done = false;
+      changed = true;
+    }
+    if (changed) _saveRingQuiet(base, done);
+    final paid = (base - cur).clamp(0.0, base);
+    return (base: base, paid: paid, frac: (paid / base).clamp(0.0, 1.0));
+  }
+
+  void _saveRingQuiet(double base, bool done) {
+    final st = settings;
+    st['debtRingBase'] = base;
+    st['debtRingDone'] = done;
+    localState['settings'] = st;
+    unawaited(_persist());
+  }
+
   /// وعود التسديد: id → {d: yyyy-MM-dd, n: الاسم}
   Map<String, dynamic> get debtPromises {
     final v = settings['debtPromises'];

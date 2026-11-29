@@ -302,6 +302,89 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// عداد تسديد الديون: يمشي من 0 حتى يتصفّر الدين كله.
+  Widget _debtRing() {
+    final cs = Theme.of(context).colorScheme;
+    final b = _brief ?? homeBriefing();
+    final r = AppState.i.debtRing(b.debt);
+    final finished = b.debt <= 0.5 && r.base > 0;
+    if (r.base <= 0 && b.debt <= 0.5) return const SizedBox.shrink();
+    final color = finished ? const Color(0xFF22A06B) : const Color(0xFFE9A200);
+    final hide = _hideBalances;
+    return PressScale(
+      onTap: () => _openSubscribers(debtsOnly: true),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+        ),
+        child: Row(children: [
+          SizedBox(
+            width: 84,
+            height: 84,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0, end: r.frac),
+              duration: const Duration(milliseconds: 900),
+              curve: Curves.easeOutCubic,
+              builder: (_, v, __) => Stack(alignment: Alignment.center, children: [
+                SizedBox(
+                  width: 84,
+                  height: 84,
+                  child: CircularProgressIndicator(
+                    value: v,
+                    strokeWidth: 9,
+                    backgroundColor: cs.outlineVariant.withOpacity(.5),
+                    color: color,
+                  ),
+                ),
+                finished
+                    ? Icon(Icons.check_rounded, color: color, size: 38)
+                    : Text('${(v * 100).round()}%',
+                        style: const TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.w900)),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(finished ? 'الديون كلها صُفّرت' : 'تسديد الديون',
+                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+              const SizedBox(height: 2),
+              if (hide)
+                const Text('—',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900))
+              else
+                Row(crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      CountUp(
+                          value: r.paid,
+                          style: const TextStyle(
+                              fontSize: 20, fontWeight: FontWeight.w900)),
+                      Text('  من ${_money(r.base)}',
+                          style: TextStyle(
+                              fontSize: 12.5, color: cs.onSurfaceVariant)),
+                    ]),
+              const SizedBox(height: 2),
+              Text(
+                  finished
+                      ? 'ماكو دين عليك أي مشترك'
+                      : (hide ? 'باقي —' : 'باقي ${_money(b.debt)} د.ع'),
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      color: finished ? color : cs.onSurfaceVariant)),
+            ]),
+          ),
+          Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
+        ]),
+      ),
+    );
+  }
+
   Widget _actionsRow() {
     final cs = Theme.of(context).colorScheme;
     Widget small(IconData icon, String label, VoidCallback onTap) => Expanded(
@@ -1261,10 +1344,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (state.error != null) _errorBanner(state.error!),
                 FadeSlideIn(index: 0, child: _greetingHeader()),
                 FadeSlideIn(index: 1, child: _todayCard(state)),
-                FadeSlideIn(index: 2, child: _attentionSection()),
+                FadeSlideIn(index: 2, child: _debtRing()),
+                FadeSlideIn(index: 3, child: _attentionSection()),
                 const BackupWarning(),
-                FadeSlideIn(index: 3, child: _actionsRow()),
-                FadeSlideIn(index: 4, child: _subsSummary(state)),
+                FadeSlideIn(index: 4, child: _actionsRow()),
+                FadeSlideIn(index: 5, child: _subsSummary(state)),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(2, 0, 2, 8),
                   child: Text('آخر النشاط',
