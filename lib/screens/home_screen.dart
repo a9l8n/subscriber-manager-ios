@@ -2168,12 +2168,18 @@ class _FullRecentScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text('$title (${rows.length})'),
         actions: [
-          if (showPhone && rows.isNotEmpty)
-            TextButton.icon(
-              onPressed: () => _bulkSuspend(context, rows),
-              icon: const Icon(Icons.pause_circle_outline_rounded, size: 20),
-              label: const Text('تعليق الكل'),
+          if (showPhone && rows.isNotEmpty) ...[
+            IconButton(
+              tooltip: 'استئناف الكل',
+              onPressed: () => _bulkSuspend(context, rows, suspend: false),
+              icon: const Icon(Icons.play_circle_outline_rounded),
             ),
+            IconButton(
+              tooltip: 'تعليق الكل',
+              onPressed: () => _bulkSuspend(context, rows),
+              icon: const Icon(Icons.pause_circle_outline_rounded),
+            ),
+          ],
         ],
       ),
       body: rows.isEmpty
@@ -2337,7 +2343,8 @@ class _SuspendChipState extends State<_SuspendChip> {
 
 /// تعليق كل المديونين دفعة وحدة (مع تأكيد واضح واستثناء أصحاب وعد التسديد).
 Future<void> _bulkSuspend(
-    BuildContext context, List<Map<String, dynamic>> rows) async {
+    BuildContext context, List<Map<String, dynamic>> rows,
+    {bool suspend = true}) async {
   final st = AppState.i;
   final today = DateTime.now();
   final day = DateTime(today.year, today.month, today.day);
@@ -2348,7 +2355,7 @@ Future<void> _bulkSuspend(
     final pid = '${r['portalId']}';
     if (pid.isEmpty) continue;
     linkedOnly++;
-    if (!seen.add(pid) || st.subscriptionSuspended(pid)) continue;
+    if (!seen.add(pid) || st.subscriptionSuspended(pid) == suspend) continue;
     all.add(r);
   }
   bool hasLivePromise(Map<String, dynamic> r) {
@@ -2356,18 +2363,20 @@ Future<void> _bulkSuspend(
     return d != null && DateTime(d.year, d.month, d.day).isAfter(day);
   }
 
-  var skipPromised = true;
+  var skipPromised = suspend;
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
       final n = skipPromised ? all.where((r) => !hasLivePromise(r)).length : all.length;
       return AlertDialog(
-        title: const Text('تعليق كل المديونين؟'),
+        title: Text(suspend ? 'تعليق كل المديونين؟' : 'استئناف كل المعلّقين؟'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('سيتم إرسال طلب تعليق إلى بوابة المشروع الوطني لـ $n مشترك. '
-              'هذا يقطع الخدمة عنهم، ويمكنك استئنافهم لاحقاً.'),
+          Text(suspend
+              ? 'سيتم إرسال طلب تعليق إلى بوابة المشروع الوطني لـ $n مشترك. هذا يقطع الخدمة عنهم، ويمكنك استئنافهم لاحقاً.'
+              : 'سيتم إرسال طلب استئناف إلى بوابة المشروع الوطني لـ $n مشترك معلّق من المديونين، وترجع الخدمة لهم.'),
           const SizedBox(height: 8),
-          CheckboxListTile(
+          if (suspend)
+            CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             value: skipPromised,
             onChanged: (v) => setS(() => skipPromised = v ?? true),
@@ -2384,7 +2393,7 @@ Future<void> _bulkSuspend(
               child: const Text('إلغاء')),
           FilledButton(
               onPressed: n == 0 ? null : () => Navigator.pop(ctx, true),
-              child: Text('تعليق $n')),
+              child: Text(suspend ? 'تعليق $n' : 'استئناف $n')),
         ],
       );
     }),
@@ -2397,7 +2406,7 @@ Future<void> _bulkSuspend(
     context: context,
     barrierDismissible: false,
     builder: (_) => AlertDialog(
-      title: const Text('جاري التعليق…'),
+      title: Text(suspend ? 'جاري التعليق…' : 'جاري الاستئناف…'),
       content: ValueListenableBuilder<int>(
         valueListenable: progress,
         builder: (_, v, __) => Column(mainAxisSize: MainAxisSize.min, children: [
@@ -2413,10 +2422,14 @@ Future<void> _bulkSuspend(
   for (final r in targets) {
     final pid = '${r['portalId']}';
     try {
-      await st.api.suspendSubscription(pid);
+      if (suspend) {
+        await st.api.suspendSubscription(pid);
+      } else {
+        await st.api.unsuspendSubscription(pid);
+      }
       final v = await st.api.subscriptionSuspended(pid, '${r['portalCustomerId']}');
-      if (v == true) {
-        await st.setSubscriptionSuspended(pid, true);
+      if (v == suspend) {
+        await st.setSubscriptionSuspended(pid, suspend);
         ok++;
       } else {
         failed++;
@@ -2436,8 +2449,8 @@ Future<void> _bulkSuspend(
   await showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('انتهى التعليق'),
-      content: Text('تم تعليق $ok · فشل $failed'
+      title: Text(suspend ? 'انتهى التعليق' : 'انتهى الاستئناف'),
+      content: Text('${suspend ? 'تم تعليق' : 'تم استئناف'} $ok · فشل $failed'
           '${sessionExpired ? '\nانتهت جلسة البوابة، أعد ربط حساب الوكيل.' : ''}'),
       actions: [
         FilledButton(
