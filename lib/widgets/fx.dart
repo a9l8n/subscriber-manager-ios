@@ -95,7 +95,7 @@ class SoftPageTransitions extends PageTransitionsBuilder {
 
 /// علامة صح متحركة تظهر لحظة نجاح عملية (تجديد، تسديد، دين) مع اهتزاز خفيف.
 Future<void> showSuccessCheck(BuildContext context, String message) async {
-  HapticFeedback.mediumImpact();
+  // الاهتزاز لعمليات الدفع فقط (يأتي مع تأثير الواصل أدناه)
   if (message.contains('دين')) {
     Sfx.debt();
   } else if (message.contains('تجديد') || message.contains('تمديد')) {
