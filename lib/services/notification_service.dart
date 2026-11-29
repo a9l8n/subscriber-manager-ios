@@ -159,6 +159,24 @@ class NotificationService {
     } catch (_) {}
   }
 
+  /// تذكير أول كل شهر (الساعة 10 صباحاً): سجّل راجع الشركة.
+  Future<void> scheduleRebateReminder() async {
+    await init();
+    final now = tz.TZDateTime.now(tz.local);
+    var at = tz.TZDateTime(tz.local, now.year, now.month, 1, 10);
+    if (!at.isAfter(now)) at = tz.TZDateTime(tz.local, now.year, now.month + 1, 1, 10);
+    await _plugin.zonedSchedule(
+      300,
+      'راجع الشركة',
+      'سجّل راجع الشركة عن الشهر الماضي وقارنه بعدد المفعّلين',
+      at,
+      _details,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+    );
+  }
+
   Future<void> cancelAll() async {
     await init();
     await _plugin.cancelAll();

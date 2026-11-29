@@ -336,33 +336,125 @@ class _ReportScreenState extends State<ReportScreen> {
     }
   }
 
-  /// راجع الشركة: مشتركون مفعّلون بالشهر × مبلغ الراجع (يُحوَّل شهرياً لرصيد التفعيل)
+  /// تسجيل راجع الشركة المستلم عن شهر
+  Future<void> _recordRebate(String defaultMonth) async {
+    final now = DateTime.now();
+    final months = [
+      for (var i = 0; i < 4; i++)
+        AppState.monthKey(DateTime(now.year, now.month - i, 1)),
+    ];
+    var month = defaultMonth;
+    final c = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => StatefulBuilder(
+        builder: (dctx, setS) => AlertDialog(
+          title: const Text('تسجيل راجع الشركة'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: c,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.right,
+              decoration: const InputDecoration(
+                  labelText: 'المبلغ المستلم', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: month,
+              decoration: const InputDecoration(
+                  labelText: 'عن شهر', border: OutlineInputBorder()),
+              items: [
+                for (final m in months) DropdownMenuItem(value: m, child: Text(m))
+              ],
+              onChanged: (v) => setS(() => month = v ?? month),
+            ),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dctx, false),
+                child: const Text('إلغاء')),
+            FilledButton(
+                onPressed: () => Navigator.pop(dctx, true),
+                child: const Text('حفظ')),
+          ],
+        ),
+      ),
+    );
+    final raw = c.text;
+    c.dispose();
+    if (ok != true) return;
+    var v = double.tryParse(raw.replaceAll(',', '').trim());
+    if (v == null || v <= 0) return;
+    if (v < 1000) v *= 1000;
+    await AppState.i.addRebate(amount: v, forMonth: month);
+  }
+
+  /// راجع الشركة: مشتركون مفعّلون بالشهر × مبلغ الراجع، مقابل المستلم فعلياً
   Widget _rebateCard() {
     final s = AppState.i;
     final now = DateTime.now();
-    final prev = DateTime(now.year, now.month - 1, 1);
     final cur = AppState.monthKey(now);
-    final old = AppState.monthKey(prev);
+    final old = AppState.monthKey(DateTime(now.year, now.month - 1, 1));
     final rate = s.rebatePerActivation;
-    final nCur = s.activatedSubscribers(cur);
-    final nOld = s.activatedSubscribers(old);
-    Widget col(String label, int n) => Expanded(
-          child: Column(children: [
-            Text(label,
-                style: const TextStyle(fontSize: 12, color: Colors.white70)),
-            const SizedBox(height: 4),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text('${_money(n * rate)} د.ع',
+    Widget block(String label, String month) {
+      final n = s.activatedSubscribers(month);
+      final expected = n * rate;
+      final got = s.rebateRecorded(month);
+      final diff = got - expected;
+      final diffText = got <= 0
+          ? 'لم يُسجَّل'
+          : diff == 0
+              ? 'مطابق'
+              : diff > 0
+                  ? 'زيادة ${_money(diff)}'
+                  : 'ناقص ${_money(-diff)}';
+      final diffColor = got <= 0
+          ? Colors.white70
+          : diff == 0
+              ? const Color(0xFF8DF0B8)
+              : diff > 0
+                  ? const Color(0xFFFFE08A)
+                  : const Color(0xFFFFA3A3);
+      return Container(
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(.14),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(children: [
+          Row(children: [
+            Text('$label · $month',
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w800)),
+            const Spacer(),
+            Text(diffText,
+                style: TextStyle(
+                    color: diffColor,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5)),
+          ]),
+          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(
+              child: Text('المتوقع: ${_money(expected)}\n($n مشترك)',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            ),
+            Expanded(
+              child: Text('المستلم: ${got <= 0 ? '—' : _money(got)}',
+                  textAlign: TextAlign.left,
                   style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 19,
-                      fontWeight: FontWeight.w900)),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800)),
             ),
-            Text('$n مشترك',
-                style: const TextStyle(fontSize: 12, color: Colors.white70)),
           ]),
-        );
+        ]),
+      );
+    }
+
+    final needPrev = now.day <= 10 && s.rebateRecorded(old) <= 0;
+    final entries = s.rebateEntries();
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -382,33 +474,53 @@ class _ReportScreenState extends State<ReportScreen> {
           Text('${_money(rate)} لكل مفعّل',
               style: const TextStyle(color: Colors.white70, fontSize: 12)),
         ]),
+        if (needPrev)
+          Container(
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF2A116).withOpacity(.35),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Row(children: [
+              Icon(Icons.notifications_active_rounded,
+                  color: Colors.white, size: 16),
+              SizedBox(width: 6),
+              Expanded(
+                child: Text('لم تسجّل راجع الشهر الماضي بعد',
+                    style: TextStyle(color: Colors.white, fontSize: 12.5)),
+              ),
+            ]),
+          ),
+        block('الشهر الماضي', old),
+        block('هذا الشهر', cur),
         const SizedBox(height: 10),
-        Row(children: [col('هذا الشهر', nCur), col('الشهر الماضي', nOld)]),
-        if (s.rebateRecorded(cur) > 0 || s.rebateRecorded(old) > 0) ...[
-          const Divider(color: Colors.white24, height: 18),
-          Row(children: [
-            const Icon(Icons.fact_check_outlined,
-                color: Colors.white70, size: 16),
-            const SizedBox(width: 6),
-            const Text('المسجّل فعلياً من الشركة',
-                style: TextStyle(color: Colors.white70, fontSize: 12)),
-          ]),
-          const SizedBox(height: 6),
-          Row(children: [
-            Expanded(
-              child: Text('${_money(s.rebateRecorded(cur))} د.ع',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.w800)),
-            ),
-            Expanded(
-              child: Text('${_money(s.rebateRecorded(old))} د.ع',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.w800)),
-            ),
-          ]),
-        ],
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: const Color(0xFF2F6AE8)),
+            onPressed: () => _recordRebate(old),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('سجّل راجع الشركة'),
+          ),
+        ),
+        for (final e in entries.take(3))
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(children: [
+              Expanded(
+                child: Text('${e['rebateMonth']} · ${_money(_amt(e['amount']))} د.ع',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              ),
+              InkWell(
+                onTap: () => AppState.i.deleteRebate('${e['id']}'),
+                child: const Icon(Icons.delete_outline,
+                    color: Colors.white70, size: 18),
+              ),
+            ]),
+          ),
       ]),
     );
   }

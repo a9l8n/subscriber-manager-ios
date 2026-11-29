@@ -216,8 +216,9 @@ class AppState extends ChangeNotifier {
       if (settings['themeMode'] == 'dark') settings['themeMode'] = 'light';
       settings['appearanceLightDefaultV335'] = true;
     }
+    final rebateMigrated = _migrateRebates();
     _ready = true;
-    if (applyLightThemeMigration || transactionMigrationApplied) {
+    if (applyLightThemeMigration || transactionMigrationApplied || rebateMigrated) {
       await _persist();
     }
     notifyListeners();
@@ -1078,6 +1079,7 @@ class AppState extends ChangeNotifier {
       await NotificationService.i.scheduleExpiry(list);
       await NotificationService.i
           .scheduleDigest(list.map((e) => e.end).toList());
+      await NotificationService.i.scheduleRebateReminder();
     } catch (_) {}
   }
 
@@ -1816,17 +1818,76 @@ class AppState extends ChangeNotifier {
     return v == null || v <= 0 ? 7000 : (v < 1000 ? v * 1000 : v);
   }
 
-  /// الراجع المسجّل فعلياً: مصروفات «شراء الرصيد» التي وصفها يحتوي «راجع» (الشركه/الشركة).
+  /// الراجع المسجّل فعلياً عن شهر معيّن (type = rebate، حقل rebateMonth).
   double rebateRecorded(String month) {
     var sum = 0.0;
     for (final t in transactions) {
-      if ('${t['type']}' != 'expense') continue;
-      if (!_inMonth(t, month)) continue;
-      final note = '${t['description'] ?? t['note'] ?? ''}';
-      if (!note.contains('راجع')) continue;
+      if ('${t['type']}' != 'rebate') continue;
+      if ('${t['rebateMonth'] ?? ''}' != month) continue;
       sum += _num(t['amount']);
     }
     return sum;
+  }
+
+  /// تسجيل راجع الشركة المستلم عن شهر (يُحسب دخلاً وليس مصروفاً).
+  Future<void> addRebate({
+    required double amount,
+    required String forMonth,
+    String note = '',
+  }) async {
+    if (amount <= 0) return;
+    final now = DateTime.now();
+    final records = _list(localState['transactions']);
+    records.add({
+      'id': now.microsecondsSinceEpoch.toString(),
+      'customerId': '',
+      'type': 'rebate',
+      'rebateMonth': forMonth,
+      'amount': amount,
+      'date': _date(now),
+      'createdAt': now.toUtc().toIso8601String(),
+      'description': note.trim().isEmpty ? 'راجع الشركة' : note.trim(),
+    });
+    localState['transactions'] = records;
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> deleteRebate(String id) async {
+    final records = _list(localState['transactions'])
+        .where((r) => !('${r['type']}' == 'rebate' && '${r['id']}' == id))
+        .toList();
+    localState['transactions'] = records;
+    await _persist();
+    notifyListeners();
+  }
+
+  /// سجلات الراجع المسجّلة (الأحدث أولاً)
+  List<Map<String, dynamic>> rebateEntries() => transactions
+      .where((t) => '${t['type']}' == 'rebate')
+      .toList()
+    ..sort((a, b) => '${b['createdAt']}'.compareTo('${a['createdAt']}'));
+
+  /// ترحيل لمرة واحدة: ما سجّلته سابقاً كمصروف «راجع الشركة» يصير راجعاً (عن الشهر السابق لتاريخه).
+  bool _migrateRebates() {
+    if (settings['rebateMigV1'] == true) return false;
+    var changed = false;
+    final records = _list(localState['transactions']);
+    for (final r in records) {
+      if ('${r['type']}' != 'expense') continue;
+      if (!'${r['description'] ?? r['note'] ?? ''}'.contains('راجع')) continue;
+      final d = DateTime.tryParse('${r['createdAt'] ?? ''}')?.toLocal();
+      final base = d ?? DateTime.now();
+      r['type'] = 'rebate';
+      r['rebateMonth'] = monthKey(DateTime(base.year, base.month - 1, 1));
+      r['category'] = '';
+      changed = true;
+    }
+    final sv = settings;
+    sv['rebateMigV1'] = true;
+    localState['settings'] = sv;
+    if (changed) localState['transactions'] = records;
+    return true;
   }
 
   /// عدد المشتركين المفعّلين (بدون تكرار) في الشهر: من حركات التطبيق + اشتراكات
