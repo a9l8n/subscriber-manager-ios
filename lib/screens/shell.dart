@@ -1867,12 +1867,17 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
           centerTitle: true,
           actions: [
             IconButton(
-                tooltip: 'الأسعار',
+                tooltip: 'الإعدادات',
                 onPressed: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                        builder: (_) => SettingsScreen(
-                            onLocalLogout: LocalAuthService.instance.signOut))),
+                        builder: (_) => Scaffold(
+                            appBar: AppBar(
+                                title: const Text('الإعدادات'),
+                                centerTitle: true),
+                            body: SettingsScreen(
+                                onLocalLogout:
+                                    LocalAuthService.instance.signOut)))),
                 icon: const Icon(Icons.settings)),
             IconButton(
                 tooltip: 'تحديث',
