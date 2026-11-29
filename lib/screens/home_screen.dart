@@ -2318,22 +2318,33 @@ class _SuspendChipState extends State<_SuspendChip> {
       borderRadius: BorderRadius.circular(8),
       onTap: _toggle,
       child: Padding(
-        padding: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.only(top: 6),
         child: _busy
             ? SizedBox(
                 width: 14,
                 height: 14,
                 child: CircularProgressIndicator(strokeWidth: 2, color: cs.primary))
             : Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                 decoration: BoxDecoration(
-                  color: c.withOpacity(.12),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: c.withOpacity(.5)),
+                  color: c.withOpacity(.14),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.withOpacity(.7)),
                 ),
-                child: Text(_suspended ? 'استئناف' : 'تعليق',
-                    style: TextStyle(
-                        color: c, fontSize: 11.5, fontWeight: FontWeight.w800)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(
+                      _suspended
+                          ? Icons.play_arrow_rounded
+                          : Icons.pause_rounded,
+                      size: 16,
+                      color: c),
+                  const SizedBox(width: 4),
+                  Text(_suspended ? 'استئناف' : 'تعليق',
+                      style: TextStyle(
+                          color: c,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800)),
+                ]),
               ),
       ),
     );
