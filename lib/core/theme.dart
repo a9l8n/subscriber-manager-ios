@@ -62,7 +62,7 @@ class AppTheme {
   }
 
   static Color _on(Color c) =>
-      _contrast(c, Colors.white) >= _contrast(c, const Color(0xFF10172A))
+      _contrast(c, Colors.white) >= 3.0
           ? Colors.white
           : const Color(0xFF10172A);
 
@@ -83,7 +83,7 @@ class AppTheme {
   static ThemeData lightFor(Object? accent) {
     final base = _accent(accent) ?? const Color(0xFF2F6BE8);
     const white = Color(0xFFFFFFFF);
-    final a = _fit(base, white, lighten: false, min: 4.0);
+    final a = _fit(base, white, lighten: false, min: 4.5);
     // خلفية محايدة مشبّعة قليلًا بلون الثيم حتى لا يحصل تنافر
     final bg = Color.alphaBlend(a.withOpacity(.045), const Color(0xFFF7F8FB));
     final outline = Color.alphaBlend(a.withOpacity(.12), const Color(0xFFE4E7EE));
