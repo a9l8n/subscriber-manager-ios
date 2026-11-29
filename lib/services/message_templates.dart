@@ -146,11 +146,23 @@ class MessageTemplates {
     cond(RegExp(r'<<(.*?)>>', dotAll: true), unpaid);
     cond(RegExp(r'\(\((.*?)\)\)', dotAll: true), !unpaid && debt > 0);
 
+    // إعدادات الإخفاء تُطبَّق هنا مركزياً على كل الرسائل
+    final st = AppState.i.settings;
+    final timeRe = RegExp(
+        r'\s*(?:AM|PM|am|pm|ص|م)?\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|am|pm|ص|م)?\s*');
+    String noTime(String v) => st['hideTimeInWhatsApp'] == true
+        ? v.replaceAll(RegExp(r'[()]'), ' ').replaceAll(timeRe, ' ').trim()
+        : v;
+    if (st['hideHoursInWhatsApp'] == true) {
+      final m = RegExp(r'(\d+)\s*يوم').firstMatch(remaining);
+      if (m != null) remaining = '${m.group(1)} يوم';
+    }
+
     final vars = <String, String>{
       'name': name,
       'phone': phone,
-      'startDate': startDate,
-      'endDate': endDate,
+      'startDate': noTime(startDate),
+      'endDate': noTime(endDate),
       'days': days < 0 ? '0' : '$days',
       'remaining': remaining,
       'debt': _n(debt),
