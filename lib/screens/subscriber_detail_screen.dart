@@ -1049,9 +1049,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   Future<void> _shareDetails() => _openWhatsAppMessage([
         'اسم المشترك: ${sub.name}',
         'سعر الاشتراك الحالي: ${_money(sub.price)}',
-        'تاريخ التفعيل: ${DateFormat('yyyy/MM/dd (hh:mm a)', 'en').format(sub.periodBegin)}',
-        'تاريخ الانتهاء: ${DateFormat('yyyy/MM/dd (hh:mm a)', 'en').format(sub.periodEnd)}',
-        'المتبقي: ${_remaining()}',
+        'تاريخ التفعيل: ${_waDate(sub.periodBegin)}',
+        'تاريخ الانتهاء: ${_waDate(sub.periodEnd)}',
+        'المتبقي: ${_waRemaining()}',
         'الدين: ${sub.debt > 0 ? _money(sub.debt) : 'لا يوجد دين'}',
         'اليوزر: ${sub.username.isEmpty ? 'غير متوفر' : sub.username}',
       ].join('\n'));
