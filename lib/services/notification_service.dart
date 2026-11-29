@@ -69,7 +69,11 @@ class NotificationService {
   Future<void> scheduleExpiry(List<({String name, DateTime end})> subs,
       {int leadDays = 1}) async {
     await init();
-    await _plugin.cancelAll();
+    // نلغي المجدولة فقط (لا cancelAll) حتى لا تُمسح إشعارات وصلت فعلاً
+    // مثل «تفعيل خارجي» وعطل الفات والتذاكر قبل أن تقرأها.
+    for (final r in await _plugin.pendingNotificationRequests()) {
+      await _plugin.cancel(r.id);
+    }
     final now = tz.TZDateTime.now(tz.local);
     final upcoming = <({String name, tz.TZDateTime at, bool today})>[];
     for (final s in subs) {
