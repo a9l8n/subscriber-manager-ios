@@ -19,6 +19,7 @@ import '../widgets/direct_renew_dialog.dart';
 import '../widgets/fx.dart';
 import 'receipt_screen.dart';
 import 'renew_webview_screen.dart';
+import 'tabadul_payment_screen.dart';
 
 class SubscriberDetailScreen extends StatefulWidget {
   final Subscriber sub;
