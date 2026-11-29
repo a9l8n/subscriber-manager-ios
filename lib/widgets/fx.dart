@@ -288,3 +288,44 @@ class SwipeActions extends StatelessWidget {
         child: child,
       );
 }
+
+
+/// نقطة تنبض لتنبيه شيء يحتاج انتباهاً.
+class PulseDot extends StatefulWidget {
+  final Color color;
+  const PulseDot({super.key, this.color = const Color(0xFFE24B4A)});
+  @override
+  State<PulseDot> createState() => _PulseDotState();
+}
+
+class _PulseDotState extends State<PulseDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1400))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) => Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: widget.color,
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: widget.color.withOpacity((1 - _c.value) * .5),
+                spreadRadius: _c.value * 8,
+              ),
+            ],
+          ),
+        ),
+      );
+}

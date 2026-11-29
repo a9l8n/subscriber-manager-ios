@@ -242,7 +242,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final bal = _hideBalances || state.balance == null
         ? '—'
         : _money(state.balance!);
-    final collected = _hideBalances ? '—' : _money(b.collected);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
@@ -279,9 +278,15 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Row(crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
               children: [
-                Text(collected,
-                    style: const TextStyle(
-                        fontSize: 28, fontWeight: FontWeight.w800)),
+                if (_hideBalances)
+                  const Text('—',
+                      style:
+                          TextStyle(fontSize: 28, fontWeight: FontWeight.w800))
+                else
+                  CountUp(
+                      value: b.collected,
+                      style: const TextStyle(
+                          fontSize: 28, fontWeight: FontWeight.w800)),
                 const SizedBox(width: 6),
                 Text('د.ع',
                     style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
@@ -507,7 +512,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final cs = Theme.of(context).colorScheme;
     final b = _brief ?? homeBriefing();
     Widget row(IconData icon, Color tint, String title, String sub,
-            VoidCallback onTap, {Widget? trailing}) =>
+            VoidCallback onTap, {Widget? trailing, bool pulse = false}) =>
         Container(
           margin: const EdgeInsets.only(bottom: 8),
           decoration: BoxDecoration(
@@ -521,14 +526,18 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                      color: tint.withOpacity(.14),
-                      borderRadius: BorderRadius.circular(11)),
-                  child: Icon(icon, color: tint, size: 21),
-                ),
+                Stack(clipBehavior: Clip.none, children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                        color: tint.withOpacity(.14),
+                        borderRadius: BorderRadius.circular(11)),
+                    child: Icon(icon, color: tint, size: 21),
+                  ),
+                  if (pulse)
+                    const Positioned(top: -3, left: -3, child: PulseDot()),
+                ]),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -576,11 +585,11 @@ class _HomeScreenState extends State<HomeScreen> {
       if (b.soon > 0)
         row(Icons.schedule_rounded, const Color(0xFFE9A200),
             '${b.soon} اشتراكات تنتهي اليوم أو غداً', 'أرسل التذكير من واتساب',
-            () => _push(const ReminderSectionsScreen())),
+            () => _push(const ReminderSectionsScreen()), pulse: true),
       if (b.expiredDebt > 0)
         row(Icons.event_busy_rounded, const Color(0xFFD64545),
             '${b.expiredDebt} منتهي وعليه دين', 'يحتاج تجديد أو تسديد',
-            () => _push(const ReminderSectionsScreen())),
+            () => _push(const ReminderSectionsScreen()), pulse: true),
       if (promisesDue > 0)
         row(Icons.event_available_rounded, _blue,
             '$promisesDue وعد تسديد حان موعده', 'ذكّرهم أو سجّل واصلهم',
@@ -595,6 +604,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   showPhone: true,
                   rows: overdue,
                 )),
+            pulse: true,
             trailing: InkWell(
               borderRadius: BorderRadius.circular(8),
               onTap: () => AppState.i.setSetting(
@@ -1248,12 +1258,12 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 128),
               children: [
                 if (state.error != null) _errorBanner(state.error!),
-                _greetingHeader(),
-                _todayCard(state),
-                _attentionSection(),
+                FadeSlideIn(index: 0, child: _greetingHeader()),
+                FadeSlideIn(index: 1, child: _todayCard(state)),
+                FadeSlideIn(index: 2, child: _attentionSection()),
                 const BackupWarning(),
-                _actionsRow(),
-                _subsSummary(state),
+                FadeSlideIn(index: 3, child: _actionsRow()),
+                FadeSlideIn(index: 4, child: _subsSummary(state)),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(2, 0, 2, 8),
                   child: Text('آخر النشاط',
