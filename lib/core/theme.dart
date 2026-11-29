@@ -45,13 +45,34 @@ class AppTheme {
 
   static Color? _accent(Object? v) => v is int ? Color(v) : null;
 
+  static double _contrast(Color a, Color b) {
+    final x = a.computeLuminance(), y = b.computeLuminance();
+    final hi = x > y ? x : y, lo = x > y ? y : x;
+    return (hi + .05) / (lo + .05);
+  }
+
+  /// يضبط اللون الرئيسي ليكون مقروءًا على الخلفية (تباين ≥ min) مع الحفاظ على درجته.
+  static Color _fit(Color c, Color bg, {required bool lighten, double min = 4.5}) {
+    var h = HSLColor.fromColor(c);
+    for (var i = 0; i < 40 && _contrast(h.toColor(), bg) < min; i++) {
+      final l = (h.lightness + (lighten ? .02 : -.02)).clamp(0.0, 1.0);
+      h = h.withLightness(l);
+    }
+    return h.toColor();
+  }
+
+  static Color _on(Color c) =>
+      _contrast(c, Colors.white) >= _contrast(c, const Color(0xFF10172A))
+          ? Colors.white
+          : const Color(0xFF10172A);
+
   static ThemeData darkFor(Object? id, Object? accent) {
     final p = paletteById(id);
-    final a = _accent(accent) ?? p.primary;
+    final a = _fit(_accent(accent) ?? p.primary, p.surface, lighten: true);
     return _build(
       brightness: Brightness.dark,
       primary: a,
-      onPrimary: a.computeLuminance() > .4 ? p.onPrimary : Colors.white,
+      onPrimary: _on(a),
       background: p.bg,
       surface: p.surface,
       outline: p.outline,
@@ -60,16 +81,20 @@ class AppTheme {
   }
 
   static ThemeData lightFor(Object? accent) {
-    final a = _accent(accent);
-    if (a == null) return light;
+    final base = _accent(accent) ?? const Color(0xFF2F6BE8);
+    const white = Color(0xFFFFFFFF);
+    final a = _fit(base, white, lighten: false, min: 4.0);
+    // خلفية محايدة مشبّعة قليلًا بلون الثيم حتى لا يحصل تنافر
+    final bg = Color.alphaBlend(a.withOpacity(.045), const Color(0xFFF7F8FB));
+    final outline = Color.alphaBlend(a.withOpacity(.12), const Color(0xFFE4E7EE));
     return _build(
       brightness: Brightness.light,
       primary: a,
-      onPrimary: a.computeLuminance() > .5 ? const Color(0xFF1F2340) : Colors.white,
-      background: const Color(0xFFF6F0FB),
-      surface: const Color(0xFFFFFFFF),
-      outline: const Color(0xFFE6DCF2),
-      text: const Color(0xFF1F2340),
+      onPrimary: _on(a),
+      background: bg,
+      surface: white,
+      outline: outline,
+      text: const Color(0xFF1B2133),
     );
   }
 
