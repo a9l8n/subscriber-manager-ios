@@ -1418,7 +1418,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.5.5 · build 431'),
+                  subtitle: Text('الإصدار 3.5.6 · build 432'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
@@ -1487,7 +1487,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case 'النانو':
         return 'إعدادات الأجهزة';
       default:
-        return 'النسخة 3.5.5';
+        return 'النسخة 3.5.6';
     }
   }
 
@@ -1538,7 +1538,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Text(
                   problem
                       ? (AppState.i.error ?? cloud.lastError ?? '')
-                      : 'البوابة متصلة · النسخة 3.5.5',
+                      : 'البوابة متصلة · النسخة 3.5.6',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: color)),
