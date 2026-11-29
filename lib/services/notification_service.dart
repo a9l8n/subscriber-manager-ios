@@ -159,22 +159,44 @@ class NotificationService {
     } catch (_) {}
   }
 
-  /// تذكير أول كل شهر (الساعة 10 صباحاً): سجّل راجع الشركة.
+  /// تذكير يوم 18 من كل شهر (الساعة 10 صباحاً): سجّل راجع الشركة.
   Future<void> scheduleRebateReminder() async {
     await init();
     final now = tz.TZDateTime.now(tz.local);
-    var at = tz.TZDateTime(tz.local, now.year, now.month, 1, 10);
-    if (!at.isAfter(now)) at = tz.TZDateTime(tz.local, now.year, now.month + 1, 1, 10);
+    var at = tz.TZDateTime(tz.local, now.year, now.month, 18, 10);
+    if (!at.isAfter(now)) at = tz.TZDateTime(tz.local, now.year, now.month + 1, 18, 10);
     await _plugin.zonedSchedule(
       300,
       'راجع الشركة',
-      'سجّل راجع الشركة عن الشهر الماضي وقارنه بعدد المفعّلين',
+      'نزل راجع الشهر؟ سجّله وقارنه بعدد المفعّلين',
       at,
       _details,
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
     );
+  }
+
+  /// تذكير يوم وعد التسديد (الساعة 10 صباحاً).
+  Future<void> scheduleDebtPromises(
+      List<({String name, DateTime day})> list) async {
+    await init();
+    final now = tz.TZDateTime.now(tz.local);
+    var id = 400;
+    for (final p in list.take(40)) {
+      final at = tz.TZDateTime(tz.local, p.day.year, p.day.month, p.day.day, 10);
+      if (!at.isAfter(now)) continue;
+      await _plugin.zonedSchedule(
+        id++,
+        'حان وعد التسديد',
+        p.name,
+        at,
+        _details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
+    }
   }
 
   Future<void> cancelAll() async {

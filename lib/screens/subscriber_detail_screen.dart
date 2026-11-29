@@ -568,6 +568,46 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (open == true && mounted) _openPanel();
   }
 
+  Future<void> _debtPromise() async {
+    final cur = AppState.i.promiseFor(sub.id);
+    final days = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('وعد تسديد بعد كم يوم؟',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          if (cur != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('الوعد الحالي: ${DateFormat('yyyy/MM/dd', 'en').format(cur)}'),
+            ),
+          const SizedBox(height: 8),
+          for (final d in const [3, 7, 10, 14])
+            ListTile(
+              leading: const Icon(Icons.event_available_outlined),
+              title: Text('بعد $d أيام'),
+              onTap: () => Navigator.pop(ctx, d),
+            ),
+          if (cur != null)
+            ListTile(
+              leading: const Icon(Icons.event_busy_outlined),
+              title: const Text('إلغاء الوعد'),
+              onTap: () => Navigator.pop(ctx, 0),
+            ),
+        ]),
+      ),
+    );
+    if (days == null) return;
+    if (days == 0) {
+      await AppState.i.setPromise(sub.id, sub.name, null);
+    } else {
+      await AppState.i.setPromise(
+          sub.id, sub.name, DateTime.now().add(Duration(days: days)));
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<void> _addDebt() async {
     final result = await showAddDebtDialog(context, sub.debt);
     if (result == null) return;
@@ -970,6 +1010,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 case 'manage':
                   _manageDebt();
                   break;
+                case 'promise':
+                  _debtPromise();
+                  break;
                 case 'history':
                   _showHistory();
                   break;
@@ -996,6 +1039,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             itemBuilder: (_) => [
               _menuItem('debt', Icons.add_circle_outline, 'إضافة دين'),
               _menuItem('manage', Icons.money_off_csred_outlined, 'إدارة المديونية'),
+              _menuItem('promise', Icons.event_available_outlined, 'وعد تسديد'),
               _menuItem('history', Icons.history, 'سجل العمليات'),
               _menuItem('edit', Icons.edit_outlined, 'تعديل البيانات'),
               _menuItem('share', Icons.share_outlined, 'مشاركة التفاصيل عبر واتساب'),
@@ -1169,6 +1213,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               _row('تاريخ التفعيل', _date(sub.periodBegin)),
               _row('تاريخ الانتهاء', _date(sub.periodEnd)),
               if (sub.debt > 0) _row('الدين', _money(sub.debt)),
+              if (AppState.i.promiseFor(sub.id) != null)
+                _row('وعد التسديد', DateFormat('yyyy/MM/dd', 'en').format(AppState.i.promiseFor(sub.id)!)),
               _row('الوقت المتبقي', _remaining(), valueColor: statusColor),
             ]),
           ),

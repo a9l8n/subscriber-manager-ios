@@ -861,6 +861,47 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// وعود التسديد: id → {d: yyyy-MM-dd, n: الاسم}
+  Map<String, dynamic> get debtPromises {
+    final v = settings['debtPromises'];
+    return v is Map ? Map<String, dynamic>.from(v) : {};
+  }
+
+  DateTime? promiseFor(String id) {
+    final v = debtPromises[id];
+    if (v is Map) return DateTime.tryParse('${v['d']}');
+    return null;
+  }
+
+  Future<void> setPromise(String id, String name, DateTime? day) async {
+    final m = debtPromises;
+    if (day == null) {
+      m.remove(id);
+    } else {
+      m[id] = {
+        'd':
+            '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}',
+        'n': name
+      };
+    }
+    await setSetting('debtPromises', m);
+    unawaited(_scheduleDebtPromises());
+  }
+
+  Future<void> _scheduleDebtPromises() async {
+    try {
+      final list = <({String name, DateTime day})>[];
+      debtPromises.forEach((k, v) {
+        if (v is Map) {
+          final d = DateTime.tryParse('${v['d']}');
+          if (d != null) list.add((name: '${v['n']}', day: d));
+        }
+      });
+      list.sort((a, b) => a.day.compareTo(b.day));
+      await NotificationService.i.scheduleDebtPromises(list);
+    } catch (_) {}
+  }
+
   bool subscriptionSuspended(String subscriptionId) {
     final stored = settings['suspendedSubscriptionIds'];
     if (stored is List) {
@@ -1080,6 +1121,7 @@ class AppState extends ChangeNotifier {
       await NotificationService.i
           .scheduleDigest(list.map((e) => e.end).toList());
       await NotificationService.i.scheduleRebateReminder();
+      await _scheduleDebtPromises();
     } catch (_) {}
   }
 

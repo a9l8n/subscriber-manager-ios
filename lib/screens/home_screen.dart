@@ -186,6 +186,35 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _rebateBanner() {
+    final now = DateTime.now();
+    if (now.day < 17) return const SizedBox.shrink();
+    final prev = AppState.monthKey(DateTime(now.year, now.month - 1, 1));
+    if (AppState.i.rebateRecorded(prev) > 0) return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    return PressScale(
+      onTap: () => _push(const ReportScreen()),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: cs.primary.withOpacity(.12),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: cs.primary.withOpacity(.4)),
+        ),
+        child: Row(children: [
+          Icon(Icons.savings_rounded, color: cs.primary),
+          const SizedBox(width: 10),
+          Expanded(
+              child: Text('نزل راجع الشركة؟ سجّله وقارنه بالمفعّلين',
+                  style: TextStyle(
+                      color: cs.onSurface, fontWeight: FontWeight.w700))),
+          Icon(Icons.chevron_left_rounded, color: cs.primary),
+        ]),
+      ),
+    );
+  }
+
   Widget _registerButton() => PressScale(
         onTap: () => _push(const DebtorsScreen(mode: DebtorsMode.payment)),
         child: Container(
@@ -912,6 +941,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (state.error != null) _errorBanner(state.error!),
                 _greetingHeader(),
                 _walletCard(state),
+                _rebateBanner(),
                 _registerButton(),
                 _toolsRow(),
                 _attentionSection(),
