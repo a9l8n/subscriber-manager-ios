@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
+import '../services/ftth_api.dart';
 import '../widgets/fx.dart';
 import '../widgets/anim_icon.dart';
 import 'sync_progress_screen.dart';
@@ -2164,7 +2165,17 @@ class _FullRecentScreen extends StatelessWidget {
     final total =
         rows.fold<double>(0, (n, r) => n + ((r['amount'] as num?)?.toDouble() ?? 0));
     return Scaffold(
-      appBar: AppBar(title: Text('$title (${rows.length})')),
+      appBar: AppBar(
+        title: Text('$title (${rows.length})'),
+        actions: [
+          if (showPhone && rows.isNotEmpty)
+            TextButton.icon(
+              onPressed: () => _bulkSuspend(context, rows),
+              icon: const Icon(Icons.pause_circle_outline_rounded, size: 20),
+              label: const Text('تعليق الكل'),
+            ),
+        ],
+      ),
       body: rows.isEmpty
           ? const Center(child: Text('لا توجد بيانات بعد'))
           : ListView(
@@ -2321,4 +2332,118 @@ class _SuspendChipState extends State<_SuspendChip> {
       ),
     );
   }
+}
+
+
+/// تعليق كل المديونين دفعة وحدة (مع تأكيد واضح واستثناء أصحاب وعد التسديد).
+Future<void> _bulkSuspend(
+    BuildContext context, List<Map<String, dynamic>> rows) async {
+  final st = AppState.i;
+  final today = DateTime.now();
+  final day = DateTime(today.year, today.month, today.day);
+  final seen = <String>{};
+  final all = <Map<String, dynamic>>[];
+  var linkedOnly = 0;
+  for (final r in rows) {
+    final pid = '${r['portalId']}';
+    if (pid.isEmpty) continue;
+    linkedOnly++;
+    if (!seen.add(pid) || st.subscriptionSuspended(pid)) continue;
+    all.add(r);
+  }
+  bool hasLivePromise(Map<String, dynamic> r) {
+    final d = st.promiseFor('${r['portalId']}');
+    return d != null && DateTime(d.year, d.month, d.day).isAfter(day);
+  }
+
+  var skipPromised = true;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+      final n = skipPromised ? all.where((r) => !hasLivePromise(r)).length : all.length;
+      return AlertDialog(
+        title: const Text('تعليق كل المديونين؟'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('سيتم إرسال طلب تعليق إلى بوابة المشروع الوطني لـ $n مشترك. '
+              'هذا يقطع الخدمة عنهم، ويمكنك استئنافهم لاحقاً.'),
+          const SizedBox(height: 8),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: skipPromised,
+            onChanged: (v) => setS(() => skipPromised = v ?? true),
+            title: const Text('استثناء من عنده وعد تسديد ساري',
+                style: TextStyle(fontSize: 13)),
+          ),
+          if (linkedOnly < rows.length)
+            Text('${rows.length - linkedOnly} غير مربوطين بالبوابة وسيُتخطّون.',
+                style: const TextStyle(fontSize: 12)),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: n == 0 ? null : () => Navigator.pop(ctx, true),
+              child: Text('تعليق $n')),
+        ],
+      );
+    }),
+  );
+  if (confirmed != true || !context.mounted) return;
+  final targets =
+      skipPromised ? all.where((r) => !hasLivePromise(r)).toList() : all;
+  final progress = ValueNotifier<int>(0);
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => AlertDialog(
+      title: const Text('جاري التعليق…'),
+      content: ValueListenableBuilder<int>(
+        valueListenable: progress,
+        builder: (_, v, __) => Column(mainAxisSize: MainAxisSize.min, children: [
+          LinearProgressIndicator(value: targets.isEmpty ? 1 : v / targets.length),
+          const SizedBox(height: 10),
+          Text('$v من ${targets.length}'),
+        ]),
+      ),
+    ),
+  );
+  var ok = 0, failed = 0;
+  var sessionExpired = false;
+  for (final r in targets) {
+    final pid = '${r['portalId']}';
+    try {
+      await st.api.suspendSubscription(pid);
+      final v = await st.api.subscriptionSuspended(pid, '${r['portalCustomerId']}');
+      if (v == true) {
+        await st.setSubscriptionSuspended(pid, true);
+        ok++;
+      } else {
+        failed++;
+      }
+    } catch (e) {
+      failed++;
+      if (e is FtthApiException && e.status == 401) {
+        sessionExpired = true;
+      }
+    }
+    progress.value++;
+    if (sessionExpired) break;
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+  if (!context.mounted) return;
+  Navigator.of(context, rootNavigator: true).pop();
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('انتهى التعليق'),
+      content: Text('تم تعليق $ok · فشل $failed'
+          '${sessionExpired ? '\nانتهت جلسة البوابة، أعد ربط حساب الوكيل.' : ''}'),
+      actions: [
+        FilledButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('تمام')),
+      ],
+    ),
+  );
+  if (context.mounted) Navigator.pop(context);
 }
