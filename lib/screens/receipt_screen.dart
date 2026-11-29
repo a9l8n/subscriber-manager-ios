@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -6,7 +7,9 @@ import 'package:flutter/rendering.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
@@ -77,6 +80,19 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
         await Printing.layoutPdf(onLayout: (_) async => bytes);
       });
 
+  Future<void> _shareImage() => _run(() async {
+        final boundary =
+            _key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+        final image = await boundary.toImage(pixelRatio: 3);
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        final dir = await getTemporaryDirectory();
+        final id = sub.username.isEmpty ? sub.id : sub.username;
+        final file = File('${dir.path}/receipt_$id.png');
+        await file.writeAsBytes(data!.buffer.asUint8List(), flush: true);
+        await Share.shareXFiles([XFile(file.path, mimeType: 'image/png')],
+            text: 'وصل ${sub.name}');
+      });
+
   Future<void> _share() => _run(() async {
         final bytes = await _pdf();
         final id = sub.username.isEmpty ? sub.id : sub.username;
@@ -89,6 +105,10 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
           title: const Text('معاينة الطباعة'),
           centerTitle: true,
           actions: [
+            IconButton(
+                tooltip: 'مشاركة كصورة',
+                onPressed: _busy ? null : _shareImage,
+                icon: const Icon(Icons.image_outlined)),
             IconButton(
                 tooltip: 'مشاركة PDF',
                 onPressed: _busy ? null : _share,
@@ -109,6 +129,12 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
               ),
               const SizedBox(height: 16),
               FilledButton.icon(
+                onPressed: _busy ? null : _shareImage,
+                icon: const Icon(Icons.image_outlined),
+                label: const Text('مشاركة كصورة'),
+              ),
+              const SizedBox(height: 8),
+              FilledButton.tonalIcon(
                 onPressed: _busy ? null : _print,
                 icon: const Icon(Icons.print_outlined),
                 label: const Text('طباعة'),

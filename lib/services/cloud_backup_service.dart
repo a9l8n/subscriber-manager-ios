@@ -243,7 +243,143 @@ class CloudBackupService extends ChangeNotifier {
     }
   }
 
+  static const _snapPrefix = 'wakeel-snap-';
+  static const _snapKeep = 7;
+
   Future<void> _uploadGoogleDrive(
+    String json, {
+    required bool allowPrompt,
+  }) async {
+    final unchanged = _lastUploadedJson == json;
+    await _uploadGoogleDriveMain(json, allowPrompt: allowPrompt);
+    if (unchanged) return;
+    try {
+      await _snapshotDrive(json, allowPrompt: allowPrompt);
+    } catch (_) {
+      // النسخ اليومية إضافية؛ فشلها لا يمنع النسخة الأساسية.
+    }
+  }
+
+  /// نسخة يومية مؤرَّخة (آخر 7 أيام) بجانب النسخة الأساسية؛ تُحدَّث كل ساعتين كحد أقصى.
+  Future<void> _snapshotDrive(String json, {required bool allowPrompt}) async {
+    final sp = await SharedPreferences.getInstance();
+    final last = DateTime.tryParse(sp.getString('lastSnapAt') ?? '');
+    final now = DateTime.now();
+    if (last != null && now.difference(last) < const Duration(hours: 2)) {
+      return;
+    }
+    final token = await _driveToken(allowPrompt: allowPrompt);
+    if (token == null || token.isEmpty) return;
+    final day = now.toIso8601String().substring(0, 10);
+    final name = '$_snapPrefix$day.json';
+    final found = await http.get(
+      Uri.https('www.googleapis.com', '/drive/v3/files', {
+        'q': "name = '$name' and trashed = false",
+        'spaces': 'drive',
+        'pageSize': '1',
+        'fields': 'files(id)',
+      }),
+      headers: {'Authorization': 'Bearer $token'},
+    ).timeout(const Duration(seconds: 30));
+    if (found.statusCode < 200 || found.statusCode >= 300) return;
+    final files = (jsonDecode(found.body) as Map)['files'];
+    if (files is List && files.isNotEmpty) {
+      final r = await http
+          .patch(
+            Uri.https('www.googleapis.com',
+                '/upload/drive/v3/files/${files.first['id']}',
+                {'uploadType': 'media'}),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Content-Type': 'application/json; charset=UTF-8',
+            },
+            body: utf8.encode(json),
+          )
+          .timeout(const Duration(seconds: 30));
+      if (r.statusCode < 200 || r.statusCode >= 300) return;
+    } else {
+      final boundary = 'snap_${now.microsecondsSinceEpoch}';
+      final body = <int>[
+        ...utf8.encode('--$boundary\r\n'),
+        ...utf8.encode('Content-Type: application/json; charset=UTF-8\r\n\r\n'),
+        ...utf8.encode('${jsonEncode({'name': name, 'mimeType': 'application/json'})}\r\n'),
+        ...utf8.encode('--$boundary\r\n'),
+        ...utf8.encode('Content-Type: application/json; charset=UTF-8\r\n\r\n'),
+        ...utf8.encode('$json\r\n'),
+        ...utf8.encode('--$boundary--'),
+      ];
+      final r = await http
+          .post(
+            Uri.https('www.googleapis.com', '/upload/drive/v3/files',
+                {'uploadType': 'multipart'}),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Content-Type': 'multipart/related; boundary=$boundary',
+            },
+            body: body,
+          )
+          .timeout(const Duration(seconds: 30));
+      if (r.statusCode < 200 || r.statusCode >= 300) return;
+    }
+    await sp.setString('lastSnapAt', now.toIso8601String());
+    // حذف ما زاد عن آخر 7 نسخ
+    final all = await listDriveSnapshots(allowPrompt: false);
+    for (final old in all.skip(_snapKeep)) {
+      try {
+        await http.delete(
+          Uri.https('www.googleapis.com', '/drive/v3/files/${old.id}'),
+          headers: {'Authorization': 'Bearer $token'},
+        ).timeout(const Duration(seconds: 30));
+      } catch (_) {}
+    }
+  }
+
+  /// قائمة النسخ اليومية على Drive، الأحدث أولاً.
+  Future<List<({String id, String name, DateTime time, int size})>>
+      listDriveSnapshots({bool allowPrompt = true}) async {
+    final token = await _driveToken(allowPrompt: allowPrompt);
+    if (token == null || token.isEmpty) return [];
+    final r = await http.get(
+      Uri.https('www.googleapis.com', '/drive/v3/files', {
+        'q': "name contains '$_snapPrefix' and trashed = false",
+        'spaces': 'drive',
+        'orderBy': 'name desc',
+        'pageSize': '30',
+        'fields': 'files(id,name,modifiedTime,size)',
+      }),
+      headers: {'Authorization': 'Bearer $token'},
+    ).timeout(const Duration(seconds: 30));
+    if (r.statusCode < 200 || r.statusCode >= 300) {
+      throw _driveException(r.statusCode);
+    }
+    final files = (jsonDecode(r.body) as Map)['files'];
+    if (files is! List) return [];
+    return [
+      for (final f in files)
+        (
+          id: '${f['id']}',
+          name: '${f['name']}',
+          time: DateTime.tryParse('${f['modifiedTime']}')?.toLocal() ??
+              DateTime.now(),
+          size: int.tryParse('${f['size'] ?? 0}') ?? 0,
+        ),
+    ];
+  }
+
+  Future<String?> downloadDriveSnapshot(String id) async {
+    final token = await _driveToken(allowPrompt: true);
+    if (token == null || token.isEmpty) return null;
+    final r = await http.get(
+      Uri.https('www.googleapis.com', '/drive/v3/files/$id', {'alt': 'media'}),
+      headers: {'Authorization': 'Bearer $token'},
+    ).timeout(const Duration(seconds: 30));
+    if (r.statusCode < 200 || r.statusCode >= 300) {
+      throw _driveException(r.statusCode);
+    }
+    return utf8.decode(r.bodyBytes);
+  }
+
+  Future<void> _uploadGoogleDriveMain(
     String json, {
     required bool allowPrompt,
   }) async {

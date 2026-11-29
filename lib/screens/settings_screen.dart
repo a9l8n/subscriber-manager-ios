@@ -361,11 +361,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _restoreFromDrive() async {
+  /// يعرض آخر 7 نسخ يومية على Drive ويستعيد المختارة.
+  Future<void> _pickSnapshot() async {
+    setState(() => _busy = true);
+    List<({String id, String name, DateTime time, int size})> list;
+    try {
+      list = await CloudBackupService.instance.listDriveSnapshots();
+    } catch (e) {
+      if (mounted) _message('تعذر جلب النسخ: $e');
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted) return;
+    if (list.isEmpty) {
+      _message('لا توجد نسخ يومية بعد؛ تظهر بعد أول رفع ناجح إلى Drive');
+      return;
+    }
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text('النسخ اليومية (آخر 7)',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            ),
+            for (var i = 0; i < list.length; i++)
+              ListTile(
+                leading: const Icon(Icons.history_rounded),
+                title: Text(
+                    DateFormat('yyyy/MM/dd · h:mm a', 'en').format(list[i].time)),
+                subtitle: Text('${(list[i].size / 1024).toStringAsFixed(0)} KB'),
+                trailing: i == 0
+                    ? const Chip(
+                        label: Text('الأحدث'),
+                        visualDensity: VisualDensity.compact)
+                    : const Text('استعادة'),
+                onTap: () => Navigator.pop(sheet, list[i].id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (id != null) await _restoreFromDrive(snapshotId: id);
+  }
+
+  Future<void> _restoreFromDrive({String? snapshotId}) async {
     setState(() => _busy = true);
     try {
-      final json = await CloudBackupService.instance
-          .downloadGoogleDriveBackup(allowPrompt: true);
+      final json = snapshotId != null
+          ? await CloudBackupService.instance.downloadDriveSnapshot(snapshotId)
+          : await CloudBackupService.instance
+              .downloadGoogleDriveBackup(allowPrompt: true);
       if (json == null) {
         if (mounted) _message('لا توجد نسخة في Google Drive');
         return;
@@ -1225,6 +1276,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : _pickSnapshot,
+                      icon: const Icon(Icons.history_rounded),
+                      label: const Text('نسخ سابقة (آخر 7 أيام)'),
+                    ),
+                  ),
+                ),
                 if (_busy)
                   const Padding(
                     padding: EdgeInsets.all(12),
@@ -1234,7 +1296,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.2.14 · build 419'),
+                  subtitle: Text('الإصدار 3.3.0 · build 420'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
@@ -1303,7 +1365,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case 'النانو':
         return 'إعدادات الأجهزة';
       default:
-        return 'النسخة 3.2.14';
+        return 'النسخة 3.3.0';
     }
   }
 
@@ -1354,7 +1416,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Text(
                   problem
                       ? (AppState.i.error ?? cloud.lastError ?? '')
-                      : 'البوابة متصلة · النسخة 3.2.14',
+                      : 'البوابة متصلة · النسخة 3.3.0',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: color)),

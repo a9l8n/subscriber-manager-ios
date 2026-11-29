@@ -21,15 +21,16 @@ class AppTheme {
     text: const Color(0xFF1F2340),
   );
 
-  // زمردي زجاجي: خلفية خضراء غامقة، أسطح شبه شفافة بحدود خفيفة، وذهبي للتمييز.
+  // «منتصف الليل»: خلفية كحلية عميقة وأسطح زرقاء رمادية، بلون أساسي أزرق
+  // يطابق أزرار التطبيق، والأخضر محفوظ لحالة «فعّال» والواصل فقط.
   static ThemeData dark = _build(
     brightness: Brightness.dark,
-    primary: const Color(0xFF2FD39A),
-    onPrimary: const Color(0xFF04201A),
-    background: const Color(0xFF0B1A17),
-    surface: const Color(0xFF12302A),
-    outline: const Color(0xFF2A5148),
-    text: const Color(0xFFE6F4EF),
+    primary: const Color(0xFF5B8CFF),
+    onPrimary: const Color(0xFF07122B),
+    background: const Color(0xFF0B1220),
+    surface: const Color(0xFF141D31),
+    outline: const Color(0xFF223049),
+    text: const Color(0xFFE8EEFB),
   );
 
   static ThemeData _build({

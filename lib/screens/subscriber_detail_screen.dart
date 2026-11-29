@@ -24,11 +24,13 @@ class SubscriberDetailScreen extends StatefulWidget {
   final Subscriber sub;
   final ValueChanged<int>? onNavigate;
   final bool autoPayment;
+  final bool autoRenew;
   const SubscriberDetailScreen({
     super.key,
     required this.sub,
     this.onNavigate,
     this.autoPayment = false,
+    this.autoRenew = false,
   });
 
   @override
@@ -75,6 +77,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (widget.autoPayment) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _payment();
+      });
+    } else if (widget.autoRenew) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _renewOrExtend();
       });
     }
   }
@@ -745,6 +751,67 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     }
   }
 
+  PopupMenuItem<String> _menuItem(String v, IconData i, String t) =>
+      PopupMenuItem<String>(
+        value: v,
+        child: Row(children: [
+          Icon(i, size: 20),
+          const SizedBox(width: 10),
+          Text(t),
+        ]),
+      );
+
+  Widget _heroTile(String label, String value) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(.2),
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Column(children: [
+            Text(label,
+                style: TextStyle(
+                    color: Colors.white.withOpacity(.85), fontSize: 11.5)),
+            const SizedBox(height: 2),
+            Text(value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800)),
+          ]),
+        ),
+      );
+
+  Widget _bigBtn(String label, IconData icon, Color color, VoidCallback onTap,
+          {bool filled = false}) =>
+      Material(
+        color: filled ? color : color.withOpacity(.12),
+        borderRadius: BorderRadius.circular(15),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(15),
+          onTap: _actionLoading ? null : onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 20, color: filled ? Colors.white : color),
+                if (label.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Text(label,
+                      style: TextStyle(
+                          color: filled ? Colors.white : color,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15)),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+
   Widget _toolbarIcon(
     String tooltip,
     IconData icon,
@@ -883,38 +950,76 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       appBar: AppBar(
         title: const SizedBox.shrink(),
         actions: [
-          _toolbarIcon('سجل العمليات', Icons.history, null, _showHistory),
-          _toolbarIcon('تعديل البيانات', Icons.edit_outlined, null, _editData),
-          _toolbarIcon('مشاركة التفاصيل عبر واتساب', Icons.share_outlined,
-              const Color(0xFF4AA969), _shareDetails),
-          _toolbarIcon('طباعة', Icons.print_outlined, const Color(0xFF9B35A8),
-              _printDetails),
-          _toolbarIcon(
-            sub.suspended ? 'استئناف الاشتراك' : 'إيقاف مؤقت',
-            sub.suspended
-                ? Icons.play_circle_outline
-                : Icons.pause_circle_outline,
-            const Color(0xFFE9AC18),
-            _toggleSuspension,
-            loading: _actionLoading,
+          if (_actionLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
+          PopupMenuButton<String>(
+            tooltip: 'المزيد',
+            icon: const Icon(Icons.more_horiz_rounded),
+            onSelected: (v) {
+              switch (v) {
+                case 'debt':
+                  _addDebt();
+                  break;
+                case 'manage':
+                  _manageDebt();
+                  break;
+                case 'history':
+                  _showHistory();
+                  break;
+                case 'edit':
+                  _editData();
+                  break;
+                case 'share':
+                  _shareDetails();
+                  break;
+                case 'print':
+                  _printDetails();
+                  break;
+                case 'suspend':
+                  _toggleSuspension();
+                  break;
+                case 'disconnect':
+                  _disconnectSession();
+                  break;
+                case 'delete':
+                  _deleteSubscriber();
+                  break;
+              }
+            },
+            itemBuilder: (_) => [
+              _menuItem('debt', Icons.add_circle_outline, 'إضافة دين'),
+              _menuItem('manage', Icons.money_off_csred_outlined, 'إدارة المديونية'),
+              _menuItem('history', Icons.history, 'سجل العمليات'),
+              _menuItem('edit', Icons.edit_outlined, 'تعديل البيانات'),
+              _menuItem('share', Icons.share_outlined, 'مشاركة التفاصيل عبر واتساب'),
+              _menuItem('print', Icons.print_outlined, 'طباعة / وصل'),
+              _menuItem(
+                  'suspend',
+                  sub.suspended
+                      ? Icons.play_circle_outline
+                      : Icons.pause_circle_outline,
+                  sub.suspended ? 'استئناف الاشتراك' : 'إيقاف مؤقت'),
+              _menuItem('disconnect', Icons.power_settings_new_rounded,
+                  'قطع الاتصال'),
+              _menuItem('delete', Icons.delete_outline, 'حذف المشترك'),
+            ],
           ),
-          _toolbarIcon('قطع الاتصال', Icons.power_settings_new_rounded,
-              const Color(0xFFE9AC18), _disconnectSession,
-              loading: _actionLoading),
-          _toolbarIcon('إدارة المديونية', Icons.money_off_csred_outlined,
-              const Color(0xFFE94242), _manageDebt),
-          _toolbarIcon('حذف', Icons.delete_outline, const Color(0xFFE94242),
-              _deleteSubscriber),
         ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: statusColor,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
               boxShadow: [
                 BoxShadow(
                   color: statusColor.withOpacity(.24),
@@ -927,48 +1032,62 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               children: [
                 Row(
                   children: [
-                    Text('الدين: ${_money(sub.debt)}',
-                        style: TextStyle(color: Colors.white.withOpacity(.9))),
-                    const Spacer(),
-                    Flexible(
-                      child: Text(sub.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
+                    CircleAvatar(
+                      radius: 23,
+                      backgroundColor: Colors.white.withOpacity(.25),
+                      child: Text(
+                          sub.name.trim().isEmpty ? '؟' : sub.name.trim()[0],
                           style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold)),
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(sub.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800)),
+                          if (sub.phone.isNotEmpty)
+                            Text(sub.phone,
+                                style: TextStyle(
+                                    color: Colors.white.withOpacity(.88),
+                                    fontSize: 12.5)),
+                        ],
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(.22),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      sub.suspended
-                          ? 'موقوف مؤقتاً'
-                          : sub.status == SubStatus.expired
-                              ? 'منتهي'
-                              : sub.status == SubStatus.nearEnd
-                                  ? 'قرب الانتهاء · باقي ${sub.daysLeft} يوم'
-                                  : 'فعال · باقي ${sub.daysLeft} يوم',
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800),
-                    ),
-                  ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _heroTile(
+                        'الحالة',
+                        sub.suspended
+                            ? 'موقوف'
+                            : sub.status == SubStatus.expired
+                                ? 'منتهي'
+                                : sub.status == SubStatus.nearEnd
+                                    ? 'قريب'
+                                    : 'فعال'),
+                    const SizedBox(width: 8),
+                    _heroTile(
+                        sub.status == SubStatus.expired ? 'منذ' : 'المتبقي',
+                        sub.status == SubStatus.expired
+                            ? '${sub.daysLeft.abs()} يوم'
+                            : '${sub.daysLeft} يوم'),
+                    const SizedBox(width: 8),
+                    _heroTile('الدين', NumberFormat('#,##0', 'en').format(sub.debt)),
+                  ],
                 ),
                 if (ReminderLog.lastAt(sub.id) != null) ...[
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerRight,
                     child: Text(ReminderLog.label(sub.id),
@@ -979,6 +1098,32 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 ],
               ],
             ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                flex: 5,
+                child: _bigBtn(_isExpired ? 'تجديد' : 'تمديد', Icons.refresh,
+                    const Color(0xFF2F6AE8), _renewOrExtend,
+                    filled: true),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 4,
+                child: _bigBtn('تسديد', Icons.payments_outlined,
+                    const Color(0xFF2EAD70), _payment),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: _bigBtn('', Icons.chat_rounded,
+                    const Color(0xFF1D9E75), () async {
+                  await _resolvePhone();
+                  if (mounted) _openWhatsAppMessage('');
+                }),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           Container(
@@ -1062,37 +1207,6 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             _row('الشركة المصنعة', _value(_device?['ontVendor'])),
             _row('الرقم التسلسلي', _value(_device?['ontSerial'])),
           ]),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _action(
-                  'إضافة دين',
-                  Icons.add_circle_outline,
-                  const Color(0xFFF0A329),
-                  _addDebt,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _action(
-                  _isExpired ? 'تجديد' : 'تمديد',
-                  Icons.refresh,
-                  const Color(0xFF318CE7),
-                  _renewOrExtend,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _action(
-                  'تسديد',
-                  Icons.payments_outlined,
-                  const Color(0xFF2EAD70),
-                  _payment,
-                ),
-              ),
-            ],
-          ),
           const SizedBox(height: 10),
           const Text(
             'التجديد/التمديد يُنفَّذان من محفظتك عبر البوابة بعد تأكيدك. الدين والتسديد يُحفظان محلياً مع نسخ Drive/iCloud.',

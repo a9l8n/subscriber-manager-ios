@@ -526,7 +526,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           margin: const EdgeInsets.symmetric(horizontal: 3),
           padding: const EdgeInsets.symmetric(vertical: 9),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF12302A) : Colors.white,
+            color: isDark ? const Color(0xFF141D31) : Colors.white,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: selected ? color : color.withOpacity(.15),
@@ -681,11 +681,37 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 : item.connected
                     ? 'متصل'
                     : 'فعال';
-    return Card(
+    return Dismissible(
+      key: ValueKey('sw_${item.id}'),
+      direction: DismissDirection.horizontal,
+      background: _swipeBg(const Color(0xFF2F6AE8), Icons.refresh_rounded,
+          'جدّد', Alignment.centerRight),
+      secondaryBackground: _swipeBg(const Color(0xFF1D9E75),
+          Icons.chat_rounded, 'تذكير واتساب', Alignment.centerLeft),
+      confirmDismiss: (dir) async {
+        // السحب لا يحذف الصف: يفتح الإجراء فقط
+        if (dir == DismissDirection.startToEnd) {
+          Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => SubscriberDetailScreen(
+              sub: item,
+              onNavigate: widget.onNavigate,
+              autoRenew: true,
+            ),
+          ));
+        } else {
+          _sendTemplate(
+              item,
+              item.debt > 0 && item.status != SubStatus.expired
+                  ? MessageTemplates.debtReminder
+                  : MessageTemplates.expiryReminder);
+        }
+        return false;
+      },
+      child: Card(
       margin: const EdgeInsets.only(bottom: 9),
       color: Color.alphaBlend(
         color.withOpacity(isDark ? .24 : .22),
-        isDark ? const Color(0xFF171A21) : colors.surface,
+        isDark ? const Color(0xFF141D31) : colors.surface,
       ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(24),
@@ -847,8 +873,30 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           ),
         ),
       ),
+      ),
     );
   }
+
+  Widget _swipeBg(Color c, IconData icon, String label, Alignment a) =>
+      Container(
+        margin: const EdgeInsets.only(bottom: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        alignment: a,
+        decoration: BoxDecoration(
+          color: c.withOpacity(.9),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white),
+            const SizedBox(width: 8),
+            Text(label,
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w800)),
+          ],
+        ),
+      );
 
   Future<void> _chooseSort() async {
     final chosen = await showModalBottomSheet<_Sort>(
