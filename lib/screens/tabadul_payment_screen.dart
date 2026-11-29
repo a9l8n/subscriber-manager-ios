@@ -37,6 +37,11 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
         onProgress: (p) {
           if (mounted) setState(() => _progress = p);
         },
+        onPageFinished: (_) {
+          // يضمن ظهور الكيبورد عند لمس حقل الإدخال
+          _c.runJavaScript(
+              "document.addEventListener('touchend',function(e){var t=e.target.closest&&e.target.closest('input:not([type=checkbox]):not([type=radio]):not([type=button]),textarea');if(t&&document.activeElement!==t){t.focus();}},true);");
+        },
         onPageStarted: (_) {
           if (mounted) setState(() => _error = false);
         },
