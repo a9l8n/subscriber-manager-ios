@@ -190,6 +190,10 @@ class AppState extends ChangeNotifier {
       }
     }
     _snapshot = _stringMap(settings['ftthExpiresSnapshot']);
+    _stringMap(settings['ftthInAppRenewals']).forEach((k, v) {
+      final t = DateTime.tryParse(v);
+      if (t != null) _inAppIds.putIfAbsent(k, () => t);
+    });
     debts = _numberMap(settings['ftthDebts']);
     fatCache = _stringMap(settings['ftthFatCache']);
     zoneCache = _stringMap(settings['ftthZoneCache']);
@@ -239,6 +243,9 @@ class AppState extends ChangeNotifier {
     if (!_ready) await loadLocal();
     final savedSettings = settings;
     savedSettings['ftthExpiresSnapshot'] = _snapshot;
+    savedSettings['ftthInAppRenewals'] = {
+      for (final e in _inAppIds.entries) e.key: e.value.toIso8601String()
+    };
     savedSettings['ftthDebts'] = debts;
     savedSettings['ftthPendingExternal'] = _pending;
     if (partnerId != null) savedSettings['ftthPartnerId'] = partnerId;
@@ -1223,7 +1230,9 @@ class AppState extends ChangeNotifier {
 
   /// يُستدعى بعد تجديد/تمديد نُفّذ من داخل التطبيق حتى لا يُعدّ «تفعيلاً خارجياً».
   void markInAppRenewal(String subscriptionId) {
-    if (subscriptionId.isNotEmpty) _inAppIds[subscriptionId] = DateTime.now();
+    if (subscriptionId.isEmpty) return;
+    _inAppIds[subscriptionId] = DateTime.now();
+    unawaited(_persist()); // يُحفظ حتى لا يضيع إذا جرى التحديث في عملية الخلفية
   }
 
   void _detectRenewals() {
