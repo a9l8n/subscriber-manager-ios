@@ -570,15 +570,18 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
   String get _pk => sub.portalId.isEmpty ? sub.id : sub.portalId;
 
-  Future<void> _debtPromise() async {
+  Future<void> _debtPromise({double? remaining}) async {
     final cur = AppState.i.promiseFor(_pk);
     final days = await showModalBottomSheet<int>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('وعد تسديد بعد كم يوم؟',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          Text(
+              remaining != null
+                  ? 'باقي ${_money(remaining)} · وعد تسديد بعد كم يوم؟'
+                  : 'وعد تسديد بعد كم يوم؟',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
           if (cur != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -786,6 +789,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     setState(() => sub.debt = (sub.debt - result.$1).clamp(0, double.infinity));
     await showSuccessCheck(context, 'تم تسديد ${_money(result.$1)}');
     if (!mounted) return;
+    if (sub.debt > 0.5) {
+      await _debtPromise(remaining: sub.debt);
+      if (!mounted) return;
+    }
     if (result.$3 && _notify('notifyOnPayment')) {
       final note = result.$2.isEmpty ? '' : '\nملاحظة: ${result.$2}';
       await _openWhatsAppMessage(
