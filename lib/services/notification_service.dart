@@ -83,7 +83,7 @@ class NotificationService {
     }
     upcoming.sort((a, b) => a.at.compareTo(b.at));
     var id = 1;
-    for (final u in upcoming.take(50)) {
+    for (final u in upcoming.take(30)) {
       await _plugin.zonedSchedule(
         id++,
         u.today ? 'ينتهي اشتراكه اليوم' : 'ينتهي اشتراكه غداً',
@@ -174,7 +174,30 @@ class NotificationService {
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
+      matchDateTimeComponents: DateTimeComponents.dayOfMonthAndTime,
     );
+  }
+
+  /// تنبيه مرور مدة الدين (7/10/15 يوم) — الساعة 10 صباحاً
+  Future<void> scheduleDebtOverdue(
+      List<({String name, DateTime day})> list, int days) async {
+    await init();
+    final now = tz.TZDateTime.now(tz.local);
+    var id = 600;
+    for (final p in list.take(12)) {
+      final at = tz.TZDateTime(tz.local, p.day.year, p.day.month, p.day.day, 10);
+      if (!at.isAfter(now)) continue;
+      await _plugin.zonedSchedule(
+        id++,
+        'مرّ على دينه $days أيام',
+        p.name,
+        at,
+        _details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
+    }
   }
 
   /// تذكير يوم وعد التسديد (الساعة 10 صباحاً).
@@ -183,7 +206,7 @@ class NotificationService {
     await init();
     final now = tz.TZDateTime.now(tz.local);
     var id = 400;
-    for (final p in list.take(40)) {
+    for (final p in list.take(12)) {
       final at = tz.TZDateTime(tz.local, p.day.year, p.day.month, p.day.day, 10);
       if (!at.isAfter(now)) continue;
       await _plugin.zonedSchedule(

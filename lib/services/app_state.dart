@@ -900,6 +900,31 @@ class AppState extends ChangeNotifier {
     unawaited(_scheduleDebtPromises());
   }
 
+  Future<void> _scheduleDebtOverdue() async {
+    try {
+      final v = settings['debtOverdueDays'];
+      final n = v is int && (v == 7 || v == 10 || v == 15) ? v : 10;
+      final latest = <String, DateTime>{};
+      for (final t in transactions) {
+        if ('${t['type']}' != 'charge') continue;
+        final id = '${t['customerId'] ?? ''}';
+        final d = DateTime.tryParse('${t['createdAt'] ?? ''}')?.toLocal();
+        if (id.isEmpty || d == null) continue;
+        final c = latest[id];
+        if (c == null || d.isAfter(c)) latest[id] = d;
+      }
+      final list = <({String name, DateTime day})>[];
+      for (final c in customers) {
+        final d = latest['${c['id'] ?? ''}'];
+        if (d == null || debtForCustomer(c) <= 0) continue;
+        final due = DateTime(d.year, d.month, d.day).add(Duration(days: n));
+        list.add((name: '${c['name'] ?? c['firstname'] ?? ''}', day: due));
+      }
+      list.sort((a, b) => a.day.compareTo(b.day));
+      await NotificationService.i.scheduleDebtOverdue(list, n);
+    } catch (_) {}
+  }
+
   Future<void> _scheduleDebtPromises() async {
     try {
       final list = <({String name, DateTime day})>[];
@@ -1134,6 +1159,7 @@ class AppState extends ChangeNotifier {
           .scheduleDigest(list.map((e) => e.end).toList());
       await NotificationService.i.scheduleRebateReminder();
       await _scheduleDebtPromises();
+      await _scheduleDebtOverdue();
     } catch (_) {}
   }
 
