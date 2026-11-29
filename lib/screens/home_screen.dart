@@ -1039,7 +1039,21 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         if (debt <= 0) continue;
       }
+      final pid = '${customer?['portalSubscriptionId'] ?? ''}'.trim();
+      var pcid = '';
+      if (pid.isNotEmpty) {
+        for (final item in state.subs) {
+          final self = item['self'];
+          if ('${self is Map ? self['id'] ?? '' : ''}' == pid) {
+            final c = item['customer'];
+            pcid = '${c is Map ? c['id'] ?? '' : ''}';
+            break;
+          }
+        }
+      }
       rows.add({
+        'portalId': pid,
+        'portalCustomerId': pcid,
         'name': _eventText([
           customer?['name'],
           t['customerName'],
@@ -2183,10 +2197,21 @@ class _FullRecentScreen extends StatelessWidget {
                         style: TextStyle(
                             color: scheme.onSurfaceVariant, fontSize: 11),
                       ),
-                      trailing: Text(
-                        '${NumberFormat('#,##0', 'en').format(r['amount'])} د.ع',
-                        style: TextStyle(
-                            color: color, fontWeight: FontWeight.w900),
+                      trailing: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '${NumberFormat('#,##0', 'en').format(r['amount'])} د.ع',
+                            style: TextStyle(
+                                color: color, fontWeight: FontWeight.w900),
+                          ),
+                          if (showPhone && '${r['portalId']}'.isNotEmpty)
+                            _SuspendChip(
+                              portalId: '${r['portalId']}',
+                              customerId: '${r['portalCustomerId']}',
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -2201,4 +2226,99 @@ String _fmt12(DateTime d) {
   final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
   final m = l.minute.toString().padLeft(2, '0');
   return '${DateFormat('yyyy/MM/dd', 'en').format(l)} · $h:$m ${l.hour < 12 ? 'ص' : 'م'}';
+}
+
+
+/// زر تعليق/استئناف الاشتراك مباشرة من قائمة المديونين.
+class _SuspendChip extends StatefulWidget {
+  final String portalId, customerId;
+  const _SuspendChip({required this.portalId, required this.customerId});
+
+  @override
+  State<_SuspendChip> createState() => _SuspendChipState();
+}
+
+class _SuspendChipState extends State<_SuspendChip> {
+  bool _busy = false;
+  late bool _suspended = AppState.i.subscriptionSuspended(widget.portalId);
+
+  Future<void> _toggle() async {
+    if (_busy) return;
+    final suspend = !_suspended;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(suspend ? 'تعليق الاشتراك؟' : 'استئناف الاشتراك؟'),
+        content: Text(suspend
+            ? 'سيتم إرسال طلب تعليق الاشتراك إلى بوابة المشروع الوطني.'
+            : 'سيتم إرسال طلب استئناف الاشتراك إلى بوابة المشروع الوطني.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(suspend ? 'تعليق' : 'استئناف')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    String? msg;
+    try {
+      final api = AppState.i.api;
+      if (suspend) {
+        await api.suspendSubscription(widget.portalId);
+      } else {
+        await api.unsuspendSubscription(widget.portalId);
+      }
+      final verified =
+          await api.subscriptionSuspended(widget.portalId, widget.customerId);
+      if (verified == null) {
+        msg = 'وصل الطلب للبوابة، لكن تعذر تأكيد الحالة.';
+      } else {
+        await AppState.i.setSubscriptionSuspended(widget.portalId, verified);
+        if (mounted) setState(() => _suspended = verified);
+        msg = verified == suspend
+            ? (verified ? 'تم تعليق الاشتراك' : 'تم استئناف الاشتراك')
+            : 'حالة البوابة بعد الطلب: ${verified ? 'معلّق' : 'مستأنف'}';
+      }
+    } catch (_) {
+      msg = 'تعذر تنفيذ الطلب. تأكد من اتصال البوابة وحاول مرة ثانية.';
+    }
+    if (mounted) {
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(msg ?? '')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final c = _suspended ? const Color(0xFF1E9E6A) : const Color(0xFFD64545);
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: _toggle,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: _busy
+            ? SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2, color: cs.primary))
+            : Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: c.withOpacity(.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: c.withOpacity(.5)),
+                ),
+                child: Text(_suspended ? 'استئناف' : 'تعليق',
+                    style: TextStyle(
+                        color: c, fontSize: 11.5, fontWeight: FontWeight.w800)),
+              ),
+      ),
+    );
+  }
 }
