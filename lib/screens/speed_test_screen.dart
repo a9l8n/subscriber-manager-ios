@@ -166,7 +166,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       });
 
       // 3) الرفع: 4 اتصالات متوازية بدفعات 1MB، وتُهمل أول ثانيتين
-      final payload = Uint8List(1000000);
+      var payload = Uint8List(1000000);
+      var upFails = 0;
       final uw = Stopwatch()..start();
       var sent = 0;
       var sentAtWarm = 0;
@@ -174,14 +175,25 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       var lastDone = 0;
       Future<void> uWorker() async {
         while (uw.elapsedMilliseconds < totalMs && !_cancel) {
-          final up = await client
-              .post(Uri.parse('https://speed.cloudflare.com/__up'),
-                  body: payload)
-              .timeout(const Duration(seconds: 30));
-          if (up.statusCode < 200 || up.statusCode >= 300) {
-            throw const FormatException();
+          final size = payload.length;
+          try {
+            final up = await client
+                .post(Uri.parse('https://speed.cloudflare.com/__up'),
+                    body: payload)
+                .timeout(const Duration(seconds: 15));
+            if (up.statusCode < 200 || up.statusCode >= 300) {
+              throw const FormatException();
+            }
+          } catch (_) {
+            // فشل طلب واحد لا يُفشل الفحص: نصغّر الدفعة ونعيد المحاولة
+            upFails++;
+            if (_cancel) return;
+            if (sent == 0 && upFails >= 6) rethrow;
+            if (size > 250000) payload = Uint8List(250000);
+            await Future.delayed(const Duration(milliseconds: 150));
+            continue;
           }
-          sent += payload.length;
+          sent += size;
           final ms = uw.elapsedMilliseconds;
           lastDone = ms;
           if (uWarmAt == null && ms >= warmMs) {
