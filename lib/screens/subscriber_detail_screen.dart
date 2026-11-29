@@ -421,12 +421,28 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     await _loadFreshAfterRenewal();
     final ok = _fresh != null && _fresh!.end.isAfter(sub.end);
     if (!ok && mounted) {
-      await _failedDialog(
-        reached
-            ? 'لم يتأكد التجديد من البوابة بعد الدفع. تحقق من اللوحة قبل إعادة المحاولة حتى لا تُدفع مرتين.'
-            : 'لم يكتمل الدفع، ولم يتغير الاشتراك.',
-        canOpenPanel: reached,
-      );
+      if (reached) {
+        // الدفع تم لكن الشركة تتأخر بالتفعيل (5–10 دقائق): لا نسجّل شيئاً الآن،
+        // وعند ظهور التفعيل يصلك إشعار «تفعيل خارجي» لتسجله دين أو مقبوض.
+        AppState.i.unmarkInAppRenewal(sub.portalId);
+        await showDialog<void>(
+          context: context,
+          builder: (_) => AlertDialog(
+            title: const Text('بانتظار تفعيل الشركة'),
+            content: const Text(
+                'تمّ الدفع، والتفعيل يتأخر عادةً 5–10 دقائق. لا تعيد الدفع. '
+                'أول ما يتفعل يوصلك إشعار «تفعيل خارجي» وتسجله دين أو مقبوض.'),
+            actions: [
+              FilledButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('تمام')),
+            ],
+          ),
+        );
+      } else {
+        await _failedDialog('لم يكتمل الدفع، ولم يتغير الاشتراك.',
+            canOpenPanel: false);
+      }
     }
     return ok;
   }

@@ -1337,6 +1337,12 @@ class AppState extends ChangeNotifier {
     unawaited(_persist()); // يُحفظ حتى لا يضيع إذا جرى التحديث في عملية الخلفية
   }
 
+  /// يُلغي علامة «تجديد داخلي» (دفع تبادل تم لكن التفعيل متأخر) ليُعدّ التفعيل
+  /// القادم من الشركة «تفعيلاً خارجياً» ويصلك عنه إشعار.
+  void unmarkInAppRenewal(String subscriptionId) {
+    if (_inAppIds.remove(subscriptionId) != null) unawaited(_persist());
+  }
+
   void _detectRenewals() {
     final fresh = <String, String>{};
     for (final item in subs) {
@@ -1363,6 +1369,12 @@ class AppState extends ChangeNotifier {
           current.isAfter(old.add(const Duration(hours: 1))) &&
           _pendingIds.add(id)) {
         _pending.add({...item, '_oldExpires': _snapshot[id]});
+        final who = '${_map(item['customer'])['displayValue'] ?? item['username'] ?? ''}';
+        unawaited(NotificationService.i.showNow(
+          id.hashCode & 0x7fffffff,
+          'تفعيل جديد من الشركة',
+          '$who — افتح «تفعيل خارجي» لتسجيله دين أو مقبوض',
+        ));
       }
     }
     _snapshot = fresh;
