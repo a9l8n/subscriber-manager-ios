@@ -76,6 +76,7 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
         setState(() {
           _quote = next;
           _service = service;
+          if (!_walletEnough) _tabadul = true;
         });
       }
     } catch (_) {
@@ -100,44 +101,170 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
         _quote.commitment, {'value': p.id, 'type': p.type});
   }
 
+  bool get _walletEnough {
+    final b = widget.balance;
+    return b == null || b >= _quote.total;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // الرصيد لا يكفي ← تبادل تلقائياً
+    _tabadul = !_walletEnough;
+  }
+
   Widget _row(String label, String value, {Color? color}) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: const TextStyle(fontSize: 13)),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
             Text(value,
                 style: TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.bold, color: color)),
+                    fontSize: 13.5, fontWeight: FontWeight.w700, color: color)),
           ],
         ),
       );
 
+  Widget _label(String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(2, 12, 2, 6),
+        child: Text(t,
+            style: TextStyle(
+                fontSize: 12.5,
+                color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      );
+
+  Widget _payCard({
+    required IconData icon,
+    required String title,
+    required String sub,
+    required bool selected,
+    required bool enabled,
+    Color? subColor,
+    required VoidCallback onTap,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return Expanded(
+      child: Opacity(
+        opacity: enabled ? 1 : .55,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: enabled ? onTap : null,
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                  color: selected ? cs.primary : cs.outlineVariant,
+                  width: selected ? 2 : 1),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(icon, size: 18, color: selected ? cs.primary : null),
+                const SizedBox(width: 6),
+                Text(title,
+                    style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: selected ? FontWeight.w800 : FontWeight.w500)),
+              ]),
+              const SizedBox(height: 3),
+              Text(sub,
+                  style: TextStyle(
+                      fontSize: 11.5, color: subColor ?? cs.onSurfaceVariant)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pill(String t, bool selected, Color tint, VoidCallback? onTap) {
+    final cs = Theme.of(context).colorScheme;
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? tint.withOpacity(.16) : null,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+                color: selected ? tint : cs.outlineVariant,
+                width: selected ? 1.6 : 1),
+          ),
+          child: Text(t,
+              style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                  color: selected ? tint : null)),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final q = _quote;
     final verb = q.extend ? 'تمديد' : 'تجديد';
     final balance = widget.balance;
-    final enough = _tabadul || balance == null || balance >= q.total;
+    final walletOk = _walletEnough;
+    final enough = _tabadul || walletOk;
     final debtAfter = widget.previousDebt +
         (_payment == RenewPayment.debt ? q.price : 0);
+    final initial = widget.name.trim().isEmpty ? '؟' : widget.name.trim()[0];
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      title: Text('تأكيد $verb الاشتراك'),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+      contentPadding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(widget.name,
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            _row('الباقة', q.planName),
+            Row(children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: cs.primary.withOpacity(.15),
+                child: Text(initial,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w800, color: cs.primary)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(widget.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w800)),
+                  Text(q.planName,
+                      style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                ]),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                    color: (q.extend ? const Color(0xFFD9922B) : const Color(0xFFD64545))
+                        .withOpacity(.14),
+                    borderRadius: BorderRadius.circular(99)),
+                child: Text(verb,
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: q.extend
+                            ? const Color(0xFFD9922B)
+                            : const Color(0xFFD64545))),
+              ),
+            ]),
             if (widget.plans.length > 1) ...[
-              const SizedBox(height: 4),
-              const Text('الخطة', style: TextStyle(fontSize: 13)),
-              const SizedBox(height: 6),
-              Wrap(spacing: 8, children: [
+              _label('الخطة'),
+              Wrap(spacing: 8, runSpacing: 6, children: [
                 for (final p in widget.plans)
                   ChoiceChip(
                     label: Text(p.type),
@@ -155,15 +282,30 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
                       style: TextStyle(color: Color(0xFFD9822B), fontSize: 12)),
                 ),
             ],
-            const SizedBox(height: 4),
-            const Text('المدة', style: TextStyle(fontSize: 13)),
-            const SizedBox(height: 6),
-            Wrap(spacing: 8, children: [
+            _label('المدة (شهر)'),
+            Wrap(spacing: 6, runSpacing: 6, children: [
               for (final m in q.periods)
-                ChoiceChip(
-                  label: Text('$m شهر'),
-                  selected: m == q.commitment,
-                  onSelected: _loading ? null : (_) => _changeMonths(m),
+                InkWell(
+                  borderRadius: BorderRadius.circular(11),
+                  onTap: _loading ? null : () => _changeMonths(m),
+                  child: Container(
+                    width: 48,
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: m == q.commitment ? cs.primary : null,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                          color: m == q.commitment
+                              ? cs.primary
+                              : cs.outlineVariant),
+                    ),
+                    child: Text('$m',
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: m == q.commitment ? cs.onPrimary : null)),
+                  ),
                 ),
             ]),
             if (_loading)
@@ -177,89 +319,112 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
                 child: Text(_error!,
                     style: const TextStyle(color: Colors.red, fontSize: 12)),
               ),
-            _row('سعر $verb (من اللوحة)', _m(q.price)),
-            if (q.total != q.price) _row('المبلغ المخصوم', _m(q.total)),
-            const SizedBox(height: 6),
-            const Text('الدفع للبوابة', style: TextStyle(fontSize: 13)),
-            const SizedBox(height: 6),
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(
-                    value: false,
-                    icon: Icon(Icons.account_balance_wallet_outlined),
-                    label: Text('محفظتي')),
-                ButtonSegment(
-                    value: true,
-                    icon: Icon(Icons.credit_card),
-                    label: Text('تبادل')),
-              ],
-              selected: {_tabadul},
-              onSelectionChanged: (s) => setState(() => _tabadul = s.first),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest.withOpacity(.5),
+                  borderRadius: BorderRadius.circular(16)),
+              child: Column(children: [
+                Text('سعر $verb (من اللوحة)',
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                const SizedBox(height: 2),
+                Text(_m(q.price),
+                    style: const TextStyle(
+                        fontSize: 26, fontWeight: FontWeight.w800)),
+                if (q.total != q.price)
+                  Text('المبلغ المخصوم ${_m(q.total)}',
+                      style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+              ]),
             ),
+            _label('الدفع للبوابة'),
+            Row(children: [
+              _payCard(
+                icon: Icons.account_balance_wallet_outlined,
+                title: 'محفظتي',
+                sub: balance == null
+                    ? 'الرصيد غير معروف'
+                    : walletOk
+                        ? 'بعد الخصم ${_m(balance - q.total)}'
+                        : '${_m(balance)} · لا يكفي',
+                subColor: walletOk ? null : Colors.red,
+                selected: !_tabadul,
+                enabled: walletOk,
+                onTap: () => setState(() => _tabadul = false),
+              ),
+              const SizedBox(width: 8),
+              _payCard(
+                icon: Icons.credit_card,
+                title: 'تبادل',
+                sub: 'بطاقة · بدون خصم من المحفظة',
+                selected: _tabadul,
+                enabled: true,
+                onTap: () => setState(() => _tabadul = true),
+              ),
+            ]),
             if (_tabadul)
               const Padding(
                 padding: EdgeInsets.only(top: 6),
                 child: Text(
-                    'ستفتح صفحة تبادل لإدخال بيانات البطاقة بنفسك. لا يُخصم شيء من محفظتك.',
-                    style: TextStyle(fontSize: 12)),
+                    'ستفتح صفحة تبادل لإدخال بيانات البطاقة بنفسك.',
+                    style: TextStyle(fontSize: 11.5)),
               ),
-            if (!_tabadul && balance != null)
-              _row('رصيد المحفظة', _m(balance),
-                  color: enough ? null : Colors.red),
-            if (!_tabadul && balance != null && enough)
-              _row('الرصيد بعد الخصم', _m(balance - q.total)),
-            if (!enough)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Text('الرصيد لا يكفي، اشحن المحفظة أولاً.',
-                    style: TextStyle(color: Colors.red, fontSize: 12)),
-              ),
-            const Divider(height: 22),
-            const Text('الدفع من المشترك', style: TextStyle(fontSize: 13)),
-            const SizedBox(height: 8),
-            SegmentedButton<RenewPayment>(
-              segments: const [
-                ButtonSegment(value: RenewPayment.debt, label: Text('دين')),
-                ButtonSegment(value: RenewPayment.paid, label: Text('واصل')),
-              ],
-              selected: {_payment},
-              onSelectionChanged: (s) => setState(() => _payment = s.first),
-            ),
+            _label('من المشترك'),
+            Row(children: [
+              _pill('دين', _payment == RenewPayment.debt,
+                  const Color(0xFFD9922B),
+                  () => setState(() => _payment = RenewPayment.debt)),
+              const SizedBox(width: 8),
+              _pill('واصل', _payment == RenewPayment.paid,
+                  const Color(0xFF1E9E6A),
+                  () => setState(() => _payment = RenewPayment.paid)),
+            ]),
             const SizedBox(height: 10),
-            if (widget.previousDebt > 0)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0x22F0A329),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  'عليه ${_m(widget.previousDebt)} من قبل. يبقى مسجلاً '
-                  'بشكل منفصل، ويُسجَّل $verb بسعره فقط (${_m(q.price)}).',
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ),
-            _row('الدين بعد العملية', _m(debtAfter),
-                color: debtAfter > 0 ? const Color(0xFFD9822B) : null),
-            const SizedBox(height: 4),
-            const Text('تُنفَّذ العملية مرة واحدة فقط بدون إعادة تلقائية.',
-                style: TextStyle(fontSize: 11)),
+            Container(
+              padding: const EdgeInsets.only(top: 8),
+              decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: cs.outlineVariant))),
+              child: Column(children: [
+                if (widget.previousDebt > 0)
+                  _row('دينه السابق', _m(widget.previousDebt)),
+                _row('الدين بعد العملية', _m(debtAfter),
+                    color: debtAfter > 0 ? const Color(0xFFD9922B) : null),
+              ]),
+            ),
+            const SizedBox(height: 6),
+            Text('تُنفَّذ العملية مرة واحدة فقط بدون إعادة تلقائية.',
+                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
           ],
         ),
       ),
-      actionsAlignment: MainAxisAlignment.spaceBetween,
+      actionsAlignment: MainAxisAlignment.center,
+      actionsOverflowDirection: VerticalDirection.down,
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('إلغاء'),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14))),
+            onPressed: enough && !_loading
+                ? () => Navigator.pop(context,
+                    (payment: _payment, quote: _quote, tabadul: _tabadul))
+                : null,
+            child: Text(
+                _tabadul
+                    ? 'متابعة للدفع · ${_m(q.price)}'
+                    : 'تأكيد وتنفيذ $verb · ${_m(q.price)}',
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+          ),
         ),
-        FilledButton(
-          onPressed: enough && !_loading
-              ? () => Navigator.pop(context,
-                  (payment: _payment, quote: _quote, tabadul: _tabadul))
-              : null,
-          child: Text(_tabadul ? 'متابعة للدفع' : 'تأكيد وتنفيذ $verb'),
+        SizedBox(
+          width: double.infinity,
+          child: TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
         ),
       ],
     );
