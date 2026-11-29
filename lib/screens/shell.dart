@@ -4739,6 +4739,8 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
     if (mounted) {
       setState(() => _queue = []);
       unawaited(showSuccessCheck(context, 'انتهت الرسائل'));
+      // بعد تسجيل الواصل وإرسال الرسائل نرجع للقائمة الرئيسية
+      if (_isPay) Navigator.of(context).maybePop();
     }
   }
 
@@ -4789,7 +4791,13 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
       _all.removeWhere((r) => _selected.contains('${r['id']}'));
       _selected.clear();
     });
-    if (_openMessageAfterPay) await _startQueue(rows);
+    if (_openMessageAfterPay) {
+      await _startQueue(rows);
+      // مشترك واحد: بعد فتح واتساب نرجع للقائمة مباشرة (بدل البقاء هنا)
+      if (mounted && rows.length == 1) Navigator.of(context).maybePop();
+    } else {
+      if (mounted) Navigator.of(context).maybePop();
+    }
   }
 
   void _copyCsv() {
