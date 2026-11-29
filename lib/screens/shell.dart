@@ -21,6 +21,8 @@ import '../widgets/add_debt_dialog.dart';
 import '../widgets/external_renewal_dialog.dart';
 import 'global_search_screen.dart';
 import 'home_screen.dart';
+import 'insights_screens.dart';
+import 'tickets_screen.dart';
 import 'ops_log_screen.dart';
 import 'link_panel_screen.dart';
 import 'ping_screen.dart';
@@ -4135,6 +4137,18 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               Navigator.pop(context);
               Navigator.push(context,
                   MaterialPageRoute(builder: (_) => const LinkPanelScreen()));
+            }),
+            _drawerTile('الفاتات', Icons.cell_tower_rounded,
+                const Color(0xFF3288E9), () {
+              Navigator.pop(context);
+              Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const FatMapScreen()));
+            }),
+            _drawerTile('الصيانة', Icons.build_circle_outlined,
+                const Color(0xFFE9A200), () {
+              Navigator.pop(context);
+              Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const TicketsScreen()));
             }),
             _drawerTile('قسم الواتساب', Icons.chat_bubble_outline_rounded,
                 const Color(0xFF21B77A), () {
