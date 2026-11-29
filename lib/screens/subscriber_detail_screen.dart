@@ -568,8 +568,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (open == true && mounted) _openPanel();
   }
 
+  String get _pk => sub.portalId.isEmpty ? sub.id : sub.portalId;
+
   Future<void> _debtPromise() async {
-    final cur = AppState.i.promiseFor(sub.id);
+    final cur = AppState.i.promiseFor(_pk);
     final days = await showModalBottomSheet<int>(
       context: context,
       showDragHandle: true,
@@ -600,10 +602,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     );
     if (days == null) return;
     if (days == 0) {
-      await AppState.i.setPromise(sub.id, sub.name, null);
+      await AppState.i.setPromise(_pk, sub.name, null);
     } else {
       await AppState.i.setPromise(
-          sub.id, sub.name, DateTime.now().add(Duration(days: days)));
+          _pk, sub.name, DateTime.now().add(Duration(days: days)));
     }
     if (mounted) setState(() {});
   }
@@ -1213,8 +1215,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               _row('تاريخ التفعيل', _date(sub.periodBegin)),
               _row('تاريخ الانتهاء', _date(sub.periodEnd)),
               if (sub.debt > 0) _row('الدين', _money(sub.debt)),
-              if (AppState.i.promiseFor(sub.id) != null)
-                _row('وعد التسديد', DateFormat('yyyy/MM/dd', 'en').format(AppState.i.promiseFor(sub.id)!)),
+              if (AppState.i.promiseFor(_pk) != null)
+                _row('وعد التسديد', DateFormat('yyyy/MM/dd', 'en').format(AppState.i.promiseFor(_pk)!)),
               _row('الوقت المتبقي', _remaining(), valueColor: statusColor),
             ]),
           ),

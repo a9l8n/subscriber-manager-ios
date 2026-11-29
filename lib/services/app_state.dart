@@ -679,6 +679,7 @@ class AppState extends ChangeNotifier {
     if (local != null) local['debt'] = t;
     await _persist();
     notifyListeners();
+    if (t <= 0.0001) await _clearPromiseIfPaid(id, username);
     return t;
   }
 
@@ -701,6 +702,17 @@ class AppState extends ChangeNotifier {
     }
     await _persist();
     notifyListeners();
+    await _clearPromiseIfPaid(id, username);
+  }
+
+  /// يلغي وعد التسديد تلقائياً إذا صار الدين صفر.
+  Future<void> _clearPromiseIfPaid(String id, String? username) async {
+    try {
+      if (!debtPromises.containsKey(id)) return;
+      if (debtFor(id, username: username) <= 0.0001) {
+        await setPromise(id, '', null);
+      }
+    } catch (_) {}
   }
 
   Future<void> recordActivation({
