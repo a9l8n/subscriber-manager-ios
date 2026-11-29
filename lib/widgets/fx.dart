@@ -103,6 +103,7 @@ Future<void> showSuccessCheck(BuildContext context, String message) async {
       message.contains('دفعة') ||
       message.contains('تسجيل')) {
     Sfx.paid();
+    _showMoneyRain(context);
   }
   await showDialog<void>(
     context: context,
@@ -328,4 +329,95 @@ class _PulseDotState extends State<PulseDot>
           ),
         ),
       );
+}
+
+
+/// مطر دولارات يغطي الشاشة كلها عند تسجيل واصل (يختفي تلقائياً).
+void _showMoneyRain(BuildContext context) {
+  try {
+    final overlay = Overlay.of(context, rootOverlay: true);
+    late OverlayEntry entry;
+    entry = OverlayEntry(builder: (_) => const _MoneyRain());
+    overlay.insert(entry);
+    Future<void>.delayed(const Duration(milliseconds: 2800), () {
+      try {
+        entry.remove();
+      } catch (_) {}
+    });
+  } catch (_) {}
+}
+
+class _MoneyRain extends StatefulWidget {
+  const _MoneyRain();
+  @override
+  State<_MoneyRain> createState() => _MoneyRainState();
+}
+
+class _MoneyRainState extends State<_MoneyRain>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 2600))
+    ..forward();
+  late final List<_Bill> _bills = List.generate(34, (i) => _Bill(i));
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: LayoutBuilder(
+          builder: (_, box) => AnimatedBuilder(
+            animation: _c,
+            builder: (_, __) => Stack(children: [
+              for (final b in _bills) b.build(_c.value, box.biggest),
+            ]),
+          ),
+        ),
+      );
+}
+
+class _Bill {
+  static const _icons = [
+    Icons.attach_money_rounded,
+    Icons.payments_rounded,
+    Icons.monetization_on_rounded,
+  ];
+  static const _colors = [
+    Color(0xFF22A06B),
+    Color(0xFF2E7D32),
+    Color(0xFFE9A200),
+    Color(0xFF43A047),
+  ];
+  final double x, delay, speed, size, turns;
+  final IconData icon;
+  final Color color;
+  _Bill(int i)
+      : x = ((i * 37) % 100) / 100,
+        delay = ((i * 53) % 45) / 100,
+        speed = .75 + ((i * 29) % 25) / 100,
+        size = 22 + ((i * 17) % 20).toDouble(),
+        turns = (((i * 13) % 20) - 10) / 20,
+        icon = _icons[i % 3],
+        color = _colors[i % 4];
+
+  Widget build(double t, Size area) {
+    final p = ((t - delay) / (1 - delay) * speed).clamp(0.0, 1.0);
+    if (p <= 0 || p >= 1) return const SizedBox.shrink();
+    final top = -40 + (area.height + 80) * Curves.easeIn.transform(p);
+    final fade = p > .85 ? (1 - p) / .15 : 1.0;
+    return Positioned(
+      left: x * (area.width - size),
+      top: top,
+      child: Opacity(
+        opacity: fade.clamp(0.0, 1.0),
+        child: Transform.rotate(
+          angle: turns * 6.28 * p,
+          child: Icon(icon, size: size, color: color),
+        ),
+      ),
+    );
+  }
 }
