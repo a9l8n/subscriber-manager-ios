@@ -367,10 +367,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _subsSummary(AppState state) {
     final cs = Theme.of(context).colorScheme;
-    Widget n(String v, String l, Color c) => Padding(
+    Widget n(int v, String l, Color c) => Padding(
           padding: const EdgeInsets.only(left: 18),
           child: Column(children: [
-            Text(v,
+            CountUp(
+                value: v,
                 style: TextStyle(
                     fontSize: 17, fontWeight: FontWeight.w800, color: c)),
             Text(l, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
@@ -391,13 +392,14 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('المشتركون',
                   style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
-              Text('${state.total}',
+              CountUp(
+                  value: state.total,
                   style: const TextStyle(
                       fontSize: 22, fontWeight: FontWeight.w900)),
             ]),
           ),
-          n('${state.total - state.expired}', 'فعّال', const Color(0xFF1E9E6A)),
-          n('${state.expired}', 'منتهي', const Color(0xFFD64545)),
+          n(state.total - state.expired, 'فعّال', const Color(0xFF1E9E6A)),
+          n(state.expired, 'منتهي', const Color(0xFFD64545)),
           Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
         ]),
       ),
@@ -513,17 +515,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final b = _brief ?? homeBriefing();
     Widget row(IconData icon, Color tint, String title, String sub,
             VoidCallback onTap, {Widget? trailing, bool pulse = false}) =>
-        Container(
+        PressScale(
+          onTap: onTap,
+          child: Container(
           margin: const EdgeInsets.only(bottom: 8),
           decoration: BoxDecoration(
             color: cs.surface,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
           ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: onTap,
-            child: Padding(
+          child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(children: [
                 Stack(clipBehavior: Clip.none, children: [
