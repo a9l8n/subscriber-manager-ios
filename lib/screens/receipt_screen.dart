@@ -89,14 +89,21 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
         final id = sub.username.isEmpty ? sub.id : sub.username;
         final file = File('${dir.path}/receipt_$id.png');
         await file.writeAsBytes(data!.buffer.asUint8List(), flush: true);
+        final size = MediaQuery.of(context).size;
         await Share.shareXFiles([XFile(file.path, mimeType: 'image/png')],
-            text: 'وصل ${sub.name}');
+            text: 'وصل ${sub.name}',
+            sharePositionOrigin: Rect.fromLTWH(
+                size.width / 2 - 1, size.height * .8, 2, 2));
       });
 
   Future<void> _share() => _run(() async {
         final bytes = await _pdf();
         final id = sub.username.isEmpty ? sub.id : sub.username;
-        await Printing.sharePdf(bytes: bytes, filename: 'receipt_$id.pdf');
+        final size = MediaQuery.of(context).size;
+        await Printing.sharePdf(
+            bytes: bytes,
+            filename: 'receipt_$id.pdf',
+            bounds: Rect.fromLTWH(size.width / 2 - 1, size.height * .8, 2, 2));
       });
 
   @override
