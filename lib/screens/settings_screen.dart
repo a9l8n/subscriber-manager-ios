@@ -40,9 +40,11 @@ class _Grp {
 
 class SettingsScreen extends StatefulWidget {
   final VoidCallback onLocalLogout;
+  final List<({String title, IconData icon, VoidCallback onTap})> tools;
   const SettingsScreen({
     super.key,
     required this.onLocalLogout,
+    this.tools = const [],
   });
 
   @override
@@ -1418,7 +1420,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.6.3 · build 439'),
+                  subtitle: Text('الإصدار 3.6.4 · build 440'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
@@ -1487,7 +1489,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case 'النانو':
         return 'إعدادات الأجهزة';
       default:
-        return 'النسخة 3.6.3';
+        return 'النسخة 3.6.4';
     }
   }
 
@@ -1538,7 +1540,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Text(
                   problem
                       ? (AppState.i.error ?? cloud.lastError ?? '')
-                      : 'البوابة متصلة · النسخة 3.6.3',
+                      : 'البوابة متصلة · النسخة 3.6.4',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: color)),
@@ -1606,6 +1608,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ]),
       ),
     ]);
+  }
+
+  Widget _toolsCard() {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          leading: Icon(Icons.handyman_outlined, color: cs.primary),
+          title: const Text('أدوات ومعلومات',
+              style: TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: const Text('إكسل، الخصوصية، الشروط، حذف الحساب',
+              style: TextStyle(fontSize: 12)),
+          children: [
+            for (final t in widget.tools)
+              ListTile(
+                dense: true,
+                leading: Icon(t.icon, size: 20),
+                title: Text(t.title),
+                onTap: t.onTap,
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _groupGrid(List<_Sec> all, Map<String, dynamic> st) {
@@ -1702,6 +1735,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _statusCard(settings),
                 _quickToggles(settings),
                 _groupGrid(all, settings),
+                if (widget.tools.isNotEmpty) _toolsCard(),
               ] else if (results.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(24),

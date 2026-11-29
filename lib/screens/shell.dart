@@ -3902,7 +3902,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           ),
         2 => const SpeedTestScreen(),
         3 => const PingScreen(),
-        _ => SettingsScreen(onLocalLogout: LocalAuthService.instance.signOut),
+        _ => SettingsScreen(
+            onLocalLogout: LocalAuthService.instance.signOut,
+            tools: _settingsTools(context)),
       };
 
   @override
@@ -4122,18 +4124,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               ),
             ),
             const SizedBox(height: 8),
-            for (var index = 0; index < _titles.length; index++)
-              _drawerTile(
-                _titles[index],
-                _icons[index],
-                _iconColors[index],
-                () {
-                  _selectTab(index);
-                  Navigator.pop(context);
-                },
-                selected: _index == index,
-              ),
-            const Divider(height: 17),
             _drawerTile(
                 'حسابي', Icons.person_outline_rounded, const Color(0xFF9C41B5),
                 () {
@@ -4178,134 +4168,55 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               Navigator.pop(context);
               _showNotes(context);
             }),
-            _drawerTile('استيراد من إكسل', Icons.file_upload_outlined,
-                const Color(0xFF45A75D), () {
-              Navigator.pop(context);
-              _importExcel(context);
-            }),
-            _drawerTile('تصدير إلى إكسل', Icons.file_download_outlined,
-                const Color(0xFF3288E9), () {
-              Navigator.pop(context);
-              _exportExcel(context);
-            }),
-            const Divider(height: 17),
-            ExpansionTile(
-              leading: const Icon(Icons.analytics_outlined),
-              title: const Text('حالة المشتركين',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(fontWeight: FontWeight.w700)),
-              children: [
-                _drawerSubtile('الكل · ${AppState.i.total}', 'all'),
-                _drawerSubtile('المتصلون · ${AppState.i.connected}', 'online'),
-                _drawerSubtile(
-                    'غير المتصلين · ${AppState.i.disconnected}', 'offline'),
-                _drawerSubtile(
-                    'قرب الانتهاء · ${AppState.i.nearEnd}', 'nearEnd'),
-                _drawerSubtile('منتهية · ${AppState.i.expired}', 'expired'),
-              ],
-            ),
-            ExpansionTile(
-              leading: const Icon(Icons.sort_rounded),
-              title: const Text('ترتيب بحسب',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(fontWeight: FontWeight.w700)),
-              children: [
-                for (final item in const [
-                  ('الاسم (أ-ي)', 'name'),
-                  ('الأيام المتبقية', 'days'),
-                  ('تاريخ البدء', 'start'),
-                  ('المبلغ المستحق', 'debt'),
-                  ('سعر الاشتراك', 'price'),
-                  ('رقم الهاتف', 'phone'),
-                ])
-                  ListTile(
-                    dense: true,
-                    title: Text(item.$1, textAlign: TextAlign.right),
-                    onTap: () => _openSubscribers(
-                      context,
-                      sort: item.$2,
-                    ),
-                  ),
-              ],
-            ),
-            ExpansionTile(
-              leading: const Icon(Icons.filter_list_rounded),
-              title: const Text('فلترة المشتركين',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: const Text('تصفية حسب حالة الاشتراك',
-                  textAlign: TextAlign.right),
-              children: [
-                _drawerSubtile('الكل', 'all'),
-                _drawerSubtile('المتصلون', 'online'),
-                _drawerSubtile('غير المتصلين', 'offline'),
-                _drawerSubtile('قرب الانتهاء', 'nearEnd'),
-                _drawerSubtile('منتهية', 'expired'),
-              ],
-            ),
-            _drawerTile('اختبار سرعة الإنترنت', Icons.speed_rounded,
-                const Color(0xFF12A394), () {
-              _selectTab(2);
-              Navigator.pop(context);
-            }),
-            _drawerTile(
-                'PING', Icons.network_ping_rounded, const Color(0xFF3288E9),
-                () {
-              _selectTab(3);
-              Navigator.pop(context);
-            }),
-            const Divider(height: 17),
-            const ListTile(
-              dense: true,
-              title: Text('المعلومات القانونية',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(color: Colors.grey)),
-            ),
-            _drawerTile('سياسة الخصوصية', Icons.privacy_tip_outlined,
-                const Color(0xFF3288E9), () {
-              Navigator.pop(context);
-              _showInfo(context, 'سياسة الخصوصية',
-                  'تُحفظ بيانات المشتركين والحركات والإعدادات محلياً على جهازك. تُستخدم بيانات حساب المشروع الوطني للاتصال بالبوابة عند طلب التحديث، ولا تُضمّن كلمات المرور أو رموز الدخول في ملف النسخة الاحتياطية.');
-            }),
-            _drawerTile(
-                'شروط الاستخدام', Icons.gavel_rounded, const Color(0xFF3288E9),
-                () {
-              Navigator.pop(context);
-              _showInfo(context, 'شروط الاستخدام',
-                  'استخدم التطبيق لإدارة بيانات حسابك واشتراكاتك المصرح لك بإدارتها. راجع تفاصيل العمليات قبل اعتمادها، واحتفظ بنسخة احتياطية من بياناتك.');
-            }),
-            _drawerTile('تواصل معنا', Icons.support_agent_rounded,
-                const Color(0xFF3288E9), () {
-              Navigator.pop(context);
-              _showInfo(context, 'تواصل معنا',
-                  'للدعم، أضف رقم المكتب من إعدادات الطباعة حتى يظهر ضمن إيصالاتك.');
-            }),
-            _drawerTile('الأسئلة الشائعة', Icons.help_outline_rounded,
-                const Color(0xFF8054B8), () {
-              Navigator.pop(context);
-              _showInfo(context, 'الأسئلة الشائعة',
-                  '• ربط البوابة: من القائمة اختر ربط حساب المشروع الوطني.\n• الباك اب: من الإعدادات ثم النسخ والاستعادة.\n• بيانات الدخول: تُحفظ بأمان على الجهاز ولا تدخل في ملف النسخة الاحتياطية.\n• التحديث: اسحب قائمة المشتركين للأسفل.');
-            }),
-            _drawerTile('إعدادات التطبيق', Icons.settings_suggest_outlined,
-                const Color(0xFF3288E9), () {
-              _selectTab(4);
-              Navigator.pop(context);
-            }),
-            _drawerTile('تسجيل الخروج المحلي', Icons.logout_rounded,
-                const Color(0xFFE64D57), () {
-              Navigator.pop(context);
-              LocalAuthService.instance.signOut();
-            }),
-            _drawerTile('حذف الحساب', Icons.person_remove_alt_1_outlined,
-                const Color(0xFFE64D57), () {
-              Navigator.pop(context);
-              _confirmDeleteLocalAccount(context);
-            }),
           ],
         ),
       ),
     );
   }
+
+  List<({String title, IconData icon, VoidCallback onTap})> _settingsTools(
+          BuildContext context) =>
+      [
+        (
+          title: 'استيراد من إكسل',
+          icon: Icons.file_upload_outlined,
+          onTap: () => _importExcel(context)
+        ),
+        (
+          title: 'تصدير إلى إكسل',
+          icon: Icons.file_download_outlined,
+          onTap: () => _exportExcel(context)
+        ),
+        (
+          title: 'سياسة الخصوصية',
+          icon: Icons.privacy_tip_outlined,
+          onTap: () => _showInfo(context, 'سياسة الخصوصية',
+              'تُحفظ بيانات المشتركين والحركات والإعدادات محلياً على جهازك. تُستخدم بيانات حساب المشروع الوطني للاتصال بالبوابة عند طلب التحديث، ولا تُضمّن كلمات المرور أو رموز الدخول في ملف النسخة الاحتياطية.')
+        ),
+        (
+          title: 'شروط الاستخدام',
+          icon: Icons.gavel_rounded,
+          onTap: () => _showInfo(context, 'شروط الاستخدام',
+              'استخدم التطبيق لإدارة بيانات حسابك واشتراكاتك المصرح لك بإدارتها. راجع تفاصيل العمليات قبل اعتمادها، واحتفظ بنسخة احتياطية من بياناتك.')
+        ),
+        (
+          title: 'تواصل معنا',
+          icon: Icons.support_agent_rounded,
+          onTap: () => _showInfo(context, 'تواصل معنا',
+              'للدعم، أضف رقم المكتب من إعدادات الطباعة حتى يظهر ضمن إيصالاتك.')
+        ),
+        (
+          title: 'الأسئلة الشائعة',
+          icon: Icons.help_outline_rounded,
+          onTap: () => _showInfo(context, 'الأسئلة الشائعة',
+              '• ربط البوابة: من القائمة اختر ربط حساب المشروع الوطني.\n• الباك اب: من الإعدادات ثم النسخ والاستعادة.\n• بيانات الدخول: تُحفظ بأمان على الجهاز ولا تدخل في ملف النسخة الاحتياطية.\n• التحديث: اسحب قائمة المشتركين للأسفل.')
+        ),
+        (
+          title: 'حذف الحساب',
+          icon: Icons.person_remove_alt_1_outlined,
+          onTap: () => _confirmDeleteLocalAccount(context)
+        ),
+      ];
 
   Widget _drawerSubtile(String label, String filter) => ListTile(
         dense: true,
