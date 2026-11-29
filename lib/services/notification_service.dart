@@ -1,3 +1,5 @@
+import 'package:app_badge_plus/app_badge_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -144,6 +146,17 @@ class NotificationService {
             UILocalNotificationDateInterpretation.absoluteTime,
       );
     }
+  }
+
+  /// رقم صغير على أيقونة التطبيق الخارجية (آيفون وأندرويد). 0 يمسحه.
+  Future<void> setBadge(int count) async {
+    if (defaultTargetPlatform != TargetPlatform.iOS &&
+        defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    try {
+      await AppBadgePlus.updateBadge(count < 0 ? 0 : count);
+    } catch (_) {}
   }
 
   Future<void> cancelAll() async {

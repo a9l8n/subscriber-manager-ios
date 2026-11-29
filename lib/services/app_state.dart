@@ -1044,7 +1044,27 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> refreshBadge() => _updateAppBadge();
+
+  /// عدد من يحتاج انتباهك: منتهٍ أو ينتهي خلال يوم + تفعيلات خارجية بانتظار المراجعة.
+  Future<void> _updateAppBadge() async {
+    try {
+      if (settings['appBadge'] == false) {
+        await NotificationService.i.setBadge(0);
+        return;
+      }
+      var n = pendingExternal.length;
+      for (final row in subs) {
+        final s = Subscriber.fromPortal(row, suspended: false, debt: 0);
+        if (s.name.isEmpty) continue;
+        if (s.status == SubStatus.expired || s.daysLeft <= 1) n++;
+      }
+      await NotificationService.i.setBadge(n);
+    } catch (_) {}
+  }
+
   Future<void> _scheduleExpiryAlerts() async {
+    unawaited(_updateAppBadge());
     try {
       if (settings['notifyExpiry'] == false) {
         await NotificationService.i.cancelAll();
