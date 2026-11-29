@@ -1890,10 +1890,11 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
-  /// عدد المشتركين المفعّلين (بدون تكرار) في الشهر: من حركات التطبيق + اشتراكات
+  /// المشتركون المفعّلون (بدون تكرار) في الشهر: من حركات التطبيق + اشتراكات
   /// البوابة التي بدأت دورتها في هذا الشهر (تشمل التفعيل الخارجي).
-  int activatedSubscribers(String month) {
-    final keys = <String>{};
+  List<({String name, DateTime? when, bool fromApp})> activatedList(
+      String month) {
+    final out = <String, ({String name, DateTime? when, bool fromApp})>{};
     for (final t in transactions) {
       final type = '${t['type']}';
       if (type != 'activation' &&
@@ -1904,7 +1905,13 @@ class AppState extends ChangeNotifier {
       }
       if (!_inMonth(t, month)) continue;
       final u = '${t['username'] ?? ''}'.trim().toLowerCase();
-      keys.add(u.isNotEmpty && u != 'null' ? u : 'c:${t['customerId']}');
+      final key = u.isNotEmpty && u != 'null' ? u : 'c:${t['customerId']}';
+      final name = '${t['customerName'] ?? ''}'.trim();
+      out[key] = (
+        name: name.isNotEmpty ? name : (u.isNotEmpty ? u : 'مشترك'),
+        when: DateTime.tryParse('${t['createdAt'] ?? ''}')?.toLocal(),
+        fromApp: true,
+      );
     }
     for (final row in subs) {
       try {
@@ -1912,11 +1919,21 @@ class AppState extends ChangeNotifier {
         if (sub.name.isEmpty) continue;
         if (monthKey(sub.periodBegin.toLocal()) != month) continue;
         final u = sub.username.trim().toLowerCase();
-        keys.add(u.isNotEmpty ? u : 'p:${sub.portalId}');
+        final key = u.isNotEmpty ? u : 'p:${sub.portalId}';
+        final prev = out[key];
+        out[key] = (
+          name: sub.name,
+          when: prev?.when ?? sub.periodBegin.toLocal(),
+          fromApp: prev != null,
+        );
       } catch (_) {}
     }
-    return keys.length;
+    final list = out.values.toList()
+      ..sort((a, b) => (b.when ?? DateTime(0)).compareTo(a.when ?? DateTime(0)));
+    return list;
   }
+
+  int activatedSubscribers(String month) => activatedList(month).length;
 
   Map<String, dynamic> monthSummary(String month) {
     final tx = transactions.where((t) => _inMonth(t, month)).toList();

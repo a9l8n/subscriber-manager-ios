@@ -319,6 +319,64 @@ class _ReportScreenState extends State<ReportScreen> {
     return b.toString().trim();
   }
 
+  /// أسماء المشتركين المحسوبين في الشهر (حتى تقارنها مع حساب الشركة)
+  void _showCounted(String month) {
+    final list = AppState.i.activatedList(month);
+    final df = DateFormat('MM/dd · h:mm a', 'en');
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: ConstrainedBox(
+          constraints:
+              BoxConstraints(maxHeight: MediaQuery.of(sheet).size.height * .8),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Row(children: [
+                Text('المحسوبون · $month',
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w800)),
+                const Spacer(),
+                Text('${list.length} مشترك',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+              ]),
+            ),
+            Flexible(
+              child: list.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text('لا يوجد مشتركون محسوبون لهذا الشهر'))
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: list.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final e = list[i];
+                        return ListTile(
+                          dense: true,
+                          leading: Text('${i + 1}',
+                              style: const TextStyle(color: Colors.grey)),
+                          title: Text(e.name),
+                          subtitle: Text(
+                              e.when == null ? '' : df.format(e.when!)),
+                          trailing: Text(e.fromApp ? 'التطبيق' : 'البوابة',
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: e.fromApp
+                                      ? const Color(0xFF28C76F)
+                                      : Colors.orange)),
+                        );
+                      },
+                    ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
   /// تسجيل راجع الشركة المستلم عن شهر
   Future<void> _recordRebate(String defaultMonth) async {
     final now = DateTime.now();
@@ -432,6 +490,22 @@ class _ReportScreenState extends State<ReportScreen> {
                       fontWeight: FontWeight.w800)),
             ),
           ]),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerRight,
+            child: InkWell(
+              onTap: () => _showCounted(month),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 4),
+                child: Text('شنو المحسوب؟ ›',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        decoration: TextDecoration.underline,
+                        decorationColor: Colors.white70)),
+              ),
+            ),
+          ),
         ]),
       );
     }
