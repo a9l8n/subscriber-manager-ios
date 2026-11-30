@@ -208,7 +208,7 @@ class OnuReader {
 
       final optic = await get('/html/amp/opticinfo/opticinfo.asp');
       final o = _args(optic, 'stOpticInfo');
-      if (o == null || o.length < 6) throw const FormatException('optic');
+      if (o == null || o.length < 5) throw const FormatException('optic');
       String? ont;
       try {
         ont = _args(await get('/html/bbsp/common/ontstate.asp'),
@@ -224,12 +224,41 @@ class OnuReader {
         up = int.tryParse(
             RegExp(r"dev_uptime\s*=\s*'(\d+)'").firstMatch(d)?[1] ?? '');
       } catch (_) {}
+      // أماكن الحقول تختلف بين موديلات الأونيو، فنميّزها بالقيمة لا بالترتيب:
+      // قدرات الضوء أعداد عشرية (RX سالبة)، والجهد والحرارة والـbias أعداد صحيحة بهذا الترتيب.
+      final rest = o.skip(1).toList();
+      final dec = rest
+          .where((x) => RegExp(r'^-?\d+\.\d+$').hasMatch(x))
+          .map(double.parse)
+          .toList();
+      double? rx, tx;
+      final neg = dec.where((x) => x < 0).toList();
+      if (neg.isNotEmpty) {
+        rx = neg.first;
+        tx = dec.where((x) => x != rx).cast<double?>().firstOrNull;
+      } else if (dec.length >= 2) {
+        tx = dec[0];
+        rx = dec[1];
+      } else if (dec.length == 1) {
+        rx = dec[0];
+      }
+      final ints = rest
+          .where((x) => RegExp(r'^\d+$').hasMatch(x))
+          .map(int.parse)
+          .toList();
+      final vi = ints.indexWhere((x) => x >= 1000);
+      int? volt, temp, bias;
+      if (vi >= 0) {
+        volt = ints[vi];
+        if (vi + 1 < ints.length) temp = ints[vi + 1];
+        if (vi + 2 < ints.length) bias = ints[vi + 2];
+      }
       return OnuReading(
-        txDbm: double.tryParse(o[1]),
-        rxDbm: double.tryParse(o[2]),
-        voltageMv: int.tryParse(o[3]),
-        tempC: int.tryParse(o[4]),
-        biasMa: int.tryParse(o[5]),
+        txDbm: tx,
+        rxDbm: rx,
+        voltageMv: volt,
+        tempC: temp,
+        biasMa: bias,
         model: model,
         ponState: ont,
         cpu: cpu,
