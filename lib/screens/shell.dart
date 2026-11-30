@@ -27,7 +27,7 @@ import 'ops_log_screen.dart';
 import 'link_panel_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/tab_fade.dart';
-import 'net_check_screen.dart';
+import 'speed_test_screen.dart';
 import 'subscribers_screen.dart';
 
 class Shell extends StatefulWidget {
@@ -3907,7 +3907,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             initialSort: _subscriberSort,
             onNavigate: _selectTab,
           ),
-        2 => const NetCheckScreen(),
+        2 => const SpeedTestScreen(),
         3 => SubscribersScreen(
             key: const ValueKey('debtors-tab'),
             debtsOnly: true,
