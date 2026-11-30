@@ -12,9 +12,6 @@ import '../services/net_probe.dart';
 
 enum _Phase { idle, ping, sites, download, upload, done }
 
-const _bg = Color(0xFFF4F6FB);
-const _ink = Color(0xFF0F172A);
-const _muted = Color(0xFF94A3B8);
 const _blue = Color(0xFF2F6BFF);
 const _violet = Color(0xFF8B5CF6);
 const _teal = Color(0xFF14B8A6);
@@ -444,6 +441,14 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   String _fmt(double? v) => v == null ? '--' : v.toStringAsFixed(1);
 
+  bool get _dk => Theme.of(context).brightness == Brightness.dark;
+  Color get _bg => Theme.of(context).scaffoldBackgroundColor;
+  Color get _ink => _dk ? const Color(0xFFE8EAF0) : const Color(0xFF0F172A);
+  Color get _muted => _dk ? const Color(0xFF8A94A6) : const Color(0xFF94A3B8);
+  Color get _surf => _dk ? const Color(0xFF1B1E25) : Colors.white;
+  Color get _line => _dk ? const Color(0xFF2C313B) : const Color(0xFFE2E8F0);
+  Color get _soft => _dk ? const Color(0xFF232830) : const Color(0xFFF8FAFC);
+
   // ───────── الواجهة ─────────
   @override
   Widget build(BuildContext context) {
@@ -452,21 +457,21 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       child: SafeArea(
         top: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 128),
+          padding: EdgeInsets.fromLTRB(14, 8, 14, 128),
           children: [
             _gauge(),
             _stages(),
-            const SizedBox(height: 12),
+            SizedBox(height: 12),
             _mainButton(),
             if (_error != null)
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: EdgeInsets.only(top: 8),
                 child: Text(_error!,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: _red, fontSize: 12)),
+                    style: TextStyle(color: _red, fontSize: 12)),
               ),
             if (_phase == _Phase.done) ..._results(),
-            const SizedBox(height: 16),
+            SizedBox(height: 16),
             _onuCard(),
           ],
         ),
@@ -476,11 +481,11 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   Widget _card({required Widget child, EdgeInsets? pad, Color? color}) =>
       Container(
-        padding: pad ?? const EdgeInsets.all(14),
+        padding: pad ?? EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: color ?? Colors.white,
+          color: color ?? _surf,
           borderRadius: BorderRadius.circular(20),
-          boxShadow: const [
+          boxShadow: [
             BoxShadow(
                 color: Color(0x0F0F172A), blurRadius: 14, offset: Offset(0, 4))
           ],
@@ -522,9 +527,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         Positioned.fill(
           child: TweenAnimationBuilder<double>(
             tween: Tween(end: frac),
-            duration: const Duration(milliseconds: 250),
+            duration: Duration(milliseconds: 250),
             builder: (_, f, __) => CustomPaint(
-                painter: _ArcPainter(f, _phaseColor, bp)),
+                painter: _ArcPainter(f, _phaseColor, bp, _line, _muted)),
           ),
         ),
         Column(mainAxisSize: MainAxisSize.min, children: [
@@ -533,23 +538,23 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                   color: _phaseColor,
                   fontSize: 13,
                   fontWeight: FontWeight.w800)),
-          const SizedBox(height: 4),
+          SizedBox(height: 4),
           Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
               children: [
                 Text(text,
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: _ink,
                         fontSize: 58,
                         fontWeight: FontWeight.w900,
                         height: 1.1)),
-                const SizedBox(width: 4),
+                SizedBox(width: 4),
                 Text(isPing ? 'ms' : 'Mbps',
-                    style: const TextStyle(color: _muted, fontSize: 14)),
+                    style: TextStyle(color: _muted, fontSize: 14)),
               ]),
-          const SizedBox(height: 6),
+          SizedBox(height: 6),
           SizedBox(
             width: 150,
             height: 34,
@@ -572,19 +577,19 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final c = done ? _green : (active ? _phaseColor : _muted);
     return Expanded(
       child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 3),
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        margin: EdgeInsets.symmetric(horizontal: 3),
+        padding: EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: active ? c.withOpacity(.1) : Colors.white,
+          color: active ? c.withOpacity(.1) : _surf,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-              color: active || done ? c.withOpacity(.7) : const Color(0xFFE2E8F0)),
+              color: active || done ? c.withOpacity(.7) : _line),
         ),
         child: Column(children: [
           Icon(done ? Icons.check_circle_rounded : icon, color: c, size: 22),
-          const SizedBox(height: 4),
+          SizedBox(height: 4),
           Text(title,
-              style: const TextStyle(
+              style: TextStyle(
                   color: _ink, fontSize: 11, fontWeight: FontWeight.w700)),
           Text(value ?? '—',
               style: TextStyle(color: c, fontSize: 10.5)),
@@ -611,12 +616,12 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           height: 52,
           child: OutlinedButton.icon(
             onPressed: _stop,
-            icon: const Icon(Icons.stop_rounded),
-            label: const Text('إيقاف الفحص'),
+            icon: Icon(Icons.stop_rounded),
+            label: Text('إيقاف الفحص'),
             style: OutlinedButton.styleFrom(
               foregroundColor: _red,
-              backgroundColor: const Color(0xFFFEE2E2),
-              side: const BorderSide(color: Color(0xFFFCA5A5)),
+              backgroundColor: Color(0xFFFEE2E2),
+              side: BorderSide(color: Color(0xFFFCA5A5)),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16)),
             ),
@@ -639,7 +644,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         );
 
   Widget _chip(String t, Color c) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
             color: c.withOpacity(.12),
             borderRadius: BorderRadius.circular(14),
@@ -650,15 +655,15 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       );
 
   Widget _title(String t) => Padding(
-        padding: const EdgeInsets.only(top: 18, bottom: 8),
+        padding: EdgeInsets.only(top: 18, bottom: 8),
         child: Text(t,
             textAlign: TextAlign.right,
-            style: const TextStyle(
+            style: TextStyle(
                 color: _ink, fontSize: 16, fontWeight: FontWeight.w900)),
       );
 
   Widget _badge((String, Color) r) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(
             color: r.$2.withOpacity(.14),
             borderRadius: BorderRadius.circular(8)),
@@ -672,24 +677,24 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       Expanded(
         child: _card(
           child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(label, style: const TextStyle(color: _muted, fontSize: 12)),
-            const SizedBox(height: 2),
+            Text(label, style: TextStyle(color: _muted, fontSize: 12)),
+            SizedBox(height: 2),
             Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Text(unit, style: const TextStyle(color: _muted, fontSize: 11)),
-                  const SizedBox(width: 3),
+                  Text(unit, style: TextStyle(color: _muted, fontSize: 11)),
+                  SizedBox(width: 3),
                   Text(value,
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: _ink,
                           fontSize: 26,
                           fontWeight: FontWeight.w900)),
                 ]),
-            const SizedBox(height: 4),
+            SizedBox(height: 4),
             _badge(rate),
-            const SizedBox(height: 6),
+            SizedBox(height: 6),
             SizedBox(
                 height: 30,
                 width: double.infinity,
@@ -715,7 +720,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                 _dlSeries, true),
           ),
         ),
-        const SizedBox(width: 10),
+        SizedBox(width: 10),
         Expanded(
           child: _card(
             child: _speedBig(
@@ -723,11 +728,11 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           ),
         ),
       ]),
-      const SizedBox(height: 10),
+      SizedBox(height: 10),
       Row(children: [
         _metricCard('التأخير', '${_latency ?? '--'}', 'ms', _ratePing(_latency),
             _pings, _blue),
-        const SizedBox(width: 10),
+        SizedBox(width: 10),
         _metricCard(
             'التذبذب',
             '${_jitter ?? '--'}',
@@ -736,18 +741,18 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             [for (var i = 1; i < _pings.length; i++) (_pings[i] - _pings[i - 1]).abs()],
             _teal),
       ]),
-      const SizedBox(height: 10),
+      SizedBox(height: 10),
       _card(
         child: Row(children: [
           _badge(_rateLoss(_loss)),
-          const Spacer(),
+          Spacer(),
           Text(
               'فقدان الحزم ${_loss == null ? '--' : _loss!.toStringAsFixed(0)}%',
-              style: const TextStyle(
+              style: TextStyle(
                   color: _ink, fontSize: 13, fontWeight: FontWeight.w800)),
-          const SizedBox(width: 8),
+          SizedBox(width: 8),
           Text('· ${_dataMb.toStringAsFixed(1)}MB · $timeText',
-              style: const TextStyle(color: _muted, fontSize: 11)),
+              style: TextStyle(color: _muted, fontSize: 11)),
         ]),
       ),
       if (_loadedDown != null || _loadedUp != null) ..._loadedCard(),
@@ -755,24 +760,24 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       GridView.count(
         crossAxisCount: 2,
         shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
+        physics: NeverScrollableScrollPhysics(),
         mainAxisSpacing: 8,
         crossAxisSpacing: 8,
         childAspectRatio: 2.6,
         children: [
           for (final s in suits)
             _card(
-              pad: const EdgeInsets.symmetric(horizontal: 12),
+              pad: EdgeInsets.symmetric(horizontal: 12),
               child: Row(children: [
                 Icon(s.$2, color: s.$3.$2, size: 22),
-                const SizedBox(width: 8),
+                SizedBox(width: 8),
                 Expanded(
                   child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(s.$1,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: _ink,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800)),
@@ -794,20 +799,20 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               for (final x in _sites.where((x) => x.blocked))
                 _chip('${x.name}: لا يصل', _red),
             ]),
-            const SizedBox(height: 10),
+            SizedBox(height: 10),
             GridView.count(
               crossAxisCount: 2,
               shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
+              physics: NeverScrollableScrollPhysics(),
               mainAxisSpacing: 8,
               crossAxisSpacing: 8,
               childAspectRatio: 2.7,
               children: [
                 for (final x in _sites)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: EdgeInsets.symmetric(horizontal: 10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
+                      color: _soft,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(children: [
@@ -826,13 +831,13 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800)),
                       ),
-                      const Spacer(),
+                      Spacer(),
                       Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(x.name,
-                                style: const TextStyle(
+                                style: TextStyle(
                                     color: _ink,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800)),
@@ -860,7 +865,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: const Text('نُسخ التقرير: الصقه حيث تريد'),
+                      content: Text('نُسخ التقرير: الصقه حيث تريد'),
                       backgroundColor: _ink,
                       behavior: SnackBarBehavior.floating,
                       shape: RoundedRectangleBorder(
@@ -868,16 +873,16 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                     ));
               }
             },
-            icon: const Icon(Icons.copy_rounded, size: 18),
-            label: const Text('نسخ'),
+            icon: Icon(Icons.copy_rounded, size: 18),
+            label: Text('نسخ'),
           ),
         ),
-        const SizedBox(width: 10),
+        SizedBox(width: 10),
         Expanded(
           child: FilledButton.icon(
             onPressed: () => Share.share(_report()),
-            icon: const Icon(Icons.share_rounded, size: 18),
-            label: const Text('مشاركة للمشترك'),
+            icon: Icon(Icons.share_rounded, size: 18),
+            label: Text('مشاركة للمشترك'),
             style: FilledButton.styleFrom(backgroundColor: _green),
           ),
         ),
@@ -899,29 +904,29 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     Widget bar(String l, int? v) {
       final x = v ?? 0;
       return Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: EdgeInsets.only(bottom: 8),
         child: Row(children: [
           SizedBox(
               width: 58,
               child: Text('$x ms',
-                  style: const TextStyle(color: _ink, fontSize: 12))),
+                  style: TextStyle(color: _ink, fontSize: 12))),
           Expanded(
             child: ClipRRect(
               borderRadius: BorderRadius.circular(6),
               child: LinearProgressIndicator(
                 value: (x / 300).clamp(0.02, 1.0),
                 minHeight: 7,
-                backgroundColor: const Color(0xFFE2E8F0),
+                backgroundColor: _line,
                 color: x - idle > 60 ? _amber : _blue,
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: 8),
           SizedBox(
               width: 58,
               child: Text(l,
                   textAlign: TextAlign.right,
-                  style: const TextStyle(color: _muted, fontSize: 12))),
+                  style: TextStyle(color: _muted, fontSize: 12))),
         ]),
       );
     }
@@ -942,7 +947,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                   style: TextStyle(
                       color: c, fontSize: 24, fontWeight: FontWeight.w900)),
             ),
-            const SizedBox(width: 12),
+            SizedBox(width: 12),
             Expanded(
               child: Column(children: [
                 bar('بدون حمل', idle),
@@ -965,31 +970,31 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           child: Column(children: [
             for (final r in _regions)
               Padding(
-                padding: const EdgeInsets.only(bottom: 10),
+                padding: EdgeInsets.only(bottom: 10),
                 child: Column(children: [
                   Row(children: [
                     Text(r.ms == null ? 'لا يصل' : '${r.ms} ms',
                         style: TextStyle(
                             color: r.ms == null ? _red : _ink,
                             fontWeight: FontWeight.w800)),
-                    const Spacer(),
+                    Spacer(),
                     Text(r.name,
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: _ink,
                             fontSize: 13,
                             fontWeight: FontWeight.w800)),
                   ]),
-                  const SizedBox(height: 4),
+                  SizedBox(height: 4),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(5),
                     child: LinearProgressIndicator(
                       value: ((r.ms ?? 400) / 400).clamp(0.03, 1.0),
                       minHeight: 6,
-                      backgroundColor: const Color(0xFFE2E8F0),
+                      backgroundColor: _line,
                       color: r.loss > 5 ? _red : (r.loss > 0 ? _amber : _blue),
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  SizedBox(height: 3),
                   Align(
                     alignment: Alignment.centerRight,
                     child: Text(
@@ -1012,16 +1017,16 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Container(
-          padding: const EdgeInsets.all(5),
+          padding: EdgeInsets.all(5),
           decoration: BoxDecoration(
-              color: dark ? Colors.white24 : const Color(0xFFEDE9FE),
+              color: dark ? Colors.white24 : _soft,
               shape: BoxShape.circle),
           child: Icon(icon, color: dark ? Colors.white : _violet, size: 15),
         ),
-        const Spacer(),
+        Spacer(),
         Text(label, style: TextStyle(color: sub, fontSize: 12)),
       ]),
-      const SizedBox(height: 8),
+      SizedBox(height: 8),
       Row(
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
@@ -1029,16 +1034,16 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             Text(_fmt(v),
                 style: TextStyle(
                     color: fg, fontSize: 30, fontWeight: FontWeight.w900)),
-            const SizedBox(width: 4),
+            SizedBox(width: 4),
             Text('Mbps', style: TextStyle(color: sub, fontSize: 11)),
           ]),
-      const SizedBox(height: 4),
+      SizedBox(height: 4),
       Row(children: [
         Container(
             width: 7,
             height: 7,
             decoration: BoxDecoration(color: r.$2, shape: BoxShape.circle)),
-        const SizedBox(width: 5),
+        SizedBox(width: 5),
         Text(r.$1,
             style: TextStyle(
                 color: dark ? Colors.white : r.$2,
@@ -1048,7 +1053,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       if (peak != null)
         Text('Peak ${peak.toStringAsFixed(2)} Mbps',
             style: TextStyle(color: sub, fontSize: 10.5)),
-      const SizedBox(height: 6),
+      SizedBox(height: 6),
       SizedBox(
           height: 36,
           width: double.infinity,
@@ -1068,25 +1073,25 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       if (o == null)
         _card(
           child: Column(children: [
-            const Text(
+            Text(
                 'اقرأ قدرة الإشارة والحرارة والجهد مباشرة من جهاز الألياف عند المشترك. اتصل بواي فاي المشترك أولاً.',
                 textAlign: TextAlign.right,
                 style: TextStyle(color: _muted, fontSize: 12)),
             if (_onuErr != null) ...[
-              const SizedBox(height: 8),
+              SizedBox(height: 8),
               Text(_onuErr!,
                   textAlign: TextAlign.right,
-                  style: const TextStyle(color: _red, fontSize: 12)),
+                  style: TextStyle(color: _red, fontSize: 12)),
             ],
-            const SizedBox(height: 10),
+            SizedBox(height: 10),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
                 onPressed: _editOnuIp,
-                icon: const Icon(Icons.edit_rounded, size: 14),
+                icon: Icon(Icons.edit_rounded, size: 14),
                 label: Text('العنوان: $_onuIp',
                     textDirection: TextDirection.ltr,
-                    style: const TextStyle(fontSize: 12)),
+                    style: TextStyle(fontSize: 12)),
               ),
             ),
             SizedBox(
@@ -1095,12 +1100,12 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               child: FilledButton.icon(
                 onPressed: _onuLoading ? null : _readOnu,
                 icon: _onuLoading
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 16,
                         height: 16,
                         child: CircularProgressIndicator(
                             strokeWidth: 2, color: Colors.white))
-                    : const Icon(Icons.sensors_rounded, size: 18),
+                    : Icon(Icons.sensors_rounded, size: 18),
                 label: Text(_onuLoading ? 'جاري القراءة…' : 'قراءة الجهاز'),
                 style: FilledButton.styleFrom(backgroundColor: _blue),
               ),
@@ -1114,28 +1119,28 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             Row(children: [
               if (o.model != null)
                 Text(o.model!,
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: Colors.white70, fontSize: 12)),
-              const Spacer(),
-              const Text('RX Power',
+              Spacer(),
+              Text('RX Power',
                   style: TextStyle(color: Colors.white70, fontSize: 12)),
             ]),
-            const SizedBox(height: 4),
+            SizedBox(height: 4),
             Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
-                  const Text('dBm',
+                  Text('dBm',
                       style: TextStyle(color: Colors.white70, fontSize: 12)),
-                  const SizedBox(width: 4),
+                  SizedBox(width: 4),
                   Text(o.rxDbm?.toStringAsFixed(2) ?? '--',
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: Colors.white,
                           fontSize: 38,
                           fontWeight: FontWeight.w900)),
                 ]),
-            const SizedBox(height: 8),
+            SizedBox(height: 8),
             Row(children: [
               _onuMini('الحالة', o.rxRating.$1),
               _onuMini('TX', '${o.txDbm?.toStringAsFixed(2) ?? '--'} dBm'),
@@ -1144,21 +1149,21 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             ]),
           ]),
         ),
-        const SizedBox(height: 10),
+        SizedBox(height: 10),
         Row(children: [
           _onuTile('الحرارة', '${o.tempC ?? '--'}°C',
               (o.tempC ?? 0) > 70 ? _red : _green),
-          const SizedBox(width: 8),
+          SizedBox(width: 8),
           _onuTile(
               'الجهد',
               o.voltageMv == null
                   ? '--'
                   : '${(o.voltageMv! / 1000).toStringAsFixed(2)} V',
               _green),
-          const SizedBox(width: 8),
+          SizedBox(width: 8),
           _onuTile('Bias', '${o.biasMa ?? '--'} mA', _green),
         ]),
-        const SizedBox(height: 8),
+        SizedBox(height: 8),
         Row(children: [
           _onuTile(
               'PON',
@@ -1166,23 +1171,23 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                   ? '--'
                   : (o.ponOnline ? 'متصل' : o.ponState!),
               o.ponOnline ? _green : _amber),
-          const SizedBox(width: 8),
+          SizedBox(width: 8),
           _onuTile('الذاكرة', o.mem ?? '--', _blue),
-          const SizedBox(width: 8),
+          SizedBox(width: 8),
           _onuTile('المعالج', o.cpu ?? '--', _blue),
         ]),
         if (o.uptimeSec != null)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: EdgeInsets.only(top: 8),
             child: Text(
                 'مدة التشغيل: ${o.uptimeSec! ~/ 86400} يوم و${(o.uptimeSec! % 86400) ~/ 3600} ساعة',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: _muted, fontSize: 11)),
+                style: TextStyle(color: _muted, fontSize: 11)),
           ),
         TextButton.icon(
           onPressed: _onuLoading ? null : _readOnu,
-          icon: const Icon(Icons.refresh_rounded, size: 16),
-          label: const Text('تحديث القراءة'),
+          icon: Icon(Icons.refresh_rounded, size: 16),
+          label: Text('تحديث القراءة'),
         ),
       ],
     ]);
@@ -1190,10 +1195,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   Widget _onuMini(String l, String v) => Expanded(
         child: Column(children: [
-          Text(l, style: const TextStyle(color: Colors.white60, fontSize: 10.5)),
-          const SizedBox(height: 2),
+          Text(l, style: TextStyle(color: Colors.white60, fontSize: 10.5)),
+          SizedBox(height: 2),
           Text(v,
-              style: const TextStyle(
+              style: TextStyle(
                   color: Colors.white,
                   fontSize: 13,
                   fontWeight: FontWeight.w800)),
@@ -1202,14 +1207,14 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   Widget _onuTile(String l, String v, Color c) => Expanded(
         child: _card(
-          pad: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+          pad: EdgeInsets.symmetric(vertical: 10, horizontal: 8),
           child: Column(children: [
-            Text(l, style: const TextStyle(color: _muted, fontSize: 11)),
-            const SizedBox(height: 2),
+            Text(l, style: TextStyle(color: _muted, fontSize: 11)),
+            SizedBox(height: 2),
             Text(v,
-                style: const TextStyle(
+                style: TextStyle(
                     color: _ink, fontSize: 15, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 3),
+            SizedBox(height: 3),
             Container(
                 width: 18,
                 height: 3,
@@ -1239,7 +1244,9 @@ class _ArcPainter extends CustomPainter {
   final double f;
   final Color color;
   final List<double> ticks;
-  _ArcPainter(this.f, this.color, this.ticks);
+  final Color track;
+  final Color label;
+  _ArcPainter(this.f, this.color, this.ticks, this.track, this.label);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1257,7 +1264,7 @@ class _ArcPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 16
           ..strokeCap = StrokeCap.round
-          ..color = const Color(0xFFE2E8F0));
+          ..color = track);
     for (var i = 0; i < ticks.length; i++) {
       final a = start + sweep * i / (ticks.length - 1);
       final v = ticks[i];
@@ -1265,7 +1272,7 @@ class _ArcPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
             text: label,
-            style: const TextStyle(color: Color(0xFF64748B), fontSize: 11)),
+            style: TextStyle(color: label, fontSize: 11)),
         textDirection: TextDirection.ltr,
       )..layout();
       final rr = r - 24;
@@ -1305,7 +1312,7 @@ class _ArcPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ArcPainter o) =>
-      o.f != f || o.color != color || o.ticks != ticks;
+      o.f != f || o.color != color || o.ticks != ticks || o.track != track;
 }
 
 class _SparkPainter extends CustomPainter {

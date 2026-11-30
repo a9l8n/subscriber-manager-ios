@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/tab_fade.dart';
 import 'ping_screen.dart';
 import 'speed_test_screen.dart';
 
@@ -16,10 +17,11 @@ class _NetCheckScreenState extends State<NetCheckScreen> {
   @override
   Widget build(BuildContext context) {
     return Column(children: [
-      Container(
-        color: const Color(0xFFF4F6FB),
+      Padding(
         padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
-        child: SegmentedButton<int>(
+        child: SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<int>(
           showSelectedIcon: false,
           segments: const [
             ButtonSegment(
@@ -33,13 +35,17 @@ class _NetCheckScreenState extends State<NetCheckScreen> {
           ],
           selected: {_tab},
           onSelectionChanged: (s) => setState(() => _tab = s.first),
+          ),
         ),
       ),
       Expanded(
-        child: IndexedStack(index: _tab, children: const [
-          SpeedTestScreen(),
-          PingScreen(),
-        ]),
+        child: TabFade(
+          index: _tab,
+          child: IndexedStack(index: _tab, children: const [
+            SpeedTestScreen(),
+            PingScreen(),
+          ]),
+        ),
       ),
     ]);
   }

@@ -26,6 +26,7 @@ import 'tickets_screen.dart';
 import 'ops_log_screen.dart';
 import 'link_panel_screen.dart';
 import 'settings_screen.dart';
+import '../widgets/tab_fade.dart';
 import 'net_check_screen.dart';
 import 'subscribers_screen.dart';
 
@@ -3925,8 +3926,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       extendBody: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        backgroundColor: _index == 2 ? const Color(0xFFF4F6FB) : null,
-        foregroundColor: _index == 2 ? const Color(0xFF0F172A) : null,
         title: _index == 1 ? const SizedBox.shrink() : Text(_titles[_index]),
         centerTitle: true,
         actions: _index == 0
@@ -3951,9 +3950,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             : null,
       ),
       drawer: _drawer(context),
-      body: IndexedStack(
+      body: TabFade(
         index: _index,
-        children: List.generate(_titles.length, _pageFor),
+        child: IndexedStack(
+          index: _index,
+          children: List.generate(_titles.length, _pageFor),
+        ),
       ),
       bottomNavigationBar: _glassNav(context, order),
     );
