@@ -896,15 +896,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const labels = [
                       'الرئيسية',
                       'المشتركون',
-                      'سرعة النت',
-                      'فحص البنك (PING)',
+                      'فحص النت',
+                      'الأرباح',
                       'الإعدادات',
                     ];
                     const icons = [
                       Icons.home_outlined,
                       Icons.people_outline_rounded,
                       Icons.speed_rounded,
-                      Icons.network_ping_rounded,
+                      Icons.payments_outlined,
                       Icons.settings_outlined,
                     ];
                     final itemIndex = order[position];
@@ -1420,7 +1420,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.9.10 · build 471'),
+                  subtitle: Text('الإصدار 3.9.10 · build 472'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(

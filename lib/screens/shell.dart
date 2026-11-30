@@ -25,9 +25,8 @@ import 'insights_screens.dart';
 import 'tickets_screen.dart';
 import 'ops_log_screen.dart';
 import 'link_panel_screen.dart';
-import 'ping_screen.dart';
 import 'settings_screen.dart';
-import 'speed_test_screen.dart';
+import 'net_check_screen.dart';
 import 'subscribers_screen.dart';
 
 class Shell extends StatefulWidget {
@@ -671,8 +670,8 @@ class _NotesScreenState extends State<NotesScreen> {
     const items = [
       (Icons.home_outlined, 'الرئيسية'),
       (Icons.people_outline_rounded, 'المشتركون'),
-      (Icons.speed_rounded, 'سرعة النت'),
-      (Icons.network_ping_rounded, 'فحص البنك'),
+      (Icons.speed_rounded, 'فحص النت'),
+      (Icons.payments_outlined, 'الأرباح'),
       (Icons.settings_outlined, 'الإعدادات'),
     ];
     return SafeArea(
@@ -1884,7 +1883,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                 onPressed: _refresh,
                 icon: const Icon(Icons.refresh))
           ]),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 120), children: [
         if (_showHelp)
           Card(
               elevation: 0,
@@ -3726,8 +3725,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   static const _titles = [
     'الرئيسية',
     'المشتركون',
-    'اختبار سرعة الإنترنت',
-    'فحص جودة الإنترنت',
+    'فحص النت',
+    'الأرباح',
     'الإعدادات',
   ];
   static const _icons = [
@@ -3907,8 +3906,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             initialSort: _subscriberSort,
             onNavigate: _selectTab,
           ),
-        2 => const SpeedTestScreen(),
-        3 => const PingScreen(),
+        2 => const NetCheckScreen(),
+        3 => const ProfitStatsScreen(),
         _ => SettingsScreen(
             onLocalLogout: LocalAuthService.instance.signOut,
             tools: _settingsTools(context)),
@@ -3920,21 +3919,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     return Scaffold(
       extendBody: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
+      appBar: _index == 3
+          ? null
+          : AppBar(
         backgroundColor: _index == 2 ? const Color(0xFFF4F6FB) : null,
         foregroundColor: _index == 2 ? const Color(0xFF0F172A) : null,
-        title: _index == 3
-            ? const Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('فحص جودة الإنترنت', style: TextStyle(fontSize: 17)),
-                  Text('Ping · زمن الاستجابة وفقد الرزم',
-                      style: TextStyle(fontSize: 11)),
-                ],
-              )
-            : _index == 1
-                ? const SizedBox.shrink()
-                : Text(_titles[_index]),
+        title: _index == 1 ? const SizedBox.shrink() : Text(_titles[_index]),
         centerTitle: true,
         actions: _index == 0
             ? [
