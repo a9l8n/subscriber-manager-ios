@@ -40,6 +40,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   final List<double> _samples = [];
   final List<double> _pings = [];
   List<SiteResult> _sites = const [];
+  List<double> _dlSeries = const [];
+  List<double> _ulSeries = const [];
   int _lastSampleMs = 0;
   DateTime? _finishedAt;
   String? _error;
@@ -85,6 +87,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _loss = null;
       _pings.clear();
       _sites = const [];
+      _dlSeries = const [];
+      _ulSeries = const [];
       _dataMb = 0;
       _liveSpeed = 0;
       _samples.clear();
@@ -198,6 +202,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           ? (got - gotAtWarm) * 8 / (endMs - dWarm) / 1000
           : got * 8 / (endMs == 0 ? 1 : endMs) / 1000;
       _set(() {
+        _dlSeries = List.of(_samples);
         _download = dFinal;
         _liveSpeed = 0;
         _samples.clear();
@@ -260,6 +265,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           ? (sent - sentAtWarm) * 8 / (lastDone - uWarm) / 1000
           : sent * 8 / (lastDone == 0 ? 1 : lastDone) / 1000;
       _set(() {
+        _ulSeries = List.of(_samples);
         _upload = uFinal;
         _liveSpeed = 0;
         _finishedAt = DateTime.now();
@@ -448,9 +454,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _Phase.done => _download ?? 0,
       _ => 0.0,
     };
-    final frac = isPing
-        ? (math.log(1 + value) / math.log(1 + 400)).clamp(0.0, 1.0)
-        : (math.log(1 + value) / math.log(1 + 500)).clamp(0.0, 1.0);
+    final bp = isPing ? _pingTicks : _speedTicks;
+    final frac = _mapTick(value, bp);
     final label = switch (_phase) {
       _Phase.ping => 'اختبار الاتصال',
       _Phase.sites => 'فحص المواقع',
@@ -470,7 +475,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             tween: Tween(end: frac),
             duration: const Duration(milliseconds: 250),
             builder: (_, f, __) => CustomPaint(
-                painter: _ArcPainter(f, _phaseColor, _running)),
+                painter: _ArcPainter(f, _phaseColor, bp)),
           ),
         ),
         Column(mainAxisSize: MainAxisSize.min, children: [
@@ -540,16 +545,16 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   }
 
   Widget _stages() => Row(children: [
-        _stage('الاتصال', Icons.network_ping_rounded, _Phase.ping,
-            _latency == null ? null : '$_latency ms'),
-        _stage('المواقع', Icons.public_rounded, _Phase.sites,
-            _sites.isEmpty
-                ? null
-                : '${_sites.where((s) => !s.blocked).length}/${_sites.length}'),
         _stage('التحميل', Icons.arrow_downward_rounded, _Phase.download,
             _download == null ? null : '${_fmt(_download)} Mbps'),
         _stage('الرفع', Icons.arrow_upward_rounded, _Phase.upload,
             _upload == null ? null : '${_fmt(_upload)} Mbps'),
+        _stage('المواقع', Icons.public_rounded, _Phase.sites,
+            _sites.isEmpty
+                ? null
+                : '${_sites.where((s) => !s.blocked).length}/${_sites.length}'),
+        _stage('الاتصال', Icons.cloud_outlined, _Phase.ping,
+            _latency == null ? null : '$_latency ms'),
       ]);
 
   Widget _mainButton() => _running
@@ -583,6 +588,17 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             ),
           ),
         );
+
+  Widget _chip(String t, Color c) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+            color: c.withOpacity(.12),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: c.withOpacity(.5))),
+        child: Text(t,
+            style: TextStyle(
+                color: c, fontSize: 11.5, fontWeight: FontWeight.w800)),
+      );
 
   Widget _title(String t) => Padding(
         padding: const EdgeInsets.only(top: 18, bottom: 8),
@@ -646,15 +662,15 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         Expanded(
           child: _card(
             color: _blue,
-            child:
-                _speedBig('التحميل', _download, Icons.arrow_downward_rounded),
+            child: _speedBig('Download', _download, Icons.arrow_downward_rounded,
+                _dlSeries, true),
           ),
         ),
         const SizedBox(width: 10),
         Expanded(
           child: _card(
-            color: _violet,
-            child: _speedBig('الرفع', _upload, Icons.arrow_upward_rounded),
+            child: _speedBig(
+                'Upload', _upload, Icons.arrow_upward_rounded, _ulSeries, false),
           ),
         ),
       ]),
@@ -719,37 +735,70 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         ],
       ),
       if (_sites.isNotEmpty) ...[
-        _title('المواقع والتطبيقات'),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final s in _sites)
-            Container(
-              width: (MediaQuery.of(context).size.width - 28 - 16) / 3,
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              decoration: BoxDecoration(
-                color: s.blocked ? const Color(0xFFFEE2E2) : Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                    color: s.blocked
-                        ? const Color(0xFFFCA5A5)
-                        : const Color(0xFFE2E8F0)),
-              ),
-              child: Column(children: [
-                Text(s.name,
-                    style: const TextStyle(
-                        color: _ink,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800)),
-                const SizedBox(height: 2),
-                Text(s.blocked ? 'محجوب' : '${s.ms} ms',
-                    style: TextStyle(
-                        color: s.blocked
-                            ? _red
-                            : (s.ms! > 800 ? _amber : _green),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700)),
-              ]),
+        _title('المواقع والألعاب'),
+        _card(
+          child: Column(children: [
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              _chip('تفتح ${_sites.where((x) => !x.blocked).length} من ${_sites.length}',
+                  _sites.every((x) => !x.blocked) ? _green : _amber),
+              for (final x in _sites.where((x) => x.blocked))
+                _chip('${x.name}: لا يصل', _red),
+            ]),
+            const SizedBox(height: 10),
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              childAspectRatio: 2.7,
+              children: [
+                for (final x in _sites)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(children: [
+                      Container(
+                        width: 30,
+                        height: 30,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                              color: x.blocked ? _red : _teal, width: 1.5),
+                        ),
+                        child: Text(x.name[0],
+                            style: TextStyle(
+                                color: x.blocked ? _red : _teal,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800)),
+                      ),
+                      const Spacer(),
+                      Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(x.name,
+                                style: const TextStyle(
+                                    color: _ink,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800)),
+                            Text(x.blocked ? 'لا يفتح' : '${x.ms} ms',
+                                style: TextStyle(
+                                    color: x.blocked
+                                        ? _red
+                                        : (x.ms! > 800 ? _amber : _teal),
+                                    fontSize: 11)),
+                          ]),
+                    ]),
+                  ),
+              ],
             ),
-        ]),
+          ]),
+        ),
       ],
       _title('إرسال التقرير'),
       Row(children: [
@@ -759,7 +808,13 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               await Clipboard.setData(ClipboardData(text: _report()));
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('تم نسخ التقرير')));
+                    SnackBar(
+                      content: const Text('نُسخ التقرير: الصقه حيث تريد'),
+                      backgroundColor: _ink,
+                      behavior: SnackBarBehavior.floating,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14)),
+                    ));
               }
             },
             icon: const Icon(Icons.copy_rounded, size: 18),
@@ -779,33 +834,60 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     ];
   }
 
-  Widget _speedBig(String label, double? v, IconData icon) {
+  Widget _speedBig(
+      String label, double? v, IconData icon, List<double> series, bool dark) {
     final r = _rateSpeed(v);
+    final fg = dark ? Colors.white : _ink;
+    final sub = dark ? Colors.white70 : _muted;
+    final peak = series.isEmpty ? null : series.reduce(math.max);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        Icon(icon, color: Colors.white70, size: 18),
+        Container(
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+              color: dark ? Colors.white24 : const Color(0xFFEDE9FE),
+              shape: BoxShape.circle),
+          child: Icon(icon, color: dark ? Colors.white : _violet, size: 15),
+        ),
         const Spacer(),
-        Text(label,
-            style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        Text(label, style: TextStyle(color: sub, fontSize: 12)),
       ]),
-      const SizedBox(height: 6),
+      const SizedBox(height: 8),
       Row(
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
           children: [
             Text(_fmt(v),
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 30,
-                    fontWeight: FontWeight.w900)),
+                style: TextStyle(
+                    color: fg, fontSize: 30, fontWeight: FontWeight.w900)),
             const SizedBox(width: 4),
-            const Text('Mbps',
-                style: TextStyle(color: Colors.white70, fontSize: 11)),
+            Text('Mbps', style: TextStyle(color: sub, fontSize: 11)),
           ]),
       const SizedBox(height: 4),
-      Text(r.$1,
-          style: const TextStyle(
-              color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+      Row(children: [
+        Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: r.$2, shape: BoxShape.circle)),
+        const SizedBox(width: 5),
+        Text(r.$1,
+            style: TextStyle(
+                color: dark ? Colors.white : r.$2,
+                fontSize: 12,
+                fontWeight: FontWeight.w700)),
+      ]),
+      if (peak != null)
+        Text('Peak ${peak.toStringAsFixed(2)} Mbps',
+            style: TextStyle(color: sub, fontSize: 10.5)),
+      const SizedBox(height: 6),
+      SizedBox(
+          height: 36,
+          width: double.infinity,
+          child: series.length > 2
+              ? CustomPaint(
+                  painter: _SparkPainter(
+                      series, dark ? Colors.white : _violet))
+              : null),
     ]);
   }
 
@@ -959,11 +1041,26 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       );
 }
 
+const _speedTicks = <double>[0, 1, 5, 10, 25, 50, 100, 250, 500, 1000];
+const _pingTicks = <double>[0, 10, 25, 50, 100, 200, 400];
+
+/// يحوّل القيمة لموضع على القوس (المقاطع متساوية بين العلامات).
+double _mapTick(double v, List<double> bp) {
+  if (v <= 0) return 0;
+  for (var i = 1; i < bp.length; i++) {
+    if (v <= bp[i]) {
+      return ((i - 1) + (v - bp[i - 1]) / (bp[i] - bp[i - 1])) /
+          (bp.length - 1);
+    }
+  }
+  return 1;
+}
+
 class _ArcPainter extends CustomPainter {
   final double f;
   final Color color;
-  final bool active;
-  _ArcPainter(this.f, this.color, this.active);
+  final List<double> ticks;
+  _ArcPainter(this.f, this.color, this.ticks);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -982,6 +1079,22 @@ class _ArcPainter extends CustomPainter {
           ..strokeWidth = 16
           ..strokeCap = StrokeCap.round
           ..color = const Color(0xFFE2E8F0));
+    for (var i = 0; i < ticks.length; i++) {
+      final a = start + sweep * i / (ticks.length - 1);
+      final v = ticks[i];
+      final label = v >= 1000 ? '1G' : v.toStringAsFixed(0);
+      final tp = TextPainter(
+        text: TextSpan(
+            text: label,
+            style: const TextStyle(color: Color(0xFF64748B), fontSize: 11)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final rr = r - 24;
+      tp.paint(
+          canvas,
+          Offset(c.dx + rr * math.cos(a) - tp.width / 2,
+              c.dy + rr * math.sin(a) - tp.height / 2));
+    }
     if (f > 0.005) {
       canvas.drawArc(
           rect,
@@ -1012,7 +1125,8 @@ class _ArcPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ArcPainter o) => o.f != f || o.color != color;
+  bool shouldRepaint(_ArcPainter o) =>
+      o.f != f || o.color != color || o.ticks != ticks;
 }
 
 class _SparkPainter extends CustomPainter {
