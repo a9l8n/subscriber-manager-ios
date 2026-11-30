@@ -38,7 +38,7 @@ class GlassNavBar extends StatelessWidget {
       (Icons.home_outlined, Icons.home_rounded, 'الرئيسية'),
       (Icons.people_outline_rounded, Icons.people_rounded, 'المشتركون'),
       (Icons.speed_rounded, Icons.speed_rounded, 'فحص النت'),
-      (Icons.payments_outlined, Icons.payments_rounded, 'الأرباح'),
+      (Icons.receipt_long_outlined, Icons.receipt_long_rounded, 'المدينون'),
       (Icons.settings_outlined, Icons.settings_rounded, 'الإعدادات'),
     ];
     final cs = Theme.of(context).colorScheme;

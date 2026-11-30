@@ -671,7 +671,7 @@ class _NotesScreenState extends State<NotesScreen> {
       (Icons.home_outlined, 'الرئيسية'),
       (Icons.people_outline_rounded, 'المشتركون'),
       (Icons.speed_rounded, 'فحص النت'),
-      (Icons.payments_outlined, 'الأرباح'),
+      (Icons.receipt_long_outlined, 'المدينون'),
       (Icons.settings_outlined, 'الإعدادات'),
     ];
     return SafeArea(
@@ -3726,7 +3726,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     'الرئيسية',
     'المشتركون',
     'فحص النت',
-    'الأرباح',
+    'المدينون',
     'الإعدادات',
   ];
   static const _icons = [
@@ -3907,7 +3907,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             onNavigate: _selectTab,
           ),
         2 => const NetCheckScreen(),
-        3 => const ProfitStatsScreen(),
+        3 => SubscribersScreen(
+            key: const ValueKey('debtors-tab'),
+            debtsOnly: true,
+            initialSort: 'debt',
+            onNavigate: _selectTab,
+          ),
         _ => SettingsScreen(
             onLocalLogout: LocalAuthService.instance.signOut,
             tools: _settingsTools(context)),
@@ -3919,9 +3924,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     return Scaffold(
       extendBody: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: _index == 3
-          ? null
-          : AppBar(
+      appBar: AppBar(
         backgroundColor: _index == 2 ? const Color(0xFFF4F6FB) : null,
         foregroundColor: _index == 2 ? const Color(0xFF0F172A) : null,
         title: _index == 1 ? const SizedBox.shrink() : Text(_titles[_index]),
