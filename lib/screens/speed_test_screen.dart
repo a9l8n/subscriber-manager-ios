@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:share_plus/share_plus.dart';
 
+import '../services/app_state.dart';
 import '../services/net_probe.dart';
 
 enum _Phase { idle, ping, sites, download, upload, done }
@@ -40,6 +41,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   final List<double> _samples = [];
   final List<double> _pings = [];
   List<SiteResult> _sites = const [];
+  List<RegionResult> _regions = const [];
+  int? _loadedDown;
+  int? _loadedUp;
+  LoadProbe? _probe;
   List<double> _dlSeries = const [];
   List<double> _ulSeries = const [];
   int _lastSampleMs = 0;
@@ -87,6 +92,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _loss = null;
       _pings.clear();
       _sites = const [];
+      _regions = const [];
+      _loadedDown = null;
+      _loadedUp = null;
       _dlSeries = const [];
       _ulSeries = const [];
       _dataMb = 0;
@@ -139,8 +147,13 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       final res = await Future.wait(
           [for (final s in NetProbe.sites) NetProbe.probe(s.$1, s.$2)]);
       if (_cancel) return;
+      final regs = await Future.wait([
+        for (final r in NetProbe.regions) NetProbe.region(r.$1, r.$2)
+      ]);
+      if (_cancel) return;
       _set(() {
         _sites = res;
+        _regions = regs;
         _phase = _Phase.download;
       });
 
@@ -149,6 +162,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       const warmMs = 2000;
       const totalMs = 10000;
       const downloadBytes = 25000000;
+      _probe = LoadProbe()..start();
       final dw = Stopwatch()..start();
       var got = 0;
       var gotAtWarm = 0;
@@ -194,6 +208,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       }
 
       await Future.wait(List.generate(streams, (_) => dWorker()));
+      _loadedDown = _probe?.stop();
       dw.stop();
       if (_cancel) return;
       _dataMb += got / 1e6;
@@ -212,6 +227,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       // 4) الرفع: 4 اتصالات متوازية بدفعات 1MB، وتُهمل أول ثانيتين
       var payload = Uint8List(1000000);
       var upFails = 0;
+      _probe = LoadProbe()..start();
       final uw = Stopwatch()..start();
       var sent = 0;
       var sentAtWarm = 0;
@@ -257,6 +273,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       }
 
       await Future.wait(List.generate(streams, (_) => uWorker()));
+      _loadedUp = _probe?.stop();
       uw.stop();
       if (_cancel) return;
       _dataMb += sent / 1e6;
@@ -280,6 +297,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         });
       }
     } finally {
+      _probe?.stop();
       client.close();
       if (identical(_client, client)) _client = null;
       if (_cancel) _set(() => _phase = _Phase.idle);
@@ -294,6 +312,37 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
 
   // ───────── ONU ─────────
+  String get _onuIp {
+    final v = '${AppState.i.settings['onuIp'] ?? ''}'.trim();
+    return v.isEmpty ? OnuReader.host : v;
+  }
+
+  Future<void> _editOnuIp() async {
+    final ctl = TextEditingController(text: _onuIp);
+    final v = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('عنوان جهاز الألياف'),
+        content: TextField(
+          controller: ctl,
+          keyboardType: TextInputType.number,
+          textDirection: TextDirection.ltr,
+          decoration: const InputDecoration(hintText: '192.168.100.1'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(d, ctl.text.trim()),
+              child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (v == null) return;
+    await AppState.i.setSetting('onuIp', v == OnuReader.host ? '' : v);
+    if (mounted) setState(() {});
+  }
+
   Future<void> _readOnu() async {
     if (_onuLoading) return;
     _set(() {
@@ -301,7 +350,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _onuErr = null;
     });
     try {
-      final r = await OnuReader.read();
+      final r = await OnuReader.read(ip: _onuIp);
       _set(() => _onu = r);
     } catch (_) {
       _set(() => _onuErr =
@@ -701,6 +750,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               style: const TextStyle(color: _muted, fontSize: 11)),
         ]),
       ),
+      if (_loadedDown != null || _loadedUp != null) ..._loadedCard(),
       _title('ماذا يناسب خطك؟'),
       GridView.count(
         crossAxisCount: 2,
@@ -800,6 +850,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           ]),
         ),
       ],
+      if (_regions.isNotEmpty) ..._regionCards(),
       _title('إرسال التقرير'),
       Row(children: [
         Expanded(
@@ -833,6 +884,124 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       ]),
     ];
   }
+
+  List<Widget> _loadedCard() {
+    final idle = _latency ?? 0;
+    final worst = math.max(_loadedDown ?? 0, _loadedUp ?? 0);
+    final delta = worst - idle;
+    final (g, c, note) = delta <= 20
+        ? ('A', _green, 'ممتاز، التأخير ثابت حتى مع الضغط')
+        : delta <= 60
+            ? ('B', _green, 'جيد، وقد يتأخر قليلاً عند التحميل الكثيف')
+            : delta <= 150
+                ? ('C', _amber, 'يتأخر عند الضغط، قد تتقطع المكالمات والألعاب')
+                : ('D', _red, 'تأخير كبير عند الضغط (Bufferbloat)');
+    Widget bar(String l, int? v) {
+      final x = v ?? 0;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(children: [
+          SizedBox(
+              width: 58,
+              child: Text('$x ms',
+                  style: const TextStyle(color: _ink, fontSize: 12))),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: (x / 300).clamp(0.02, 1.0),
+                minHeight: 7,
+                backgroundColor: const Color(0xFFE2E8F0),
+                color: x - idle > 60 ? _amber : _blue,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+              width: 58,
+              child: Text(l,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(color: _muted, fontSize: 12))),
+        ]),
+      );
+    }
+
+    return [
+      _title('جودة الخط تحت الضغط'),
+      _card(
+        child: Column(children: [
+          Row(children: [
+            Container(
+              width: 54,
+              height: 54,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: c, width: 3)),
+              child: Text(g,
+                  style: TextStyle(
+                      color: c, fontSize: 24, fontWeight: FontWeight.w900)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(children: [
+                bar('بدون حمل', idle),
+                bar('أثناء التحميل', _loadedDown),
+                bar('أثناء الرفع', _loadedUp),
+              ]),
+            ),
+          ]),
+          Text(note,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: c, fontSize: 12)),
+        ]),
+      ),
+    ];
+  }
+
+  List<Widget> _regionCards() => [
+        _title('خوادم المنطقة'),
+        _card(
+          child: Column(children: [
+            for (final r in _regions)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(children: [
+                  Row(children: [
+                    Text(r.ms == null ? 'لا يصل' : '${r.ms} ms',
+                        style: TextStyle(
+                            color: r.ms == null ? _red : _ink,
+                            fontWeight: FontWeight.w800)),
+                    const Spacer(),
+                    Text(r.name,
+                        style: const TextStyle(
+                            color: _ink,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800)),
+                  ]),
+                  const SizedBox(height: 4),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(5),
+                    child: LinearProgressIndicator(
+                      value: ((r.ms ?? 400) / 400).clamp(0.03, 1.0),
+                      minHeight: 6,
+                      backgroundColor: const Color(0xFFE2E8F0),
+                      color: r.loss > 5 ? _red : (r.loss > 0 ? _amber : _blue),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                        'Jitter ${r.jitter} ms · Loss ${r.loss.toStringAsFixed(0)}%',
+                        style: TextStyle(
+                            color: r.loss > 5 ? _red : _muted, fontSize: 11)),
+                  ),
+                ]),
+              ),
+          ]),
+        ),
+      ];
 
   Widget _speedBig(
       String label, double? v, IconData icon, List<double> series, bool dark) {
@@ -910,6 +1079,16 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                   style: const TextStyle(color: _red, fontSize: 12)),
             ],
             const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _editOnuIp,
+                icon: const Icon(Icons.edit_rounded, size: 14),
+                label: Text('العنوان: $_onuIp',
+                    textDirection: TextDirection.ltr,
+                    style: const TextStyle(fontSize: 12)),
+              ),
+            ),
             SizedBox(
               width: double.infinity,
               height: 46,

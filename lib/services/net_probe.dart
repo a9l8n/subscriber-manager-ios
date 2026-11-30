@@ -12,7 +12,79 @@ class SiteResult {
   bool get blocked => ms == null;
 }
 
+/// خادم إقليمي: زمن وتذبذب وفقدان.
+class RegionResult {
+  final String name;
+  final int? ms;
+  final int jitter;
+  final double loss;
+  const RegionResult(this.name, this.ms, this.jitter, this.loss);
+}
+
+/// يقيس زمن الاستجابة أثناء التحميل/الرفع (لحساب التأخير تحت الضغط).
+class LoadProbe {
+  final List<int> ms = [];
+  bool _on = true;
+  final http.Client _c = http.Client();
+
+  void start() {
+    () async {
+      while (_on) {
+        final w = Stopwatch()..start();
+        try {
+          await _c
+              .get(Uri.parse('https://speed.cloudflare.com/__down?bytes=1000'))
+              .timeout(const Duration(seconds: 4));
+          if (_on) ms.add(w.elapsedMilliseconds);
+        } catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
+    }();
+  }
+
+  int? stop() {
+    _on = false;
+    _c.close();
+    if (ms.isEmpty) return null;
+    final s = [...ms]..sort();
+    return s[s.length ~/ 2];
+  }
+}
+
 class NetProbe {
+  static const regions = <(String, String)>[
+    ('الشرق الأوسط · الإمارات', 'dynamodb.me-central-1.amazonaws.com'),
+    ('أوروبا · فرانكفورت', 'dynamodb.eu-central-1.amazonaws.com'),
+    ('آسيا · مومباي', 'dynamodb.ap-south-1.amazonaws.com'),
+  ];
+
+  static Future<RegionResult> region(String name, String host) async {
+    final c = http.Client();
+    final t = <int>[];
+    var lost = 0;
+    try {
+      for (var i = 0; i < 9; i++) {
+        final w = Stopwatch()..start();
+        try {
+          await c.get(Uri.https(host, '/')).timeout(const Duration(seconds: 3));
+          if (i > 0) t.add(w.elapsedMilliseconds);
+        } catch (_) {
+          if (i > 0) lost++;
+        }
+      }
+    } finally {
+      c.close();
+    }
+    if (t.isEmpty) return RegionResult(name, null, 0, 100);
+    final sorted = [...t]..sort();
+    var j = 0;
+    for (var i = 1; i < t.length; i++) {
+      j += (t[i] - t[i - 1]).abs();
+    }
+    return RegionResult(name, sorted[sorted.length ~/ 2],
+        t.length > 1 ? j ~/ (t.length - 1) : 0, lost * 100 / (lost + t.length));
+  }
+
   static const sites = <(String, String)>[
     ('Instagram', 'www.instagram.com'),
     ('Facebook', 'www.facebook.com'),
