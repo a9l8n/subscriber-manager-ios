@@ -1245,8 +1245,8 @@ class _ArcPainter extends CustomPainter {
   final Color color;
   final List<double> ticks;
   final Color track;
-  final Color label;
-  _ArcPainter(this.f, this.color, this.ticks, this.track, this.label);
+  final Color labelColor;
+  _ArcPainter(this.f, this.color, this.ticks, this.track, this.labelColor);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1272,7 +1272,7 @@ class _ArcPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
             text: label,
-            style: TextStyle(color: label, fontSize: 11)),
+            style: TextStyle(color: labelColor, fontSize: 11)),
         textDirection: TextDirection.ltr,
       )..layout();
       final rr = r - 24;
