@@ -184,9 +184,16 @@ class OnuReader {
     try {
       final base = 'http://$ip';
       final page = await c.get(Uri.parse('$base/')).timeout(_t);
-      final tok =
-          RegExp(r"GetRandCnt\(\)\s*\{\s*return\s*'(\w+)'").firstMatch(page.body);
-      if (tok == null) throw const FormatException('unsupported');
+      // الأجهزة الأحدث تعطي الـtoken عبر POST، والأقدم تضعه داخل الصفحة نفسها
+      String? token;
+      try {
+        final r = await c.post(Uri.parse('$base/asp/GetRandCount.asp')).timeout(_t);
+        final t = r.body.replaceAll('\uFEFF', '').trim();
+        if (RegExp(r'^[0-9a-fA-F]{16,64}$').hasMatch(t)) token = t;
+      } catch (_) {}
+      token ??= RegExp(r"GetRandCnt\(\)\s*\{\s*return\s*'(\w+)'")
+          .firstMatch(page.body)?[1];
+      if (token == null) throw const FormatException('unsupported');
       final login = await c
           .post(Uri.parse('$base/login.cgi'),
               headers: {
@@ -194,7 +201,7 @@ class OnuReader {
                 'Cookie': 'Cookie=body:Language:english:id=-1',
               },
               body:
-                  'UserName=$user&PassWord=${base64Encode(utf8.encode(pass))}&x.X_HW_Token=${tok[1]}')
+                  'UserName=$user&PassWord=${base64Encode(utf8.encode(pass))}&Language=english&x.X_HW_Token=$token')
           .timeout(_t);
       final sc = login.headers['set-cookie'];
       if (sc == null || !sc.contains('sid=')) {
