@@ -3921,8 +3921,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       extendBody: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        backgroundColor: _index == 2 ? const Color(0xFF0C1738) : null,
-        foregroundColor: _index == 2 ? Colors.white : null,
+        backgroundColor: _index == 2 ? const Color(0xFFF4F6FB) : null,
+        foregroundColor: _index == 2 ? const Color(0xFF0F172A) : null,
         title: _index == 3
             ? const Column(
                 mainAxisSize: MainAxisSize.min,

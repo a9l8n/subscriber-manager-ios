@@ -1,0 +1,171 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+/// نتيجة فحص موقع واحد: زمن الاستجابة بالميلي ثانية، أو null إذا لم يُفتح.
+class SiteResult {
+  final String name;
+  final String host;
+  final int? ms;
+  const SiteResult(this.name, this.host, this.ms);
+  bool get blocked => ms == null;
+}
+
+class NetProbe {
+  static const sites = <(String, String)>[
+    ('Instagram', 'www.instagram.com'),
+    ('Facebook', 'www.facebook.com'),
+    ('YouTube', 'www.youtube.com'),
+    ('WhatsApp', 'web.whatsapp.com'),
+    ('Snapchat', 'www.snapchat.com'),
+    ('TikTok', 'www.tiktok.com'),
+    ('Google', 'www.google.com'),
+    ('Telegram', 'telegram.org'),
+    ('Netflix', 'www.netflix.com'),
+    ('X', 'x.com'),
+  ];
+
+  /// يفتح اتصال HTTPS ويقيس الزمن حتى وصول الرد (أي رد = الموقع مفتوح).
+  static Future<SiteResult> probe(String name, String host) async {
+    final c = http.Client();
+    final w = Stopwatch()..start();
+    try {
+      final req = http.Request('GET', Uri.parse('https://$host/'))
+        ..followRedirects = false;
+      final r = await c.send(req).timeout(const Duration(seconds: 6));
+      w.stop();
+      // لا نحتاج الجسم
+      unawaited(r.stream.drain<void>().catchError((_) {}));
+      return SiteResult(name, host, w.elapsedMilliseconds);
+    } catch (_) {
+      return SiteResult(name, host, null);
+    } finally {
+      Timer(const Duration(milliseconds: 300), c.close);
+    }
+  }
+}
+
+/// قراءات جهاز الأليافONU (Huawei HG8321R وما يشبهه) من صفحته المحلية.
+class OnuReading {
+  final double? txDbm;
+  final double? rxDbm;
+  final int? voltageMv;
+  final int? tempC;
+  final int? biasMa;
+  final String? model;
+  final String? ponState; // O1..O7
+  final String? cpu;
+  final String? mem;
+  final int? uptimeSec;
+  const OnuReading({
+    this.txDbm,
+    this.rxDbm,
+    this.voltageMv,
+    this.tempC,
+    this.biasMa,
+    this.model,
+    this.ponState,
+    this.cpu,
+    this.mem,
+    this.uptimeSec,
+  });
+
+  /// هامش الإشارة قبل حد الحساسية (-25 dBm تقريباً).
+  double? get marginDb => rxDbm == null ? null : rxDbm! + 25;
+
+  bool get ponOnline => ponState == 'O5';
+
+  /// تقييم RX: (نص، مستوى 0 جيد / 1 تحذير / 2 سيئ)
+  (String, int) get rxRating {
+    final v = rxDbm;
+    if (v == null) return ('—', 1);
+    if (v >= -8) return ('قوية جداً', 1);
+    if (v >= -24) return ('طبيعي', 0);
+    if (v >= -27) return ('ضعيفة', 1);
+    return ('سيئة', 2);
+  }
+}
+
+class OnuReader {
+  static const host = '192.168.100.1';
+  static const user = 'telecomadmin';
+  static const pass = 'admintelecom';
+  static const _t = Duration(seconds: 5);
+
+  static String _unescape(String s) => s.replaceAllMapped(
+      RegExp(r'\\x([0-9a-fA-F]{2})'),
+      (m) => String.fromCharCode(int.parse(m[1]!, radix: 16)));
+
+  static List<String>? _args(String html, String ctor) {
+    final m = RegExp('new $ctor\\(([^)]*)\\)').firstMatch(html);
+    if (m == null) return null;
+    return RegExp(r'"((?:[^"\\]|\\.)*)"')
+        .allMatches(m[1]!)
+        .map((x) => _unescape(x[1]!).trim())
+        .toList();
+  }
+
+  /// يرمي استثناء إذا تعذّر الوصول أو الدخول.
+  static Future<OnuReading> read({String ip = host}) async {
+    final c = http.Client();
+    try {
+      final base = 'http://$ip';
+      final page = await c.get(Uri.parse('$base/')).timeout(_t);
+      final tok =
+          RegExp(r"GetRandCnt\(\)\s*\{\s*return\s*'(\w+)'").firstMatch(page.body);
+      if (tok == null) throw const FormatException('unsupported');
+      final login = await c
+          .post(Uri.parse('$base/login.cgi'),
+              headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'Cookie': 'Cookie=body:Language:english:id=-1',
+              },
+              body:
+                  'UserName=$user&PassWord=${base64Encode(utf8.encode(pass))}&x.X_HW_Token=${tok[1]}')
+          .timeout(_t);
+      final sc = login.headers['set-cookie'];
+      if (sc == null || !sc.contains('sid=')) {
+        throw const FormatException('login');
+      }
+      final cookie = sc.split(';').first;
+      Future<String> get(String path) async => (await c
+              .get(Uri.parse('$base$path'), headers: {'Cookie': cookie})
+              .timeout(_t))
+          .body;
+
+      final optic = await get('/html/amp/opticinfo/opticinfo.asp');
+      final o = _args(optic, 'stOpticInfo');
+      if (o == null || o.length < 6) throw const FormatException('optic');
+      String? ont;
+      try {
+        ont = _args(await get('/html/bbsp/common/ontstate.asp'),
+            'OntStateInfo')?[2];
+      } catch (_) {}
+      String? model, cpu, mem;
+      int? up;
+      try {
+        final d = await get('/html/ssmp/deviceinfo/deviceinfo.asp');
+        model = _args(d, 'stDeviceInfo')?[4];
+        cpu = RegExp(r"cpuUsed\s*=\s*'([^']*)'").firstMatch(d)?[1];
+        mem = RegExp(r"memUsed\s*=\s*'([^']*)'").firstMatch(d)?[1];
+        up = int.tryParse(
+            RegExp(r"dev_uptime\s*=\s*'(\d+)'").firstMatch(d)?[1] ?? '');
+      } catch (_) {}
+      return OnuReading(
+        txDbm: double.tryParse(o[1]),
+        rxDbm: double.tryParse(o[2]),
+        voltageMv: int.tryParse(o[3]),
+        tempC: int.tryParse(o[4]),
+        biasMa: int.tryParse(o[5]),
+        model: model,
+        ponState: ont,
+        cpu: cpu,
+        mem: mem,
+        uptimeSec: up,
+      );
+    } finally {
+      c.close();
+    }
+  }
+}

@@ -96,5 +96,12 @@
 	<string>لإرسال موقعك مع تعليق تذكرة الصيانة</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>لاختيار صورة من الاستوديو وإرفاقها بتذكرة الصيانة</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>لقراءة إشارة الألياف من جهاز ONU في شبكتك المحلية</string>
 </dict>
 </plist>
