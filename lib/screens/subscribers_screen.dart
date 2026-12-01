@@ -14,7 +14,15 @@ import '../widgets/fx.dart';
 import 'external_activations_screen.dart';
 import 'subscriber_detail_screen.dart';
 
-enum _Filter { all, online, offline, nearEnd, expired }
+enum _Filter {
+  all,
+  online,
+  offline,
+  nearEnd,
+  expired,
+  onlineActive,
+  offlineActive
+}
 
 enum _Period { all, today, twoDays, week, month }
 
@@ -53,6 +61,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     _filter = switch (widget.initialFilter) {
       'online' => _Filter.online,
       'offline' => _Filter.offline,
+      'onlineActive' => _Filter.onlineActive,
+      'offlineActive' => _Filter.offlineActive,
       'nearEnd' => _Filter.nearEnd,
       'expired' => _Filter.expired,
       _ => _Filter.all,
@@ -178,6 +188,12 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             item.status != SubStatus.expired,
         _Filter.nearEnd => item.status == SubStatus.nearEnd,
         _Filter.expired => item.status == SubStatus.expired,
+        _Filter.onlineActive => item.connected &&
+            !item.suspended &&
+            item.status == SubStatus.active,
+        _Filter.offlineActive => item.panelId != null &&
+            (!item.connected || item.suspended) &&
+            item.status == SubStatus.active,
       };
     }).toList();
     switch (_sort) {

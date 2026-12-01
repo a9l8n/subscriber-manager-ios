@@ -27,7 +27,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  String _ringSel = 'online';
+  String _ringSel = 'onlineActive';
   int _chartDays = 7;
   int? _pingMs;
   Timer? _pingTimer;
@@ -211,8 +211,8 @@ class _HomeScreenState extends State<HomeScreen> {
             }
           }
           final segs = <_RingSeg>[
-            _RingSeg('online', 'أونلاين', on, const Color(0xFF1E9E6A)),
-            _RingSeg('offline', 'أوفلاين', off, const Color(0xFF8A8F98)),
+            _RingSeg('onlineActive', 'أونلاين', on, const Color(0xFF1E9E6A)),
+            _RingSeg('offlineActive', 'أوفلاين', off, const Color(0xFF8A8F98)),
             _RingSeg('nearEnd', 'قريب الانتهاء', near,
                 const Color(0xFFE9A200)),
             _RingSeg('expired', 'منتهي', exp, const Color(0xFFD64545)),
@@ -651,47 +651,6 @@ class _HomeScreenState extends State<HomeScreen> {
               () => _push(const ReportScreen())),
         ]),
       ]),
-    );
-  }
-
-  Widget _subsSummary(AppState state) {
-    final cs = Theme.of(context).colorScheme;
-    Widget n(int v, String l, Color c) => Padding(
-          padding: const EdgeInsets.only(left: 18),
-          child: Column(children: [
-            CountUp(
-                value: v,
-                style: TextStyle(
-                    fontSize: 17, fontWeight: FontWeight.w800, color: c)),
-            Text(l, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
-          ]),
-        );
-    return PressScale(
-      onTap: () => _openSubscribers(),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: cs.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
-        ),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('المشتركون',
-                  style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
-              CountUp(
-                  value: state.total,
-                  style: const TextStyle(
-                      fontSize: 22, fontWeight: FontWeight.w900)),
-            ]),
-          ),
-          n(state.total - state.expired, 'فعّال', const Color(0xFF1E9E6A)),
-          n(state.expired, 'منتهي', const Color(0xFFD64545)),
-          Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
-        ]),
-      ),
     );
   }
 

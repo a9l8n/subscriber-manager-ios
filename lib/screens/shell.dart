@@ -669,49 +669,11 @@ class _NotesScreenState extends State<NotesScreen> {
     );
   }
 
-  Widget _notesBottomBar() {
-    const items = [
-      (Icons.home_outlined, 'الرئيسية'),
-      (Icons.people_outline_rounded, 'المشتركون'),
-      (Icons.speed_rounded, 'فحص النت'),
-      (Icons.receipt_long_outlined, 'المدينون'),
-      (Icons.settings_outlined, 'الإعدادات'),
-    ];
-    return SafeArea(
-      top: false,
-      child: Container(
-        height: 76,
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
-          border: Border(
-              top: BorderSide(
-                  color: Theme.of(context).colorScheme.outlineVariant)),
-        ),
-        child: Row(
-          children: [
-            for (var index = 0; index < items.length; index++)
-              Expanded(
-                child: InkWell(
-                  onTap: () => widget.onNavigate(index),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(items[index].$1,
-                          color: const Color(0xFF697586), size: 24),
-                      const SizedBox(height: 4),
-                      Text(items[index].$2,
-                          maxLines: 1,
-                          style: const TextStyle(
-                              color: Color(0xFF697586), fontSize: 11)),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _notesBottomBar() => GlassNavBar(
+        order: GlassNavBar.savedOrder(),
+        selected: -1,
+        onSelect: widget.onNavigate,
+      );
 }
 
 class _NoteEditorDialog extends StatefulWidget {
@@ -4225,11 +4187,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               ),
             ),
             const SizedBox(height: 8),
-            _drawerTile('الإعدادات', Icons.settings_rounded,
-                const Color(0xFF5B6B7B), () {
-              Navigator.pop(context);
-              _selectTab(4);
-            }),
             _drawerTile(
                 'حسابي', Icons.person_outline_rounded, const Color(0xFF9C41B5),
                 () {
@@ -4285,6 +4242,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                 () {
               Navigator.pop(context);
               _showNotes(context);
+            }),
+            _drawerTile('الإعدادات', Icons.settings_rounded,
+                const Color(0xFF5B6B7B), () {
+              Navigator.pop(context);
+              _selectTab(4);
             }),
           ],
         ),
