@@ -61,6 +61,14 @@ class AppTheme {
     return h.toColor();
   }
 
+  /// لون نص/رقم دلالي (اتصال، انتهاء، دين) مقروء فوق [bg] بأي ثيم:
+  /// يحافظ على الدرجة ويعدّل الإضاءة فقط حتى يبلغ التباين [min].
+  static Color legible(Color c, Color bg, {double min = 4.5}) {
+    if (_contrast(c, bg) >= min) return c;
+    final lighten = bg.computeLuminance() < .4;
+    return _fit(c, bg, lighten: lighten, min: min);
+  }
+
   static Color _on(Color c) =>
       _contrast(c, Colors.white) >= 3.0
           ? Colors.white

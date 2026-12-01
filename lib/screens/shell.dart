@@ -3847,13 +3847,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     return Scaffold(
       extendBody: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      // الرئيسية لها شريطها العلوي الخاص داخل الصفحة
-      appBar: _index == 0 ? null : AppBar(
+      // الرئيسية والمشتركون والمدينون لها عنوانها وزر القائمة داخل الصفحة
+      appBar: (_index == 0 || _index == 1 || _index == 3) ? null : AppBar(
         title: AnimatedSwitcher(
           duration: const Duration(milliseconds: 180),
-          child: _index == 1
-              ? const SizedBox.shrink(key: ValueKey('t-empty'))
-              : Text(_titles[_index], key: ValueKey('t-$_index')),
+          child: Text(_titles[_index], key: ValueKey('t-$_index')),
         ),
         centerTitle: true,
       ),
