@@ -278,4 +278,26 @@ void main() {
       expect(s.debtFor('S2'), 3000);
     });
   });
+
+  group('واصل لعميل محلي بلا اشتراك بوابة', () {
+    test('معرّف local:<id> يُسجَّل على العميل نفسه وينقص دينه (لا مخزن وهمي)', () async {
+      final st = _legacy();
+      (st['customers'] as List).add({
+        'id': 'c2',
+        'name': 'محلي بلا بوابة',
+        'openingDebt': 0,
+        'debt': 8000,
+      });
+      final db = await _seed(st);
+      final s = await _open(db);
+      final c2 = s.customers.firstWhere((c) => c['id'] == 'c2');
+      expect(s.debtForCustomer(c2), 8000);
+      await s.addPayment('local:c2', 8000, username: 'null', note: 'تسديد');
+      final b = await _open(db);
+      final c2b = b.customers.firstWhere((c) => c['id'] == 'c2');
+      expect(b.debtForCustomer(c2b), 0);
+      final hist = b.settings['ftthHistory'];
+      expect(hist is List && hist.any((h) => '${h['subId']}' == 'local:c2'), isFalse);
+    });
+  });
 }

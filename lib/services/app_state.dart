@@ -744,6 +744,13 @@ class AppState extends ChangeNotifier {
     final id =
         '${_map(portal['self'])['id'] ?? portal['portalSubscriptionId'] ?? ''}'
             .trim();
+    // عميل محلي بلا اشتراك بوابة: معرّفه 'local:<id>' (من قائمة المدينين). نصل إليه مباشرة،
+    // وإلا سُجّل الواصل بمخزن البوابة تحت معرّف وهمي ولا ينقص دين العميل.
+    if (id.startsWith('local:')) {
+      final cid = id.substring(6);
+      final hit = customers.where((c) => '${c['id']}' == cid).toList();
+      if (hit.length == 1) return hit.first;
+    }
     if (id.isNotEmpty) {
       final sameId = customers
           .where((c) => '${c['portalSubscriptionId'] ?? ''}'.trim() == id)

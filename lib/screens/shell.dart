@@ -4692,7 +4692,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
         '${r['id']}',
         _localAmount(r['debt']),
         username: '${r['username']}',
-        note: 'تسديد جماعي',
+        note: rows.length == 1 ? 'تسديد' : 'تسديد جماعي',
       );
     }
     if (!mounted) return;
