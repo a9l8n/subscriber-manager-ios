@@ -1,13 +1,14 @@
+import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:share_plus/share_plus.dart';
 
+import '../models/subscriber.dart';
 import '../services/app_state.dart';
+import '../services/diag_engine.dart';
 import '../services/net_probe.dart';
 
 enum _Phase { idle, ping, sites, download, upload, done }
@@ -26,7 +27,7 @@ class SpeedTestScreen extends StatefulWidget {
 }
 
 class _SpeedTestScreenState extends State<SpeedTestScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   _Phase _phase = _Phase.idle;
   double? _download;
   double? _upload;
@@ -47,8 +48,20 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   int _lastSampleMs = 0;
   DateTime? _finishedAt;
   String? _error;
-  bool _cancel = false;
-  http.Client? _client;
+  CancelToken? _token;
+  DiagMode _mode = DiagMode.quick;
+  ServerPick? _pick;
+  StackReport? _stack;
+  TransferResult? _dlR;
+  TransferResult? _ulR;
+  Confidence? _conf;
+  DiagResult? _diag;
+  String _link = 'unknown';
+  double? _planMbps;
+  String? _planLabel;
+  OnuFound? _found;
+  String _phaseNote = '';
+  final ValueNotifier<int> _tick = ValueNotifier(0);
 
   OnuReading? _onu;
   bool _onuLoading = false;
@@ -66,20 +79,65 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _phase == _Phase.upload;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
-    _cancel = true;
-    _client?.close();
+    WidgetsBinding.instance.removeObserver(this);
+    _token?.cancel();
+    _probe?.stop();
+    _tick.dispose();
     _anim.dispose();
     super.dispose();
+  }
+
+  /// الفحص يتوقف عند انتقال التطبيق للخلفية (iOS لا يضمن استمرار الشبكة، والنتيجة ستكون خاطئة).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && _running) {
+      _stop();
+      _set(() => _error = 'أُوقف الفحص لأن التطبيق انتقل للخلفية. أعد الفحص.');
+    }
   }
 
   void _set(VoidCallback f) {
     if (mounted) setState(f);
   }
 
+  Future<bool?> _confirmData(ModeSpec spec) {
+    final mb = spec.estimateMb(lastDown: _download, lastUp: _upload);
+    return showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('الفحص الشامل'),
+        content: Text(
+            'سيستهلك الفحص الشامل حتى نحو $mb ميغابايت من باقة الإنترنت (تقدير مسبق أعلى حد، '
+            'والاستهلاك الفعلي يظهر بعد انتهاء الفحص).\n\nلا تستخدم بيانات الموبايل لهذا الفحص.',
+            textAlign: TextAlign.right),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d, false),
+              child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(d, true),
+              child: const Text('ابدأ')),
+        ],
+      ),
+    );
+  }
+
   Future<void> _run() async {
     if (_running) return;
-    _cancel = false;
+    final spec = ModeSpec.of(_mode);
+    if (_mode == DiagMode.full) {
+      final ok = await _confirmData(spec);
+      if (ok != true || !mounted) return;
+    }
+    final token = CancelToken();
+    _token = token;
     _set(() {
       _phase = _Phase.ping;
       _download = null;
@@ -99,194 +157,153 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _samples.clear();
       _lastSampleMs = 0;
       _error = null;
+      _pick = null;
+      _stack = null;
+      _dlR = null;
+      _ulR = null;
+      _conf = null;
+      _diag = null;
+      _phaseNote = 'اختيار أفضل خادم';
     });
-    final client = http.Client();
-    _client = client;
     try {
-      // 1) الاتصال: 14 قياس (أول اثنين للإحماء)، مع حساب فقدان الحزم
-      final all = <int>[];
-      var lost = 0;
-      for (var i = 0; i < 14; i++) {
-        if (_cancel) return;
-        final w = Stopwatch()..start();
-        try {
-          final r = await client
-              .get(Uri.parse('https://speed.cloudflare.com/__down?bytes=1000'))
-              .timeout(const Duration(seconds: 3));
-          w.stop();
-          if (r.statusCode != 200) throw const FormatException();
-          if (i >= 2) {
-            all.add(w.elapsedMilliseconds);
-            _set(() => _pings.add(w.elapsedMilliseconds.toDouble()));
-          }
-        } catch (_) {
-          if (_cancel) return;
-          if (i >= 2) lost++;
-        }
-        _dataMb += 0.001;
+      _link = await DiagEngine.linkType();
+      if (_link == 'none') {
+        _set(() {
+          _error = 'لا يوجد اتصال بالإنترنت.';
+          _phase = _Phase.idle;
+        });
+        return;
       }
-      if (all.length < 3) throw const FormatException();
-      final seq = List<int>.from(all);
-      final sorted = List<int>.from(all)..sort();
-      final median = sorted[sorted.length ~/ 2];
-      var jit = 0.0;
-      for (var i = 1; i < seq.length; i++) {
-        jit += (seq[i] - seq[i - 1]).abs();
-      }
+      // 0) اختيار الخادم حسب زمن الاستجابة والاستقرار
+      final pick = await DiagEngine.pickServer(token);
+      if (token.cancelled) return;
       _set(() {
-        _latency = median;
-        _jitter = (jit / (seq.length - 1)).round();
-        _loss = lost * 100 / (lost + all.length);
-        _phase = _Phase.sites;
+        _pick = pick;
+        _phaseNote = 'قياس الاتصال';
       });
 
-      // 2) المواقع: فحص توافر وزمن 10 مواقع بالتوازي
+      // 1) الاتصال: زمن/تذبذب/فقدان (أول عينتين للإحماء)
+      final lat = await DiagEngine.latency(spec.pingSamples, token, (ms) {
+        _pings.add(ms.toDouble());
+        _dataMb += 0.001;
+        _tick.value++;
+      });
+      if (token.cancelled) return;
+      if (lat == null) {
+        _set(() {
+          _error =
+              'تعذر قياس زمن الاستجابة؛ قد يحجب مزود الخدمة خادم القياس. جرّب مجدداً.';
+          _phase = _Phase.idle;
+        });
+        return;
+      }
+      _set(() {
+        _latency = lat.median;
+        _jitter = lat.jitter;
+        _loss = lat.lossPct;
+        _phase = _Phase.sites;
+        _phaseNote = 'فحص المواقع';
+      });
+
+      // 2) المواقع (+ الخوادم الإقليمية و DNS و IPv6 في الفحص الشامل)
       final res = await Future.wait(
-          [for (final s in NetProbe.sites) NetProbe.probe(s.$1, s.$2)]);
-      if (_cancel) return;
-      final regs = await Future.wait([
-        for (final r in NetProbe.regions) NetProbe.region(r.$1, r.$2)
-      ]);
-      if (_cancel) return;
+          [for (final x in NetProbe.sites) NetProbe.probe(x.$1, x.$2)]);
+      if (token.cancelled) return;
+      List<RegionResult> regs = const [];
+      StackReport? stack;
+      if (spec.deep) {
+        regs = await Future.wait([
+          for (final r in NetProbe.regions) NetProbe.region(r.$1, r.$2)
+        ]);
+        if (token.cancelled) return;
+        stack = await DiagEngine.stack(token);
+        if (token.cancelled) return;
+      }
       _set(() {
         _sites = res;
         _regions = regs;
+        _stack = stack;
         _phase = _Phase.download;
+        _phaseNote = 'التحميل · ${pick.down.name}';
       });
 
-      // 3) التحميل: 4 اتصالات متوازية، 10 ثوانٍ، وتُهمل أول ثانيتين (بداية الاتصال)
-      const streams = 4;
-      const warmMs = 2000;
-      const totalMs = 10000;
-      const downloadBytes = 25000000;
+      // 3) التحميل: اتصالات متوازية متكيفة وإحماء مُستبعد
       _probe = LoadProbe()..start();
-      final dw = Stopwatch()..start();
-      var got = 0;
-      var gotAtWarm = 0;
-      int? warmAt;
-      var lastUi = 0;
-      var endMs = 0;
-      Future<void> dWorker() async {
-        while (dw.elapsedMilliseconds < totalMs && !_cancel) {
-          final streamed = await client
-              .send(http.Request(
-                  'GET',
-                  Uri.parse(
-                      'https://speed.cloudflare.com/__down?bytes=$downloadBytes')))
-              .timeout(const Duration(seconds: 30));
-          if (streamed.statusCode != 200) throw const FormatException();
-          await for (final chunk in streamed.stream) {
-            if (_cancel) return;
-            got += chunk.length;
-            final ms = dw.elapsedMilliseconds;
-            if (warmAt == null && ms >= warmMs) {
-              warmAt = ms;
-              gotAtWarm = got;
-            }
-            endMs = ms;
-            if (ms - lastUi >= 60) {
-              lastUi = ms;
-              final w = warmAt;
-              final v = (w != null && ms > w)
-                  ? (got - gotAtWarm) * 8 / (ms - w) / 1000
-                  : got * 8 / (ms == 0 ? 1 : ms) / 1000;
-              _set(() {
-                _download = v;
-                _liveSpeed = v;
-                if (ms - _lastSampleMs >= 120) {
-                  _lastSampleMs = ms;
-                  _samples.add(v);
-                }
-              });
-            }
-            if (ms >= totalMs) break;
-          }
-        }
-      }
-
-      await Future.wait(List.generate(streams, (_) => dWorker()));
+      final dl = await DiagEngine.download(pick.down, spec, token, (v, n) {
+        _liveSpeed = _liveSpeed == 0 ? v : _liveSpeed * 0.55 + v * 0.45;
+        _samples.add(v);
+        _tick.value++;
+      });
       _loadedDown = _probe?.stop();
-      dw.stop();
-      if (_cancel) return;
-      _dataMb += got / 1e6;
-      final dWarm = warmAt;
-      final dFinal = (dWarm != null && endMs > dWarm)
-          ? (got - gotAtWarm) * 8 / (endMs - dWarm) / 1000
-          : got * 8 / (endMs == 0 ? 1 : endMs) / 1000;
+      if (token.cancelled) return;
       _set(() {
-        _dlSeries = List.of(_samples);
-        _download = dFinal;
+        _dlR = dl;
+        _download = dl?.mbps;
+        _dataMb += (dl?.bytes ?? 0) / 1e6;
+        _dlSeries = List.of(dl?.series ?? const <double>[]);
         _liveSpeed = 0;
         _samples.clear();
         _phase = _Phase.upload;
+        _phaseNote = 'الرفع';
       });
 
-      // 4) الرفع: 4 اتصالات متوازية بدفعات 1MB، وتُهمل أول ثانيتين
-      var payload = Uint8List(1000000);
-      var upFails = 0;
+      // 4) الرفع
       _probe = LoadProbe()..start();
-      final uw = Stopwatch()..start();
-      var sent = 0;
-      var sentAtWarm = 0;
-      int? uWarmAt;
-      var lastDone = 0;
-      Future<void> uWorker() async {
-        while (uw.elapsedMilliseconds < totalMs && !_cancel) {
-          final size = payload.length;
-          try {
-            final up = await client
-                .post(Uri.parse('https://speed.cloudflare.com/__up'),
-                    body: payload)
-                .timeout(const Duration(seconds: 15));
-            if (up.statusCode < 200 || up.statusCode >= 300) {
-              throw const FormatException();
-            }
-          } catch (_) {
-            // فشل طلب واحد لا يُفشل الفحص: نصغّر الدفعة ونعيد المحاولة
-            upFails++;
-            if (_cancel) return;
-            if (sent == 0 && upFails >= 6) rethrow;
-            if (size > 250000) payload = Uint8List(250000);
-            await Future.delayed(const Duration(milliseconds: 150));
-            continue;
-          }
-          sent += size;
-          final ms = uw.elapsedMilliseconds;
-          lastDone = ms;
-          if (uWarmAt == null && ms >= warmMs) {
-            uWarmAt = ms;
-            sentAtWarm = sent;
-          }
-          final w = uWarmAt;
-          final v = (w != null && ms > w)
-              ? (sent - sentAtWarm) * 8 / (ms - w) / 1000
-              : sent * 8 / (ms == 0 ? 1 : ms) / 1000;
-          _set(() {
-            _upload = v;
-            _liveSpeed = v;
-            _samples.add(v);
-          });
-        }
-      }
-
-      await Future.wait(List.generate(streams, (_) => uWorker()));
+      final ul = await DiagEngine.upload(pick.up, spec, token, (v, n) {
+        _liveSpeed = _liveSpeed == 0 ? v : _liveSpeed * 0.55 + v * 0.45;
+        _samples.add(v);
+        _tick.value++;
+      });
       _loadedUp = _probe?.stop();
-      uw.stop();
-      if (_cancel) return;
-      _dataMb += sent / 1e6;
-      final uWarm = uWarmAt;
-      final uFinal = (uWarm != null && lastDone > uWarm)
-          ? (sent - sentAtWarm) * 8 / (lastDone - uWarm) / 1000
-          : sent * 8 / (lastDone == 0 ? 1 : lastDone) / 1000;
+      if (token.cancelled) return;
       _set(() {
-        _ulSeries = List.of(_samples);
-        _upload = uFinal;
+        _ulR = ul;
+        _upload = ul?.mbps;
+        _dataMb += (ul?.bytes ?? 0) / 1e6;
+        _ulSeries = List.of(ul?.series ?? const <double>[]);
         _liveSpeed = 0;
+        _samples.clear();
+        _phaseNote = 'التحليل';
+      });
+
+      // 5) قراءة الألياف تلقائياً في الشامل (إن كان على واي فاي/كيبل) ثم التشخيص
+      if (spec.deep && _link != 'mobile' && !_onuLoading) {
+        await _readOnu(silent: true);
+        if (token.cancelled) return;
+      }
+      final conf = Confidence.compute(
+          mode: spec, lat: lat, dl: dl, ul: ul, link: _link);
+      final regionBest = _regions
+          .where((r) => r.ms != null)
+          .map((r) => r.ms!)
+          .fold<int?>(null, (m, v) => m == null || v < m ? v : m);
+      final diag = DiagAnalyzer.analyze(DiagInput(
+        dl: dl?.mbps,
+        ul: ul?.mbps,
+        ping: lat.median,
+        jitter: lat.jitter,
+        loss: lat.lossPct,
+        loadedDown: _loadedDown,
+        loadedUp: _loadedUp,
+        sitesBlocked: res.where((x) => x.blocked).length,
+        sitesTotal: res.length,
+        stack: stack,
+        onu: _onu,
+        planMbps: _planMbps,
+        link: _link,
+        regionBestMs: regionBest,
+        confidence: conf,
+      ));
+      _set(() {
+        _conf = conf;
+        _diag = diag;
         _finishedAt = DateTime.now();
         _phase = _Phase.done;
+        _phaseNote = '';
       });
+      unawaited(_saveHistory());
     } catch (_) {
-      if (!_cancel) {
+      if (!token.cancelled) {
         _set(() {
           _error =
               'تعذر إكمال الفحص؛ قد يحجب مزود الخدمة خادم القياس. جرّب مجدداً.';
@@ -295,18 +312,110 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       }
     } finally {
       _probe?.stop();
-      client.close();
-      if (identical(_client, client)) _client = null;
-      if (_cancel) _set(() => _phase = _Phase.idle);
+      if (identical(_token, token)) _token = null;
+      if (token.cancelled) _set(() => _phase = _Phase.idle);
     }
   }
 
   void _stop() {
-    _cancel = true;
-    _client?.close();
-    _set(() => _phase = _Phase.idle);
+    _token?.cancel();
+    _probe?.stop();
+    _set(() {
+      _phase = _Phase.idle;
+      _liveSpeed = 0;
+    });
   }
 
+  // ───────── السجل والباقة ─────────
+  List<Map<String, dynamic>> get _history {
+    final raw = AppState.i.settings['diagHistory'];
+    if (raw is! List) return const [];
+    return [
+      for (final e in raw)
+        if (e is Map) Map<String, dynamic>.from(e)
+    ];
+  }
+
+  Future<void> _saveHistory() async {
+    final d = _diag;
+    final list = _history;
+    list.insert(0, {
+      't': (_finishedAt ?? DateTime.now()).toIso8601String(),
+      'mode': _mode.name,
+      'dl': _download,
+      'ul': _upload,
+      'ping': _latency,
+      'jitter': _jitter,
+      'loss': _loss,
+      'score': d?.score,
+      'conf': _conf?.score,
+      'rx': _onu?.rxDbm,
+      'link': _link,
+      'plan': _planLabel,
+    });
+    await AppState.i.setSetting('diagHistory', list.take(40).toList());
+  }
+
+  Future<void> _pickPlan() async {
+    final subs = [
+      for (final r in AppState.i.subs)
+        Subscriber.fromPortal(r, suspended: false)
+    ]..sort((a, b) => a.name.compareTo(b.name));
+    final picked = await showModalBottomSheet<Subscriber>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        var q = '';
+        return StatefulBuilder(builder: (ctx, setS) {
+          final shown = subs
+              .where((x) => q.isEmpty || x.name.contains(q) || x.username.contains(q))
+              .take(60)
+              .toList();
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.only(
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              child: SizedBox(
+                height: MediaQuery.of(ctx).size.height * .7,
+                child: Column(children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: TextField(
+                      decoration: const InputDecoration(
+                          hintText: 'ابحث عن مشترك لمقارنة سرعته بباقته',
+                          prefixIcon: Icon(Icons.search_rounded)),
+                      onChanged: (v) => setS(() => q = v.trim()),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView(children: [
+                      for (final x in shown)
+                        ListTile(
+                          title: Text(x.name),
+                          subtitle: Text(x.planType.isEmpty ? '—' : x.planType),
+                          onTap: () => Navigator.pop(ctx, x),
+                        ),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
+          );
+        });
+      },
+    );
+    if (picked == null) return;
+    final mbps = DiagAnalyzer.planSpeed(picked.planType);
+    _set(() {
+      _planMbps = mbps;
+      _planLabel = '${picked.name} · ${picked.planType}';
+    });
+    if (mbps == null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('لم أستطع استخراج سرعة الباقة من اسمها؛ لن تُجرى المقارنة.')));
+    }
+  }
 
   // ───────── ONU ─────────
   String get _onuIp {
@@ -340,18 +449,34 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     if (mounted) setState(() {});
   }
 
-  Future<void> _readOnu() async {
+  Future<void> _readOnu({bool silent = false}) async {
     if (_onuLoading) return;
     _set(() {
       _onuLoading = true;
-      _onuErr = null;
+      if (!silent) _onuErr = null;
     });
     try {
-      final r = await OnuReader.read(ip: _onuIp);
-      _set(() => _onu = r);
+      final saved = '${AppState.i.settings['onuIp'] ?? ''}'.trim();
+      final found = await OnuDiscovery.find(preferred: saved);
+      _set(() => _found = found);
+      if (found == null) {
+        _set(() => _onuErr =
+            'لم أجد جهازاً على العناوين الشائعة. تأكد أنك على واي فاي المشترك (وليس بيانات الموبايل) وأن إذن «الشبكة المحلية» مفعّل للتطبيق في إعدادات iPhone، أو أدخل العنوان يدوياً.');
+        return;
+      }
+      if (found.vendor == 'zte' || found.vendor == 'fiberhome') {
+        _set(() => _onuErr =
+            'تم التعرف على جهاز ${found.vendorName} (${found.ip}) لكن قراءة قيمه غير مدعومة بعد في هذا الإصدار؛ لا أعرض أي قراءة غير حقيقية.');
+        return;
+      }
+      final r = await OnuReader.read(ip: found.ip);
+      _set(() {
+        _onu = r;
+        _onuErr = null;
+      });
     } catch (_) {
       _set(() => _onuErr =
-          'تعذّر قراءة الجهاز. تأكد أنك متصل بواي فاي المشترك (وليس بيانات الموبايل)، وقد لا يدعم هذا الموديل القراءة.');
+          'تعذّر قراءة الجهاز. تأكد أنك متصل بواي فاي المشترك (وليس بيانات الموبايل)، وقد لا يدعم هذا الموديل القراءة أو تختلف بيانات الدخول.');
     } finally {
       _set(() => _onuLoading = false);
     }
@@ -433,6 +558,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         blocked.isEmpty
             ? 'المواقع: كلها تعمل'
             : 'مواقع لا تعمل: ${blocked.join('، ')}',
+      if (_diag != null) 'صحة الشبكة: ${_diag!.score}/100 (${_diag!.grade}) · موثوقية القياس ${_conf?.score ?? '--'}%',
+      if (_diag != null)
+        for (final f in _diag!.findings.where((x) => x.severity > 0)) '• ${f.title}: ${f.fix}',
       'مناسب لـ: ${suits.where((s) => s.$3.$1 == 'يناسب').map((s) => s.$1).join('، ')}',
       if (_onu?.rxDbm != null)
         'إشارة الألياف RX: ${_onu!.rxDbm} dBm (${_onu!.rxRating.$1})',
@@ -459,8 +587,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         child: ListView(
           padding: EdgeInsets.fromLTRB(14, 8, 14, 128),
           children: [
-            _gauge(),
+            ValueListenableBuilder<int>(
+                valueListenable: _tick, builder: (_, __, ___) => _gauge()),
             _stages(),
+            _modeBar(),
             SizedBox(height: 12),
             _mainButton(),
             if (_error != null)
@@ -470,7 +600,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                     textAlign: TextAlign.center,
                     style: TextStyle(color: _red, fontSize: 12)),
               ),
+            if (_phase == _Phase.done) ..._diagCards(),
             if (_phase == _Phase.done) ..._results(),
+            ..._historyCard(),
             SizedBox(height: 16),
             _onuCard(),
           ],
@@ -610,6 +742,248 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         _stage('الاتصال', Icons.cloud_outlined, _Phase.ping,
             _latency == null ? null : '$_latency ms'),
       ]);
+
+  Widget _modeBar() => Padding(
+        padding: EdgeInsets.only(top: 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            for (final m in DiagMode.values)
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 3),
+                  child: ChoiceChip(
+                    label: SizedBox(
+                        width: double.infinity,
+                        child: Text(
+                            m == DiagMode.quick ? 'فحص سريع' : 'فحص شامل',
+                            textAlign: TextAlign.center)),
+                    selected: _mode == m,
+                    onSelected: _running ? null : (_) => _set(() => _mode = m),
+                  ),
+                ),
+              ),
+          ]),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _running ? null : _pickPlan,
+              icon: Icon(Icons.person_search_rounded, size: 16),
+              label: Text(_planLabel == null
+                  ? 'مقارنة مع باقة مشترك (اختياري)'
+                  : 'الباقة: $_planLabel${_planMbps == null ? ' (غير مفهومة)' : ' · ${_planMbps!.toStringAsFixed(0)} Mbps'}',
+                  style: TextStyle(fontSize: 12)),
+            ),
+          ),
+          if (_running && _phaseNote.isNotEmpty)
+            Text(_phaseNote,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: _muted, fontSize: 11)),
+        ]),
+      );
+
+  Color _sevColor(int s) => s >= 2 ? _red : (s == 1 ? _amber : _green);
+
+  List<Widget> _diagCards() {
+    final d = _diag;
+    if (d == null) return const [];
+    final c = _conf;
+    final st = _stack;
+    final pick = _pick;
+    final scoreColor = d.score >= 80 ? _green : (d.score >= 55 ? _amber : _red);
+    return [
+      _title('التشخيص الذكي'),
+      _card(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Container(
+              width: 76,
+              height: 76,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: scoreColor, width: 5)),
+              child: Text('${d.score}',
+                  style: TextStyle(
+                      color: scoreColor,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w900)),
+            ),
+            SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('صحة الشبكة: ${d.grade}',
+                        style: TextStyle(
+                            color: _ink,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800)),
+                    SizedBox(height: 4),
+                    if (c != null)
+                      Text('موثوقية القياس: ${c.label} (${c.score}%)',
+                          style: TextStyle(color: _muted, fontSize: 12)),
+                    if (d.planRatio != null)
+                      Text(
+                          'السرعة مقابل الباقة: ${(d.planRatio! * 100).round()}%',
+                          style: TextStyle(color: _muted, fontSize: 12)),
+                  ]),
+            ),
+          ]),
+          SizedBox(height: 10),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final e in d.parts.entries)
+              _chip(
+                  '${e.key}: ${e.value == null ? 'لم يُقَس' : e.value}',
+                  e.value == null
+                      ? _muted
+                      : (e.value! >= 75 ? _green : (e.value! >= 50 ? _amber : _red))),
+          ]),
+          if (c != null && c.notes.isNotEmpty) ...[
+            SizedBox(height: 8),
+            for (final n in c.notes)
+              Text('• $n',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: _muted, fontSize: 11.5)),
+          ],
+        ]),
+      ),
+      for (final f in d.findings) ...[
+        SizedBox(height: 8),
+        _card(
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: [
+                  Icon(
+                      f.severity >= 2
+                          ? Icons.error_rounded
+                          : (f.severity == 1
+                              ? Icons.warning_amber_rounded
+                              : Icons.info_rounded),
+                      color: _sevColor(f.severity),
+                      size: 20),
+                  SizedBox(width: 8),
+                  Expanded(
+                      child: Text(f.title,
+                          style: TextStyle(
+                              color: _ink,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5))),
+                  Text('ثقة ${f.confidence}%',
+                      style: TextStyle(color: _muted, fontSize: 11)),
+                ]),
+                SizedBox(height: 6),
+                Text(f.cause,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(color: _ink, fontSize: 12.5)),
+                if (f.fix.isNotEmpty) ...[
+                  SizedBox(height: 4),
+                  Text('الحل: ${f.fix}',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(color: _muted, fontSize: 12)),
+                ],
+              ]),
+        ),
+      ],
+      SizedBox(height: 8),
+      _card(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('تفاصيل القياس',
+              style: TextStyle(color: _ink, fontWeight: FontWeight.w800)),
+          SizedBox(height: 6),
+          if (pick != null)
+            _kv('خادم التحميل', pick.down.name),
+          if (pick != null) _kv('خادم الرفع', pick.up.name),
+          _kv('الاتصال', switch (_link) {
+            'wifi' => 'واي فاي',
+            'ethernet' => 'كيبل',
+            'mobile' => 'بيانات موبايل',
+            _ => 'غير معروف'
+          }),
+          if (_dlR != null)
+            _kv('اتصالات التحميل', '${_dlR!.streams} (قياس ${(_dlR!.measuredMs / 1000).toStringAsFixed(1)} ث بعد الإحماء)'),
+          if (_ulR != null)
+            _kv('اتصالات الرفع', '${_ulR!.streams} (قياس ${(_ulR!.measuredMs / 1000).toStringAsFixed(1)} ث بعد الإحماء)'),
+          if (_loadedDown != null && _latency != null)
+            _kv('تأخير تحت التحميل', '$_loadedDown ms (بدون حمل $_latency ms)'),
+          if (_loadedUp != null && _latency != null)
+            _kv('تأخير تحت الرفع', '$_loadedUp ms'),
+          if (st != null) ...[
+            _kv('DNS', st.dnsMs == null ? 'لم يُقَس' : '${st.dnsMs} ms'),
+            _kv('IPv4', st.v4 ? '${st.v4Ms} ms' : 'غير متاح'),
+            _kv('IPv6', st.v6 ? '${st.v6Ms} ms' : 'غير متاح'),
+          ],
+          _kv('البيانات المستهلكة', '${_dataMb.toStringAsFixed(1)} MB'),
+          _kv('قياس الاتصال', 'زمن HTTPS (ليس ICMP)'),
+        ]),
+      ),
+    ];
+  }
+
+  Widget _kv(String k, String v) => Padding(
+        padding: EdgeInsets.symmetric(vertical: 2),
+        child: Row(children: [
+          Expanded(
+              child: Text(v,
+                  textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.left,
+                  style: TextStyle(color: _ink, fontSize: 12))),
+          SizedBox(width: 8),
+          Text(k, style: TextStyle(color: _muted, fontSize: 12)),
+        ]),
+      );
+
+  List<Widget> _historyCard() {
+    final h = _history;
+    if (h.isEmpty) return const [];
+    String f(dynamic v, [int d = 0]) =>
+        v is num ? v.toStringAsFixed(d) : '—';
+    final latest = h.first;
+    final prev = h.length > 1 ? h[1] : null;
+    String delta(String k) {
+      if (prev == null) return '';
+      final a = latest[k], b = prev[k];
+      if (a is! num || b is! num) return '';
+      final d = a - b;
+      return d == 0 ? '' : (d > 0 ? ' ▲${d.toStringAsFixed(0)}' : ' ▼${(-d).toStringAsFixed(0)}');
+    }
+    return [
+      SizedBox(height: 12),
+      _title('سجل الفحوصات'),
+      _card(
+        child: Column(children: [
+          for (final e in h.take(6))
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: 4),
+              child: Row(children: [
+                Text('${f(e['score'])}/100',
+                    style: TextStyle(
+                        color: _ink, fontWeight: FontWeight.w800, fontSize: 12)),
+                Spacer(),
+                Text(
+                    '↓${f(e['dl'], 1)}  ↑${f(e['ul'], 1)}  ${f(e['ping'])}ms',
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(color: _muted, fontSize: 11.5)),
+                SizedBox(width: 8),
+                Text(
+                    DateFormat('MM/dd HH:mm', 'en').format(
+                        DateTime.tryParse('${e['t']}')?.toLocal() ??
+                            DateTime.now()),
+                    style: TextStyle(color: _muted, fontSize: 11)),
+              ]),
+            ),
+          if (prev != null)
+            Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                  'مقارنة بالفحص السابق: تحميل${delta('dl')} · رفع${delta('ul')} · درجة${delta('score')}',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: _muted, fontSize: 11.5)),
+            ),
+        ]),
+      ),
+    ];
+  }
 
   Widget _mainButton() => _running
       ? SizedBox(

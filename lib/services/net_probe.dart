@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -143,8 +144,13 @@ class OnuReading {
     this.uptimeSec,
   });
 
-  /// هامش الإشارة قبل حد الحساسية (-25 dBm تقريباً).
-  double? get marginDb => rxDbm == null ? null : rxDbm! + 25;
+  /// حد حساسية الاستقبال حسب فئة الجهاز. الافتراضي GPON Class B+ (‎-27 dBm).
+  /// المواصفات الدقيقة تختلف بين الموديلات؛ لذلك يُعرض الهامش كتقدير مبني على الفئة.
+  static const sensitivityDbm = -27.0;
+  static const overloadDbm = -8.0;
+
+  /// هامش الإشارة قبل حد الحساسية.
+  double? get marginDb => rxDbm == null ? null : rxDbm! - sensitivityDbm;
 
   bool get ponOnline => ponState == 'O5';
 
@@ -156,6 +162,96 @@ class OnuReading {
     if (v >= -24) return ('طبيعي', 0);
     if (v >= -27) return ('ضعيفة', 1);
     return ('سيئة', 2);
+  }
+}
+
+/// جهاز غير مدعوم للقراءة: نذكر السبب بدل اختلاق قراءات.
+class OnuUnsupported implements Exception {
+  final String vendor;
+  const OnuUnsupported(this.vendor);
+}
+
+/// نتيجة اكتشاف الجهاز على الشبكة المحلية.
+class OnuFound {
+  final String ip;
+  final String vendor; // huawei / zte / fiberhome / router / unknown
+  final String hint;
+  const OnuFound(this.ip, this.vendor, this.hint);
+
+  String get vendorName => switch (vendor) {
+        'huawei' => 'Huawei',
+        'zte' => 'ZTE',
+        'fiberhome' => 'FiberHome',
+        _ => 'غير معروف',
+      };
+}
+
+class OnuDiscovery {
+  static const candidates = [
+    '192.168.100.1',
+    '192.168.1.1',
+    '192.168.0.1',
+    '10.0.0.1',
+    '192.168.8.1',
+  ];
+
+  /// iOS لا يكشف عنوان الـGateway، فنجرّب العناوين الشائعة (منفذ 80) ونعرّف
+  /// الشركة المصنعة من محتوى صفحة الدخول. لا يُجرى أي دخول هنا.
+  static Future<OnuFound?> find({String? preferred}) async {
+    final ips = <String>[
+      if (preferred != null && preferred.isNotEmpty) preferred,
+      ...candidates.where((c) => c != preferred),
+    ];
+    final alive = await Future.wait(ips.map((ip) async {
+      try {
+        final s = await Socket.connect(ip, 80,
+            timeout: const Duration(milliseconds: 900));
+        s.destroy();
+        return ip;
+      } catch (_) {
+        return null;
+      }
+    }));
+    for (final ip in ips) {
+      if (!alive.contains(ip)) continue;
+      final c = http.Client();
+      try {
+        final r = await c
+            .get(Uri.parse('http://$ip/'))
+            .timeout(const Duration(seconds: 3));
+        final b = r.body.toLowerCase();
+        final server = (r.headers['server'] ?? '').toLowerCase();
+        final all = '$b $server';
+        String vendor = 'unknown';
+        if (all.contains('hg8') ||
+            all.contains('huawei') ||
+            all.contains('optixstar') ||
+            all.contains('getrandcnt') ||
+            all.contains('x_hw_token')) {
+          vendor = 'huawei';
+        } else if (all.contains('zte') ||
+            all.contains('frm_logintoken') ||
+            all.contains('f6') && all.contains('zxhn')) {
+          vendor = 'zte';
+        } else if (all.contains('fiberhome') ||
+            all.contains('an5506') ||
+            all.contains('hg6') ||
+            all.contains('fh-')) {
+          vendor = 'fiberhome';
+        } else {
+          vendor = 'router';
+        }
+        final title = RegExp(r'<title>([^<]{0,60})</title>', caseSensitive: false)
+            .firstMatch(r.body)?[1]
+            ?.trim();
+        return OnuFound(ip, vendor, title ?? '');
+      } catch (_) {
+        // يستجيب على 80 لكن لا يعطي صفحة مفهومة
+      } finally {
+        c.close();
+      }
+    }
+    return null;
   }
 }
 
