@@ -614,9 +614,10 @@ class _NotesScreenState extends State<NotesScreen> {
                 PopupMenuItem(value: 'edit', child: Text('تعديل')),
                 PopupMenuItem(value: 'delete', child: Text('حذف')),
               ],
-              child: const Padding(
-                padding: EdgeInsets.all(6),
-                child: Icon(Icons.more_vert_rounded, color: Colors.black54),
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: Icon(Icons.more_vert_rounded,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
             ),
             const SizedBox(width: 8),
@@ -650,8 +651,9 @@ class _NotesScreenState extends State<NotesScreen> {
                       date.millisecondsSinceEpoch == 0
                           ? '${note['createdAt'] ?? ''}'
                           : DateFormat('yyyy/MM/dd · HH:mm', 'en').format(date),
-                      style:
-                          const TextStyle(color: Colors.black54, fontSize: 11),
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          fontSize: 11.5),
                     ),
                     const Spacer(),
                     Text(priority,
@@ -1298,8 +1300,9 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                         fontWeight: FontWeight.w800)),
                 const SizedBox(height: 3),
                 Text(_expenseDate(item),
-                    style:
-                        const TextStyle(color: Colors.black54, fontSize: 11)),
+                    style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontSize: 11.5)),
               ])
             ])));
     return Padding(
@@ -3484,8 +3487,11 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: TextAlign.right,
-                                    style: const TextStyle(
-                                        fontSize: 11, color: Colors.black54)),
+                                    style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant)),
                               ],
                             ),
                           ),
