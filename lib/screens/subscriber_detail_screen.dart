@@ -496,19 +496,37 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     setState(() => _actionLoading = true);
     final verb = extend ? 'تمديد' : 'تجديد';
     final opStamp = DateTime.now().microsecondsSinceEpoch;
+    final note = 'استحقاق $verb FTTH — ${quote.planName}';
+    final opId = 'ren|${sub.portalId}|$opStamp';
+    // نية محفوظة قبل التفعيل: إن انقطع الاتصال/أُغلق التطبيق بعد نجاحه يُسجَّل الدين لاحقاً مرة واحدة
+    try {
+      await AppState.i.beginDebtIntent(
+        opId: opId,
+        id: sub.portalId,
+        amount: quote.price,
+        chargeNote: note,
+        payNote: 'قبض $verb FTTH — ${quote.planName}',
+        paid: payment == RenewPayment.paid,
+        username: sub.username,
+        name: sub.name,
+        endBefore: sub.end,
+      );
+    } catch (_) {}
     var sent = false;
     try {
       sent = true; // بعد هذه النقطة قد تكون العملية وصلت حتى لو انقطع الرد
       if (choice.tabadul) {
-        if (!await _payWithTabadul(quote)) return;
+        if (!await _payWithTabadul(quote)) {
+          // لم يُفعَّل الآن (إلغاء أو تأخر الشركة: يُسجَّل لاحقاً من إشعار التفعيل الخارجي)
+          await AppState.i.finishDebtIntent(opId);
+          return;
+        }
       } else {
         await AppState.i.api.renew(quote);
         AppState.i.markInAppRenewal(sub.portalId);
       }
       // التفعيل نجح هنا. تسجيل الدين عملية مستقلة بمعرّف ثابت: إن فشل الحفظ تُعاد
       // محاولته فقط (بلا تفعيل ولا خصم ولا دين مكرر).
-      final note = 'استحقاق $verb FTTH — ${quote.planName}';
-      final opId = 'ren|${sub.portalId}|$opStamp';
       if (!mounted) return;
       final debtRes = await runDebtWithRetry(
         context,
@@ -527,6 +545,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         unawaited(AppState.i.refresh());
         return;
       }
+      await AppState.i.finishDebtIntent(opId);
       sub.debt = debtRes.total;
       if (!mounted) return;
       unawaited(showSuccessCheck(context, 'تم $verb الاشتراك',
@@ -548,6 +567,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     } on FtthApiException catch (e) {
       if (!mounted) return;
       sent = e.status == null; // رفض صريح من اللوحة = لم تُنفَّذ
+      if (!sent) await AppState.i.finishDebtIntent(opId);
       await _failedDialog(
         sent
             ? 'لم يصل رد من البوابة. لا تُعد المحاولة قبل التحقق من اللوحة.'

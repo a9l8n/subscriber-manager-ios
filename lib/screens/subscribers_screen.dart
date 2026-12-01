@@ -100,16 +100,6 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         ) ??
         DateTime.now();
     final customerId = '${customer['id'] ?? ''}';
-    final related = state.transactions.where(
-      (t) => '${t['customerId'] ?? ''}' == customerId,
-    );
-    final charges = related
-        .where((t) => t['type'] == 'charge')
-        .fold<double>(0, (sum, t) => sum + _number(t['amount']));
-    final paid = related
-        .where((t) => t['type'] == 'income' || t['type'] == 'waiver')
-        .fold<double>(0, (sum, t) => sum + _number(t['amount']));
-    final calculated = _number(customer['openingDebt']) + charges - paid;
     return Subscriber(
       id: 'local:$customerId',
       name: '${customer['name'] ?? 'مشترك محلي'}',
@@ -118,7 +108,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           '${customer['username'] ?? customer['user'] ?? customer['profile'] ?? ''}',
       planType: '${customer['subscriptionName'] ?? customer['package'] ?? ''}',
       price: _number(customer['price']),
-      debt: calculated <= 0 ? _number(customer['debt']) : calculated,
+      debt: state.debtForCustomer(customer),
       start: start,
       end: end,
       panelId: null,

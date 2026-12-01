@@ -30,7 +30,14 @@ class SavedCard {
 }
 
 class CardVault {
-  static const _s = FlutterSecureStorage();
+  // Keychain: «هذا الجهاز فقط» → لا يدخل نسخ iCloud/iTunes ولا ينتقل لجهاز آخر، ولا مزامنة iCloud Keychain.
+  // أندرويد: التخزين الافتراضي المشفّر بالـKeystore، ومستبعد من النسخ الاحتياطي عبر res/xml/backup_rules.xml.
+  static const _s = FlutterSecureStorage(
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.unlocked_this_device,
+      synchronizable: false,
+    ),
+  );
   // المفاتيح القديمة (بطاقة واحدة) — تُقرأ للترحيل فقط ولا تُحذف إلا عند clear()
   static const _kNum = 'card_number';
   static const _kExp = 'card_exp';
