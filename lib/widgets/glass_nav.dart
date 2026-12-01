@@ -9,7 +9,9 @@ class GlassNavBar extends StatelessWidget {
   final List<int> order;
   final int selected;
   final ValueChanged<int> onSelect;
+  final VoidCallback? onAdd;
   const GlassNavBar({
+    this.onAdd,
     super.key,
     required this.order,
     required this.selected,
@@ -41,6 +43,11 @@ class GlassNavBar extends StatelessWidget {
       (Icons.receipt_long_outlined, Icons.receipt_long_rounded, 'المدينون'),
       (Icons.settings_outlined, Icons.settings_rounded, 'الإعدادات'),
     ];
+    final entries = <int>[
+      for (final i in order)
+        if (i != 4) i
+    ];
+    if (onAdd != null) entries.insert(entries.length >= 2 ? 2 : entries.length, -1);
     final cs = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     // الشريط يتبع ثيم التطبيق: اللون الرئيسي للتمييز وسطح الثيم للزجاج
@@ -82,7 +89,33 @@ class GlassNavBar extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  for (final index in order)
+                  for (final index in entries)
+                    if (index == -1)
+                      Expanded(
+                        child: Center(
+                          child: GestureDetector(
+                            onTap: onAdd,
+                            child: Container(
+                              width: 52,
+                              height: 52,
+                              decoration: BoxDecoration(
+                                color: accent,
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: accent.withOpacity(.45),
+                                    blurRadius: 14,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: Icon(Icons.add_rounded,
+                                  color: cs.onPrimary, size: 30),
+                            ),
+                          ),
+                        ),
+                      )
+                    else
                     Expanded(
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,

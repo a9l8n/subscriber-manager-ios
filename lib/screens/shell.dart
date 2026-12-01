@@ -2516,6 +2516,40 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
   );
 }
 
+/// دخل آخر [days] يوم (آخر عنصر = اليوم)
+List<double> revenueByDay(int days) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final out = List<double>.filled(days, 0);
+  for (final t in AppState.i.transactions) {
+    if (t['type'] != 'income') continue;
+    final d = _localTransactionDate(t);
+    if (d == null) continue;
+    final day = DateTime(d.year, d.month, d.day);
+    final diff = today.difference(day).inDays;
+    if (diff >= 0 && diff < days) out[days - 1 - diff] += _localAmount(t['amount']);
+  }
+  return out;
+}
+
+/// دخل الشهر الحالي ومثله من الشهر الماضي حتى نفس اليوم
+({double current, double last}) monthRevenue() {
+  final now = DateTime.now();
+  final prev = DateTime(now.year, now.month - 1, 1);
+  var cur = 0.0, last = 0.0;
+  for (final t in AppState.i.transactions) {
+    if (t['type'] != 'income') continue;
+    final d = _localTransactionDate(t);
+    if (d == null) continue;
+    if (d.year == now.year && d.month == now.month) {
+      cur += _localAmount(t['amount']);
+    } else if (d.year == prev.year && d.month == prev.month && d.day <= now.day) {
+      last += _localAmount(t['amount']);
+    }
+  }
+  return (current: cur, last: last);
+}
+
 /// الفئة (تبويب) التي تُعرض فيها كل قسم تذكير
 String reminderSectionSegment(String key) => switch (key) {
       'soon1' || 'soon' => 'قريبة',
@@ -3966,7 +4000,49 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         order: order,
         selected: _index,
         onSelect: _selectTab,
+        onAdd: () => _showQuickAdd(context),
       );
+
+  void _showQuickAdd(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    Widget tile(IconData icon, String label, String sub, Color color,
+            VoidCallback onTap) =>
+        ListTile(
+          leading: CircleAvatar(
+              backgroundColor: color.withOpacity(.14),
+              child: Icon(icon, color: color)),
+          title: Text(label,
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text(sub),
+          onTap: () {
+            Navigator.pop(context);
+            onTap();
+          },
+        );
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: cs.surface,
+      builder: (_) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          tile(Icons.south_rounded, 'تسجيل واصل', 'دفعة من مشترك مدين',
+              const Color(0xFF22A06B), () {
+            Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) =>
+                    const DebtorsScreen(mode: DebtorsMode.payment)));
+          }),
+          tile(Icons.autorenew_rounded, 'تجديد اشتراك',
+              'افتح المشتركين القريبين من الانتهاء', const Color(0xFFE9A200),
+              () => _showSubscribersTab(filter: 'nearEnd', sort: 'nearEnd')),
+          tile(Icons.people_alt_rounded, 'بحث عن مشترك',
+              'ابحث وافتح بطاقته', cs.primary, () {
+            Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const GlobalSearchScreen()));
+          }),
+        ]),
+      ),
+    );
+  }
 
   Widget _drawer(BuildContext context) {
     final savedAgentName =
@@ -4126,6 +4202,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               ),
             ),
             const SizedBox(height: 8),
+            _drawerTile('الإعدادات', Icons.settings_rounded,
+                const Color(0xFF5B6B7B), () {
+              Navigator.pop(context);
+              _selectTab(4);
+            }),
             _drawerTile(
                 'حسابي', Icons.person_outline_rounded, const Color(0xFF9C41B5),
                 () {

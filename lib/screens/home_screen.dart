@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -26,6 +28,9 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   String _ringSel = 'on';
+  int _chartDays = 7;
+  int? _pingMs;
+  Timer? _pingTimer;
   bool _hideBalances = false;
   int _waitingTickets = 0;
   dynamic _brief; // ملخص اليوم يُحسب مرة واحدة لكل رسم
@@ -36,6 +41,27 @@ class _HomeScreenState extends State<HomeScreen> {
     Future.delayed(const Duration(seconds: 4), () {
       if (mounted) _loadWaitingTickets();
     });
+    _measurePing();
+    _pingTimer =
+        Timer.periodic(const Duration(seconds: 45), (_) => _measurePing());
+  }
+
+  @override
+  void dispose() {
+    _pingTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _measurePing() async {
+    final sw = Stopwatch()..start();
+    try {
+      final sock = await Socket.connect('1.1.1.1', 443,
+          timeout: const Duration(seconds: 3));
+      sock.destroy();
+      if (mounted) setState(() => _pingMs = sw.elapsedMilliseconds);
+    } catch (_) {
+      if (mounted) setState(() => _pingMs = null);
+    }
   }
 
   Future<void> _loadWaitingTickets() async {
@@ -99,6 +125,35 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 2),
             const Text('إدارة المشتركين',
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: (_pingMs == null
+                        ? const Color(0xFFD64545)
+                        : const Color(0xFF1E9E6A))
+                    .withOpacity(.14),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.circle,
+                    size: 8,
+                    color: _pingMs == null
+                        ? const Color(0xFFD64545)
+                        : const Color(0xFF1E9E6A)),
+                const SizedBox(width: 6),
+                Text(
+                    _pingMs == null
+                        ? 'لا يوجد اتصال'
+                        : 'الشبكة متصلة · ${_pingMs}ms',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: _pingMs == null
+                            ? const Color(0xFFD64545)
+                            : const Color(0xFF1E9E6A))),
+              ]),
+            ),
           ]),
         ),
         IconButton(
@@ -116,98 +171,25 @@ class _HomeScreenState extends State<HomeScreen> {
   void _push(Widget w) =>
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
 
-  Widget _walletCard(AppState state) {
+  Widget _statusRing(AppState state) {
     final cs = Theme.of(context).colorScheme;
-    final b = _brief ?? homeBriefing();
-    Widget cell(String label, String value, Color color, VoidCallback onTap) =>
-        Expanded(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: onTap,
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 4),
-              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest.withOpacity(.55),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label,
-                    style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
-                const SizedBox(height: 2),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(value,
-                      style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: color)),
-                ),
-              ]),
-            ),
-          ),
-        );
-    final bal = _hideBalances || state.balance == null
-        ? '—'
-        : _money(state.balance!);
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withOpacity(.04),
-              blurRadius: 10,
-              offset: const Offset(0, 2)),
-        ],
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text('رصيد المحفظة',
+          Text('حالة المشتركين',
               style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
           const Spacer(),
-          Text(_updatedAgo(state),
-              style: TextStyle(
-                  fontSize: 11.5,
-                  color: state.error != null
-                      ? const Color(0xFFD64545)
-                      : const Color(0xFF1E9E6A))),
-          const SizedBox(width: 10),
-          InkWell(
-            onTap: () => setState(() => _hideBalances = !_hideBalances),
-            child: Icon(
-                _hideBalances
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                size: 20,
-                color: cs.onSurfaceVariant),
-          ),
+          Text('${state.total} مشترك',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
         ]),
-        const SizedBox(height: 4),
-        Row(crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(bal,
-                  style: const TextStyle(
-                      fontSize: 27, fontWeight: FontWeight.w800)),
-              const SizedBox(width: 6),
-              Text('د.ع',
-                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-            ]),
         const SizedBox(height: 10),
-        Row(children: [
-          cell('فعّال', '${state.total - state.expired}',
-              const Color(0xFF1E9E6A),
-              () => _openSubscribers(filter: 'online', sort: 'name')),
-          cell('منتهي', '${state.expired}', const Color(0xFFD64545),
-              () => _openSubscribers(filter: 'expired', sort: 'days')),
-          cell('ديون', _money(b.debt), const Color(0xFF5B4BD6),
-              () => _openSubscribers(debtsOnly: true)),
-        ]),
-        const SizedBox(height: 12),
         Builder(builder: (_) {
           final list = state.subs
               .map((row) => Subscriber.fromPortal(
@@ -313,6 +295,100 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _weekChart() {
+    final cs = Theme.of(context).colorScheme;
+    final days = _chartDays;
+    final data = revenueByDay(days);
+    final maxV = data.fold<double>(0, (m, v) => v > m ? v : m);
+    final total = data.fold<double>(0, (a, v) => a + v);
+    const names = ['إث', 'ثل', 'أر', 'خم', 'جم', 'سب', 'أح'];
+    final today = DateTime.now();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('الدخل · آخر $days يوم',
+              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+          const Spacer(),
+          for (final d in const [7, 14, 30])
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => setState(() => _chartDays = d),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _chartDays == d
+                        ? cs.primary.withOpacity(.16)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text('$d',
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _chartDays == d
+                              ? cs.primary
+                              : cs.onSurfaceVariant)),
+                ),
+              ),
+            ),
+        ]),
+        const SizedBox(height: 4),
+        Text(_hideBalances ? '—' : '${_money(total)} د.ع',
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 96,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            for (var i = 0; i < data.length; i++)
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: days > 14 ? 1 : 3),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                    Flexible(
+                      child: FractionallySizedBox(
+                        heightFactor: maxV <= 0
+                            ? .04
+                            : (data[i] / maxV).clamp(.04, 1.0),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: i == data.length - 1
+                                ? cs.primary
+                                : cs.primary.withOpacity(.35),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (days <= 7) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                          names[today
+                                  .subtract(Duration(days: days - 1 - i))
+                                  .weekday -
+                              1],
+                          style: TextStyle(
+                              fontSize: 10.5, color: cs.onSurfaceVariant)),
+                    ],
+                  ]),
+                ),
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
   Widget _todayCard(AppState state) {
     final cs = Theme.of(context).colorScheme;
     final b = _brief ?? homeBriefing();
@@ -397,6 +473,31 @@ class _HomeScreenState extends State<HomeScreen> {
                     style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
               ]),
         ),
+        const SizedBox(height: 6),
+        Builder(builder: (_) {
+          final m = monthRevenue();
+          final pct = m.last <= 0
+              ? null
+              : ((m.current - m.last) / m.last * 100).round();
+          final up = (pct ?? 0) >= 0;
+          final c = up ? const Color(0xFF1E9E6A) : const Color(0xFFD64545);
+          return Row(children: [
+            Text(
+                _hideBalances
+                    ? 'دخل الشهر —'
+                    : 'دخل الشهر ${_money(m.current)} د.ع',
+                style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+            if (pct != null) ...[
+              const SizedBox(width: 8),
+              Icon(up ? Icons.trending_up_rounded : Icons.trending_down_rounded,
+                  size: 16, color: c),
+              const SizedBox(width: 3),
+              Text('${pct.abs()}% عن الشهر الماضي',
+                  style: TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w700, color: c)),
+            ],
+          ]);
+        }),
         const SizedBox(height: 10),
         Row(children: [
           cell('رصيد المحفظة', bal, cs.primary, () {}),
@@ -1453,7 +1554,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 FadeSlideIn(index: 3, child: _attentionSection()),
                 const BackupWarning(),
                 FadeSlideIn(index: 4, child: _actionsRow()),
-                FadeSlideIn(index: 5, child: _subsSummary(state)),
+                FadeSlideIn(index: 5, child: _statusRing(state)),
+                FadeSlideIn(index: 6, child: _weekChart()),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(2, 0, 2, 8),
                   child: Text('آخر النشاط',
