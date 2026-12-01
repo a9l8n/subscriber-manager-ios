@@ -111,6 +111,8 @@ void main() {
       s.notifier = (id, t, b, {String payload = ''}) async {};
       await s.loadLocal();
     });
+    expect(s.customers, hasLength(4));
+    expect(s.unmatchedCustomers, hasLength(4));
     return s;
   }
 

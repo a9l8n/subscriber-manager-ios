@@ -58,6 +58,10 @@ if [ $FAIL -eq 0 ]; then
     done
     echo "=== [tests_integration] flutter test --tags integration test/integration ==="
     tail -n 40 "$REPORT_DIR/tests_integration.log"
+    if [ $rc -ne 0 ]; then
+      echo "--- [tests_integration] تفاصيل الفشل (كاملة) ---"
+      grep -n -A22 "EXCEPTION CAUGHT\|^\s*\[E\]\|Test failed" "$REPORT_DIR/tests_integration.log" | cut -c1-300 | head -400
+    fi
     if [ $rc -eq 0 ]; then echo "PASS  tests_integration" | tee -a "$SUMMARY"
     else echo "FAIL  tests_integration (critical, rc=$rc)" | tee -a "$SUMMARY"; FAIL=1; fi
   fi
