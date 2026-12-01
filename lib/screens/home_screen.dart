@@ -27,7 +27,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  String _ringSel = 'on';
+  String _ringSel = 'online';
   int _chartDays = 7;
   int? _pingMs;
   Timer? _pingTimer;
@@ -211,8 +211,8 @@ class _HomeScreenState extends State<HomeScreen> {
             }
           }
           final segs = <_RingSeg>[
-            _RingSeg('on', 'أونلاين', on, const Color(0xFF1E9E6A)),
-            _RingSeg('off', 'أوفلاين', off, const Color(0xFF8A8F98)),
+            _RingSeg('online', 'أونلاين', on, const Color(0xFF1E9E6A)),
+            _RingSeg('offline', 'أوفلاين', off, const Color(0xFF8A8F98)),
             _RingSeg('nearEnd', 'قريب الانتهاء', near,
                 const Color(0xFFE9A200)),
             _RingSeg('expired', 'منتهي', exp, const Color(0xFFD64545)),
