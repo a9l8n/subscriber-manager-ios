@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:http/http.dart' as http;
@@ -44,11 +45,14 @@ class ModeSpec {
   final int startStreams;
   final int maxStreams;
   final bool deep; // DNS + IPv4/IPv6 + مواقع إقليمية + تأخير تحت الحمل
+  final int intlSecs; // مدة قياس الخادم الدولي الثابت (0 = لا يُقاس)
   const ModeSpec(this.mode, this.name, this.pingSamples, this.dlSecs,
-      this.ulSecs, this.startStreams, this.maxStreams, this.deep);
+      this.ulSecs, this.startStreams, this.maxStreams, this.deep,
+      {this.intlSecs = 0});
 
   static const quick = ModeSpec(DiagMode.quick, 'سريع', 10, 7, 6, 3, 8, false);
-  static const full = ModeSpec(DiagMode.full, 'شامل', 20, 14, 12, 4, 16, true);
+  static const full = ModeSpec(DiagMode.full, 'شامل', 20, 14, 12, 4, 16, true,
+      intlSecs: 7);
   static ModeSpec of(DiagMode m) => m == DiagMode.quick ? quick : full;
 
   /// حد أعلى لاستهلاك البيانات بالميغابايت (تقدير مسبق للمستخدم قبل البدء،
@@ -58,9 +62,39 @@ class ModeSpec {
     final u = (lastUp ?? math.min(d, 100)).clamp(5, 1000).toDouble();
     final dl = d * (dlSecs - 1) / 8 * 1.15;
     final ul = u * (ulSecs - 1) / 8 * 1.15;
+    final intl = intlSecs == 0 ? 0.0 : math.min(d, 200) * (intlSecs - 1) / 8 * 1.15;
     final extra = deep ? 12 : 2;
-    return (dl + ul + extra).round();
+    return (dl + ul + intl + extra).round();
   }
+}
+
+// ───────────────────────── منع الكاش والضغط ─────────────────────────
+
+final _rnd = math.Random();
+
+/// يضيف معاملاً عشوائياً حتى لا يعيد وسيط أو CDN رداً مخزناً.
+String _bust(String url) =>
+    '$url${url.contains('?') ? '&' : '?'}r=${_rnd.nextInt(1 << 30)}${DateTime.now().microsecondsSinceEpoch}';
+
+/// ترويسات تمنع التخزين المؤقت وتمنع ضغط الرد (الضغط يضخّم البايتات المحسوبة).
+const _noCache = {
+  'Cache-Control': 'no-cache, no-store',
+  'Pragma': 'no-cache',
+  'Accept-Encoding': 'identity',
+};
+
+Uint8List? _payloadCache;
+
+/// حمولة رفع عشوائية غير قابلة للضغط (تُولَّد مرة واحدة).
+Uint8List _payload() {
+  final c = _payloadCache;
+  if (c != null) return c;
+  final r = math.Random(7);
+  final b = Uint8List(4000000);
+  for (var i = 0; i < b.length; i++) {
+    b[i] = r.nextInt(256);
+  }
+  return _payloadCache = b;
 }
 
 // ───────────────────────── الخوادم ─────────────────────────
@@ -70,18 +104,64 @@ class DiagServer {
   final String Function(int bytes) downUrl;
   final String? upUrl;
   final bool rangeBased; // ملف ثابت يُطلب بـRange بدل ?bytes=
+  final String scope; // edge = شبكة CDN (أقرب نقطة) · intl = موقع ثابت دولي
+  final int fileBytes; // حجم الملف الثابت (للإزاحة العشوائية)
+  final String region;
   const DiagServer(this.name, this.downUrl, this.upUrl,
-      {this.rangeBased = false});
+      {this.rangeBased = false,
+      this.scope = 'intl',
+      this.fileBytes = 0,
+      this.region = ''});
 
-  Map<String, String> downHeaders(int bytes) =>
-      rangeBased ? {'Range': 'bytes=0-${bytes - 1}'} : const {};
+  int get chunk => rangeBased && fileBytes > 0
+      ? math.min(25000000, fileBytes)
+      : 25000000;
+
+  Uri downUri(int bytes) => Uri.parse(_bust(downUrl(bytes)));
+
+  Map<String, String> downHeaders(int bytes) {
+    final h = Map<String, String>.of(_noCache);
+    if (rangeBased) {
+      final maxOff = fileBytes > bytes ? fileBytes - bytes : 0;
+      final off = maxOff == 0 ? 0 : _rnd.nextInt(maxOff);
+      h['Range'] = 'bytes=$off-${off + bytes - 1}';
+    }
+    return h;
+  }
+}
+
+/// مواقع Cloudflare داخل العراق (رمز IATA في ترويسة cf-ray).
+const iraqColos = {'BGW', 'BSR', 'EBL', 'ISU', 'NJF'};
+
+class ServerStat {
+  final DiagServer server;
+  final int? medianMs;
+  final double sdMs;
+  final int ok;
+  final int tried;
+  final String? colo;
+  final bool canUpload;
+  const ServerStat(this.server, this.medianMs, this.sdMs, this.ok, this.tried,
+      this.colo, this.canUpload);
+
+  double get score => medianMs == null ? double.infinity : medianMs! + 2 * sdMs;
+  double get cv => (medianMs == null || medianMs == 0) ? 1 : sdMs / medianMs!;
+
+  /// local = موقع عراقي مؤكد · nearby = CDN قريب (غير مؤكد الموقع) · international.
+  String get locality {
+    if (server.scope != 'edge') return 'international';
+    if (colo != null && iraqColos.contains(colo)) return 'local';
+    if (colo == null && medianMs != null && medianMs! <= 30) return 'nearby';
+    return 'international';
+  }
 }
 
 class ServerPick {
-  final DiagServer down;
-  final DiagServer up;
-  final Map<String, int?> medians; // اسم الخادم → زمن وسيط ms (null = فشل)
-  const ServerPick(this.down, this.up, this.medians);
+  final ServerStat down;
+  final DiagServer? up; // null = لا يوجد خادم رفع صالح
+  final ServerStat? intl; // أفضل خادم دولي ثابت (إن اختلف عن down)
+  final List<ServerStat> stats;
+  const ServerPick(this.down, this.up, this.intl, this.stats);
 }
 
 class DiagEngine {
@@ -89,128 +169,184 @@ class DiagEngine {
     'Cloudflare',
     (b) => 'https://speed.cloudflare.com/__down?bytes=$b',
     'https://speed.cloudflare.com/__up',
+    scope: 'edge',
+    region: 'CDN',
   );
+
+  /// المرشحون؛ يُجرَّب كلٌّ منهم وقت الفحص ويُستبعد من لا يستجيب. (لم أتمكن من
+  /// التحقق من توفرهم من بيئة التطوير؛ التحقق الفعلي يجري على جهاز المستخدم.)
   static final candidates = <DiagServer>[
     cloudflare,
     DiagServer(
-      'Hetzner',
-      (_) => 'https://speed.hetzner.de/100MB.bin',
+      'CacheFly',
+      (_) => 'https://cachefly.cachefly.net/100mb.test',
       null,
       rangeBased: true,
+      scope: 'edge',
+      fileBytes: 100000000,
+      region: 'CDN',
+    ),
+    DiagServer(
+      'Hetzner',
+      (_) => 'https://fsn1-speed.hetzner.com/100MB.bin',
+      null,
+      rangeBased: true,
+      fileBytes: 104857600,
+      region: 'ألمانيا',
     ),
     DiagServer(
       'OVH',
       (_) => 'https://proof.ovh.net/files/100Mb.dat',
       null,
       rangeBased: true,
+      fileBytes: 12500000,
+      region: 'فرنسا',
+    ),
+    DiagServer(
+      'Tele2',
+      (_) => 'https://speedtest.tele2.net/100MB.zip',
+      'https://speedtest.tele2.net/upload.php',
+      rangeBased: true,
+      fileBytes: 104857600,
+      region: 'السويد',
     ),
   ];
 
-  /// يختار خادم التحميل الأفضل: أقل (وسيط + 2×انحراف) بين المرشحين الذين استجابوا.
-  /// الرفع يستخدم أول خادم يدعمه (Cloudflare).
-  static Future<ServerPick> pickServer(CancelToken t) async {
-    final medians = <String, int?>{};
-    final scores = <DiagServer, double>{};
+  static String? _coloOf(Map<String, String> h) {
+    final ray = h['cf-ray'];
+    if (ray == null) return null;
+    final i = ray.lastIndexOf('-');
+    final c = i < 0 ? null : ray.substring(i + 1).toUpperCase();
+    return (c != null && c.length >= 3 && c.length <= 4) ? c : null;
+  }
+
+  /// يقيس كل مرشح (5 طلبات، أول واحد إحماء)، ويفحص دعم الرفع بدفعة صغيرة.
+  /// الاختيار: أقل (وسيط + 2×انحراف) بين من نجح 3 طلبات على الأقل.
+  static Future<ServerPick?> pickServer(CancelToken t,
+      {List<DiagServer>? servers}) async {
     final client = http.Client();
     t.onCancel(client.close);
+    final stats = <ServerStat>[];
     try {
-      await Future.wait(candidates.map((s) async {
+      await Future.wait((servers ?? candidates).map((s) async {
         final samples = <int>[];
+        String? colo;
         for (var i = 0; i < 5 && !t.cancelled; i++) {
           final w = Stopwatch()..start();
           try {
-            final req = http.Request('GET', Uri.parse(s.downUrl(1000)));
+            final req = http.Request('GET', s.downUri(1000));
             req.headers.addAll(s.downHeaders(1000));
             final resp =
                 await client.send(req).timeout(const Duration(seconds: 3));
-            // نكتفي بأول بايتات الرد ثم نقطع (لا نحمّل ملفاً كاملاً)
             await resp.stream.first.timeout(const Duration(seconds: 3));
             w.stop();
             if (resp.statusCode == 200 || resp.statusCode == 206) {
+              colo ??= _coloOf(resp.headers);
               if (i >= 1) samples.add(w.elapsedMilliseconds);
             }
           } catch (_) {}
         }
-        if (samples.length >= 2) {
-          samples.sort();
-          final med = samples[samples.length ~/ 2];
+        var canUp = false;
+        if (s.upUrl != null && samples.length >= 3 && !t.cancelled) {
+          try {
+            final r = await client
+                .post(Uri.parse(_bust(s.upUrl!)),
+                    headers: {..._noCache, 'Content-Type': 'application/octet-stream'},
+                    body: Uint8List.sublistView(_payload(), 0, 16000))
+                .timeout(const Duration(seconds: 4));
+            canUp = r.statusCode >= 200 && r.statusCode < 300;
+          } catch (_) {}
+        }
+        if (samples.length >= 3) {
+          final sorted = List<int>.of(samples)..sort();
+          final med = sorted[sorted.length ~/ 2];
           final mean = samples.reduce((a, b) => a + b) / samples.length;
           final sd = math.sqrt(samples
                   .map((x) => (x - mean) * (x - mean))
                   .reduce((a, b) => a + b) /
               samples.length);
-          medians[s.name] = med;
-          scores[s] = med + 2 * sd;
+          stats.add(ServerStat(s, med, sd, samples.length, 5, colo, canUp));
         } else {
-          medians[s.name] = null;
+          stats.add(ServerStat(s, null, 0, samples.length, 5, colo, false));
         }
       }));
     } finally {
       client.close();
     }
-    DiagServer best = cloudflare;
-    var bestScore = double.infinity;
-    scores.forEach((s, v) {
-      if (v < bestScore) {
-        bestScore = v;
-        best = s;
-      }
-    });
-    return ServerPick(best, cloudflare, medians);
+    if (t.cancelled) return null;
+    final good = stats.where((x) => x.medianMs != null).toList()
+      ..sort((a, b) => a.score.compareTo(b.score));
+    if (good.isEmpty) return null;
+    final ups = good.where((x) => x.canUpload).toList();
+    final down = good.first;
+    final intl = good
+        .where((x) => x.locality == 'international' && x.server != down.server)
+        .firstOrNull;
+    return ServerPick(
+        down, ups.isEmpty ? null : ups.first.server, intl, stats);
   }
 
   // ───────────────────────── زمن الاستجابة ─────────────────────────
 
-  /// زمن استجابة (RTT تقريبي عبر HTTPS) مع تذبذب وفقدان. أول عينتين للإحماء (TLS).
+  /// زمن استجابة HTTPS (ليس ICMP): الزمن من إرسال الطلب حتى وصول أول بايت.
+  /// أول عينتين للإحماء (TLS). فشل الطلب لا يُحسب «فقدان حزم» بل «طلب فاشل».
   static Future<LatencyResult?> latency(
-      int n, CancelToken t, void Function(int ms)? onSample) async {
+      int n, CancelToken t, void Function(int ms)? onSample,
+      {DiagServer? server}) async {
+    final s = server ?? cloudflare;
     final client = http.Client();
     t.onCancel(client.close);
     final ok = <int>[];
-    var lost = 0;
+    var failed = 0;
     try {
       for (var i = 0; i < n + 2; i++) {
         if (t.cancelled) return null;
         final w = Stopwatch()..start();
         try {
-          final r = await client
-              .get(Uri.parse(cloudflare.downUrl(1000)))
-              .timeout(const Duration(seconds: 3));
+          final req = http.Request('GET', s.downUri(1000));
+          req.headers.addAll(s.downHeaders(1000));
+          final r = await client.send(req).timeout(const Duration(seconds: 3));
+          await r.stream.first.timeout(const Duration(seconds: 3));
           w.stop();
-          if (r.statusCode != 200) throw const FormatException();
+          if (r.statusCode != 200 && r.statusCode != 206) {
+            throw const FormatException();
+          }
           if (i >= 2) {
             ok.add(w.elapsedMilliseconds);
             onSample?.call(w.elapsedMilliseconds);
           }
         } catch (_) {
           if (t.cancelled) return null;
-          if (i >= 2) lost++;
+          if (i >= 2) failed++;
         }
       }
     } finally {
       client.close();
     }
     if (ok.length < 3) return null;
-    return LatencyResult.from(ok, lost);
+    return LatencyResult.from(ok, failed);
   }
 
   // ───────────────────────── نقل البيانات المتكيّف ─────────────────────────
 
   /// تحميل بعدة اتصالات متوازية تزداد تلقائياً ما دامت السرعة ترتفع.
-  /// فترة الإحماء تُستبعد من الحساب النهائي.
+  /// السرعة = (البايتات المستلمة فعلاً بعد الإحماء) ÷ (الزمن الفعلي بين أول وآخر بايت بعد الإحماء).
   static Future<TransferResult?> download(DiagServer s, ModeSpec m,
-      CancelToken t, void Function(double mbps, int streams) onTick) async {
+      CancelToken t, void Function(double mbps, int streams) onTick,
+      {int? secs}) async {
     final client = http.Client();
     t.onCancel(client.close);
-    final total = m.dlSecs * 1000;
+    final total = (secs ?? m.dlSecs) * 1000;
     final warm = math.min(2000, total ~/ 3);
     final sw = Stopwatch()..start();
     var bytes = 0;
     var bytesAtWarm = 0;
-    var warmed = false;
+    var warmAtUs = -1;
+    var lastByteUs = 0;
     var streams = 0;
     var failures = 0;
     var ended = false;
+    var compressed = false;
     final series = <double>[];
     var lastBytes = 0;
     var lastMs = 0;
@@ -220,21 +356,25 @@ class DiagEngine {
 
     Future<void> worker() async {
       streams++;
-      const chunk = 25000000;
+      final chunk = s.chunk;
       while (!ended && !t.cancelled) {
         try {
-          final req = http.Request('GET', Uri.parse(s.downUrl(chunk)));
+          final req = http.Request('GET', s.downUri(chunk));
           req.headers.addAll(s.downHeaders(chunk));
           final resp =
               await client.send(req).timeout(const Duration(seconds: 10));
           if (resp.statusCode != 200 && resp.statusCode != 206) {
             throw const FormatException();
           }
+          final ce = (resp.headers['content-encoding'] ?? '').toLowerCase();
+          if (ce.isNotEmpty && ce != 'identity') compressed = true;
           await for (final c in resp.stream) {
             if (ended || t.cancelled) break;
             bytes += c.length;
-            if (!warmed && sw.elapsedMilliseconds >= warm) {
-              warmed = true;
+            final us = sw.elapsedMicroseconds;
+            lastByteUs = us;
+            if (warmAtUs < 0 && us >= warm * 1000) {
+              warmAtUs = us;
               bytesAtWarm = bytes;
             }
           }
@@ -258,7 +398,7 @@ class DiagEngine {
       final inst = (bytes - lastBytes) * 8 / dt / 1000;
       lastBytes = bytes;
       lastMs = ms;
-      if (warmed) series.add(inst);
+      if (warmAtUs >= 0) series.add(inst);
       onTick(inst, streams);
       // تكيّف: كل ~1.5 ثانية نقارن نافذة السرعة؛ إن ارتفعت نضيف اتصالين
       if (ms - winMs >= 1500) {
@@ -284,23 +424,24 @@ class DiagEngine {
     });
     await done.future;
     ended = true;
-    final endMs = sw.elapsedMilliseconds;
     client.close();
     if (t.cancelled) return null;
-    final span = endMs - warm;
-    if (!warmed || span < 1000 || bytes <= bytesAtWarm) return null;
-    final mbps = (bytes - bytesAtWarm) * 8 / span / 1000;
+    final spanUs = lastByteUs - warmAtUs;
+    if (warmAtUs < 0 || spanUs < 1000000 || bytes <= bytesAtWarm) return null;
     return TransferResult(
-      mbps: mbps,
+      mbps: (bytes - bytesAtWarm) * 8 / spanUs, // بت ÷ ميكروثانية = Mbps
       series: series,
       streams: streams,
       bytes: bytes,
-      measuredMs: span,
+      measuredMs: spanUs ~/ 1000,
       failures: failures,
+      server: s.name,
+      warnings: [if (compressed) 'compressed'],
     );
   }
 
-  /// رفع بعدة اتصالات؛ حجم الدفعة يكبر إذا كانت سريعة. السرعة تُحسب من الدفعات المكتملة فقط.
+  /// رفع بعدة اتصالات بحمولة عشوائية غير قابلة للضغط؛ حجم الدفعة يكبر إذا كانت سريعة.
+  /// السرعة تُحسب من الدفعات المكتملة فقط وبين أول وآخر اكتمال بعد الإحماء.
   static Future<TransferResult?> upload(DiagServer s, ModeSpec m,
       CancelToken t, void Function(double mbps, int streams) onTick) async {
     final url = s.upUrl;
@@ -312,8 +453,8 @@ class DiagEngine {
     final sw = Stopwatch()..start();
     var sent = 0;
     var sentAtWarm = 0;
-    var warmed = false;
-    var lastDone = 0;
+    var warmAtUs = -1;
+    var lastDoneUs = 0;
     var streams = 0;
     var failures = 0;
     var ended = false;
@@ -324,6 +465,7 @@ class DiagEngine {
     double prevWin = 0;
     var winMs = 0;
     var winSent = 0;
+    final data = _payload();
 
     Future<void> worker() async {
       streams++;
@@ -332,19 +474,23 @@ class DiagEngine {
         final w = Stopwatch()..start();
         try {
           final r = await client
-              .post(Uri.parse(url), body: List<int>.filled(mySize, 0))
+              .post(Uri.parse(_bust(url)),
+                  headers: {..._noCache, 'Content-Type': 'application/octet-stream'},
+                  body: Uint8List.sublistView(data, 0, mySize))
               .timeout(const Duration(seconds: 15));
           if (r.statusCode < 200 || r.statusCode >= 300) {
             throw const FormatException();
           }
           if (ended || t.cancelled) return;
           sent += mySize;
-          lastDone = sw.elapsedMilliseconds;
-          if (!warmed && lastDone >= warm) {
-            warmed = true;
+          lastDoneUs = sw.elapsedMicroseconds;
+          if (warmAtUs < 0 && lastDoneUs >= warm * 1000) {
+            warmAtUs = lastDoneUs;
             sentAtWarm = sent;
           }
-          if (w.elapsedMilliseconds < 400 && size < 4000000) size *= 2;
+          if (w.elapsedMilliseconds < 400 && size < 4000000) {
+            size = math.min(size * 2, 4000000);
+          }
         } catch (_) {
           if (ended || t.cancelled) return;
           failures++;
@@ -366,7 +512,7 @@ class DiagEngine {
       final inst = (sent - lastSent) * 8 / dt / 1000;
       lastSent = sent;
       lastMs = ms;
-      if (warmed) series.add(inst);
+      if (warmAtUs >= 0) series.add(inst);
       onTick(inst, streams);
       if (ms - winMs >= 1500) {
         final cur = (sent - winSent) * 8 / (ms - winMs) / 1000;
@@ -393,15 +539,17 @@ class DiagEngine {
     ended = true;
     client.close();
     if (t.cancelled) return null;
-    final span = lastDone - warm;
-    if (!warmed || span < 1000 || sent <= sentAtWarm) return null;
+    final spanUs = lastDoneUs - warmAtUs;
+    if (warmAtUs < 0 || spanUs < 1000000 || sent <= sentAtWarm) return null;
     return TransferResult(
-      mbps: (sent - sentAtWarm) * 8 / span / 1000,
+      mbps: (sent - sentAtWarm) * 8 / spanUs,
       series: series,
       streams: streams,
       bytes: sent,
-      measuredMs: span,
+      measuredMs: spanUs ~/ 1000,
       failures: failures,
+      server: s.name,
+      warnings: const [],
     );
   }
 
@@ -433,6 +581,20 @@ class DiagEngine {
     times.sort();
     final dns = times.isEmpty ? null : times[times.length ~/ 2];
 
+    // استعلام باسم فرعي عشوائي لا يوجد في أي كاش: يقيس رحلة الـDNS الفعلية (ردّ NXDOMAIN).
+    int? cold;
+    try {
+      final w = Stopwatch()..start();
+      try {
+        await InternetAddress.lookup('dg${_rnd.nextInt(1 << 30)}.cloudflare.com')
+            .timeout(const Duration(seconds: 3));
+        cold = w.elapsedMilliseconds;
+      } on SocketException {
+        // فشل التحليل (NXDOMAIN) قبل انتهاء المهلة = ردّ حقيقي من الخادم
+        if (w.elapsedMilliseconds < 2900) cold = w.elapsedMilliseconds;
+      }
+    } catch (_) {}
+
     Future<int?> connect(String host) async {
       final w = Stopwatch()..start();
       try {
@@ -450,6 +612,7 @@ class DiagEngine {
     final v6 = await connect('2606:4700:4700::1111');
     return StackReport(
       dnsMs: dns,
+      dnsColdMs: cold,
       dnsFail: fail,
       dnsTotal: hosts.length,
       v4Ms: v4,
@@ -457,16 +620,141 @@ class DiagEngine {
     );
   }
 
+  static String mapLink(List<ConnectivityResult> r) {
+    if (r.contains(ConnectivityResult.wifi)) return 'wifi';
+    if (r.contains(ConnectivityResult.ethernet)) return 'ethernet';
+    if (r.contains(ConnectivityResult.mobile)) return 'mobile';
+    if (r.isEmpty || r.every((x) => x == ConnectivityResult.none)) return 'none';
+    return 'unknown';
+  }
+
   /// نوع الاتصال الحالي: wifi / ethernet / mobile / none / unknown
   static Future<String> linkType() async {
     try {
-      final r = await Connectivity().checkConnectivity();
-      if (r.contains(ConnectivityResult.wifi)) return 'wifi';
-      if (r.contains(ConnectivityResult.ethernet)) return 'ethernet';
-      if (r.contains(ConnectivityResult.mobile)) return 'mobile';
-      if (r.every((x) => x == ConnectivityResult.none)) return 'none';
+      return mapLink(await Connectivity().checkConnectivity());
+    } catch (_) {
+      return 'unknown';
+    }
+  }
+}
+
+/// يراقب نوع الاتصال قبل الفحص وأثناءه وينبّه عند تغيّره.
+class LinkWatch {
+  final void Function(String from, String to) onChange;
+  String start = 'unknown';
+  String current = 'unknown';
+  bool changed = false;
+  StreamSubscription<List<ConnectivityResult>>? _sub;
+  LinkWatch(this.onChange);
+
+  Future<void> begin() async {
+    start = current = await DiagEngine.linkType();
+    try {
+      _sub = Connectivity().onConnectivityChanged.listen((r) {
+        final n = DiagEngine.mapLink(r);
+        if (n != current) {
+          final old = current;
+          current = n;
+          changed = true;
+          onChange(old, n);
+        }
+      });
     } catch (_) {}
-    return 'unknown';
+  }
+
+  void end() {
+    _sub?.cancel();
+    _sub = null;
+  }
+
+  static String label(String l) => switch (l) {
+        'wifi' => 'واي فاي',
+        'ethernet' => 'كيبل',
+        'mobile' => 'بيانات موبايل',
+        'none' => 'بلا اتصال',
+        _ => 'غير معروف',
+      };
+}
+
+// ───────────────────────── سرعة الباقة من الـAPI ─────────────────────────
+
+class PlanSpeedInfo {
+  final double mbps;
+  final String source; // اسم الحقل الرسمي أو «manual»
+  const PlanSpeedInfo(this.mbps, this.source);
+}
+
+/// سرعة الباقة من حقول بيانات الاشتراك الرسمية فقط، ولا تُستنتج من اسم الباقة.
+/// يُقبل الحقل فقط إذا كانت وحدته صريحة في اسمه (…Mbps / …Kbps / …Gbps)
+/// أو كان كائناً فيه value و unit. غير ذلك يُرجع null (غير متاح).
+class PlanSpeed {
+  static final _name = RegExp(
+      r'(speed|bandwidth|rate|download)', caseSensitive: false);
+
+  static double? _num(dynamic v) {
+    if (v is num) return v.toDouble();
+    if (v is String) return double.tryParse(v.trim());
+    return null;
+  }
+
+  static double? _toMbps(double v, String unit) {
+    final u = unit.toLowerCase();
+    double? m;
+    if (u.contains('gbps') || u == 'gb/s') {
+      m = v * 1000;
+    } else if (u.contains('mbps') || u == 'mb/s') {
+      m = v;
+    } else if (u.contains('kbps') || u == 'kb/s') {
+      m = v / 1000;
+    }
+    if (m == null || m < 1 || m > 20000) return null;
+    return m;
+  }
+
+  static PlanSpeedInfo? fromPortal(Map<String, dynamic> row) {
+    final maps = <String, Map>{
+      'row': row,
+      for (final k in const ['bundle', 'self', 'plan', 'service', 'profile'])
+        if (row[k] is Map) k: row[k] as Map,
+    };
+    for (final e in maps.entries) {
+      for (final f in e.value.entries) {
+        final key = '${f.key}';
+        if (!_name.hasMatch(key)) continue;
+        final v = f.value;
+        if (v is Map) {
+          final n = _num(v['value']);
+          final unit = '${v['unit'] ?? v['units'] ?? ''}';
+          final m = n == null ? null : _toMbps(n, unit);
+          if (m != null) return PlanSpeedInfo(m, '${e.key}.$key');
+          continue;
+        }
+        final n = _num(v);
+        if (n == null) continue;
+        final m = _toMbps(n, key); // الوحدة يجب أن تكون ضمن اسم الحقل
+        if (m != null) return PlanSpeedInfo(m, '${e.key}.$key');
+      }
+    }
+    return null;
+  }
+
+  /// أسماء الحقول الرقمية المشابهة للسرعة في بيانات الاشتراك (للتشخيص فقط، بلا قيم حساسة).
+  static List<String> candidates(Map<String, dynamic> row) {
+    final out = <String>[];
+    void scan(String p, Map m) {
+      for (final f in m.entries) {
+        final key = '${f.key}';
+        if (_name.hasMatch(key)) {
+          out.add('$p.$key=${f.value is Map ? 'object' : f.value}');
+        }
+      }
+    }
+
+    scan('row', row);
+    for (final k in const ['bundle', 'self', 'plan', 'service', 'profile']) {
+      if (row[k] is Map) scan(k, row[k] as Map);
+    }
+    return out;
   }
 }
 
@@ -478,11 +766,16 @@ class LatencyResult {
   final int p95;
   final int jitter; // متوسط الفرق المطلق بين قياسين متتاليين
   final double stdDev;
-  final double lossPct;
+  final int failed; // طلبات HTTPS فاشلة (ليست فقدان حزم)
+  final int total;
   const LatencyResult(this.samples, this.median, this.p95, this.jitter,
-      this.stdDev, this.lossPct);
+      this.stdDev, this.failed, this.total);
 
-  factory LatencyResult.from(List<int> ok, int lost) {
+  /// نسبة الطلبات الفاشلة. ليست فقدان حزم: فشل طلب HTTPS قد يكون من الخادم أو المهلة أو TLS.
+  double get failPct => total == 0 ? 0 : failed * 100 / total;
+  double get cv => median == 0 ? 1 : stdDev / median;
+
+  factory LatencyResult.from(List<int> ok, int failed) {
     final sorted = List<int>.from(ok)..sort();
     final med = sorted[sorted.length ~/ 2];
     final p95 = sorted[((sorted.length - 1) * 0.95).round()];
@@ -494,8 +787,8 @@ class LatencyResult {
     final sd = math.sqrt(
         ok.map((x) => (x - mean) * (x - mean)).reduce((a, b) => a + b) /
             ok.length);
-    return LatencyResult(ok, med, p95, (j / (ok.length - 1)).round(), sd,
-        lost * 100 / (lost + ok.length));
+    return LatencyResult(
+        ok, med, p95, (j / (ok.length - 1)).round(), sd, failed, failed + ok.length);
   }
 }
 
@@ -506,6 +799,8 @@ class TransferResult {
   final int bytes;
   final int measuredMs;
   final int failures;
+  final String server;
+  final List<String> warnings;
   const TransferResult({
     required this.mbps,
     required this.series,
@@ -513,6 +808,8 @@ class TransferResult {
     required this.bytes,
     required this.measuredMs,
     required this.failures,
+    this.server = '',
+    this.warnings = const [],
   });
 
   /// معامل التباين للسرعة بعد الإحماء (أقل = أثبت).
@@ -529,13 +826,15 @@ class TransferResult {
 }
 
 class StackReport {
-  final int? dnsMs;
+  final int? dnsMs; // مواقع شائعة (قد تكون مخزنة)
+  final int? dnsColdMs; // اسم عشوائي غير مخزن
   final int dnsFail;
   final int dnsTotal;
   final int? v4Ms;
   final int? v6Ms;
   const StackReport({
     this.dnsMs,
+    this.dnsColdMs,
     this.dnsFail = 0,
     this.dnsTotal = 0,
     this.v4Ms,
@@ -545,66 +844,101 @@ class StackReport {
   bool get v6 => v6Ms != null;
 }
 
-// ───────────────────────── درجة الثقة ─────────────────────────
+// ───────────────────────── موثوقية القياس ─────────────────────────
 
+/// موثوقية القياس من 5 عوامل، لكل منها 20 درجة، وكلها محسوبة من القياس نفسه:
+/// عدد العينات · استقرار زمن الاستجابة · استقرار السرعة · استقرار الخادم · سلامة القياس.
 class Confidence {
   final int score; // 0..100
   final String label;
   final List<String> notes;
-  const Confidence(this.score, this.label, this.notes);
+  final Map<String, int> parts; // كل عامل من 20
+  const Confidence(this.score, this.label, this.notes, this.parts);
+
+  static int _scale(double ratio) => (ratio.clamp(0, 1) * 20).round();
 
   static Confidence compute({
     required ModeSpec mode,
     LatencyResult? lat,
     TransferResult? dl,
     TransferResult? ul,
+    ServerStat? server,
     required String link,
+    bool linkChanged = false,
   }) {
-    var s = 100;
     final n = <String>[];
-    if (dl == null) {
-      s -= 40;
-      n.add('لم يكتمل قياس التحميل.');
+    final p = <String, int>{};
+
+    // 1) عدد العينات والمدة
+    final latR = lat == null ? 0.0 : lat.samples.length / mode.pingSamples;
+    final needDl = math.max(1, mode.dlSecs - 2) * 1000;
+    final needUl = math.max(1, mode.ulSecs - 2) * 1000;
+    final dlR = dl == null ? 0.0 : dl.measuredMs / needDl;
+    final ulR = ul == null ? 0.0 : ul.measuredMs / needUl;
+    p['العينات'] = _scale(latR * 0.4 + dlR.clamp(0, 1) * 0.35 + ulR.clamp(0, 1) * 0.25);
+    if (dl == null) n.add('لم يكتمل قياس التحميل.');
+    if (ul == null) n.add('لم يكتمل قياس الرفع (أو لا يوجد خادم رفع صالح).');
+    if (lat == null) n.add('لم يكتمل قياس زمن الاستجابة.');
+    if (dl != null && dlR < 0.8) n.add('مدة قياس التحميل قصيرة؛ الفحص الشامل أدق.');
+
+    // 2) استقرار زمن الاستجابة
+    if (lat == null) {
+      p['استقرار الاستجابة'] = 0;
     } else {
-      if (dl.cv > 0.35) {
-        s -= 18;
-        n.add('سرعة التحميل كانت متذبذبة أثناء الفحص.');
-      } else if (dl.cv > 0.2) {
-        s -= 8;
-      }
-      if (dl.measuredMs < 4000) {
-        s -= 8;
-        n.add('مدة القياس قصيرة؛ الفحص الشامل أدق.');
-      }
-      if (dl.failures > 3) {
-        s -= 10;
+      final cv = lat.cv;
+      p['استقرار الاستجابة'] = cv < 0.25 ? 20 : (cv < 0.5 ? 13 : (cv < 1 ? 7 : 3));
+      if (cv >= 0.5) n.add('زمن الاستجابة متذبذب بين العينات.');
+    }
+
+    // 3) استقرار السرعة
+    int sp(TransferResult? r, double good, double ok) =>
+        r == null ? 0 : (r.cv < good ? 10 : (r.cv < ok ? 6 : 2));
+    p['استقرار السرعة'] = sp(dl, 0.2, 0.35) + sp(ul, 0.25, 0.45);
+    if (dl != null && dl.cv >= 0.35) n.add('سرعة التحميل كانت متذبذبة أثناء الفحص.');
+    if (ul != null && ul.cv >= 0.45) n.add('سرعة الرفع متذبذبة.');
+
+    // 4) استقرار الخادم
+    if (server == null || server.medianMs == null) {
+      p['استقرار الخادم'] = 0;
+      n.add('لا يوجد خادم قياس مستقر.');
+    } else {
+      var v = server.cv < 0.3 ? 20 : (server.cv < 0.6 ? 12 : 5);
+      if ((dl?.failures ?? 0) > 3) {
+        v = math.max(0, v - 8);
         n.add('فشلت عدة طلبات أثناء التحميل.');
       }
+      p['استقرار الخادم'] = v;
     }
-    if (ul == null) {
-      s -= 20;
-      n.add('لم يكتمل قياس الرفع.');
-    } else if (ul.cv > 0.4) {
-      s -= 10;
-      n.add('سرعة الرفع متذبذبة.');
+
+    // 5) سلامة القياس
+    var integ = 20;
+    if (dl?.warnings.contains('compressed') == true) {
+      integ -= 12;
+      n.add('الخادم ضغط الرد رغم طلب عدمه؛ قد تكون السرعة مبالغاً فيها.');
     }
-    if (lat == null) {
-      s -= 20;
-      n.add('لم يكتمل قياس زمن الاستجابة.');
-    } else if (lat.samples.length < 8) {
-      s -= 8;
+    if (lat != null && lat.failPct > 20) {
+      integ -= 6;
+      n.add('نسبة طلبات HTTPS الفاشلة مرتفعة (${lat.failPct.round()}%): ليست فقدان حزم لكنها تقلل الثقة.');
     }
+    if (linkChanged) {
+      integ = 0;
+      n.add('تغيّر نوع الاتصال أثناء الفحص.');
+    }
+    p['سلامة القياس'] = integ.clamp(0, 20);
+
+    var s = p.values.fold<int>(0, (a, b) => a + b);
+    // بدون قياس التحميل (القياس الأساسي) لا تتجاوز الموثوقية 40 مهما كانت بقية العوامل
+    if (dl == null) s = math.min(s, 40);
     if (link == 'mobile') {
       s = math.min(s, 35);
       n.add('الفحص تم عبر بيانات الموبايل ولا يمثل خط الألياف.');
     } else if (link == 'wifi') {
-      s -= 5;
       n.add('الفحص عبر الواي فاي: قد يحدّ الواي فاي من السرعة، والأدق عبر كيبل.');
     }
-    n.add('القياس مقابل خادم واحد أو أكثر على الإنترنت وليس سيرفر شركتك.');
+    n.add('القياس مقابل خوادم على الإنترنت وليس سيرفر شركتك، وزمن الاستجابة HTTPS وليس ICMP.');
     s = s.clamp(0, 100).toInt();
     final label = s >= 80 ? 'عالية' : (s >= 55 ? 'متوسطة' : 'منخفضة');
-    return Confidence(s, label, n);
+    return Confidence(s, label, n, p);
   }
 }
 
@@ -624,7 +958,8 @@ class Finding {
 class DiagInput {
   final double? dl, ul;
   final int? ping, jitter;
-  final double? loss;
+  final double? httpFail; // نسبة طلبات HTTPS الفاشلة (ليست فقدان حزم)
+  final double? localMbps, intlMbps; // سرعة الخادم المحلي المؤكد/القريب والدولي
   final int? loadedDown, loadedUp; // تأخير تحت الحمل
   final int sitesBlocked, sitesTotal;
   final StackReport? stack;
@@ -632,13 +967,17 @@ class DiagInput {
   final double? planMbps;
   final String link;
   final int? regionBestMs;
+  final bool linkChanged;
   final Confidence confidence;
   const DiagInput({
     this.dl,
     this.ul,
     this.ping,
     this.jitter,
-    this.loss,
+    this.httpFail,
+    this.localMbps,
+    this.intlMbps,
+    this.linkChanged = false,
     this.loadedDown,
     this.loadedUp,
     this.sitesBlocked = 0,
@@ -659,13 +998,15 @@ class DiagInput {
 }
 
 class DiagResult {
-  final int score;
+  final int? score; // null = قياسات غير كافية لإصدار درجة
   final String grade;
+  final bool conclusive; // false = تشخيص أولي غير قطعي
+  final List<String> limits; // أسباب عدم القطعية
   final Map<String, int?> parts; // اسم المكوّن → درجة 0..100 (null = لم يُقَس)
   final List<Finding> findings;
   final double? planRatio;
-  const DiagResult(this.score, this.grade, this.parts, this.findings,
-      this.planRatio);
+  const DiagResult(this.score, this.grade, this.conclusive, this.limits,
+      this.parts, this.findings, this.planRatio);
 }
 
 class DiagAnalyzer {
@@ -703,8 +1044,8 @@ class DiagAnalyzer {
     if (d.ping != null) {
       final p = _lin(d.ping!.toDouble(), 250, 40);
       final j = d.jitter == null ? 100 : _lin(d.jitter!.toDouble(), 80, 10);
-      final l = d.loss == null ? 100 : _lin(d.loss!, 8, 0);
-      parts['الاستجابة'] = ((p * 0.4) + (j * 0.3) + (l * 0.3)).round();
+      final l = d.httpFail == null ? 100 : _lin(d.httpFail!, 30, 0);
+      parts['الاستجابة'] = ((p * 0.45) + (j * 0.35) + (l * 0.2)).round();
     } else {
       parts['الاستجابة'] = null;
     }
@@ -718,8 +1059,9 @@ class DiagAnalyzer {
       var sc = 100;
       final st = d.stack;
       if (st != null) {
-        if (st.dnsMs != null) {
-          sc -= ((100 - _lin(st.dnsMs!.toDouble(), 300, 40)) * 0.4).round();
+        final dnsRef = st.dnsColdMs ?? st.dnsMs;
+        if (dnsRef != null) {
+          sc -= ((100 - _lin(dnsRef.toDouble(), 400, 60)) * 0.4).round();
         }
         sc -= st.dnsFail * 12;
         if (!st.v4) sc -= 30;
@@ -734,16 +1076,8 @@ class DiagAnalyzer {
     final o = d.onu;
     if (o != null && o.rxDbm != null) {
       var sc = 100;
-      final rx = o.rxDbm!;
-      if (rx >= -8) {
-        sc = 55;
-      } else if (rx >= -24) {
-        sc = 100;
-      } else if (rx >= -27) {
-        sc = 55;
-      } else {
-        sc = 15;
-      }
+      final lvl = o.rxRating.$2;
+      sc = lvl == 0 ? 100 : (lvl == 1 ? 55 : 15);
       if (o.ponState != null && !o.ponOnline) sc = math.min(sc, 20);
       if ((o.tempC ?? 0) > 75) sc -= 15;
       parts['الألياف'] = sc.clamp(0, 100).toInt();
@@ -751,16 +1085,29 @@ class DiagAnalyzer {
       parts['الألياف'] = null;
     }
 
-    var num = 0.0, den = 0.0;
+    var acc = 0.0, den = 0.0;
     parts.forEach((k, v) {
       if (v == null) return;
-      num += v * _w[k]!;
+      acc += v * _w[k]!;
       den += _w[k]!;
     });
-    final score = den == 0 ? 0 : (num / den).round();
-    final grade = den == 0
+    final rawScore = den == 0 ? 0 : (acc / den).round();
+    // لا قطعية بدون قياسات كافية: السرعة + الاستجابة على الأقل وثقة معقولة ولا تغيّر في الاتصال.
+    final limits = <String>[];
+    if (d.dl == null) limits.add('لم يُقَس التحميل.');
+    if (parts['الاستجابة'] == null) limits.add('لم يُقَس زمن الاستجابة.');
+    if (d.confidence.score < 55) {
+      limits.add('موثوقية القياس ${d.confidence.score}% (أقل من 55%).');
+    }
+    if (d.link == 'mobile') limits.add('الفحص تم عبر بيانات الموبايل.');
+    if (d.linkChanged) limits.add('تغيّر نوع الاتصال أثناء الفحص.');
+    final conclusive = limits.isEmpty && den >= 55;
+    final int? score = den < 40 ? null : rawScore;
+    final grade = score == null
         ? 'غير كافٍ'
-        : score >= 85
+        : !conclusive
+            ? 'أولي'
+            : score >= 85
             ? 'ممتاز'
             : score >= 70
                 ? 'جيد'
@@ -770,7 +1117,9 @@ class DiagAnalyzer {
 
     final f = <Finding>[];
     final cConf = d.confidence.score;
-    int conf(int base) => math.min(base, (cConf + 15).clamp(0, 100).toInt());
+    final cap = conclusive ? 100 : 60;
+    int conf(int base) =>
+        math.min(math.min(base, cap), (cConf + 15).clamp(0, 100).toInt());
 
     if (d.link == 'mobile') {
       f.add(Finding(
@@ -782,33 +1131,45 @@ class DiagAnalyzer {
           2));
     }
 
-    // ألياف
+    // ألياف: الحدود حسب فئة/موديل الجهاز المقروء، لا أرقام ثابتة لكل الأجهزة
     if (o != null) {
       final rx = o.rxDbm;
-      if (rx != null && rx < -27) {
+      final sp = o.spec;
+      final tag = sp.confirmed ? '' : ' (على فئة ${sp.cls} المفترضة)';
+      final fc = sp.confirmed ? 88 : 70;
+      if (rx != null && rx < sp.sensitivity) {
         f.add(Finding(
             'fiber',
-            'إشارة الألياف سيئة (${rx.toStringAsFixed(1)} dBm)',
-            'RX أقل من حد الحساسية: غالباً كيبل منثني أو موصل متّسخ أو توهين زائد/فات ضعيف.',
+            'إشارة الألياف سيئة (${rx.toStringAsFixed(1)} dBm)$tag',
+            'RX أقل من حد حساسية فئة ${sp.cls} (${sp.sensitivity.toStringAsFixed(0)} dBm): غالباً كيبل منثني أو موصل متّسخ أو توهين زائد/فات ضعيف.',
             'نظّف الموصل وتأكد من عدم انحناء الكيبل، وإن استمرت راجع فني الفات.',
-            conf(88),
+            conf(fc),
             2));
-      } else if (rx != null && rx < -24) {
+      } else if (rx != null && rx < sp.sensitivity + 3) {
         f.add(Finding(
             'fiber',
-            'إشارة الألياف ضعيفة (${rx.toStringAsFixed(1)} dBm)',
-            'الهامش قليل وقد يسبب انقطاعات متقطعة مع الحرارة أو الاهتزاز.',
+            'إشارة الألياف ضعيفة (${rx.toStringAsFixed(1)} dBm)$tag',
+            'الهامش أقل من 3 dB فوق حساسية الفئة وقد يسبب انقطاعات متقطعة مع الحرارة أو الاهتزاز.',
             'افحص الموصل والكيبل قبل أن تتدهور أكثر.',
-            conf(75),
+            conf(fc - 13),
             1));
-      } else if (rx != null && rx >= -8) {
+      } else if (rx != null && rx >= sp.overload) {
         f.add(Finding(
             'fiber',
-            'إشارة الألياف قوية جداً (${rx.toStringAsFixed(1)} dBm)',
-            'قريبة من حد التشبع وقد تسبب أخطاء.',
+            'إشارة الألياف قوية جداً (${rx.toStringAsFixed(1)} dBm)$tag',
+            'تجاوزت حد التشبع لفئة ${sp.cls} (${sp.overload.toStringAsFixed(0)} dBm) وقد تسبب أخطاء.',
             'يُنصح بموهّن ضوئي (Attenuator) حسب توجيه الفني.',
-            conf(70),
+            conf(fc - 18),
             1));
+      }
+      if (!sp.confirmed && rx != null) {
+        f.add(Finding(
+            'fiber',
+            'فئة الجهاز غير مؤكدة',
+            'لم أستطع تأكيد الفئة الضوئية للموديل ${o.model ?? 'غير معروف'}؛ التقييم مبني على ${sp.cls}.',
+            'اختر الفئة الصحيحة من بطاقة الألياف إن كنت تعرفها.',
+            90,
+            0));
       }
       if (o.ponState != null && !o.ponOnline) {
         f.add(Finding(
@@ -830,35 +1191,19 @@ class DiagAnalyzer {
       }
     }
 
-    final fiberOk = o?.rxDbm == null || (o!.rxDbm! >= -27 && o.rxDbm! <= -8);
+    final fiberOk = o?.rxDbm == null || o!.rxRating.$2 == 0;
 
-    // فقدان حزم
-    if (d.loss != null && d.loss! >= 2) {
-      if (!fiberOk) {
-        f.add(Finding(
-            'fiber',
-            'فقدان حزم ${d.loss!.toStringAsFixed(0)}%',
-            'يتزامن مع ضعف إشارة الألياف.',
-            'عالج مشكلة الإشارة أولاً.',
-            conf(80),
-            2));
-      } else if (d.link == 'wifi') {
-        f.add(Finding(
-            'wifi',
-            'فقدان حزم ${d.loss!.toStringAsFixed(0)}% عبر الواي فاي',
-            'الألياف سليمة، والأرجح تداخل أو بُعد عن الراوتر.',
-            'قرّب الجهاز من الراوتر أو استخدم 5GHz أو كيبل وأعد الفحص.',
-            conf(68),
-            2));
-      } else {
-        f.add(Finding(
-            'router',
-            'فقدان حزم ${d.loss!.toStringAsFixed(0)}%',
-            'الألياف سليمة؛ الاحتمال الراوتر أو الكيبل الداخلي أو ازدحام عند المزود.',
-            'أعد تشغيل الراوتر وبدّل الكيبل، وإن استمر فالمشكلة من المزود.',
-            conf(55),
-            2));
-      }
+    // طلبات HTTPS الفاشلة: ليست فقدان حزم، ولا تُنسب لسبب محدد بدون أدلة إضافية
+    if (d.httpFail != null && d.httpFail! >= 20) {
+      f.add(Finding(
+          'external',
+          'طلبات الفحص الفاشلة ${d.httpFail!.toStringAsFixed(0)}%',
+          'فشل طلبات HTTPS (مهلة/اتصال) لا يعني فقدان حزم بالضرورة؛ قد يكون من الخادم أو الشبكة أو الواي فاي.',
+          d.link == 'wifi'
+              ? 'كرر الفحص بكيبل مباشر لعزل الواي فاي.'
+              : 'كرر الفحص في وقت آخر؛ إن تكرر راجع المزود.',
+          conf(50),
+          1));
     }
 
     // السرعة مقابل الباقة
@@ -898,6 +1243,20 @@ class DiagAnalyzer {
             'جرّب كيبل مباشر لتأكيد القياس.',
             conf(60),
             0));
+      }
+    }
+
+    // محلي مقابل دولي
+    if (d.localMbps != null && d.intlMbps != null && d.localMbps! > 0) {
+      final r = d.intlMbps! / d.localMbps!;
+      if (r < 0.5) {
+        f.add(Finding(
+            'external',
+            'الاتصال الدولي أبطأ من المحلي (${d.intlMbps!.toStringAsFixed(0)} مقابل ${d.localMbps!.toStringAsFixed(0)} Mbps)',
+            'الخط نفسه قادر على سرعة أعلى، والبطء عند المسارات الدولية (سعة خارجية أو مسار المزود).',
+            'لا حل من جهتك؛ سجّل الأرقام للمزود إن أثّر على الخدمات الخارجية.',
+            conf(55),
+            1));
       }
     }
 
@@ -984,26 +1343,35 @@ class DiagAnalyzer {
           'لا إجراء مطلوب.', 70, 0));
     }
 
-    f.sort((a, b) {
+    // عند عدم كفاية القياسات: لا ننسب السبب لراوتر/واي فاي/ازدحام/باقة
+    var out = f;
+    if (!conclusive) {
+      out = f
+          .where((x) => const {'external', 'dns', 'fiber'}.contains(x.area))
+          .toList();
+      out.insert(
+          0,
+          Finding(
+              'external',
+              'لا يمكن إصدار تشخيص قطعي',
+              limits.isEmpty
+                  ? 'القياسات المتاحة لا تغطي مكونات كافية.'
+                  : limits.join(' '),
+              'أعد الفحص (يُفضّل الشامل) على واي فاي مستقر أو كيبل.',
+              90,
+              1));
+    }
+    out.sort((a, b) {
       final s = b.severity.compareTo(a.severity);
       return s != 0 ? s : b.confidence.compareTo(a.confidence);
     });
-    if (f.where((x) => x.severity >= 1).isEmpty && den > 0) {
-      f.insert(
+    if (conclusive && out.where((x) => x.severity >= 1).isEmpty && den > 0) {
+      out.insert(
           0,
           Finding('plan', 'لا توجد مشكلة واضحة',
               'القياسات ضمن الحدود الطبيعية.', 'لا إجراء مطلوب.',
               conf(75), 0));
     }
-    return DiagResult(score, grade, parts, f, ratio);
-  }
-
-  /// استخراج سرعة الباقة (Mbps) من اسم الباقة: «35 Mbps» أو «35 ميغا» أو «FTTH 50».
-  static double? planSpeed(String plan) {
-    final m = RegExp(r'(\d{1,4})\s*(?:mbps|mb|m|ميغا|ميكا)?', caseSensitive: false)
-        .firstMatch(plan);
-    final v = m == null ? null : double.tryParse(m[1]!);
-    if (v == null || v < 2 || v > 2000) return null;
-    return v;
+    return DiagResult(score, grade, conclusive, limits, parts, out, ratio);
   }
 }

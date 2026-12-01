@@ -1,0 +1,270 @@
+// اختبارات دقة واستقرار المحرك الحقيقي على خادم محلي بسرعة معروفة (الحقيقة المرجعية).
+// تعمل على الحاسوب بلا إنترنت:  flutter test test/diag_loopback_test.dart
+// الفكرة: الخادم يحدّد السرعة بدقة، والمحرك يقيسها، ونقارن.
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:wakeel_app/services/diag_engine.dart';
+import 'package:wakeel_app/services/net_probe.dart';
+
+/// خادم تجريبي: يرسل/يستقبل بسرعة إجمالية ثابتة [mbps] موزعة على كل الاتصالات.
+class _Lab {
+  late HttpServer server;
+  double mbps;
+  int delayMs; // تأخير قبل الرد (لاختبار اختيار الخادم)
+  double failRatio; // نسبة طلبات تفشل بـ500
+  final List<HttpRequest> seen = [];
+  final List<Map<String, String>> headers = [];
+  final List<String> queries = [];
+  DateTime _free = DateTime.now();
+
+  _Lab({this.mbps = 40, this.delayMs = 0, this.failRatio = 0});
+
+  int get port => server.port;
+  String get base => 'http://127.0.0.1:$port';
+
+  Future<void> start() async {
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final rnd = math.Random(1);
+    server.listen((req) async {
+      headers.add({
+        'cache-control': req.headers.value('cache-control') ?? '',
+        'accept-encoding': req.headers.value('accept-encoding') ?? '',
+      });
+      queries.add(req.uri.queryParameters['r'] ?? '');
+      if (delayMs > 0) await Future<void>.delayed(Duration(milliseconds: delayMs));
+      if (failRatio > 0 && rnd.nextDouble() < failRatio) {
+        req.response.statusCode = 500;
+        await req.response.close();
+        return;
+      }
+      if (req.uri.path == '/down') {
+        final n = int.parse(req.uri.queryParameters['bytes'] ?? '1000');
+        req.response.headers.contentLength = n;
+        var left = n;
+        const piece = 16384;
+        final buf = List<int>.filled(piece, 7);
+        try {
+          while (left > 0) {
+            final k = math.min(piece, left);
+            await _pace(k);
+            req.response.add(k == piece ? buf : buf.sublist(0, k));
+            await req.response.flush();
+            left -= k;
+          }
+          await req.response.close();
+        } catch (_) {}
+      } else if (req.uri.path == '/up') {
+        try {
+          await for (final c in req) {
+            await _pace(c.length);
+          }
+          req.response.statusCode = 200;
+          await req.response.close();
+        } catch (_) {}
+      } else {
+        req.response.statusCode = 404;
+        await req.response.close();
+      }
+    });
+  }
+
+  /// يحجز زمن إرسال/استقبال [bytes] على الخط المشترك (يحاكي سرعة الخط).
+  Future<void> _pace(int bytes) async {
+    final now = DateTime.now();
+    final start = _free.isAfter(now) ? _free : now;
+    final dur = Duration(microseconds: (bytes * 8 / mbps).round());
+    _free = start.add(dur);
+    final wait = start.difference(now);
+    if (wait > Duration.zero) await Future<void>.delayed(wait);
+  }
+
+  DiagServer asServer({String name = 'lab'}) => DiagServer(
+        name,
+        (b) => '$base/down?bytes=$b',
+        '$base/up',
+        scope: 'intl',
+      );
+
+  Future<void> stop() => server.close(force: true);
+}
+
+void main() {
+  // مدة قصيرة لتسريع الاختبار: إحماء 2 ث + قياس ≥ 3 ث
+  const spec = ModeSpec(DiagMode.quick, 'test', 6, 6, 6, 3, 6, false);
+
+  group('دقة السرعة مقابل خط معروف', () {
+    for (final target in [8.0, 40.0, 120.0]) {
+      test('تحميل $target Mbps ضمن ±10%', () async {
+        final lab = _Lab(mbps: target);
+        await lab.start();
+        addTearDown(lab.stop);
+        final r = await DiagEngine.download(
+            lab.asServer(), spec, CancelToken(), (_, __) {});
+        expect(r, isNotNull);
+        final err = (r!.mbps - target).abs() / target;
+        // ignore: avoid_print
+        print('down target=$target measured=${r.mbps.toStringAsFixed(2)} '
+            'err=${(err * 100).toStringAsFixed(1)}% streams=${r.streams} cv=${r.cv.toStringAsFixed(2)}');
+        expect(err, lessThan(0.10));
+      }, timeout: const Timeout(Duration(seconds: 40)));
+
+      test('رفع $target Mbps ضمن ±15%', () async {
+        final lab = _Lab(mbps: target);
+        await lab.start();
+        addTearDown(lab.stop);
+        final r = await DiagEngine.upload(
+            lab.asServer(), spec, CancelToken(), (_, __) {});
+        expect(r, isNotNull);
+        final err = (r!.mbps - target).abs() / target;
+        // ignore: avoid_print
+        print('up target=$target measured=${r.mbps.toStringAsFixed(2)} '
+            'err=${(err * 100).toStringAsFixed(1)}%');
+        expect(err, lessThan(0.15));
+      }, timeout: const Timeout(Duration(seconds: 40)));
+    }
+
+    test('ثبات: 5 تحميلات متتالية بتباين < 5%', () async {
+      final lab = _Lab(mbps: 50);
+      await lab.start();
+      addTearDown(lab.stop);
+      final v = <double>[];
+      for (var i = 0; i < 5; i++) {
+        final r = await DiagEngine.download(
+            lab.asServer(), spec, CancelToken(), (_, __) {});
+        v.add(r!.mbps);
+      }
+      final mean = v.reduce((a, b) => a + b) / v.length;
+      final sd = math.sqrt(
+          v.map((x) => (x - mean) * (x - mean)).reduce((a, b) => a + b) /
+              v.length);
+      // ignore: avoid_print
+      print('repeat mean=${mean.toStringAsFixed(2)} cv=${(sd / mean * 100).toStringAsFixed(2)}%');
+      expect(sd / mean, lessThan(0.05));
+    }, timeout: const Timeout(Duration(seconds: 120)));
+  });
+
+  group('منع الكاش والضغط', () {
+    test('كل طلب يحمل no-cache و identity ومعاملاً فريداً', () async {
+      final lab = _Lab(mbps: 80);
+      await lab.start();
+      addTearDown(lab.stop);
+      await DiagEngine.download(lab.asServer(), spec, CancelToken(), (_, __) {});
+      await DiagEngine.latency(4, CancelToken(), null, server: lab.asServer());
+      expect(lab.headers, isNotEmpty);
+      for (final h in lab.headers) {
+        expect(h['cache-control'], contains('no-cache'));
+        expect(h['accept-encoding'], 'identity');
+      }
+      expect(lab.queries.toSet().length, lab.queries.length,
+          reason: 'معامل منع الكاش يجب أن يتغيّر لكل طلب');
+    }, timeout: const Timeout(Duration(seconds: 40)));
+  });
+
+  group('زمن الاستجابة', () {
+    test('الطلبات الفاشلة تُحسب فشلاً وليس فقدان حزم', () async {
+      final lab = _Lab(mbps: 80, failRatio: 0.3);
+      await lab.start();
+      addTearDown(lab.stop);
+      final l = await DiagEngine.latency(30, CancelToken(), null,
+          server: lab.asServer());
+      expect(l, isNotNull);
+      expect(l!.failPct, greaterThan(5));
+      expect(l.samples.length, lessThan(30));
+      expect(l.total, l.samples.length + l.failed);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('القياس يعكس التأخير الفعلي (±40ms)', () async {
+      final lab = _Lab(mbps: 80, delayMs: 100);
+      await lab.start();
+      addTearDown(lab.stop);
+      final l = await DiagEngine.latency(8, CancelToken(), null,
+          server: lab.asServer());
+      expect(l!.median, inInclusiveRange(100, 140));
+    }, timeout: const Timeout(Duration(seconds: 40)));
+  });
+
+  group('اختيار الخادم', () {
+    test('يختار الأسرع ويستبعد الميّت', () async {
+      final fast = _Lab(mbps: 80);
+      final slow = _Lab(mbps: 80, delayMs: 120);
+      await fast.start();
+      await slow.start();
+      addTearDown(fast.stop);
+      addTearDown(slow.stop);
+      final dead = DiagServer('dead', (b) => 'http://127.0.0.1:1/down?bytes=$b', null);
+      final pick = await DiagEngine.pickServer(CancelToken(), servers: [
+        slow.asServer(name: 'slow'),
+        dead,
+        fast.asServer(name: 'fast'),
+      ]);
+      expect(pick, isNotNull);
+      expect(pick!.down.server.name, 'fast');
+      expect(pick.up?.name, 'fast');
+      expect(pick.stats.firstWhere((s) => s.server.name == 'dead').medianMs, isNull);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('كل الخوادم ميّتة → null بدل نتيجة مختلقة', () async {
+      final dead = DiagServer('dead', (b) => 'http://127.0.0.1:1/down?bytes=$b', null);
+      final pick = await DiagEngine.pickServer(CancelToken(), servers: [dead]);
+      expect(pick, isNull);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+  });
+
+  group('الإلغاء', () {
+    test('الإلغاء أثناء التحميل يرجع فوراً بلا نتيجة', () async {
+      final lab = _Lab(mbps: 20);
+      await lab.start();
+      addTearDown(lab.stop);
+      final t = CancelToken();
+      Timer(const Duration(milliseconds: 800), t.cancel);
+      final sw = Stopwatch()..start();
+      final r = await DiagEngine.download(lab.asServer(), spec, t, (_, __) {});
+      expect(r, isNull);
+      expect(sw.elapsedMilliseconds, lessThan(2000));
+    }, timeout: const Timeout(Duration(seconds: 20)));
+  });
+
+  group('حماية بيانات ONU', () {
+    test('رفض الدخول يعطي OnuError(login) بلا تسريب كلمة المرور أو الرمز', () async {
+      const pass = 'S3cretPass!';
+      const token = 'abcdef0123456789abcdef0123456789';
+      final srv = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => srv.close(force: true));
+      final bodies = <String>[];
+      srv.listen((req) async {
+        final b = await req.fold<List<int>>([], (a, c) => a..addAll(c));
+        bodies.add(String.fromCharCodes(b));
+        if (req.uri.path == '/asp/GetRandCount.asp') {
+          req.response.write(token);
+        } else if (req.uri.path == '/login.cgi') {
+          req.response.statusCode = 200; // بلا Set-Cookie = رفض
+        } else {
+          req.response.write('<html></html>');
+        }
+        await req.response.close();
+      });
+      final prints = <String>[];
+      Object? err;
+      await runZoned(() async {
+        try {
+          await OnuReader.read(
+              ip: '127.0.0.1:${srv.port}', creds: ('admin', pass));
+        } catch (e) {
+          err = e;
+        }
+      }, zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) => prints.add(line)));
+      expect(err, isA<OnuError>());
+      expect((err as OnuError).code, 'login');
+      expect(err.toString().contains(pass), isFalse);
+      expect(err.toString().contains(token), isFalse);
+      expect(prints.join().contains(pass), isFalse);
+      expect(prints.join().contains(token), isFalse);
+      // كلمة المرور لا تُرسل كنص صريح (تُرمَّز كما يتطلب الجهاز)
+      expect(bodies.any((b) => b.contains(pass)), isFalse);
+    }, timeout: const Timeout(Duration(seconds: 30)));
+  });
+}

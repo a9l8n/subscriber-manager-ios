@@ -42,6 +42,8 @@ class RenewQuote {
 class FtthApi {
   /// عدد طلبات الشبكة منذ فتح التطبيق (للتشخيص)
   static int requests = 0;
+  /// عدد عمليات التجديد/التمديد الجارية الآن (يمنع الفحص من المنافسة معها على الشبكة).
+  static int changesActive = 0;
   final Map<String, Future<void>> _changeFlights = {};
   final Map<String, DateTime> _changeDone = {};
   static const _host = 'https://admin.ftth.iq';
@@ -605,6 +607,7 @@ class FtthApi {
       return Future.error(FtthApiException(
           'نُفّذت عملية لهذا الاشتراك قبل لحظات، حدّث وتحقق قبل التكرار'));
     }
+    changesActive++;
     final run = () async {
       final j = await _postChange(
           q, {'paymentMethod': 'Wallet', 'walletSource': 'Partner'});
@@ -613,7 +616,10 @@ class FtthApi {
       }
       _changeDone[key] = DateTime.now();
     }()
-        .whenComplete(() => _changeFlights.remove(key));
+        .whenComplete(() {
+      _changeFlights.remove(key);
+      if (changesActive > 0) changesActive--;
+    });
     _changeFlights[key] = run;
     return run;
   }

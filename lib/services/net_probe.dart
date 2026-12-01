@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 /// نتيجة فحص موقع واحد: زمن الاستجابة بالميلي ثانية، أو null إذا لم يُفتح.
@@ -13,13 +14,13 @@ class SiteResult {
   bool get blocked => ms == null;
 }
 
-/// خادم إقليمي: زمن وتذبذب وفقدان.
+/// خادم إقليمي: زمن HTTPS وتذبذب ونسبة طلبات فاشلة (ليست فقدان حزم).
 class RegionResult {
   final String name;
   final int? ms;
   final int jitter;
-  final double loss;
-  const RegionResult(this.name, this.ms, this.jitter, this.loss);
+  final double failPct;
+  const RegionResult(this.name, this.ms, this.jitter, this.failPct);
 }
 
 /// يقيس زمن الاستجابة أثناء التحميل/الرفع (لحساب التأخير تحت الضغط).
@@ -27,15 +28,21 @@ class LoadProbe {
   final List<int> ms = [];
   bool _on = true;
   final http.Client _c = http.Client();
+  final Uri Function() uri;
+  final Map<String, String> Function() headers;
+
+  /// [uri]/[headers] يُستدعيان لكل عينة (لتغيير معامل منع الكاش) ويجب أن يشيرا
+  /// إلى نفس الخادم الذي قيس عليه زمن الاستجابة بلا حمل ليكون المقارنة عادلة.
+  LoadProbe({required this.uri, required this.headers});
 
   void start() {
     () async {
       while (_on) {
         final w = Stopwatch()..start();
         try {
-          await _c
-              .get(Uri.parse('https://speed.cloudflare.com/__down?bytes=1000'))
-              .timeout(const Duration(seconds: 4));
+          final req = http.Request('GET', uri())..headers.addAll(headers());
+          final r = await _c.send(req).timeout(const Duration(seconds: 4));
+          await r.stream.first.timeout(const Duration(seconds: 4));
           if (_on) ms.add(w.elapsedMilliseconds);
         } catch (_) {}
         await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -142,26 +149,54 @@ class OnuReading {
     this.cpu,
     this.mem,
     this.uptimeSec,
+    this.spec = OnuSpec.classB,
   });
 
-  /// حد حساسية الاستقبال حسب فئة الجهاز. الافتراضي GPON Class B+ (‎-27 dBm).
-  /// المواصفات الدقيقة تختلف بين الموديلات؛ لذلك يُعرض الهامش كتقدير مبني على الفئة.
-  static const sensitivityDbm = -27.0;
-  static const overloadDbm = -8.0;
+  /// مواصفات الاستقبال الضوئي للجهاز (حسب الموديل أو الفئة التي اختارها المستخدم).
+  final OnuSpec spec;
 
-  /// هامش الإشارة قبل حد الحساسية.
-  double? get marginDb => rxDbm == null ? null : rxDbm! - sensitivityDbm;
+  /// هامش الإشارة قبل حد الحساسية لفئة هذا الجهاز.
+  double? get marginDb => rxDbm == null ? null : rxDbm! - spec.sensitivity;
 
   bool get ponOnline => ponState == 'O5';
 
-  /// تقييم RX: (نص، مستوى 0 جيد / 1 تحذير / 2 سيئ)
+  /// تقييم RX حسب فئة الجهاز: (نص، مستوى 0 جيد / 1 تحذير / 2 سيئ)
   (String, int) get rxRating {
     final v = rxDbm;
     if (v == null) return ('—', 1);
-    if (v >= -8) return ('قوية جداً', 1);
-    if (v >= -24) return ('طبيعي', 0);
-    if (v >= -27) return ('ضعيفة', 1);
+    if (v >= spec.overload) return ('قوية جداً', 1);
+    if (v >= spec.sensitivity + 3) return ('طبيعي', 0);
+    if (v >= spec.sensitivity) return ('ضعيفة', 1);
     return ('سيئة', 2);
+  }
+}
+
+/// حدود الاستقبال الضوئي لجهاز ONU: فئة GPON وحدا الحساسية والتشبع.
+/// B+ ‎(−27/−8 dBm) و C+ ‎(−32/−12 dBm) من الفئات الشائعة؛ الموديل غير المعروف لا يُعتبر مؤكداً.
+class OnuSpec {
+  final String cls;
+  final double sensitivity;
+  final double overload;
+  final bool confirmed; // true = اختارها المستخدم أو عُرفت من اسم الموديل
+  const OnuSpec(this.cls, this.sensitivity, this.overload,
+      {this.confirmed = false});
+
+  static const classB = OnuSpec('B+', -27, -8);
+  static const classC = OnuSpec('C+', -32, -12);
+
+  static OnuSpec forClass(String cls, {bool confirmed = false}) => cls == 'C+'
+      ? OnuSpec('C+', -32, -12, confirmed: confirmed)
+      : OnuSpec('B+', -27, -8, confirmed: confirmed);
+
+  /// الأولوية: اختيار المستخدم، ثم علامة الفئة في اسم الموديل (C+)، وإلا B+ غير مؤكدة.
+  static OnuSpec resolve(String? model, {String? userClass}) {
+    if (userClass == 'B+' || userClass == 'C+') {
+      return forClass(userClass!, confirmed: true);
+    }
+    final m = (model ?? '').toUpperCase();
+    if (m.contains('C+')) return forClass('C+', confirmed: true);
+    if (m.contains('B+')) return forClass('B+', confirmed: true);
+    return forClass('B+');
   }
 }
 
@@ -255,10 +290,51 @@ class OnuDiscovery {
   }
 }
 
+/// خطأ قراءة الجهاز برمز فقط: لا يحمل أي نص من الجهاز ولا بيانات دخول أو رموز جلسة.
+class OnuError implements Exception {
+  final String code; // unreachable / unsupported / login / parse
+  const OnuError(this.code);
+  @override
+  String toString() => 'OnuError($code)';
+}
+
+/// بيانات دخول الجهاز: تُخزَّن بالتخزين الآمن للنظام فقط، ولا تظهر بالسجلات أو التقارير.
+/// الافتراضي هو حساب المصنع المعروف لأجهزة الشركة عند عدم حفظ غيره.
+class OnuCreds {
+  static const _s = FlutterSecureStorage();
+  static const _defUser = 'telecomadmin';
+  static const _defPass = 'admintelecom';
+
+  static Future<(String, String)> load() async {
+    try {
+      final u = await _s.read(key: 'onu_user');
+      final p = await _s.read(key: 'onu_pass');
+      if (u != null && u.isNotEmpty && p != null && p.isNotEmpty) return (u, p);
+    } catch (_) {}
+    return (_defUser, _defPass);
+  }
+
+  static Future<bool> isCustom() async {
+    try {
+      return (await _s.read(key: 'onu_user'))?.isNotEmpty == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> save(String u, String p) async {
+    await _s.write(key: 'onu_user', value: u);
+    await _s.write(key: 'onu_pass', value: p);
+  }
+
+  static Future<void> reset() async {
+    await _s.delete(key: 'onu_user');
+    await _s.delete(key: 'onu_pass');
+  }
+}
+
 class OnuReader {
   static const host = '192.168.100.1';
-  static const user = 'telecomadmin';
-  static const pass = 'admintelecom';
   static const _t = Duration(seconds: 5);
 
   static String _unescape(String s) => s.replaceAllMapped(
@@ -275,8 +351,10 @@ class OnuReader {
   }
 
   /// يرمي استثناء إذا تعذّر الوصول أو الدخول.
-  static Future<OnuReading> read({String ip = host}) async {
+  static Future<OnuReading> read(
+      {String ip = host, String? userClass, (String, String)? creds}) async {
     final c = http.Client();
+    final (user, pass) = creds ?? await OnuCreds.load();
     try {
       final base = 'http://$ip';
       final page = await c.get(Uri.parse('$base/')).timeout(_t);
@@ -289,7 +367,7 @@ class OnuReader {
       } catch (_) {}
       token ??= RegExp(r"GetRandCnt\(\)\s*\{\s*return\s*'(\w+)'")
           .firstMatch(page.body)?[1];
-      if (token == null) throw const FormatException('unsupported');
+      if (token == null) throw const OnuError('unsupported');
       final login = await c
           .post(Uri.parse('$base/login.cgi'),
               headers: {
@@ -301,7 +379,7 @@ class OnuReader {
           .timeout(_t);
       final sc = login.headers['set-cookie'];
       if (sc == null || !sc.contains('sid=')) {
-        throw const FormatException('login');
+        throw const OnuError('login');
       }
       final cookie = sc.split(';').first;
       Future<String> get(String path) async => (await c
@@ -311,7 +389,7 @@ class OnuReader {
 
       final optic = await get('/html/amp/opticinfo/opticinfo.asp');
       final o = _args(optic, 'stOpticInfo');
-      if (o == null || o.length < 5) throw const FormatException('optic');
+      if (o == null || o.length < 5) throw const OnuError('parse');
       String? ont;
       try {
         ont = _args(await get('/html/bbsp/common/ontstate.asp'),
@@ -367,7 +445,17 @@ class OnuReader {
         cpu: cpu,
         mem: mem,
         uptimeSec: up,
+        spec: OnuSpec.resolve(model, userClass: userClass),
       );
+    } on OnuError {
+      rethrow;
+    } on TimeoutException {
+      throw const OnuError('unreachable');
+    } on SocketException {
+      throw const OnuError('unreachable');
+    } catch (_) {
+      // لا نمرّر أي رسالة أصلية: قد تحتوي ترويسات أو رموز جلسة
+      throw const OnuError('parse');
     } finally {
       c.close();
     }

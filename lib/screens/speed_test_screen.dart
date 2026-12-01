@@ -9,7 +9,9 @@ import 'package:share_plus/share_plus.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/diag_engine.dart';
+import '../services/ftth_api.dart';
 import '../services/net_probe.dart';
+import '../services/sync_coordinator.dart';
 
 enum _Phase { idle, ping, sites, download, upload, done }
 
@@ -33,7 +35,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   double? _upload;
   int? _latency;
   int? _jitter;
-  double? _loss;
+  double? _failPct; // نسبة طلبات HTTPS الفاشلة (ليست فقدان حزم)
   double _dataMb = 0;
   double _liveSpeed = 0;
   final List<double> _samples = [];
@@ -49,15 +51,19 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   DateTime? _finishedAt;
   String? _error;
   CancelToken? _token;
+  LinkWatch? _watch;
+  TransferResult? _intlR;
+  PlanSpeedInfo? _plan;
   DiagMode _mode = DiagMode.quick;
   ServerPick? _pick;
+  bool _linkChanged = false;
   StackReport? _stack;
   TransferResult? _dlR;
   TransferResult? _ulR;
   Confidence? _conf;
   DiagResult? _diag;
   String _link = 'unknown';
-  double? _planMbps;
+  double? get _planMbps => _plan?.mbps;
   String? _planLabel;
   OnuFound? _found;
   String _phaseNote = '';
@@ -89,6 +95,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     WidgetsBinding.instance.removeObserver(this);
     _token?.cancel();
     _probe?.stop();
+    _watch?.end();
     _tick.dispose();
     _anim.dispose();
     super.dispose();
@@ -129,22 +136,77 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     );
   }
 
+  Future<bool?> _confirmMobile() => showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('أنت على بيانات الموبايل'),
+          content: const Text(
+              'الفحص عبر بيانات الموبايل لا يمثّل خط الألياف ويستهلك باقة الموبايل. الأفضل الاتصال بواي فاي المشترك أو كيبل.',
+              textAlign: TextAlign.right),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(d, false),
+                child: const Text('إلغاء')),
+            FilledButton(
+                onPressed: () => Navigator.pop(d, true),
+                child: const Text('فحص سريع على أي حال')),
+          ],
+        ),
+      );
+
   Future<void> _run() async {
     if (_running) return;
-    final spec = ModeSpec.of(_mode);
+    var spec = ModeSpec.of(_mode);
+    if (FtthApi.changesActive > 0) {
+      _set(() => _error =
+          'هناك عملية تجديد/تمديد جارية الآن. انتظر اكتمالها ثم ابدأ الفحص حتى لا تتأخر.');
+      return;
+    }
+    // نوع الاتصال قبل البدء
+    final pre = await DiagEngine.linkType();
+    if (!mounted) return;
+    if (pre == 'none') {
+      _set(() => _error = 'لا يوجد اتصال بالإنترنت.');
+      return;
+    }
+    if (pre == 'mobile') {
+      if (spec.deep) {
+        _set(() => _error =
+            'الفحص الشامل غير متاح على بيانات الموبايل (استهلاك كبير ولا يمثل الخط). اتصل بواي فاي المشترك.');
+        return;
+      }
+      if (await _confirmMobile() != true || !mounted) return;
+    }
     if (_mode == DiagMode.full) {
       final ok = await _confirmData(spec);
       if (ok != true || !mounted) return;
     }
     final token = CancelToken();
     _token = token;
+    SyncCoordinator.i.holdForDiagnostics();
+    final watch = LinkWatch((from, to) {
+      // تغيّر نوع الاتصال أثناء الفحص يُبطل النتيجة: نوقف ونُعلم المستخدم
+      if (token.cancelled) return;
+      _linkChanged = true;
+      token.cancel();
+      _probe?.stop();
+      _set(() {
+        _error =
+            'تغيّر الاتصال أثناء الفحص (${LinkWatch.label(from)} ← ${LinkWatch.label(to)}). أُلغيت النتيجة لأنها لن تكون صحيحة. أعد الفحص.';
+        _phase = _Phase.idle;
+        _liveSpeed = 0;
+      });
+    });
+    _watch = watch;
+    await watch.begin();
+    _linkChanged = false;
     _set(() {
       _phase = _Phase.ping;
       _download = null;
       _upload = null;
       _latency = null;
       _jitter = null;
-      _loss = null;
+      _failPct = null;
       _pings.clear();
       _sites = const [];
       _regions = const [];
@@ -161,33 +223,36 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _stack = null;
       _dlR = null;
       _ulR = null;
+      _intlR = null;
       _conf = null;
       _diag = null;
       _phaseNote = 'اختيار أفضل خادم';
     });
     try {
-      _link = await DiagEngine.linkType();
-      if (_link == 'none') {
+      _link = watch.start;
+      // 0) اختيار الخادم حسب زمن الاستجابة والاستقرار + كشف قرب/دولية الخادم
+      final pick = await DiagEngine.pickServer(token);
+      if (token.cancelled) return;
+      if (pick == null) {
         _set(() {
-          _error = 'لا يوجد اتصال بالإنترنت.';
+          _error =
+              'لم يستجب أي خادم قياس؛ قد يحجب مزود الخدمة خوادم القياس أو لا يوجد إنترنت. جرّب لاحقاً.';
           _phase = _Phase.idle;
         });
         return;
       }
-      // 0) اختيار الخادم حسب زمن الاستجابة والاستقرار
-      final pick = await DiagEngine.pickServer(token);
-      if (token.cancelled) return;
+      final srv = pick.down.server;
       _set(() {
         _pick = pick;
         _phaseNote = 'قياس الاتصال';
       });
 
-      // 1) الاتصال: زمن/تذبذب/فقدان (أول عينتين للإحماء)
+      // 1) زمن الاستجابة HTTPS (أول عينتين للإحماء)
       final lat = await DiagEngine.latency(spec.pingSamples, token, (ms) {
         _pings.add(ms.toDouble());
         _dataMb += 0.001;
         _tick.value++;
-      });
+      }, server: srv);
       if (token.cancelled) return;
       if (lat == null) {
         _set(() {
@@ -200,7 +265,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _set(() {
         _latency = lat.median;
         _jitter = lat.jitter;
-        _loss = lat.lossPct;
+        _failPct = lat.failPct;
         _phase = _Phase.sites;
         _phaseNote = 'فحص المواقع';
       });
@@ -224,12 +289,14 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         _regions = regs;
         _stack = stack;
         _phase = _Phase.download;
-        _phaseNote = 'التحميل · ${pick.down.name}';
+        _phaseNote = 'التحميل · ${srv.name}';
       });
 
       // 3) التحميل: اتصالات متوازية متكيفة وإحماء مُستبعد
-      _probe = LoadProbe()..start();
-      final dl = await DiagEngine.download(pick.down, spec, token, (v, n) {
+      Uri probeUri() => srv.downUri(1000);
+      Map<String, String> probeHdr() => srv.downHeaders(1000);
+      _probe = LoadProbe(uri: probeUri, headers: probeHdr)..start();
+      final dl = await DiagEngine.download(srv, spec, token, (v, n) {
         _liveSpeed = _liveSpeed == 0 ? v : _liveSpeed * 0.55 + v * 0.45;
         _samples.add(v);
         _tick.value++;
@@ -247,15 +314,35 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         _phaseNote = 'الرفع';
       });
 
-      // 4) الرفع
-      _probe = LoadProbe()..start();
-      final ul = await DiagEngine.upload(pick.up, spec, token, (v, n) {
-        _liveSpeed = _liveSpeed == 0 ? v : _liveSpeed * 0.55 + v * 0.45;
-        _samples.add(v);
-        _tick.value++;
-      });
-      _loadedUp = _probe?.stop();
-      if (token.cancelled) return;
+      // 3b) الاتصال الدولي: خادم ثابت خارجي (الشامل فقط) للمقارنة مع المحلي/القريب
+      TransferResult? intl;
+      if (spec.intlSecs > 0 && pick.intl != null) {
+        _set(() => _phaseNote = 'الاتصال الدولي · ${pick.intl!.server.name}');
+        intl = await DiagEngine.download(pick.intl!.server, spec, token, (v, n) {
+          _liveSpeed = _liveSpeed == 0 ? v : _liveSpeed * 0.55 + v * 0.45;
+          _tick.value++;
+        }, secs: spec.intlSecs);
+        if (token.cancelled) return;
+        _set(() {
+          _intlR = intl;
+          _dataMb += (intl?.bytes ?? 0) / 1e6;
+          _liveSpeed = 0;
+          _phaseNote = 'الرفع';
+        });
+      }
+
+      // 4) الرفع (خادم يدعمه فقط؛ وإلا يبقى «لم يُقَس»)
+      TransferResult? ul;
+      if (pick.up != null) {
+        _probe = LoadProbe(uri: probeUri, headers: probeHdr)..start();
+        ul = await DiagEngine.upload(pick.up!, spec, token, (v, n) {
+          _liveSpeed = _liveSpeed == 0 ? v : _liveSpeed * 0.55 + v * 0.45;
+          _samples.add(v);
+          _tick.value++;
+        });
+        _loadedUp = _probe?.stop();
+        if (token.cancelled) return;
+      }
       _set(() {
         _ulR = ul;
         _upload = ul?.mbps;
@@ -266,23 +353,32 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         _phaseNote = 'التحليل';
       });
 
-      // 5) قراءة الألياف تلقائياً في الشامل (إن كان على واي فاي/كيبل) ثم التشخيص
-      if (spec.deep && _link != 'mobile' && !_onuLoading) {
+      // 5) قراءة الألياف تلقائياً في الشامل (إن لم نكن على بيانات الموبايل) ثم التشخيص
+      if (spec.deep && watch.current != 'mobile' && !_onuLoading) {
         await _readOnu(silent: true);
         if (token.cancelled) return;
       }
       final conf = Confidence.compute(
-          mode: spec, lat: lat, dl: dl, ul: ul, link: _link);
-      final regionBest = _regions
+          mode: spec,
+          lat: lat,
+          dl: dl,
+          ul: ul,
+          server: pick.down,
+          link: watch.current,
+          linkChanged: watch.changed);
+      final regionBestMs = _regions
           .where((r) => r.ms != null)
           .map((r) => r.ms!)
           .fold<int?>(null, (m, v) => m == null || v < m ? v : m);
+      final loc = pick.down.locality;
       final diag = DiagAnalyzer.analyze(DiagInput(
         dl: dl?.mbps,
         ul: ul?.mbps,
         ping: lat.median,
         jitter: lat.jitter,
-        loss: lat.lossPct,
+        httpFail: lat.failPct,
+        localMbps: (loc == 'local' || loc == 'nearby') ? dl?.mbps : null,
+        intlMbps: loc == 'international' ? dl?.mbps : intl?.mbps,
         loadedDown: _loadedDown,
         loadedUp: _loadedUp,
         sitesBlocked: res.where((x) => x.blocked).length,
@@ -290,11 +386,13 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         stack: stack,
         onu: _onu,
         planMbps: _planMbps,
-        link: _link,
-        regionBestMs: regionBest,
+        link: watch.current,
+        linkChanged: watch.changed,
+        regionBestMs: regionBestMs,
         confidence: conf,
       ));
       _set(() {
+        _link = watch.current;
         _conf = conf;
         _diag = diag;
         _finishedAt = DateTime.now();
@@ -312,7 +410,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       }
     } finally {
       _probe?.stop();
+      watch.end();
+      if (identical(_watch, watch)) _watch = null;
       if (identical(_token, token)) _token = null;
+      SyncCoordinator.i.releaseDiagnostics();
       if (token.cancelled) _set(() => _phase = _Phase.idle);
     }
   }
@@ -346,7 +447,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       'ul': _upload,
       'ping': _latency,
       'jitter': _jitter,
-      'loss': _loss,
+      'httpFail': _failPct,
       'score': d?.score,
       'conf': _conf?.score,
       'rx': _onu?.rxDbm,
@@ -357,19 +458,19 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   }
 
   Future<void> _pickPlan() async {
-    final subs = [
-      for (final r in AppState.i.subs)
-        Subscriber.fromPortal(r, suspended: false)
-    ]..sort((a, b) => a.name.compareTo(b.name));
-    final picked = await showModalBottomSheet<Subscriber>(
+    final rows = <(Subscriber, Map<String, dynamic>)>[
+      for (final r in AppState.i.subs) (Subscriber.fromPortal(r, suspended: false), r)
+    ]..sort((a, b) => a.$1.name.compareTo(b.$1.name));
+    final picked = await showModalBottomSheet<(Subscriber, Map<String, dynamic>)>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) {
         var q = '';
         return StatefulBuilder(builder: (ctx, setS) {
-          final shown = subs
-              .where((x) => q.isEmpty || x.name.contains(q) || x.username.contains(q))
+          final shown = rows
+              .where((x) =>
+                  q.isEmpty || x.$1.name.contains(q) || x.$1.username.contains(q))
               .take(60)
               .toList();
           return SafeArea(
@@ -392,8 +493,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                     child: ListView(children: [
                       for (final x in shown)
                         ListTile(
-                          title: Text(x.name),
-                          subtitle: Text(x.planType.isEmpty ? '—' : x.planType),
+                          title: Text(x.$1.name),
+                          subtitle:
+                              Text(x.$1.planType.isEmpty ? '—' : x.$1.planType),
                           onTap: () => Navigator.pop(ctx, x),
                         ),
                     ]),
@@ -405,16 +507,47 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         });
       },
     );
-    if (picked == null) return;
-    final mbps = DiagAnalyzer.planSpeed(picked.planType);
-    _set(() {
-      _planMbps = mbps;
-      _planLabel = '${picked.name} · ${picked.planType}';
-    });
-    if (mbps == null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('لم أستطع استخراج سرعة الباقة من اسمها؛ لن تُجرى المقارنة.')));
+    if (picked == null || !mounted) return;
+    final (sub, row) = picked;
+    // السرعة من حقول الـAPI الرسمية فقط (بوحدة صريحة)؛ ولا تُستنتج من اسم الباقة
+    var info = PlanSpeed.fromPortal(row);
+    if (info == null) {
+      final cands = PlanSpeed.candidates(row);
+      final ctl = TextEditingController();
+      final v = await showDialog<double?>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('سرعة الباقة غير متوفرة من الـAPI'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(
+                'لا يعطي الـAPI سرعة صريحة لباقة «${sub.planType}»، ولن أخمّنها من الاسم. أدخلها يدوياً (Mbps) أو تجاوز المقارنة.'
+                '${cands.isEmpty ? '' : '\nحقول مشابهة: ${cands.join('، ')}'}',
+                textAlign: TextAlign.right,
+                style: const TextStyle(fontSize: 12.5)),
+            const SizedBox(height: 8),
+            TextField(
+              controller: ctl,
+              keyboardType: TextInputType.number,
+              textDirection: TextDirection.ltr,
+              decoration: const InputDecoration(hintText: 'مثال: 50'),
+            ),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(d), child: const Text('تجاوز')),
+            FilledButton(
+                onPressed: () =>
+                    Navigator.pop(d, double.tryParse(ctl.text.trim())),
+                child: const Text('حفظ')),
+          ],
+        ),
+      );
+      if (v != null && v >= 1 && v <= 20000) info = PlanSpeedInfo(v, 'manual');
     }
+    _set(() {
+      _plan = info;
+      _planLabel = '${sub.name} · ${sub.planType}';
+    });
   }
 
   // ───────── ONU ─────────
@@ -457,6 +590,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     });
     try {
       final saved = '${AppState.i.settings['onuIp'] ?? ''}'.trim();
+      final cls = '${AppState.i.settings['onuClass'] ?? ''}';
       final found = await OnuDiscovery.find(preferred: saved);
       _set(() => _found = found);
       if (found == null) {
@@ -469,16 +603,100 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             'تم التعرف على جهاز ${found.vendorName} (${found.ip}) لكن قراءة قيمه غير مدعومة بعد في هذا الإصدار؛ لا أعرض أي قراءة غير حقيقية.');
         return;
       }
-      final r = await OnuReader.read(ip: found.ip);
+      final r = await OnuReader.read(
+          ip: found.ip, userClass: cls.isEmpty ? null : cls);
       _set(() {
         _onu = r;
         _onuErr = null;
       });
+    } on OnuError catch (e) {
+      _set(() => _onuErr = switch (e.code) {
+            'login' =>
+              'رُفض الدخول للجهاز: بيانات الدخول مختلفة عن الافتراضية. أدخل بياناتك من زر «بيانات الدخول».',
+            'unsupported' =>
+              'هذا الموديل لا يدعم طريقة القراءة الحالية؛ لا أعرض أي قراءة غير حقيقية.',
+            'unreachable' =>
+              'تعذّر الوصول للجهاز. تأكد أنك على واي فاي المشترك (وليس بيانات الموبايل) وأن إذن «الشبكة المحلية» مفعّل.',
+            _ => 'تعذّر فهم استجابة الجهاز؛ قد يكون موديلاً غير مدعوم.',
+          });
     } catch (_) {
-      _set(() => _onuErr =
-          'تعذّر قراءة الجهاز. تأكد أنك متصل بواي فاي المشترك (وليس بيانات الموبايل)، وقد لا يدعم هذا الموديل القراءة أو تختلف بيانات الدخول.');
+      _set(() => _onuErr = 'تعذّر قراءة الجهاز.');
     } finally {
       _set(() => _onuLoading = false);
+    }
+  }
+
+  Future<void> _editOnuCreds() async {
+    final custom = await OnuCreds.isCustom();
+    if (!mounted) return;
+    final u = TextEditingController();
+    final p = TextEditingController();
+    final res = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('بيانات دخول جهاز الألياف'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(
+              custom
+                  ? 'تستخدم الآن بيانات محفوظة. تُخزَّن بالتخزين الآمن للنظام فقط ولا تظهر بأي تقرير أو سجل.'
+                  : 'تستخدم الآن حساب المصنع الافتراضي. إن غُيّرت كلمة المرور على الجهاز أدخلها هنا (تُخزَّن بالتخزين الآمن فقط).',
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontSize: 12.5)),
+          const SizedBox(height: 8),
+          TextField(
+              controller: u,
+              textDirection: TextDirection.ltr,
+              decoration: const InputDecoration(hintText: 'اسم المستخدم')),
+          TextField(
+              controller: p,
+              obscureText: true,
+              textDirection: TextDirection.ltr,
+              decoration: const InputDecoration(hintText: 'كلمة المرور')),
+        ]),
+        actions: [
+          if (custom)
+            TextButton(
+                onPressed: () => Navigator.pop(d, 'reset'),
+                child: const Text('استعادة الافتراضي')),
+          TextButton(
+              onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(d, 'save'),
+              child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (res == 'save' && u.text.trim().isNotEmpty && p.text.isNotEmpty) {
+      await OnuCreds.save(u.text.trim(), p.text);
+    } else if (res == 'reset') {
+      await OnuCreds.reset();
+    }
+    u.clear();
+    p.clear();
+  }
+
+  Future<void> _cycleOnuClass() async {
+    final cur = '${AppState.i.settings['onuClass'] ?? ''}';
+    final next = cur.isEmpty ? 'B+' : (cur == 'B+' ? 'C+' : '');
+    await AppState.i.setSetting('onuClass', next);
+    final o = _onu;
+    if (o != null) {
+      // نعيد تقييم القراءة الحالية بالفئة الجديدة دون إعادة الدخول للجهاز
+      _set(() => _onu = OnuReading(
+            txDbm: o.txDbm,
+            rxDbm: o.rxDbm,
+            voltageMv: o.voltageMv,
+            tempC: o.tempC,
+            biasMa: o.biasMa,
+            model: o.model,
+            ponState: o.ponState,
+            cpu: o.cpu,
+            mem: o.mem,
+            uptimeSec: o.uptimeSec,
+            spec: OnuSpec.resolve(o.model, userClass: next.isEmpty ? null : next),
+          ));
+    } else {
+      _set(() {});
     }
   }
 
@@ -488,13 +706,13 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   List<(String, IconData, (String, Color))> _suits() {
     final d = _download ?? 0, u = _upload ?? 0;
-    final p = _latency ?? 999, j = _jitter ?? 999, l = _loss ?? 100;
+    final p = _latency ?? 999, j = _jitter ?? 999;
     return [
-      ('فيديو 4K', Icons.live_tv_rounded, _fit(d >= 25 && l < 2, d >= 15)),
+      ('فيديو 4K', Icons.live_tv_rounded, _fit(d >= 25, d >= 15)),
       (
         'مكالمات فيديو',
         Icons.videocam_rounded,
-        _fit(u >= 3 && p <= 100 && j <= 30 && l < 1.5, u >= 1.5 && p <= 200)
+        _fit(u >= 3 && p <= 100 && j <= 30, u >= 1.5 && p <= 200)
       ),
       (
         'تصفح وتواصل',
@@ -532,10 +750,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     return ('متذبذب', _red);
   }
 
-  (String, Color) _rateLoss(double? v) {
+  (String, Color) _rateFail(double? v) {
     if (v == null) return ('—', _muted);
     if (v == 0) return ('لا يوجد', _green);
-    if (v < 2) return ('قليل', _amber);
+    if (v < 10) return ('قليل', _amber);
     return ('مرتفع', _red);
   }
 
@@ -552,13 +770,17 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       'الرفع: ${_fmt(_upload)} Mbps',
       'التأخير: ${_latency ?? '--'} ms',
       'التذبذب: ${_jitter ?? '--'} ms',
-      'فقدان الحزم: ${_loss == null ? '--' : _loss!.toStringAsFixed(0)}%',
+      'طلبات HTTPS الفاشلة: ${_failPct == null ? '--' : _failPct!.toStringAsFixed(0)}% (ليست فقدان حزم)',
       '',
       if (_sites.isNotEmpty)
         blocked.isEmpty
             ? 'المواقع: كلها تعمل'
             : 'مواقع لا تعمل: ${blocked.join('، ')}',
-      if (_diag != null) 'صحة الشبكة: ${_diag!.score}/100 (${_diag!.grade}) · موثوقية القياس ${_conf?.score ?? '--'}%',
+      if (_diag != null)
+        _diag!.score == null
+            ? 'قياسات غير كافية لتقييم صحة الشبكة'
+            : 'صحة الشبكة: ${_diag!.score}/100 (${_diag!.grade}${_diag!.conclusive ? '' : '، أولي غير قطعي'}) · موثوقية القياس ${_conf?.score ?? '--'}%',
+      if (_pick != null) 'الخادم: ${_pick!.down.server.name} · الاتصال: ${LinkWatch.label(_link)}',
       if (_diag != null)
         for (final f in _diag!.findings.where((x) => x.severity > 0)) '• ${f.title}: ${f.fix}',
       'مناسب لـ: ${suits.where((s) => s.$3.$1 == 'يناسب').map((s) => s.$1).join('، ')}',
@@ -770,7 +992,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               icon: Icon(Icons.person_search_rounded, size: 16),
               label: Text(_planLabel == null
                   ? 'مقارنة مع باقة مشترك (اختياري)'
-                  : 'الباقة: $_planLabel${_planMbps == null ? ' (غير مفهومة)' : ' · ${_planMbps!.toStringAsFixed(0)} Mbps'}',
+                  : 'الباقة: $_planLabel${_plan == null ? ' (بلا سرعة: لا مقارنة)' : ' · ${_plan!.mbps.toStringAsFixed(0)} Mbps (${_plan!.source == 'manual' ? 'يدوي' : 'API'})'}',
                   style: TextStyle(fontSize: 12)),
             ),
           ),
@@ -781,6 +1003,15 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         ]),
       );
 
+  String _serverLabel(ServerStat st) {
+    final where = switch (st.locality) {
+      'local' => 'محلي مؤكد (${st.colo})',
+      'nearby' => 'قريب (الموقع غير مؤكد)',
+      _ => st.colo != null ? 'دولي (${st.colo})' : 'دولي',
+    };
+    return '${st.server.name} · $where · ${st.medianMs} ms';
+  }
+
   Color _sevColor(int s) => s >= 2 ? _red : (s == 1 ? _amber : _green);
 
   List<Widget> _diagCards() {
@@ -789,7 +1020,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final c = _conf;
     final st = _stack;
     final pick = _pick;
-    final scoreColor = d.score >= 80 ? _green : (d.score >= 55 ? _amber : _red);
+    final sc = d.score;
+    final scoreColor = sc == null || !d.conclusive
+        ? _muted
+        : (sc >= 80 ? _green : (sc >= 55 ? _amber : _red));
     return [
       _title('التشخيص الذكي'),
       _card(
@@ -802,7 +1036,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(color: scoreColor, width: 5)),
-              child: Text('${d.score}',
+              child: Text(sc == null ? '—' : '$sc',
                   style: TextStyle(
                       color: scoreColor,
                       fontSize: 26,
@@ -813,7 +1047,12 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('صحة الشبكة: ${d.grade}',
+                    Text(
+                        d.conclusive
+                            ? 'صحة الشبكة: ${d.grade}'
+                            : (sc == null
+                                ? 'قياسات غير كافية للتقييم'
+                                : 'تقييم أولي غير قطعي'),
                         style: TextStyle(
                             color: _ink,
                             fontSize: 15,
@@ -838,6 +1077,21 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                       ? _muted
                       : (e.value! >= 75 ? _green : (e.value! >= 50 ? _amber : _red))),
           ]),
+          if (!d.conclusive && d.limits.isNotEmpty) ...[
+            SizedBox(height: 8),
+            for (final l in d.limits)
+              Text('⚠ $l',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: _amber, fontSize: 11.5)),
+          ],
+          if (c != null) ...[
+            SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final e in c.parts.entries)
+                _chip('${e.key} ${e.value}/20',
+                    e.value >= 15 ? _green : (e.value >= 9 ? _amber : _red)),
+            ]),
+          ],
           if (c != null && c.notes.isNotEmpty) ...[
             SizedBox(height: 8),
             for (final n in c.notes)
@@ -892,14 +1146,20 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               style: TextStyle(color: _ink, fontWeight: FontWeight.w800)),
           SizedBox(height: 6),
           if (pick != null)
-            _kv('خادم التحميل', pick.down.name),
-          if (pick != null) _kv('خادم الرفع', pick.up.name),
-          _kv('الاتصال', switch (_link) {
-            'wifi' => 'واي فاي',
-            'ethernet' => 'كيبل',
-            'mobile' => 'بيانات موبايل',
-            _ => 'غير معروف'
-          }),
+            _kv('خادم التحميل', _serverLabel(pick.down)),
+          if (pick != null)
+            _kv('خادم الرفع', pick.up?.name ?? 'لا يوجد خادم رفع صالح'),
+          if (pick != null && pick.down.locality == 'international')
+            _kv('خادم محلي', 'لم يُعثر على خادم محلي مؤكد'),
+          if (_intlR != null)
+            _kv('سرعة دولية (${_intlR!.server})',
+                '${_intlR!.mbps.toStringAsFixed(1)} Mbps'),
+          if (pick != null)
+            _kv('الخوادم المجرَّبة',
+                pick.stats.map((x) => '${x.server.name}:${x.medianMs ?? 'فشل'}').join(' · ')),
+          if (_dlR != null && _dlR!.warnings.contains('compressed'))
+            _kv('تحذير', 'الخادم ضغط الرد: السرعة قد تكون مبالغاً فيها'),
+          _kv('الاتصال', LinkWatch.label(_link)),
           if (_dlR != null)
             _kv('اتصالات التحميل', '${_dlR!.streams} (قياس ${(_dlR!.measuredMs / 1000).toStringAsFixed(1)} ث بعد الإحماء)'),
           if (_ulR != null)
@@ -909,12 +1169,15 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           if (_loadedUp != null && _latency != null)
             _kv('تأخير تحت الرفع', '$_loadedUp ms'),
           if (st != null) ...[
-            _kv('DNS', st.dnsMs == null ? 'لم يُقَس' : '${st.dnsMs} ms'),
+            _kv('DNS (مواقع شائعة)', st.dnsMs == null ? 'لم يُقَس' : '${st.dnsMs} ms'),
+            _kv('DNS (اسم غير مخزن)',
+                st.dnsColdMs == null ? 'لم يُقَس' : '${st.dnsColdMs} ms'),
             _kv('IPv4', st.v4 ? '${st.v4Ms} ms' : 'غير متاح'),
             _kv('IPv6', st.v6 ? '${st.v6Ms} ms' : 'غير متاح'),
           ],
           _kv('البيانات المستهلكة', '${_dataMb.toStringAsFixed(1)} MB'),
-          _kv('قياس الاتصال', 'زمن HTTPS (ليس ICMP)'),
+          _kv('زمن الاستجابة', 'HTTPS وليس ICMP Ping'),
+          if (_plan != null) _kv('مصدر سرعة الباقة', _plan!.source == 'manual' ? 'إدخال يدوي' : _plan!.source),
         ]),
       ),
     ];
@@ -1104,7 +1367,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       ]),
       SizedBox(height: 10),
       Row(children: [
-        _metricCard('التأخير', '${_latency ?? '--'}', 'ms', _ratePing(_latency),
+        _metricCard('التأخير HTTPS', '${_latency ?? '--'}', 'ms', _ratePing(_latency),
             _pings, _blue),
         SizedBox(width: 10),
         _metricCard(
@@ -1118,10 +1381,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       SizedBox(height: 10),
       _card(
         child: Row(children: [
-          _badge(_rateLoss(_loss)),
+          _badge(_rateFail(_failPct)),
           Spacer(),
           Text(
-              'فقدان الحزم ${_loss == null ? '--' : _loss!.toStringAsFixed(0)}%',
+              'طلبات فاشلة ${_failPct == null ? '--' : _failPct!.toStringAsFixed(0)}% (HTTPS)',
               style: TextStyle(
                   color: _ink, fontSize: 13, fontWeight: FontWeight.w800)),
           SizedBox(width: 8),
@@ -1365,16 +1628,16 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                       value: ((r.ms ?? 400) / 400).clamp(0.03, 1.0),
                       minHeight: 6,
                       backgroundColor: _line,
-                      color: r.loss > 5 ? _red : (r.loss > 0 ? _amber : _blue),
+                      color: r.failPct > 20 ? _red : (r.failPct > 0 ? _amber : _blue),
                     ),
                   ),
                   SizedBox(height: 3),
                   Align(
                     alignment: Alignment.centerRight,
                     child: Text(
-                        'Jitter ${r.jitter} ms · Loss ${r.loss.toStringAsFixed(0)}%',
+                        'Jitter ${r.jitter} ms · فشل ${r.failPct.toStringAsFixed(0)}%',
                         style: TextStyle(
-                            color: r.loss > 5 ? _red : _muted, fontSize: 11)),
+                            color: r.failPct > 20 ? _red : _muted, fontSize: 11)),
                   ),
                 ]),
               ),
@@ -1461,6 +1724,14 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
+                onPressed: _editOnuCreds,
+                icon: Icon(Icons.key_rounded, size: 14),
+                label: Text('بيانات الدخول', style: TextStyle(fontSize: 12)),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
                 onPressed: _editOnuIp,
                 icon: Icon(Icons.edit_rounded, size: 14),
                 label: Text('العنوان: $_onuIp',
@@ -1472,7 +1743,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               width: double.infinity,
               height: 46,
               child: FilledButton.icon(
-                onPressed: _onuLoading ? null : _readOnu,
+                onPressed: _onuLoading ? null : () => _readOnu(),
                 icon: _onuLoading
                     ? SizedBox(
                         width: 16,
@@ -1521,6 +1792,18 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               _onuMini('الهامش',
                   '${o.marginDb?.toStringAsFixed(1) ?? '--'} dB'),
             ]),
+            SizedBox(height: 6),
+            Text(
+                'فئة ${o.spec.cls} (حساسية ${o.spec.sensitivity.toStringAsFixed(0)} / تشبع ${o.spec.overload.toStringAsFixed(0)} dBm)${o.spec.confirmed ? '' : ' · غير مؤكدة'}',
+                style: TextStyle(color: Colors.white70, fontSize: 11)),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _cycleOnuClass,
+                child: Text('تغيير الفئة (B+ ← C+ ← تلقائي)',
+                    style: TextStyle(color: Colors.white, fontSize: 11.5)),
+              ),
+            ),
           ]),
         ),
         SizedBox(height: 10),

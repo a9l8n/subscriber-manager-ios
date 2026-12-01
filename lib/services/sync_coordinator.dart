@@ -33,6 +33,20 @@ class SyncCoordinator with WidgetsBindingObserver {
   bool _started = false;
   bool _foreground = true;
   int _quiet = 0;
+  int _diagHolds = 0;
+
+  /// أثناء فحص الشبكة نؤجّل المزامنة الدورية/الاتصال/العودة حتى لا تتداخل مع القياس.
+  /// الضغط على إشعار (نية المستخدم) والعمليات المالية لا تتأثر.
+  bool get diagHeld => _diagHolds > 0;
+  void holdForDiagnostics() => _diagHolds++;
+  void releaseDiagnostics() {
+    if (_diagHolds > 0) _diagHolds--;
+    if (_diagHolds == 0 && _started && _foreground) {
+      _schedule();
+      // مزامنة واحدة إن كانت البيانات قديمة (يحترم TTL)
+      unawaited(syncPortal());
+    }
+  }
 
   /// الصفحة التي يستخدمها المستخدم الآن: تحدد ما يُحدَّث أولاً.
   String _focus = 'portal';
@@ -70,7 +84,9 @@ class SyncCoordinator with WidgetsBindingObserver {
           SyncStats.reconnects++;
           _quiet = 0;
           Timer(const Duration(seconds: 2), () {
-            if (_started && _foreground) unawaited(syncPortal(force: true));
+            if (_started && _foreground && !diagHeld) {
+              unawaited(syncPortal(force: true));
+            }
           });
         }
       });
@@ -107,6 +123,10 @@ class SyncCoordinator with WidgetsBindingObserver {
   }
 
   Future<void> _tick() async {
+    if (diagHeld) {
+      _schedule(); // نعيد الجدولة؛ يُنفَّذ بعد انتهاء الفحص
+      return;
+    }
     // الأولوية: الاشتراكات والرصيد، ثم باقي المجالات حسب صلاحيتها
     await syncPortal();
     if (_focus == 'tickets') {
@@ -164,12 +184,15 @@ class SyncCoordinator with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _foreground = true;
-      // نزامن عند العودة فقط إذا انتهت صلاحية بيانات البوابة (60 ثانية)
-      unawaited(syncPortal().then((_) {
-        // باقي الأنواع بعدها (كلٌّ حسب صلاحيته) حتى لا تزاحم الاشتراكات والرصيد
-        unawaited(AppState.i.syncTickets());
-        unawaited(AppState.i.syncFats());
-      }));
+      // نزامن عند العودة فقط إذا انتهت صلاحية بيانات البوابة (60 ثانية)،
+      // ونؤجّل ذلك إن كان فحص الشبكة جارياً (يُنفَّذ عند انتهائه).
+      if (!diagHeld) {
+        unawaited(syncPortal().then((_) {
+          // باقي الأنواع بعدها (كلٌّ حسب صلاحيته) حتى لا تزاحم الاشتراكات والرصيد
+          unawaited(AppState.i.syncTickets());
+          unawaited(AppState.i.syncFats());
+        }));
+      }
       unawaited(_handleDelivered());
       _schedule();
     } else if (state == AppLifecycleState.paused) {
