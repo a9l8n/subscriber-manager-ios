@@ -196,7 +196,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     _watch = watch;
     await watch.begin();
     _set(() {
-      _phase = _Phase.ping;
+      _phase = _Phase.download;
       _download = null;
       _upload = null;
       _latency = null;
@@ -238,51 +238,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       final srv = pick.down.server;
       _set(() {
         _pick = pick;
-        _phaseNote = 'قياس الاتصال';
-      });
-
-      // 1) زمن الاستجابة HTTPS (أول عينتين للإحماء)
-      final lat = await DiagEngine.latency(spec.pingSamples, token, (ms) {
-        _pings.add(ms.toDouble());
-        _dataMb += 0.001;
-        _tick.value++;
-      }, server: srv);
-      if (token.cancelled) return;
-      if (lat == null) {
-        _set(() {
-          _error =
-              'تعذر قياس زمن الاستجابة؛ قد يحجب مزود الخدمة خادم القياس. جرّب مجدداً.';
-          _phase = _Phase.idle;
-        });
-        return;
-      }
-      _set(() {
-        _latency = lat.median;
-        _jitter = lat.jitter;
-        _failPct = lat.failPct;
-        _phase = _Phase.sites;
-        _phaseNote = 'فحص المواقع';
-      });
-
-      // 2) المواقع (+ الخوادم الإقليمية و DNS و IPv6 في الفحص الشامل)
-      final res = await Future.wait(
-          [for (final x in NetProbe.sites) NetProbe.probe(x.$1, x.$2)]);
-      if (token.cancelled) return;
-      List<RegionResult> regs = const [];
-      StackReport? stack;
-      if (spec.deep) {
-        regs = await Future.wait([
-          for (final r in NetProbe.regions) NetProbe.region(r.$1, r.$2)
-        ]);
-        if (token.cancelled) return;
-        stack = await DiagEngine.stack(token);
-        if (token.cancelled) return;
-      }
-      _set(() {
-        _sites = res;
-        _regions = regs;
-        _stack = stack;
-        _phase = _Phase.download;
         _phaseNote = 'التحميل · ${srv.name}';
       });
 
@@ -344,10 +299,55 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         _ulSeries = List.of(ul?.series ?? const <double>[]);
         _liveSpeed = 0;
         _samples.clear();
+        _phase = _Phase.sites;
+        _phaseNote = 'فحص المواقع';
+      });
+
+      // 4b) المواقع (+ الخوادم الإقليمية و DNS و IPv6 في الفحص الشامل)
+      final res = await Future.wait(
+          [for (final x in NetProbe.sites) NetProbe.probe(x.$1, x.$2)]);
+      if (token.cancelled) return;
+      List<RegionResult> regs = const [];
+      StackReport? stack;
+      if (spec.deep) {
+        regs = await Future.wait([
+          for (final r in NetProbe.regions) NetProbe.region(r.$1, r.$2)
+        ]);
+        if (token.cancelled) return;
+        stack = await DiagEngine.stack(token);
+        if (token.cancelled) return;
+      }
+      _set(() {
+        _sites = res;
+        _regions = regs;
+        _stack = stack;
+        _phase = _Phase.ping;
+        _phaseNote = 'قياس الاتصال';
+      });
+
+      // 5) زمن الاستجابة HTTPS (أول عينتين للإحماء)
+      final lat = await DiagEngine.latency(spec.pingSamples, token, (ms) {
+        _pings.add(ms.toDouble());
+        _dataMb += 0.001;
+        _tick.value++;
+      }, server: srv);
+      if (token.cancelled) return;
+      if (lat == null) {
+        _set(() {
+          _error =
+              'تعذر قياس زمن الاستجابة؛ قد يحجب مزود الخدمة خادم القياس. جرّب مجدداً.';
+          _phase = _Phase.idle;
+        });
+        return;
+      }
+      _set(() {
+        _latency = lat.median;
+        _jitter = lat.jitter;
+        _failPct = lat.failPct;
         _phaseNote = 'التحليل';
       });
 
-      // 5) قراءة الألياف تلقائياً في الشامل (إن لم نكن على بيانات الموبايل) ثم التشخيص
+      // 6) قراءة الألياف تلقائياً في الشامل (إن لم نكن على بيانات الموبايل) ثم التشخيص
       if (spec.deep && watch.current != 'mobile' && !_onuLoading) {
         await _readOnu(silent: true);
         if (token.cancelled) return;
@@ -916,7 +916,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   }
 
   Widget _stage(String title, IconData icon, _Phase p, String? value) {
-    final order = [_Phase.ping, _Phase.sites, _Phase.download, _Phase.upload];
+    final order = [_Phase.download, _Phase.upload, _Phase.sites, _Phase.ping];
     final cur = _phase == _Phase.done ? 99 : order.indexOf(_phase);
     final me = order.indexOf(p);
     final done = value != null && (cur > me);
