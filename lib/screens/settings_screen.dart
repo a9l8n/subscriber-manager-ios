@@ -1420,7 +1420,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.9.11 · build 480'),
+                  subtitle: Text('الإصدار 3.9.12 · build 481'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(

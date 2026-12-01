@@ -57,7 +57,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       'expired' => _Filter.expired,
       _ => _Filter.all,
     };
-    _sort = switch (widget.initialSort) {
+    _sort = widget.initialFilter == 'expired'
+        ? _Sort.expired
+        : switch (widget.initialSort) {
       'days' => _Sort.days,
       'start' => _Sort.start,
       'debt' => _Sort.debt,
@@ -195,7 +197,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         list.sort((a, b) {
           final ea = a.status == SubStatus.expired ? 0 : 1;
           final eb = b.status == SubStatus.expired ? 0 : 1;
-          return ea != eb ? ea.compareTo(eb) : a.daysLeft.compareTo(b.daysLeft);
+          return ea != eb ? ea.compareTo(eb) : b.daysLeft.compareTo(a.daysLeft);
         });
       case _Sort.nearEnd:
         list.sort((a, b) {

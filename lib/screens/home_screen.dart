@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/ftth_api.dart';
 import '../widgets/fx.dart';
@@ -204,6 +205,24 @@ class _HomeScreenState extends State<HomeScreen> {
           cell('ديون', _money(b.debt), const Color(0xFF5B4BD6),
               () => _openSubscribers(debtsOnly: true)),
         ]),
+        const SizedBox(height: 8),
+        Builder(builder: (_) {
+          final on = state.subs
+              .where((e) => e.connected && !e.suspended)
+              .length;
+          final off = state.subs
+              .where((e) =>
+                  e.panelId != null &&
+                  (!e.connected || e.suspended) &&
+                  e.status != SubStatus.expired)
+              .length;
+          return Row(children: [
+            cell('أونلاين', '$on', const Color(0xFF1E9E6A),
+                () => _openSubscribers(filter: 'online', sort: 'name')),
+            cell('أوفلاين', '$off', const Color(0xFF8A8F98),
+                () => _openSubscribers(filter: 'offline', sort: 'name')),
+          ]);
+        }),
       ]),
     );
   }
