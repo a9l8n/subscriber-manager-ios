@@ -38,6 +38,18 @@ class AppState extends ChangeNotifier {
   final String _dbName;
   final FtthApi api;
 
+  int _revision = 0;
+
+  /// يزداد مع كل إشعار تغيير؛ تستعمله الشاشات الثقيلة لتخزين نتائجها المحسوبة
+  /// وعدم إعادة حساب الديون والفرز إلا عند تغيّر البيانات فعلاً.
+  int get revision => _revision;
+
+  @override
+  void notifyListeners() {
+    _revision++;
+    super.notifyListeners();
+  }
+
   /// فحوصات ثانوية مؤجّلة (إشعارات الانتهاء/الفات/التذاكر). تُعطَّل بالاختبارات.
   @visibleForTesting
   bool deferredChecksEnabled = true;

@@ -29,8 +29,13 @@ class SubscribersScreen extends StatefulWidget {
   final String? initialSort;
   final ValueChanged<int>? onNavigate;
   final bool payMode;
+
+  /// للاختبارات فقط: حالة بديلة بدل AppState.i.
+  @visibleForTesting
+  final AppState? state;
   const SubscribersScreen({
     super.key,
+    this.state,
     this.payMode = false,
     this.debtsOnly = false,
     this.initialFilter,
@@ -42,6 +47,7 @@ class SubscribersScreen extends StatefulWidget {
 }
 
 class _SubscribersScreenState extends State<SubscribersScreen> {
+  AppState get _state => widget.state ?? AppState.i;
   final _search = TextEditingController();
   _Conn _conn = _Conn.all;
   _Sub _sub = _Sub.all;
@@ -139,30 +145,66 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     return item;
   }
 
-  List<Subscriber> _allSubs(AppState state) => <Subscriber>[
+  List<Subscriber> _allCache = const [];
+  String _allKey = '';
+  String _viewKey = '';
+  _View _viewCache = _View.empty;
+
+  /// كل المشتركين (حساب الدين لكل واحد) يُعاد فقط عند تغيّر بيانات AppState أو اليوم.
+  List<Subscriber> _allSubs(AppState state) {
+    final key = '${state.revision}|${DateTime.now().day}';
+    if (key != _allKey) {
+      _allKey = key;
+      _allCache = <Subscriber>[
         for (final row in state.subs) _portalSubscriber(row, state),
         for (final customer in state.unmatchedCustomers)
           _legacySubscriber(customer, state),
       ];
+    }
+    return _allCache;
+  }
 
-  List<Subscriber> _filtered(List<Subscriber> all, AppState state) {
+  bool _connOk(Subscriber s, _Conn c) => switch (c) {
+        _Conn.all => true,
+        _Conn.online => _isOnline(s),
+        _Conn.offline => _isOffline(s),
+      };
+
+  bool _subOk(Subscriber s, _Sub v) => switch (v) {
+        _Sub.all => true,
+        _Sub.active => s.status == SubStatus.active,
+        _Sub.nearEnd => s.status == SubStatus.nearEnd,
+        _Sub.expired => s.status == SubStatus.expired,
+        _Sub.debtors => s.debt > 0,
+      };
+
+  /// القائمة المفلترة والمرتبة + أعداد الإحصائيات، تُحسب مرة واحدة لكل تغيير.
+  /// أعداد الأقراص تحسب مع فلتر الاشتراك الحالي، وأعداد البطاقات مع فلتر الاتصال
+  /// الحالي، فيطابق كل رقم عدد الصفوف التي تظهر عند الضغط عليه.
+  _View _view(AppState state) {
+    final key = '${state.revision}|${DateTime.now().day}|${_search.text}|'
+        '${_conn.index}|${_sub.index}|${_panel.index}|${_period.index}|'
+        '${_sort.index}|${widget.debtsOnly}';
+    if (key == _viewKey) return _viewCache;
+    final all = _allSubs(state);
     final smart = _SmartQuery.parse(_search.text);
     final query = smart.text;
     final fatQ = RegExp(r'^(?:fat|فات)\s*0*(\d+)$').firstMatch(query.trim());
-    final list = all.where((item) {
-      if (widget.debtsOnly && item.debt <= 0) return false;
-      if (_panel == _Panel.portal && item.raw['_localOnly'] == true) {
-        return false;
-      }
+    final items = <Subscriber>[];
+    final connN = List<int>.filled(_Conn.values.length, 0);
+    final subN = List<int>.filled(_Sub.values.length, 0);
+    for (final item in all) {
+      if (widget.debtsOnly && item.debt <= 0) continue;
+      if (_panel == _Panel.portal && item.raw['_localOnly'] == true) continue;
       if (fatQ != null) {
-        if (!state.fatMatches(item.portalId, fatQ.group(1)!)) return false;
+        if (!state.fatMatches(item.portalId, fatQ.group(1)!)) continue;
       } else if (query.isNotEmpty &&
           !'${item.name} ${item.phone} ${item.username} ${state.fatFor(item.portalId)}'
               .toLowerCase()
               .contains(query)) {
-        return false;
+        continue;
       }
-      if (!smart.accepts(item)) return false;
+      if (!smart.accepts(item)) continue;
       final left = item.daysLeft;
       final inPeriod = switch (_period) {
         _Period.all => true,
@@ -171,48 +213,53 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         _Period.week => left <= 7 && item.status != SubStatus.expired,
         _Period.month => left <= 30 && item.status != SubStatus.expired,
       };
-      if (!inPeriod) return false;
-      final connOk = switch (_conn) {
-        _Conn.all => true,
-        _Conn.online => _isOnline(item),
-        _Conn.offline => _isOffline(item),
-      };
-      if (!connOk) return false;
-      return switch (_sub) {
-        _Sub.all => true,
-        _Sub.active => item.status == SubStatus.active,
-        _Sub.nearEnd => item.status == SubStatus.nearEnd,
-        _Sub.expired => item.status == SubStatus.expired,
-        _Sub.debtors => item.debt > 0,
-      };
-    }).toList();
+      if (!inPeriod) continue;
+      final cOk = _connOk(item, _conn);
+      final sOk = _subOk(item, _sub);
+      if (sOk) {
+        for (final c in _Conn.values) {
+          if (_connOk(item, c)) connN[c.index]++;
+        }
+      }
+      if (cOk) {
+        for (final v in _Sub.values) {
+          if (_subOk(item, v)) subN[v.index]++;
+        }
+      }
+      if (cOk && sOk) items.add(item);
+    }
     switch (_sort) {
       case _Sort.name:
-        list.sort((a, b) => a.name.compareTo(b.name));
+        items.sort((a, b) => a.name.compareTo(b.name));
       case _Sort.days:
-        list.sort((a, b) => a.daysLeft.compareTo(b.daysLeft));
+        items.sort((a, b) => a.daysLeft.compareTo(b.daysLeft));
       case _Sort.start:
-        list.sort((a, b) => b.start.compareTo(a.start));
+        items.sort((a, b) => b.start.compareTo(a.start));
       case _Sort.debt:
-        list.sort((a, b) => b.debt.compareTo(a.debt));
+        items.sort((a, b) => b.debt.compareTo(a.debt));
       case _Sort.price:
-        list.sort((a, b) => b.price.compareTo(a.price));
+        items.sort((a, b) => b.price.compareTo(a.price));
       case _Sort.phone:
-        list.sort((a, b) => a.phone.compareTo(b.phone));
+        items.sort((a, b) => a.phone.compareTo(b.phone));
       case _Sort.expired:
-        list.sort((a, b) {
+        items.sort((a, b) {
           final ea = a.status == SubStatus.expired ? 0 : 1;
           final eb = b.status == SubStatus.expired ? 0 : 1;
           return ea != eb ? ea.compareTo(eb) : b.daysLeft.compareTo(a.daysLeft);
         });
       case _Sort.nearEnd:
-        list.sort((a, b) {
+        items.sort((a, b) {
           final ea = a.status == SubStatus.nearEnd ? 0 : 1;
           final eb = b.status == SubStatus.nearEnd ? 0 : 1;
           return ea != eb ? ea.compareTo(eb) : a.daysLeft.compareTo(b.daysLeft);
         });
     }
-    return list;
+    _viewKey = key;
+    return _viewCache = _View(
+      items: items,
+      connCount: connN,
+      subCount: subN,
+    );
   }
 
   Color _color(SubStatus status) => switch (status) {
@@ -227,11 +274,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: AppState.i,
+        listenable: _state,
         builder: (context, _) {
-          final state = AppState.i;
-          final all = _allSubs(state);
-          final items = _filtered(all, state);
+          final state = _state;
+          final view = _view(state);
+          final items = view.items;
           final inset = MediaQuery.paddingOf(context);
           final indexOf = <String, int>{
             for (var i = 0; i < items.length; i++) items[i].id: i,
@@ -272,7 +319,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(14, inset.top + 6, 14, 0),
                       sliver: SliverToBoxAdapter(
-                          child: _header(state, all, items.length)),
+                          child: _header(state, view)),
                     ),
                     SliverPadding(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -297,28 +344,35 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         _Sub.debtors => 'مدينون',
       };
 
-  Widget _header(AppState state, List<Subscriber> all, int shown) {
+  String get _sortLabel => switch (_sort) {
+        _Sort.name => 'الاسم',
+        _Sort.days => 'الأيام المتبقية',
+        _Sort.start => 'تاريخ البدء',
+        _Sort.debt => 'الدين',
+        _Sort.price => 'السعر',
+        _Sort.phone => 'الهاتف',
+        _Sort.expired => 'المنتهية أولاً',
+        _Sort.nearEnd => 'قرب الانتهاء',
+      };
+
+  Widget _header(AppState state, _View view) {
     final cs = Theme.of(context).colorScheme;
     final hasDrawer = Scaffold.maybeOf(context)?.hasDrawer ?? false;
-    var online = 0, offline = 0, active = 0, near = 0, expired = 0, debtors = 0;
-    for (final s in all) {
-      if (_isOnline(s)) online++;
-      if (_isOffline(s)) offline++;
-      switch (s.status) {
-        case SubStatus.active:
-          active++;
-        case SubStatus.nearEnd:
-          near++;
-        case SubStatus.expired:
-          expired++;
-      }
-      if (s.debt > 0) debtors++;
-    }
-    final total = all.length;
+    final shown = view.items.length;
+    final total = view.connCount[_Conn.all.index];
+    final unfiltered = _conn == _Conn.all &&
+        _sub == _Sub.all &&
+        _search.text.trim().isEmpty &&
+        _panel == _Panel.all;
     final title = widget.debtsOnly ? 'المدينون' : 'المشتركون';
-    final sub = shown == total
-        ? (widget.debtsOnly ? '$shown مدين' : 'إدارة $total مشترك')
-        : '$shown من $total';
+    final count = unfiltered
+        ? (widget.debtsOnly ? '$shown مدين' : 'إدارة $shown مشترك')
+        : '$shown نتيجة';
+    final sub = [
+      count,
+      'الترتيب: $_sortLabel',
+      if (_panel == _Panel.portal) 'المشروع الوطني فقط',
+    ].join(' · ');
     Widget square(IconData icon, String tip, VoidCallback? onTap) => SizedBox(
           width: 44,
           height: 44,
@@ -371,23 +425,25 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       Row(children: [
         _connPill('الكل', total, _Conn.all, null),
         const SizedBox(width: 6),
-        _connPill('متصل', online, _Conn.online, AppTheme.active),
+        _connPill('متصل', view.connCount[_Conn.online.index], _Conn.online,
+            AppTheme.active),
         const SizedBox(width: 6),
-        _connPill('غير متصل', offline, _Conn.offline, cs.onSurfaceVariant),
+        _connPill('غير متصل', view.connCount[_Conn.offline.index],
+            _Conn.offline, cs.onSurfaceVariant),
         const SizedBox(width: 6),
         _statusMenu(),
       ]),
       const SizedBox(height: 10),
       // حالة الاشتراك والديون
       Row(children: [
-        _statTile('ساري', active, Icons.verified_outlined, AppTheme.active,
-            _Sub.active),
-        _statTile('قريب الانتهاء', near, Icons.schedule_rounded,
-            AppTheme.nearEnd, _Sub.nearEnd),
-        _statTile('منتهي', expired, Icons.event_busy_rounded,
-            AppTheme.expired, _Sub.expired),
-        _statTile('مدينون', debtors, Icons.payments_outlined,
-            AppTheme.expired, _Sub.debtors),
+        _statTile('ساري', view.subCount[_Sub.active.index],
+            Icons.verified_outlined, AppTheme.active, _Sub.active),
+        _statTile('قريب الانتهاء', view.subCount[_Sub.nearEnd.index],
+            Icons.schedule_rounded, AppTheme.nearEnd, _Sub.nearEnd),
+        _statTile('منتهي', view.subCount[_Sub.expired.index],
+            Icons.event_busy_rounded, AppTheme.expired, _Sub.expired),
+        _statTile('مدينون', view.subCount[_Sub.debtors.index],
+            Icons.payments_outlined, AppTheme.expired, _Sub.debtors),
       ]),
       if (state.pendingExternal.isNotEmpty) ...[
         const SizedBox(height: 8),
@@ -525,7 +581,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       controller: _search,
       onChanged: (v) {
         if (RegExp(r'^\s*(fat|فات)', caseSensitive: false).hasMatch(v)) {
-          AppState.i.loadFats();
+          _state.loadFats();
         }
         setState(() {});
       },
@@ -598,7 +654,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
 
   Future<void> _ensurePhone(Subscriber item) async {
     if (item.phone.replaceAll(RegExp(r'[^0-9]'), '').length >= 8) return;
-    final got = await AppState.i.fetchPhoneFor(
+    final got = await _state.fetchPhoneFor(
       customerId: item.customerId,
       portalSubscriptionId: item.portalId,
       username: item.username,
@@ -692,12 +748,14 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
 
   Widget _card(BuildContext context, Subscriber item) {
     final cs = Theme.of(context).colorScheme;
-    final settings = AppState.i.settings;
+    final settings = _state.settings;
     final showDebt = settings['showDebtOnCards'] != false;
     final showDate = settings['showDateTime'] != false;
     final showBadge = settings['showDebtReminderBadge'] != false;
     final expired = item.status == SubStatus.expired;
     final local = item.panelId == null;
+    // الشاشات الضيقة: نخفي الأفاتار ليبقى مكان كافٍ للاسم والمبلغ
+    final narrow = MediaQuery.sizeOf(context).width < 390;
     // ألوان النصوص تُضبط لتبقى مقروءة فوق سطح البطاقة بكل الثيمات
     Color tone(Color c) => AppTheme.legible(c, cs.surface);
     final dotColor = item.suspended
@@ -720,9 +778,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         : days <= 0
             ? 'اليوم'
             : '$days يوم';
-    final fat = AppState.i.fatFor(item.portalId);
+    final fat = _state.fatFor(item.portalId);
     final pendingExt = item.portalId.isNotEmpty &&
-        AppState.i.pendingExternal.any(
+        _state.pendingExternal.any(
             (e) => '${(e['self'] as Map?)?['id'] ?? ''}' == item.portalId);
     final hasDebt = item.debt > 0;
     final debtColor = tone(AppTheme.expired);
@@ -761,22 +819,24 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             child: Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 0, 8),
               child: Row(children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                      color: cs.primary.withOpacity(.14),
-                      shape: BoxShape.circle),
-                  child: Icon(Icons.person_rounded,
-                      size: 22, color: cs.primary),
-                ),
-                const SizedBox(width: 10),
+                if (!narrow) ...[
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                        color: cs.primary.withOpacity(.14),
+                        shape: BoxShape.circle),
+                    child: Icon(Icons.person_rounded,
+                        size: 22, color: cs.primary),
+                  ),
+                  const SizedBox(width: 10),
+                ],
                 Expanded(
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(item.name,
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                                 fontSize: 15,
@@ -1061,6 +1121,20 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           ],
         ),
       );
+}
+
+/// نتيجة الفلترة المخزّنة: الصفوف المعروضة + أعداد الإحصائيات.
+class _View {
+  final List<Subscriber> items;
+  final List<int> connCount; // بترتيب _Conn
+  final List<int> subCount; // بترتيب _Sub
+  const _View({
+    required this.items,
+    required this.connCount,
+    required this.subCount,
+  });
+  static const empty = _View(
+      items: [], connCount: [0, 0, 0], subCount: [0, 0, 0, 0, 0]);
 }
 
 class _SmartQuery {
