@@ -15,6 +15,10 @@ stage() { # stage <name> <critical:1|0> <cmd...>
   "$@" > "$REPORT_DIR/$name.log" 2>&1
   local rc=$?
   tail -n 40 "$REPORT_DIR/$name.log"
+  if [ $rc -ne 0 ]; then
+    echo "--- [$name] errors/warnings (كامل) ---"
+    grep -E "^ *(error|warning) •" "$REPORT_DIR/$name.log" | cut -c1-400 | head -80
+  fi
   if [ $rc -eq 0 ]; then
     echo "PASS  $name" | tee -a "$SUMMARY"
   elif [ "$crit" = "1" ]; then
