@@ -21,8 +21,7 @@ import '../services/message_templates.dart';
 import '../services/desktop_drive_auth.dart';
 
 /// رقم النسخة المعروض (يُحدَّث مع pubspec.yaml: version).
-const _appVersion = '3.12.3';
-const _appBuild = '495';
+const _appVersion = '3.12.4';
 
 enum _ImportAction { merge, replace }
 
@@ -1436,7 +1435,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار $_appVersion · build $_appBuild'),
+                  subtitle: Text('الإصدار $_appVersion'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
