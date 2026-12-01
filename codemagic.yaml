@@ -13,6 +13,8 @@ workflows:
         script: flutter config --no-enable-swift-package-manager
       - name: Get packages
         script: flutter pub get
+      - name: Quality Gate (analyze + critical tests; fails the build)
+        script: bash tool/ci_quality_gate.sh
       - name: Apply app icon
         script: dart run flutter_launcher_icons
       - name: Build unsigned iOS app
@@ -44,6 +46,7 @@ workflows:
           /usr/bin/zip -qry "$CM_BUILD_DIR/Wakeel-Zeus.ipa" Payload
     artifacts:
       - Wakeel-Zeus.ipa
+      - quality_reports/**
 
   android-wakeel-apk:
     name: Wakeel Android APK
@@ -59,6 +62,8 @@ workflows:
           echo "sdk.dir=$ANDROID_SDK_ROOT" >> "$CM_BUILD_DIR/android/local.properties"
       - name: Get packages
         script: flutter pub get
+      - name: Quality Gate (analyze + critical tests; fails the build)
+        script: bash tool/ci_quality_gate.sh
       - name: Apply app icon
         script: dart run flutter_launcher_icons -f tools_android_icon.yaml
       - name: Build APK (fixed release key)
@@ -67,6 +72,7 @@ workflows:
           cp build/app/outputs/flutter-apk/app-release.apk "$CM_BUILD_DIR/Wakeel-Android.apk"
     artifacts:
       - Wakeel-Android.apk
+      - quality_reports/**
 
   android-crash-probe:
     name: Wakeel Android crash probe (emulator logcat)

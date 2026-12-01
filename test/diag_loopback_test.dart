@@ -1,5 +1,6 @@
 // اختبارات دقة واستقرار المحرك الحقيقي على خادم محلي بسرعة معروفة (الحقيقة المرجعية).
 // تعمل على الحاسوب بلا إنترنت:  flutter test test/diag_loopback_test.dart
+// الاختبارات الحساسة لسرعة الجهاز موسومة tags: ['perf'] وتُشغَّل منفصلة (انظر dart_test.yaml و tool/ci_quality_gate.sh).
 // الفكرة: الخادم يحدّد السرعة بدقة، والمحرك يقيسها، ونقارن.
 import 'dart:async';
 import 'dart:io';
@@ -144,7 +145,7 @@ void main() {
       print('repeat mean=${mean.toStringAsFixed(2)} cv=${(sd / mean * 100).toStringAsFixed(2)}%');
       expect(sd / mean, lessThan(0.05));
     }, timeout: const Timeout(Duration(seconds: 120)));
-  });
+  }, tags: ['perf']);
 
   group('منع الكاش والضغط', () {
     test('كل طلب يحمل no-cache و identity ومعاملاً فريداً', () async {
@@ -183,7 +184,7 @@ void main() {
       final l = await DiagEngine.latency(8, CancelToken(), null,
           server: lab.asServer());
       expect(l!.median, inInclusiveRange(100, 140));
-    }, timeout: const Timeout(Duration(seconds: 40)));
+    }, timeout: const Timeout(Duration(seconds: 40)), tags: ['perf']);
   });
 
   group('اختيار الخادم', () {
@@ -224,7 +225,7 @@ void main() {
       final r = await DiagEngine.download(lab.asServer(), spec, t, (_, __) {});
       expect(r, isNull);
       expect(sw.elapsedMilliseconds, lessThan(2000));
-    }, timeout: const Timeout(Duration(seconds: 20)));
+    }, timeout: const Timeout(Duration(seconds: 20)), tags: ['perf']);
   });
 
   group('حماية بيانات ONU', () {

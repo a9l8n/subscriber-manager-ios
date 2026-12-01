@@ -1,0 +1,3 @@
+# تحليل افتراضي لـ Flutter. لا نخفي أخطاء ولا تحذيرات: يفشل البناء على أي error أو warning.
+# الملاحظات (info) تُسجَّل في التقرير ولا تُفشل البناء كي لا تُفرض قواعد أسلوب جديدة بهذه المرحلة.
+include: package:flutter/analysis_options_user.yaml
