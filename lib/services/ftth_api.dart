@@ -40,6 +40,10 @@ class RenewQuote {
 }
 
 class FtthApi {
+  /// عدد طلبات الشبكة منذ فتح التطبيق (للتشخيص)
+  static int requests = 0;
+  final Map<String, Future<void>> _changeFlights = {};
+  final Map<String, DateTime> _changeDone = {};
   static const _host = 'https://admin.ftth.iq';
   // معرّف التطبيق الذي ترسله اللوحة في كل طلب (X-Client-App)
   static const _clientApp = '53d57a7f-3f89-4e9d-873b-3d071bc6dd9f';
@@ -110,6 +114,7 @@ class FtthApi {
   }
 
   Future<dynamic> _get(String path, [Map<String, dynamic>? query]) async {
+    requests++;
     if (_accessToken == null ||
         (_expiresAt?.isBefore(DateTime.now()) ?? true)) {
       await _relogin();
@@ -131,6 +136,7 @@ class FtthApi {
   }
 
   Future<void> _postAction(String path) async {
+    requests++;
     if (_accessToken == null ||
         (_expiresAt?.isBefore(DateTime.now()) ?? true)) {
       await _relogin();
@@ -165,6 +171,7 @@ class FtthApi {
   }
 
   Future<dynamic> _postJson(String path, Map<String, dynamic> body) async {
+    requests++;
     await _ensureToken();
     Future<http.Response> send() => _http
         .post(
@@ -549,6 +556,7 @@ class FtthApi {
   /// طلب change واحد (محاولة واحدة؛ إعادة المحاولة فقط عند 401 لأنها تعني أن العملية لم تُنفَّذ)
   Future<Map<String, dynamic>> _postChange(
       RenewQuote q, Map<String, dynamic> paymentDetails) async {
+    requests++;
     if (_accessToken == null || (_expiresAt?.isBefore(DateTime.now()) ?? true)) {
       await _relogin();
     }
@@ -585,12 +593,29 @@ class FtthApi {
   }
 
   /// تنفيذ التجديد/التمديد: يخصم المبلغ من محفظة الوكيل. محاولة واحدة فقط (لا إعادة عند الأخطاء)
-  Future<void> renew(RenewQuote q) async {
-    final j = await _postChange(
-        q, {'paymentMethod': 'Wallet', 'walletSource': 'Partner'});
-    if (j['paymentUrl'] != null) {
-      throw FtthApiException('العملية تتطلب دفعاً خارجياً، أكملها من اللوحة');
+  Future<void> renew(RenewQuote q) {
+    final key = q.subscriptionId;
+    // ضغطة مكررة أثناء تنفيذ العملية: نعيد نفس العملية الجارية ولا نخصم مرة ثانية.
+    final running = _changeFlights[key];
+    if (running != null) return running;
+    // وبعد نجاحها مباشرة نمنع تكرارها خلال 20 ثانية.
+    final done = _changeDone[key];
+    if (done != null &&
+        DateTime.now().difference(done) < const Duration(seconds: 20)) {
+      return Future.error(FtthApiException(
+          'نُفّذت عملية لهذا الاشتراك قبل لحظات، حدّث وتحقق قبل التكرار'));
     }
+    final run = () async {
+      final j = await _postChange(
+          q, {'paymentMethod': 'Wallet', 'walletSource': 'Partner'});
+      if (j['paymentUrl'] != null) {
+        throw FtthApiException('العملية تتطلب دفعاً خارجياً، أكملها من اللوحة');
+      }
+      _changeDone[key] = DateTime.now();
+    }()
+        .whenComplete(() => _changeFlights.remove(key));
+    _changeFlights[key] = run;
+    return run;
   }
 
   /// الدفع ببطاقة عبر «تبادل»: ينشئ طلب دفع ويعيد رابط صفحة الدفع.

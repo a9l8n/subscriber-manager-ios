@@ -212,6 +212,9 @@ class NotificationService {
   Future<void> scheduleDebtOverdue(
       List<({String name, DateTime day})> list, int days) async {
     await init();
+    for (var k = 600; k < 612; k++) {
+      await _plugin.cancel(k);
+    }
     final now = tz.TZDateTime.now(tz.local);
     var id = 600;
     for (final p in list.take(12)) {
@@ -235,6 +238,9 @@ class NotificationService {
   Future<void> scheduleDebtPromises(
       List<({String name, DateTime day})> list) async {
     await init();
+    for (var k = 400; k < 412; k++) {
+      await _plugin.cancel(k);
+    }
     final now = tz.TZDateTime.now(tz.local);
     var id = 400;
     for (final p in list.take(12)) {

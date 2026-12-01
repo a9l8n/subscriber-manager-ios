@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'dart:io';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app_state.dart';
+import 'ftth_api.dart';
 import 'notification_service.dart';
 
 /// مزامنة تكيفية تعتمد على الإشعارات (Notification-Driven Adaptive Sync).
@@ -17,10 +21,15 @@ class SyncCoordinator with WidgetsBindingObserver {
   static final SyncCoordinator i = SyncCoordinator._();
 
   static const _steps = [3, 5, 8, 12]; // دقائق
-  static const _staleOnResume = Duration(minutes: 2);
-  static const _minGap = Duration(seconds: 45);
+  // مدة صلاحية مختلفة لكل نوع بيانات (الرصيد وحالات الاشتراك أعلى أولوية)
+  static const ttlPortal = Duration(seconds: 60); // اشتراكات + رصيد المحفظة
+  static const ttlTickets = Duration(minutes: 3);
+  static const ttlFats = Duration(minutes: 10);
 
   Timer? _timer;
+  StreamSubscription<List<ConnectivityResult>>? _net;
+  bool _wasOffline = false;
+  bool _retrySoon = false;
   bool _started = false;
   bool _foreground = true;
   int _quiet = 0;
@@ -41,7 +50,31 @@ class SyncCoordinator with WidgetsBindingObserver {
     _foreground = true;
     WidgetsBinding.instance.addObserver(this);
     NotificationService.onPayload = onNotificationPayload;
+    _listenConnectivity();
     _schedule();
+  }
+
+  /// عند عودة الاتصال نزامن فوراً بدل انتظار المؤقت.
+  void _listenConnectivity() {
+    _net?.cancel();
+    try {
+      _net = Connectivity().onConnectivityChanged.listen((results) {
+        final offline =
+            results.isEmpty || results.every((r) => r == ConnectivityResult.none);
+        if (offline) {
+          _wasOffline = true;
+          return;
+        }
+        if (_wasOffline || AppState.i.lastSyncFailed) {
+          _wasOffline = false;
+          SyncStats.reconnects++;
+          _quiet = 0;
+          Timer(const Duration(seconds: 2), () {
+            if (_started && _foreground) unawaited(syncPortal(force: true));
+          });
+        }
+      });
+    } catch (_) {}
   }
 
   void stop() {
@@ -49,6 +82,8 @@ class SyncCoordinator with WidgetsBindingObserver {
     _started = false;
     _timer?.cancel();
     _timer = null;
+    _net?.cancel();
+    _net = null;
     WidgetsBinding.instance.removeObserver(this);
     if (NotificationService.onPayload == onNotificationPayload) {
       NotificationService.onPayload = null;
@@ -65,12 +100,21 @@ class SyncCoordinator with WidgetsBindingObserver {
   void _schedule() {
     _timer?.cancel();
     if (!_started || !_foreground) return;
-    _timer = Timer(_interval, _tick);
+    // بعد فشل مزامنة (شبكة ضعيفة) نعيد المحاولة بعد 30 ثانية مرة واحدة
+    final wait = _retrySoon ? const Duration(seconds: 30) : _interval;
+    _retrySoon = false;
+    _timer = Timer(wait, _tick);
   }
 
   Future<void> _tick() async {
+    // الأولوية: الاشتراكات والرصيد، ثم باقي المجالات حسب صلاحيتها
     await syncPortal();
-    if (_focus == 'tickets') await AppState.i.syncTickets();
+    if (_focus == 'tickets') {
+      await AppState.i.syncTickets();
+    } else {
+      await AppState.i.syncTickets();
+      await AppState.i.syncFats();
+    }
     _schedule();
   }
 
@@ -79,13 +123,23 @@ class SyncCoordinator with WidgetsBindingObserver {
     final s = AppState.i;
     if (s.partnerId == null) return;
     final last = s.lastRefreshAt;
-    if (!force && last != null && DateTime.now().difference(last) < _minGap) {
+    if (!force && last != null && DateTime.now().difference(last) < ttlPortal) {
+      SyncStats.skipped++;
       return;
     }
     final before = s.portalVersion;
+    final reqBefore = FtthApi.requests;
+    final sw = Stopwatch()..start();
     await s.refresh(silent: true);
+    sw.stop();
     final changed = s.portalVersion != before;
-    _quiet = changed ? 0 : (_quiet < _steps.length - 1 ? _quiet + 1 : _quiet);
+    SyncStats.record(sw.elapsedMilliseconds, FtthApi.requests - reqBefore,
+        changed: changed, failed: s.lastSyncFailed);
+    if (s.lastSyncFailed) {
+      _retrySoon = true;
+    } else {
+      _quiet = changed ? 0 : (_quiet < _steps.length - 1 ? _quiet + 1 : _quiet);
+    }
   }
 
   /// حمولة إشعار: نزامن المجال المرتبط فقط.
@@ -110,10 +164,12 @@ class SyncCoordinator with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _foreground = true;
-      final last = AppState.i.lastRefreshAt;
-      if (last == null || DateTime.now().difference(last) > _staleOnResume) {
-        unawaited(syncPortal(force: true));
-      }
+      // نزامن عند العودة فقط إذا انتهت صلاحية بيانات البوابة (60 ثانية)
+      unawaited(syncPortal().then((_) {
+        // باقي الأنواع بعدها (كلٌّ حسب صلاحيته) حتى لا تزاحم الاشتراكات والرصيد
+        unawaited(AppState.i.syncTickets());
+        unawaited(AppState.i.syncFats());
+      }));
       unawaited(_handleDelivered());
       _schedule();
     } else if (state == AppLifecycleState.paused) {
@@ -129,5 +185,58 @@ class SyncCoordinator with WidgetsBindingObserver {
     for (final p in payloads) {
       onNotificationPayload(p);
     }
+  }
+}
+
+
+/// عدّادات تشخيص حقيقية تُقاس على الجهاز نفسه (تظهر من الإعدادات ← تشخيص المزامنة).
+class SyncStats {
+  static final DateTime appStart = DateTime.now();
+  static int? coldToDataMs; // من فتح التطبيق حتى ظهور بيانات (من الكاش أو الشبكة)
+  static int? firstNetworkMs; // أول تحديث ناجح من الشبكة
+  static int runs = 0, changedRuns = 0, failedRuns = 0, skipped = 0;
+  static int reconnects = 0;
+  static int lastMs = 0, maxMs = 0, totalMs = 0, requestsInSyncs = 0;
+  static int startRss = ProcessInfo.currentRss;
+  static int peakRss = ProcessInfo.currentRss;
+
+  static void markCacheShown() {
+    coldToDataMs ??= DateTime.now().difference(appStart).inMilliseconds;
+  }
+
+  static void record(int ms, int requests,
+      {required bool changed, required bool failed}) {
+    runs++;
+    if (changed) changedRuns++;
+    if (failed) failedRuns++;
+    lastMs = ms;
+    if (ms > maxMs) maxMs = ms;
+    totalMs += ms;
+    requestsInSyncs += requests;
+    if (!failed) {
+      firstNetworkMs ??= DateTime.now().difference(appStart).inMilliseconds;
+    }
+    final rss = ProcessInfo.currentRss;
+    if (rss > peakRss) peakRss = rss;
+  }
+
+  static String report() {
+    final avg = runs == 0 ? 0 : (totalMs / runs).round();
+    final rss = ProcessInfo.currentRss;
+    if (rss > peakRss) peakRss = rss;
+    String mb(int b) => (b / 1048576).toStringAsFixed(0);
+    final up = DateTime.now().difference(appStart).inMinutes;
+    return [
+      'مدة التشغيل: $up دقيقة',
+      'ظهور البيانات بعد الفتح: ${coldToDataMs ?? '—'} ms',
+      'أول تحديث ناجح من الشبكة: ${firstNetworkMs ?? '—'} ms',
+      '—',
+      'عدد المزامنات: $runs (تغيّرت: $changedRuns · فشلت: $failedRuns)',
+      'تخطّتها الصلاحية: $skipped · عودة اتصال: $reconnects',
+      'آخر مزامنة: $lastMs ms · المتوسط: $avg ms · الأطول: $maxMs ms',
+      'طلبات الشبكة الكلية: ${FtthApi.requests} (داخل المزامنات: $requestsInSyncs)',
+      '—',
+      'الذاكرة الآن: ${mb(rss)} MB · الذروة: ${mb(peakRss)} MB · عند البدء: ${mb(startRss)} MB',
+    ].join('\n');
   }
 }

@@ -31,6 +31,8 @@ class AppState extends ChangeNotifier {
   DateTime? lastRefreshAt;
   /// يزيد كلما تغيّرت بيانات البوابة فعلاً (للتحديث الصامت والمزامنة التكيفية)
   int portalVersion = 0;
+  int _epoch = 0; // يزيد عند تسجيل الخروج: أي رد قديم يُهمل
+  bool lastSyncFailed = false;
   String _portalSig = '';
   Future<void>? _refreshFlight;
   Future<void>? _refreshQueued;
@@ -654,6 +656,14 @@ class AppState extends ChangeNotifier {
     String note = '',
   }) async {
     if (amount <= 0) return;
+    // منع تسجيل نفس الواصل مرتين (ضغطة مكررة أو إعادة محاولة) خلال 5 ثوانٍ
+    final opKey = 'pay|$id|$amount|$note';
+    final lastOp = _recentOps[opKey];
+    if (lastOp != null &&
+        DateTime.now().difference(lastOp) < const Duration(seconds: 5)) {
+      return;
+    }
+    _recentOps[opKey] = DateTime.now();
     final local = _match({
       'self': {'id': id},
       'username': username ?? '',
@@ -726,6 +736,8 @@ class AppState extends ChangeNotifier {
     return t;
   }
 
+  final Map<String, DateTime> _recentOps = {};
+
   Future<void> addPayment(
     String id,
     double amount, {
@@ -745,6 +757,7 @@ class AppState extends ChangeNotifier {
     }
     await _persist();
     notifyListeners();
+    _debtAlertsSoon();
     await _clearPromiseIfPaid(id, username);
   }
 
@@ -770,6 +783,12 @@ class AppState extends ChangeNotifier {
     final now = DateTime.now();
     final id = '${_map(subscription['self'])['id'] ?? ''}';
     final username = '${subscription['username'] ?? ''}';
+    final opKey = 'act|$id|$onDebt|$amount';
+    final lastOp = _recentOps[opKey];
+    if (lastOp != null && now.difference(lastOp) < const Duration(seconds: 10)) {
+      return;
+    }
+    _recentOps[opKey] = now;
     final records = _list(localState['transactions']);
     records.add({
       'id': now.microsecondsSinceEpoch.toString(),
@@ -978,6 +997,18 @@ class AppState extends ChangeNotifier {
     unawaited(_scheduleDebtPromises());
   }
 
+  Timer? _debtAlertsTimer;
+
+  /// أي تغيير بالديون (دين جديد أو تسديد) يعيد جدولة تنبيهات الديون بعد لحظة.
+  void _debtAlertsSoon() {
+    _debtAlertsTimer?.cancel();
+    _debtAlertsTimer = Timer(const Duration(seconds: 3), () {
+      if (settings['notifyExpiry'] == false) return;
+      unawaited(_scheduleDebtOverdue());
+      unawaited(_scheduleDebtPromises());
+    });
+  }
+
   Future<void> _scheduleDebtOverdue() async {
     try {
       final v = settings['debtOverdueDays'];
@@ -1077,6 +1108,7 @@ class AppState extends ChangeNotifier {
     double amount,
     String note,
   ) {
+    _debtAlertsSoon();
     final now = DateTime.now();
     final records = _list(localState['transactions']);
     records.add({
@@ -1195,6 +1227,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> logout() async {
     await api.logout();
+    _epoch++;
+    _portalSig = '';
+    try {
+      await _db?.delete('app_state', where: 'id = ?', whereArgs: ['portal']);
+    } catch (_) {}
     subs = [];
     balance = null;
     partnerId = null;
@@ -1252,7 +1289,7 @@ class AppState extends ChangeNotifier {
     final at = _fatAt;
     if (!force &&
         at != null &&
-        DateTime.now().difference(at) < const Duration(seconds: 45)) {
+        DateTime.now().difference(at) < const Duration(minutes: 10)) {
       return Future.value();
     }
     _fatFlight = _checkFatOutagesImpl().whenComplete(() {
@@ -1327,7 +1364,7 @@ class AppState extends ChangeNotifier {
     final at = _ticketAt;
     if (!force &&
         at != null &&
-        DateTime.now().difference(at) < const Duration(seconds: 90)) {
+        DateTime.now().difference(at) < const Duration(minutes: 3)) {
       return Future.value();
     }
     _ticketFlight = _checkTicketsImpl().whenComplete(() {
@@ -1419,6 +1456,7 @@ class AppState extends ChangeNotifier {
   Future<void> _refreshImpl({required bool silent}) async {
     loading = !silent;
     var changed = false;
+    final epoch = _epoch;
     if (!silent) {
       error = null;
       notifyListeners();
@@ -1436,6 +1474,8 @@ class AppState extends ChangeNotifier {
         ...(result[1] as List<Map<String, dynamic>>),
       ];
       final newBalance = result[2] as double;
+      // رد وصل بعد تسجيل خروج/تبديل حساب: لا يُكتب فوق شيء.
+      if (epoch != _epoch) return;
       final sig = jsonEncode([rows, newBalance]);
       changed = sig != _portalSig || subs.isEmpty;
       // الدمج مع البيانات المحلية يُحسب دائماً حتى تبقى الأرقام المالية دقيقة،
@@ -1443,6 +1483,7 @@ class AppState extends ChangeNotifier {
       subs = _mergePortal(rows);
       balance = newBalance;
       lastRefreshAt = DateTime.now();
+      lastSyncFailed = false;
       if (error != null) {
         error = null;
         changed = true;
@@ -1456,6 +1497,7 @@ class AppState extends ChangeNotifier {
         unawaited(_deferredChecks());
       }
     } on FtthApiException catch (e) {
+      lastSyncFailed = true;
       if (!silent || e.status == 401) {
         error = e.status == 401
             ? 'انتهت جلسة الدخول؛ أعد ربط حساب الوكيل'
@@ -1463,6 +1505,7 @@ class AppState extends ChangeNotifier {
         changed = true;
       }
     } catch (_) {
+      lastSyncFailed = true;
       if (!silent) {
         error = 'تعذر تحديث البيانات من البوابة، تحقق من الاتصال';
         changed = true;

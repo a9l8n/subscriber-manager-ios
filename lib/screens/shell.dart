@@ -3769,7 +3769,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       _portalConnected = true;
       // البيانات المحلية المحفوظة تظهر فوراً؛ التحديث صامت إذا كانت موجودة.
       SyncCoordinator.i.start();
+      if (AppState.i.subs.isNotEmpty) SyncStats.markCacheShown();
       await AppState.i.refresh(silent: AppState.i.subs.isNotEmpty);
+      SyncStats.markCacheShown();
     }
   }
 
@@ -4253,6 +4255,24 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   List<({String title, IconData icon, VoidCallback onTap})> _settingsTools(
           BuildContext context) =>
       [
+        (
+          title: 'تشخيص المزامنة',
+          icon: Icons.speed_rounded,
+          onTap: () => showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('تشخيص المزامنة'),
+                  content: SingleChildScrollView(
+                      child: Text(SyncStats.report(),
+                          style: const TextStyle(height: 1.7))),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('إغلاق')),
+                  ],
+                ),
+              )
+        ),
         (
           title: 'استيراد من إكسل',
           icon: Icons.file_upload_outlined,
