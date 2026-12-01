@@ -699,7 +699,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   List<(String, IconData, (String, Color))> _suits() {
     final d = _download ?? 0, u = _upload ?? 0;
-    final p = _latency ?? 999, j = _jitter ?? 999;
+    final p = _latency ?? 999, j = _jitter ?? 999, l = _failPct ?? 100;
     return [
       ('فيديو 4K', Icons.live_tv_rounded, _fit(d >= 25, d >= 15)),
       (

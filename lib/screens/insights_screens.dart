@@ -237,12 +237,6 @@ class _ReportScreenState extends State<ReportScreen> {
     };
   }
 
-  String get _periodLabel => switch (_period) {
-        _Period.today => 'اليوم',
-        _Period.week => 'آخر 7 أيام',
-        _Period.month => 'هذا الشهر',
-      };
-
   ({double collected, double newDebt, double waived, double expenses, int ops})
       _stats() {
     var collected = 0.0, newDebt = 0.0, waived = 0.0, expenses = 0.0;

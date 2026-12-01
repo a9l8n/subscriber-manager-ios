@@ -1,5 +1,4 @@
 import '../services/debt_ops.dart';
-import '../widgets/debt_retry.dart';
 import '../core/money.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
@@ -18,8 +17,6 @@ import '../services/app_state.dart';
 import '../services/message_templates.dart';
 import '../services/reminder_log.dart';
 import '../services/local_auth.dart';
-import '../widgets/add_debt_dialog.dart';
-import '../widgets/external_renewal_dialog.dart';
 import 'global_search_screen.dart';
 import 'home_screen.dart';
 import 'insights_screens.dart';
@@ -3769,45 +3766,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     // التفعيلات الخارجية تُراجع من شاشة «تفعيلات خارجية» بدل النافذة التلقائية.
   }
 
-  Future<void> _externalWhatsApp(
-    Map<String, dynamic> item,
-    String name, {
-    required bool paid,
-    required double amount,
-    DebtOpResult? debtRes,
-  }) async {
-    if (AppState.i.settings['notifyOnRenewal'] == false) return;
-    final phone = _whatsappNumber(Subscriber.fromPortal(item).phone);
-    if (phone.isEmpty) return;
-    final subx = Subscriber.fromPortal(item);
-    String d(DateTime x) => DateFormat('yyyy/MM/dd', 'en').format(x);
-    final text = MessageTemplates.render(
-      MessageTemplates.subscriptionRenewal,
-      name: name,
-      phone: subx.phone,
-      startDate: d(subx.periodBegin),
-      endDate: d(subx.periodEnd),
-      remaining: subx.status == SubStatus.expired ? 'منتهي' : '${subx.daysLeft} يوم',
-      days: subx.daysLeft,
-      // الدين من البيانات المحلية بعد الحفظ (Subscriber.fromPortal لا يحمل دين المشترك = 0)
-      debt: debtRes?.total ??
-          AppState.i.debtFor('${item['self']['id']}',
-              username: '${item['username'] ?? ''}'),
-      totalDebt: debtRes?.total ??
-          AppState.i.debtFor('${item['self']['id']}',
-              username: '${item['username'] ?? ''}'),
-      previousDebt: debtRes?.previous,
-      addedDebt: debtRes?.added,
-      amount: amount,
-      subscriptionAmount: amount > 0 ? amount : subx.price,
-      unpaid: !paid,
-    );
-    await launchUrl(
-      Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'),
-      mode: LaunchMode.externalApplication,
-    );
-  }
-
   // صفحات التبويبات تُبنى مرة واحدة وتُعاد نفس النسخة، فلا تُعاد هندستها
   // عند كل تنقل (هذا كان سبب التقطيع).
   final Map<int, Widget> _pageCache = {};
@@ -4323,15 +4281,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (approved == true) {
       await LocalAuthService.instance.deleteLocalAccount();
     }
-  }
-
-  void _openSubscribers(
-    BuildContext context, {
-    String filter = 'all',
-    String sort = 'name',
-  }) {
-    Navigator.pop(context);
-    _showSubscribersTab(filter: filter, sort: sort);
   }
 
   void _showAccount(BuildContext context) {

@@ -1,6 +1,6 @@
 // اختبارات تكامل: AppState + قاعدة SQLite حقيقية (sqflite_common_ffi) + عمليات مالية + مزامنة.
 // تُشغَّل بمرحلة منفصلة بالـ Quality Gate (تضيف sqflite_common_ffi مؤقتاً في CI فقط).
-//   flutter pub add --dev sqflite_common_ffi sqlite3_flutter_libs && flutter test test_integration
+//   flutter pub add --dev sqflite_common_ffi sqlite3_flutter_libs && flutter test integration_test
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';

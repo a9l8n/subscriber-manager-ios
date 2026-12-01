@@ -36,7 +36,7 @@ stage() { # stage <name> <critical:1|0> <cmd...>
 stage pub_get 1 flutter pub get
 if [ $FAIL -eq 0 ]; then
   # sqflite_common_ffi (مدخل ويندوز + اختبارات التكامل) تُضاف مؤقتاً وقت الفحص فقط ولا تُحفظ بـ pubspec المستودع،
-  # كي يُحلَّل lib/main_windows.dart وtest_integration بالكامل دون إخفاء أي شيء.
+  # كي يُحلَّل lib/main_windows.dart وintegration_test بالكامل دون إخفاء أي شيء.
   cp pubspec.yaml "$REPORT_DIR/pubspec.yaml.orig"; cp pubspec.lock "$REPORT_DIR/pubspec.lock.orig" 2>/dev/null || true
   stage gate_deps 1 flutter pub add --dev sqflite_common_ffi
 fi
@@ -47,16 +47,16 @@ if [ $FAIL -eq 0 ]; then
   stage tests_critical 1 flutter test --exclude-tags perf --reporter expanded --file-reporter "json:$REPORT_DIR/tests_critical.json"
   # اختبارات التكامل (AppState + SQLite حقيقية + عمليات مالية). حرجة: فشلها يوقف البناء.
   # إعادة المحاولة فقط إذا فشل تنزيل مكتبة sqlite الجاهزة من GitHub (عطل شبكة عابر)، وليس عند فشل أي اختبار.
-  if [ -d test_integration ]; then
+  if [ -d integration_test ]; then
     for attempt in 1 2 3; do
-      "flutter" test test_integration --reporter expanded --file-reporter "json:$REPORT_DIR/tests_integration.json" > "$REPORT_DIR/tests_integration.log" 2>&1
+      "flutter" test integration_test --reporter expanded --file-reporter "json:$REPORT_DIR/tests_integration.json" > "$REPORT_DIR/tests_integration.log" 2>&1
       rc=$?
       if [ $rc -ne 0 ] && grep -q "Building native assets failed" "$REPORT_DIR/tests_integration.log"; then
         echo "تنزيل sqlite فشل (محاولة $attempt/3) — إعادة المحاولة"; sleep 10; continue
       fi
       break
     done
-    echo "=== [tests_integration] flutter test test_integration ==="
+    echo "=== [tests_integration] flutter test integration_test ==="
     tail -n 40 "$REPORT_DIR/tests_integration.log"
     if [ $rc -eq 0 ]; then echo "PASS  tests_integration" | tee -a "$SUMMARY"
     else echo "FAIL  tests_integration (critical, rc=$rc)" | tee -a "$SUMMARY"; FAIL=1; fi

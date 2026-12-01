@@ -8,11 +8,9 @@ import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/ftth_api.dart';
 import '../widgets/fx.dart';
-import '../widgets/anim_icon.dart';
 import 'sync_progress_screen.dart';
 import 'external_activations_screen.dart';
 import 'insights_screens.dart';
-import 'link_panel_screen.dart';
 import 'ops_log_screen.dart';
 import 'tickets_screen.dart';
 import 'shell.dart';
@@ -86,8 +84,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     return h.toColor();
   }
-
-  Color get _on => Theme.of(context).colorScheme.onPrimary;
 
   String _greeting() {
     final h = DateTime.now().hour;
@@ -803,51 +799,6 @@ class _HomeScreenState extends State<HomeScreen> {
           String sort = 'name'}) =>
       widget.onOpenSubscribers(debtsOnly, filter, sort);
 
-  Map<String, dynamic>? _latestActivation(AppState state, String kind) {
-    final events = state.transactions.where((item) {
-      if (_activationKind(item) == kind) return true;
-      // نفس مصدر قائمتي «آخر الواصل/الديون»، حتى لا تتأخر البطاقة عنها
-      final amount = double.tryParse('${item['amount'] ?? 0}') ?? 0;
-      if (amount <= 0) return false;
-      final type = _txType(item);
-      return kind == 'paid' && type == 'income';
-    }).toList()
-      ..sort((a, b) => _activationDate(b).compareTo(_activationDate(a)));
-    if (events.isEmpty) return null;
-    final latest = events.first;
-    final existingName = _eventText([
-      latest['customerName'],
-      latest['subscriberName'],
-      latest['clientName'],
-      latest['customer'],
-      latest['name'],
-    ]);
-    if (existingName.isNotEmpty) return latest;
-    final customerId = '${latest['customerId'] ?? latest['clientId'] ?? ''}';
-    final username =
-        '${latest['username'] ?? latest['user'] ?? ''}'.trim().toLowerCase();
-    for (final customer in state.customers) {
-      final sameId =
-          customerId.isNotEmpty && '${customer['id'] ?? ''}' == customerId;
-      final samePortal = '${latest['portalSubscriptionId'] ?? ''}'.isNotEmpty &&
-          '${customer['portalSubscriptionId'] ?? ''}' ==
-              '${latest['portalSubscriptionId']}';
-      final sameUser = username.isNotEmpty &&
-          '${customer['username'] ?? customer['user'] ?? ''}'
-                  .trim()
-                  .toLowerCase() ==
-              username;
-      if (sameId || samePortal || sameUser) {
-        return {
-          ...latest,
-          'customerName': customer['name'] ?? customer['firstname'] ?? '',
-          'receivedFrom': latest['receivedFrom'] ?? customer['name'] ?? '',
-        };
-      }
-    }
-    return latest;
-  }
-
   DateTime _activationDate(Map<String, dynamic> item) {
     for (final key in ['createdAt', 'timestamp', 'operationDate', 'date']) {
       final raw = '${item[key] ?? ''}'.trim();
@@ -942,101 +893,6 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
     return '';
-  }
-
-  Widget _activationCard({
-    required String title,
-    required Map<String, dynamic>? item,
-    required Color color,
-    required IconData icon,
-  }) {
-    final date = item == null ? null : _activationDate(item);
-    final amount = item?['amount'];
-    final name = _eventText([
-      item?['customerName'],
-      item?['subscriberName'],
-      item?['clientName'],
-      item?['customer'],
-      item?['name'],
-      item?['username'],
-    ]);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: item == null
-            ? null
-            : () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => _ActivationDetailScreen(
-                    title: title,
-                    item: item,
-                    color: color,
-                    date: date,
-                    name: name,
-                  ),
-                )),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 112),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: color.withOpacity(.09),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: color.withOpacity(.28)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(children: [
-                Icon(icon, size: 17, color: color),
-                const SizedBox(width: 5),
-                Expanded(
-                  child: Text(title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: TextStyle(
-                          color: color,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800)),
-                ),
-              ]),
-              const SizedBox(height: 9),
-              Text(
-                item == null || name.isEmpty ? 'لا يوجد تفعيل بعد' : name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style:
-                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                item == null
-                    ? ' '
-                    : date == null || date.millisecondsSinceEpoch == 0
-                        ? ''
-                        : _fmt12(date),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontSize: 10),
-              ),
-              if (amount is num && amount > 0) ...[
-                const SizedBox(height: 3),
-                Text('${NumberFormat('#,##0', 'en').format(amount)} د.ع',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                        color: color,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800)),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   String _txType(Map<String, dynamic> t) => _eventText([
@@ -1254,72 +1110,6 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Text(message, style: const TextStyle(color: Color(0xFFB42332))),
       );
 
-  Widget _panelRow({
-    required Color dot,
-    required IconData icon,
-    required Color tint,
-    required String title,
-    required String status,
-    required Color statusColor,
-    required String count,
-    required VoidCallback onTap,
-    Color? rowBg,
-    bool first = false,
-  }) {
-    final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-        decoration: BoxDecoration(
-          color: rowBg,
-          border: first
-              ? null
-              : Border(
-                  top: BorderSide(color: cs.outlineVariant.withOpacity(.6))),
-        ),
-        child: Row(children: [
-          Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-          const SizedBox(width: 10),
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-                color: tint.withOpacity(.14),
-                borderRadius: BorderRadius.circular(11)),
-            child: Icon(icon, size: 20, color: tint),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title,
-                  style: const TextStyle(
-                      fontSize: 14.5, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 2),
-              Text(status,
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: statusColor)),
-            ]),
-          ),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(count,
-                style:
-                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-            Text('مشترك',
-                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
-          ]),
-          const SizedBox(width: 6),
-          Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
-        ]),
-      ),
-    );
-  }
-
   int _activityTab = 0; // 0 الواصل · 1 الديون
 
   Widget _activitySection(AppState state) {
@@ -1375,46 +1165,6 @@ class _HomeScreenState extends State<HomeScreen> {
     ]);
   }
 
-  Widget _glassIcon(IconData icon, {bool small = false, Color? color}) =>
-      Container(
-        width: small ? 38 : 44,
-        height: small ? 38 : 44,
-        decoration: BoxDecoration(
-          color: color == null
-              ? Colors.white.withOpacity(.18)
-              : color.withOpacity(.12),
-          borderRadius: BorderRadius.circular(small ? 13 : 15),
-        ),
-        child: Icon(icon, color: color ?? Colors.white, size: small ? 21 : 25),
-      );
-
-  Widget _circle(double size, double opacity) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.white.withOpacity(opacity),
-        ),
-      );
-
-  Widget _statusPill(String label, bool okay, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-            color: Colors.white.withOpacity(.17),
-            borderRadius: BorderRadius.circular(20)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-          const SizedBox(width: 6),
-          Text(label,
-              style: const TextStyle(color: Colors.white, fontSize: 11)),
-          const SizedBox(width: 4),
-          Icon(okay ? Icons.check_circle : Icons.error,
-              color: okay ? Colors.greenAccent : color, size: 13),
-        ]),
-      );
 }
 
 class _ActivationDetailScreen extends StatelessWidget {
