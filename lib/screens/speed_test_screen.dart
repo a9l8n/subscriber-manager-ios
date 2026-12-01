@@ -1179,13 +1179,13 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   Widget _kv(String k, String v) => Padding(
         padding: EdgeInsets.symmetric(vertical: 2),
         child: Row(children: [
+          Text(k, style: TextStyle(color: _muted, fontSize: 12)),
+          SizedBox(width: 8),
           Expanded(
               child: Text(v,
                   textDirection: TextDirection.ltr,
-                  textAlign: TextAlign.left,
+                  textAlign: TextAlign.right,
                   style: TextStyle(color: _ink, fontSize: 12))),
-          SizedBox(width: 8),
-          Text(k, style: TextStyle(color: _muted, fontSize: 12)),
         ]),
       );
 
