@@ -207,12 +207,16 @@ class _HomeScreenState extends State<HomeScreen> {
         ]),
         const SizedBox(height: 8),
         Builder(builder: (_) {
-          final on = state.subs
-              .where((e) => e.connected && !e.suspended)
-              .length;
-          final off = state.subs
+          final list = state.subs
+              .map((row) => Subscriber.fromPortal(
+                    row,
+                    suspended: state.subscriptionSuspended(
+                        '${(row['self'] as Map?)?['id'] ?? ''}'),
+                  ))
+              .toList();
+          final on = list.where((e) => e.connected && !e.suspended).length;
+          final off = list
               .where((e) =>
-                  e.panelId != null &&
                   (!e.connected || e.suspended) &&
                   e.status != SubStatus.expired)
               .length;
