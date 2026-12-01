@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'debt_intents.dart';
 import 'debt_ledger.dart';
 import 'notification_plan.dart';
+import 'reconciliation.dart';
 import 'refresh_gate.dart';
 import 'debt_ops.dart';
 import '../models/subscriber.dart';
@@ -23,9 +25,33 @@ bool _differsJson(List<Object?> pair) =>
 
 class AppState extends ChangeNotifier {
   static final AppState i = AppState._();
-  AppState._();
-  static const _dbName = 'agent_portal_manager.db';
-  final api = FtthApi();
+  AppState._()
+      : api = FtthApi(),
+        _dbName = 'agent_portal_manager.db';
+
+  /// للاختبارات فقط: نسخة معزولة بواجهة وهمية وملف قاعدة بيانات خاص.
+  @visibleForTesting
+  AppState.forTest({required this.api, required String dbName})
+      : _dbName = dbName,
+        deferredChecksEnabled = false;
+
+  final String _dbName;
+  final FtthApi api;
+
+  /// فحوصات ثانوية مؤجّلة (إشعارات الانتهاء/الفات/التذاكر). تُعطَّل بالاختبارات.
+  @visibleForTesting
+  bool deferredChecksEnabled = true;
+
+  /// إرسال إشعار فوري. قابل للاستبدال بالاختبارات لالتقاط الإشعارات.
+  @visibleForTesting
+  Future<void> Function(int id, String title, String body, {String payload})
+      notifier = (int id, String title, String body,
+              {String payload = 'sync:portal'}) =>
+          NotificationService.i.showNow(id, title, body, payload: payload);
+
+  /// مصدر دليل رسمي لنجاح عملية تفعيل (معرّف عملية/سجل تفعيل). null = غير متوفر،
+  /// فتذهب العمليات المعلّقة للمراجعة اليدوية ولا تُسجَّل تلقائياً.
+  Future<Proof> Function(Map<String, dynamic> intent)? activationProof;
   Database? _db;
   bool _ready = false;
   Map<String, dynamic> localState = _emptyState();
@@ -208,7 +234,9 @@ class AppState extends ChangeNotifier {
     debts = _numberMap(settings['ftthDebts']);
     _loadDebtOps();
     _loadPortalBase();
-    final ledgerMigrated = _migrateLedger();
+    _loadMergePolicy();
+    await _backupBeforeMigration();
+    final ledgerMigrated = _migrateLedger(record: true);
     _loadIntents();
     fatCache = _stringMap(settings['ftthFatCache']);
     zoneCache = _stringMap(settings['ftthZoneCache']);
@@ -302,6 +330,7 @@ class AppState extends ChangeNotifier {
     final savedSettings = settings;
     savedSettings['ftthDebtBase'] = _portalBase;
     savedSettings['debtIntents'] = _intents;
+    savedSettings['debtMergePolicy'] = _mergePolicy;
     savedSettings['ftthExpiresSnapshot'] = _snapshot;
     savedSettings['ftthInAppRenewals'] = {
       for (final e in _inAppIds.entries) e.key: e.value.toIso8601String()
@@ -428,10 +457,65 @@ class AppState extends ChangeNotifier {
   /// الدين الحالي لاشتراك بوابة — من السجل المالي فقط.
   double debtFor(String id, {String? username}) {
     final local = _match({'self': {'id': id}, 'username': username ?? ''});
-    return DebtLedger.total(
+    return DebtLedger.totalWithPolicy(
       portal: _portalDebt(id),
       customer: local == null ? 0 : _customerRaw(local),
+      policy: _mergePolicy[id],
     );
+  }
+
+  // ───────── منع الاحتساب المزدوج عند دمج رصيد البوابة مع العميل المحلي ─────────
+  // الأصل: كل عملية تُكتب بمخزن واحد فقط فالمجموع صحيح. لكن إن وُجد رصيد موجب بالمخزنين معاً
+  // لنفس الاشتراك يُعلَّم «تداخلاً محتملاً» ليراجعه المستخدم، وله أن يعتمد رصيد العميل وحده.
+  Map<String, String> _mergePolicy = {}; // id ← 'sum' | 'customer'
+
+  void _loadMergePolicy() {
+    final raw = settings['debtMergePolicy'];
+    _mergePolicy = raw is Map
+        ? {
+            for (final e in raw.entries)
+              if ('${e.value}' == 'customer') '${e.key}': 'customer'
+          }
+        : {};
+  }
+
+  /// اشتراكات رصيدها موجب بمخزن البوابة وبالعميل معاً ولم يُحسم أمرها.
+  List<({String id, String name, double portal, double customer})>
+      get debtOverlaps {
+    final out = <({String id, String name, double portal, double customer})>[];
+    final ids = <String>{...debts.keys, ..._histBySubKeys()};
+    for (final id in ids) {
+      final local = _match({'self': {'id': id}, 'username': ''});
+      if (local == null) continue;
+      final p = _portalDebt(id);
+      final c = _customerRaw(local);
+      if (DebtLedger.overlaps(
+          portal: p, customer: c, policy: _mergePolicy[id])) {
+        out.add((
+          id: id,
+          name: '${local['name'] ?? local['username'] ?? id}',
+          portal: p,
+          customer: c
+        ));
+      }
+    }
+    return out;
+  }
+
+  Iterable<String> _histBySubKeys() {
+    _ensureIndex();
+    return _histBySub.keys;
+  }
+
+  /// 'customer' = اعتمد رصيد العميل وتجاهل رصيد البوابة (مكرر). null/'sum' = اجمع (الافتراضي).
+  Future<void> setMergePolicy(String id, String? policy) async {
+    if (policy == 'customer') {
+      _mergePolicy[id] = 'customer';
+    } else {
+      _mergePolicy.remove(id);
+    }
+    await _persist();
+    notifyListeners();
   }
 
   double debtForCustomer(Map<String, dynamic> customer) =>
@@ -449,33 +533,44 @@ class AppState extends ChangeNotifier {
 
   /// ترحيل غير مدمّر: يثبّت الرصيد الظاهر قبل التوحيد (بلا تعديل أي حركة أو openingDebt أو debt أصلي)
   /// عبر حقلين مضافين فقط (ledgerAdjust/ledgerV) وقاعدة بوابة (ftthDebtBase).
-  /// آمن للتكرار. يُسجَّل ما ثُبّت في settings['debtMigrationReport'] للمراجعة.
-  /// يرجع true إذا تغيّر شيء.
-  bool _migrateLedger() {
+  /// آمن للتكرار: لا يلمس إلا ما لم يُرحَّل بعد، فتكراره لا يغيّر أي رصيد ولا يضيف صفوفاً.
+  /// يسجّل في settings['debtMigrationReport'] صفوف «قبل/بعد/السبب» لكل ما تأثّر.
+  /// [record]: عند الإقلاع يكتب ملخص التشغيل أيضاً. يرجع true إذا تغيّر شيء.
+  bool _migrateLedger({bool record = false}) {
     var changed = false;
-    final report = <Map<String, dynamic>>[];
+    final rows = <Map<String, dynamic>>[];
     final now = DateTime.now().toUtc().toIso8601String();
+    var customersMigrated = 0;
+    var portalMigrated = 0;
 
     // 1) عملاء محليون غير مرحَّلين
     final custs = customers;
     var custTouched = false;
     for (final c in custs) {
       if (c['ledgerV'] == 1) continue;
+      final entries = _entriesOf(c);
+      final opening = _num(c['openingDebt']);
+      final legacy = _num(c['debt']);
       final adj = DebtLedger.migrationAdjust(
-        opening: _num(c['openingDebt']),
-        legacyDebt: _num(c['debt']),
-        entries: _entriesOf(c),
-      );
+          opening: opening, legacyDebt: legacy, entries: entries);
+      final before = DebtLedger.legacyDisplayed(
+          opening: opening, legacyDebt: legacy, entries: entries);
       c['ledgerAdjust'] = adj;
       c['ledgerV'] = 1;
       custTouched = true;
+      customersMigrated++;
       if (adj != 0) {
-        report.add({
-          'at': now,
+        rows.add({
           'kind': 'customer',
           'id': '${c['id'] ?? ''}',
           'name': '${c['name'] ?? c['username'] ?? ''}',
-          'adjust': adj,
+          'before': before,
+          'after': DebtLedger.total(
+              portal: 0,
+              customer: DebtLedger.customerBalance(
+                  opening: opening, adjust: adj, entries: entries)),
+          'reason': reasonFrozenLegacy,
+          'at': now,
         });
       }
     }
@@ -492,40 +587,158 @@ class AppState extends ChangeNotifier {
       final hist = _histBySub[id] ?? const [];
       final base = debts.containsKey(id) ? debts[id]! : 0.0;
       _portalBase[id] = {'b': base, 'c': DebtLedger.maxId(hist)};
+      portalMigrated++;
       changed = true;
       // اشتراك صار مطابقاً لعميل محلي بعد أن كان له رصيد بوابة: القاعدة القديمة كانت تعرض debts[id] وحده
-      // وتتجاهل حركات العميل اللاحقة. الآن يُجمع المخزنان (الحقيقة). لا يُعدَّل شيء مخزّن؛
-      // نسجّل الفرق بالتقرير ليراجعه المستخدم.
+      // وتتجاهل حركات العميل اللاحقة. الآن يُجمع المخزنان. لا يُعدَّل شيء مخزّن؛ يُسجَّل الفرق.
       if (debts.containsKey(id)) {
         final local = _match({'self': {'id': id}, 'username': ''});
-        if (local != null) {
-          final raw = _customerRaw(local);
-          if (raw.abs() > 0.0001) {
-            report.add({
-              'at': now,
-              'kind': 'matched-merge',
-              'id': id,
-              'name': '${local['name'] ?? local['username'] ?? ''}',
-              'adjust': raw,
-            });
-          }
+        if (local != null && _customerRaw(local).abs() > 0.0001) {
+          rows.add({
+            'kind': 'matched-merge',
+            'id': id,
+            'name': '${local['name'] ?? local['username'] ?? ''}',
+            'before': base,
+            'after': debtFor(id),
+            'reason': reasonMatchedMerge,
+            'at': now,
+          });
         }
       }
     }
 
-    if (report.isNotEmpty) {
+    if (rows.isNotEmpty || (record && (customersMigrated + portalMigrated) > 0)) {
       final st = settings;
-      final old = _list(st['debtMigrationReport']);
-      old.addAll(report);
-      while (old.length > 300) {
-        old.removeAt(0);
+      if (rows.isNotEmpty) {
+        final old = _list(st['debtMigrationReport']);
+        old.addAll(rows);
+        while (old.length > 500) {
+          old.removeAt(0);
+        }
+        st['debtMigrationReport'] = old;
       }
-      st['debtMigrationReport'] = old;
+      if (record && (customersMigrated + portalMigrated) > 0) {
+        final runs = _list(st['debtMigrationRuns'])
+          ..add({
+            'at': now,
+            'customers': customersMigrated,
+            'portalIds': portalMigrated,
+            'listed': rows.length,
+            'changed': rows.where((r) => (_num(r['before']) - _num(r['after'])).abs() > 0.0001).length,
+          });
+        while (runs.length > 10) {
+          runs.removeAt(0);
+        }
+        st['debtMigrationRuns'] = runs;
+      }
       localState['settings'] = st;
       changed = true;
     }
     return changed;
   }
+
+  /// هل بقي شيء لم يُرحَّل؟ (يُستعمل لأخذ النسخة الاحتياطية قبل أول ترحيل)
+  bool _ledgerMigrationPending() {
+    for (final c in customers) {
+      if (c['ledgerV'] != 1) return true;
+    }
+    _ensureIndex();
+    for (final id in {...debts.keys, ..._histBySub.keys}) {
+      if (!_portalBase.containsKey(id)) return true;
+    }
+    return false;
+  }
+
+  /// لقطة مالية فقط (بلا أي بيانات بطاقات: البطاقات في Keychain ولا تدخل حالة التطبيق).
+  Map<String, dynamic> _financialSnapshot(String label) => {
+        'format': 1,
+        'label': label,
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'customers': [
+          for (final c in customers)
+            {
+              for (final k in const [
+                'id',
+                'name',
+                'username',
+                'portalSubscriptionId',
+                'openingDebt',
+                'debt',
+                'ledgerAdjust',
+                'ledgerV'
+              ])
+                if (c.containsKey(k)) k: c[k]
+            }
+        ],
+        'transactions': transactions,
+        'ftthHistory': _list(settings['ftthHistory']),
+        'ftthDebts': Map<String, double>.from(debts),
+        'debtOps': Map<String, Map<String, dynamic>>.from(_debtOps),
+        'debtIntents': Map<String, Map<String, dynamic>>.from(_intents),
+        'ftthDebtBase': Map<String, Map<String, dynamic>>.from(_portalBase),
+        'debtMergePolicy': Map<String, String>.from(_mergePolicy),
+      };
+
+  static const _preMigrationRow = 'pre_ledger_migration';
+
+  /// نسخة مالية احتياطية تُؤخذ مرة واحدة قبل أول ترحيل (لا تُستبدل لاحقاً).
+  Future<void> _backupBeforeMigration() async {
+    try {
+      final db = _db;
+      if (db == null || !_ledgerMigrationPending()) return;
+      final existing = await db.query('app_state',
+          where: 'id = ?', whereArgs: [_preMigrationRow], limit: 1);
+      if (existing.isNotEmpty) return;
+      await db.insert(
+        'app_state',
+        {
+          'id': _preMigrationRow,
+          'json': jsonEncode(_financialSnapshot('pre_ledger_migration')),
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    } catch (_) {}
+  }
+
+  /// نص النسخة المالية المأخوذة قبل الترحيل (null إن لم تُؤخذ).
+  Future<String?> preMigrationBackupJson() async {
+    try {
+      await loadLocal();
+      final r = await _db!.query('app_state',
+          where: 'id = ?', whereArgs: [_preMigrationRow], limit: 1);
+      return r.isEmpty ? null : '${r.first['json']}';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// تصدير لقطة مالية حالية (بلا بيانات بطاقات).
+  Map<String, dynamic> exportFinancialBackup() =>
+      _financialSnapshot('manual_export');
+
+  /// صفوف تقرير المطابقة: المسجّلة عند الترحيل + التداخلات الحالية.
+  List<ReconRow> get reconciliationRows {
+    final out = <ReconRow>[
+      for (final r in _list(settings['debtMigrationReport'])) ReconRow.fromJson(r)
+    ];
+    final now = DateTime.now().toUtc().toIso8601String();
+    for (final o in debtOverlaps) {
+      out.add(ReconRow(
+        kind: 'overlap',
+        id: o.id,
+        name: o.name,
+        before: null,
+        after: o.portal + o.customer,
+        reason: reasonOverlap,
+        at: now,
+      ));
+    }
+    return out;
+  }
+
+  List<Map<String, dynamic>> get migrationRuns =>
+      _list(settings['debtMigrationRuns']);
 
   Map<String, dynamic>? _match(Map<String, dynamic> portal) {
     final id =
@@ -931,8 +1144,9 @@ class AppState extends ChangeNotifier {
 
   // ───────── نوايا التفعيل المالية (تنجو من إغلاق التطبيق وانقطاع الاتصال) ─────────
   // قبل أي تفعيل مدفوع من المحفظة تُحفظ «نية» بمعرّف العملية. إن نجح التفعيل ثم انقطع الاتصال أو أُغلق
-  // التطبيق قبل حفظ الدين، يُنفَّذ الدين عند أول مزامنة ترى أن انتهاء الاشتراك تقدّم، مرة واحدة
-  // (المعرّف نفسه، فلا تفعيل ولا خصم ولا دين مكرر). النية تُلغى عند رفض التفعيل صراحةً.
+  // التطبيق قبل حفظ الدين، تبقى النية. تقدّم تاريخ الانتهاء وحده ليس دليلاً كافياً (قد يكون تفعيلاً آخر)،
+  // لذلك: بدون دليل رسمي (activationProof) تتحول إلى «تحتاج مراجعة» ولا تُسجَّل ولا تُحذف تلقائياً.
+  // بدليل مؤكد يُسترجع الدين تلقائياً مرة واحدة (معرّف العملية ثابت) مع إشعار.
   final Map<String, Map<String, dynamic>> _intents = {};
   bool _resolvingIntents = false;
 
@@ -946,7 +1160,20 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  int get pendingDebtIntentCount => _intents.length;
+  String? _statusOf(Map<String, dynamic> it) => it['status'] as String?;
+
+  /// كل النوايا (الأحدث أولاً) مع opId داخل كل عنصر
+  List<Map<String, dynamic>> get financialIntents {
+    final out = [
+      for (final e in _intents.entries) {...e.value, 'opId': e.key}
+    ]..sort((a, b) => '${b['at']}'.compareTo('${a['at']}'));
+    return out;
+  }
+
+  int get pendingDebtIntentCount =>
+      _intents.values.where((v) => IntentStatus.isActive(_statusOf(v))).length;
+  int get reviewIntentCount =>
+      _intents.values.where((v) => _statusOf(v) == IntentStatus.review).length;
 
   Future<void> beginDebtIntent({
     required String opId,
@@ -969,82 +1196,152 @@ class AppState extends ChangeNotifier {
       'name': name ?? '',
       'endBefore': endBefore?.toUtc().toIso8601String(),
       'at': DateTime.now().toUtc().toIso8601String(),
+      'status': IntentStatus.pending,
     };
     await _persist();
   }
 
-  /// إنهاء النية (نجح تسجيل الدين، أو رُفض التفعيل صراحةً)
+  /// نجح تسجيل الدين من مسار التفعيل نفسه، أو رُفض التفعيل صراحةً: لا حاجة للنية.
   Future<void> finishDebtIntent(String opId) async {
     if (_intents.remove(opId) != null) await _persist();
   }
 
-  /// ينفّذ ديون التفعيلات التي نجحت فعلاً بالبوابة (انتهاء الاشتراك تقدّم) ولم يُسجَّل دينها.
-  /// يرجع عدد ما سُجِّل. آمن للتكرار والتزامن.
+  void _pruneIntents() {
+    final done = _intents.entries
+        .where((e) => !IntentStatus.isActive(_statusOf(e.value)))
+        .toList()
+      ..sort((a, b) => '${a.value['updatedAt'] ?? a.value['at']}'
+          .compareTo('${b.value['updatedAt'] ?? b.value['at']}'));
+    while (done.length > 100) {
+      _intents.remove(done.removeAt(0).key);
+    }
+  }
+
+  /// يسجّل دين النية (مرة واحدة بمعرّفها) ويعلّمها «مُسترجَعة».
+  Future<DebtOpResult> _applyIntent(String opId, String source) async {
+    final it = _intents[opId];
+    if (it == null) throw StateError('intent not found');
+    final r = await recordActivationCharge(
+      '${it['id']}',
+      _num(it['amount']),
+      username: '${it['username'] ?? ''}',
+      chargeNote: '${it['chargeNote'] ?? 'استحقاق تفعيل'}',
+      payNote: it['payNote'] == null ? null : '${it['payNote']}',
+      paid: it['paid'] == true,
+      opId: opId,
+    );
+    it['status'] = IntentStatus.recovered;
+    it['source'] = source; // auto | manual
+    it['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+    it['previous'] = r.previous;
+    it['total'] = r.total;
+    _pruneIntents();
+    await _persist();
+    notifyListeners();
+    return r;
+  }
+
+  /// تأكيد يدوي من المستخدم أن العملية نُفّذت: يسجّل الدين مرة واحدة.
+  Future<DebtOpResult> confirmIntentRecord(String opId) =>
+      _applyIntent(opId, 'manual');
+
+  /// المستخدم يؤكد أن العملية لم تُنفَّذ، أو سُجّلت بمسار آخر: تُغلق بلا دين.
+  Future<void> dismissIntent(String opId, {String reason = 'أُغلقت يدوياً'}) async {
+    final it = _intents[opId];
+    if (it == null) return;
+    it['status'] = IntentStatus.dismissed;
+    it['reason'] = reason;
+    it['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+    _pruneIntents();
+    await _persist();
+    notifyListeners();
+  }
+
+  /// تفعيل خارجي سُجّل لهذا الاشتراك: أي نية نشطة له تُغلق حتى لا يُحتسب الدين مرتين.
+  Future<void> _dismissIntentsFor(String subId, String reason) async {
+    var any = false;
+    for (final it in _intents.values) {
+      if ('${it['id']}' == subId && IntentStatus.isActive(_statusOf(it))) {
+        it['status'] = IntentStatus.dismissed;
+        it['reason'] = reason;
+        it['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+        any = true;
+      }
+    }
+    if (any) _pruneIntents();
+  }
+
+  /// يفحص النوايا المعلّقة بعد كل مزامنة. يرجع عدد ما استُرجع تلقائياً.
   Future<int> resolveDebtIntents() async {
-    if (_resolvingIntents || _intents.isEmpty) return 0;
+    if (_resolvingIntents) return 0;
+    final active = _intents.entries
+        .where((e) => _statusOf(e.value) == null || _statusOf(e.value) == IntentStatus.pending)
+        .toList();
+    if (active.isEmpty) return 0;
     _resolvingIntents = true;
-    var done = 0;
+    var recovered = 0;
+    var toReview = 0;
     try {
-      final usedSubs = <String>{};
-      final entries = _intents.entries.toList()
-        ..sort((a, b) => '${a.value['at']}'.compareTo('${b.value['at']}'));
-      for (final e in entries) {
+      active.sort((a, b) => '${a.value['at']}'.compareTo('${b.value['at']}'));
+      final autoUsed = <String>{}; // اشتراك واحد: استرجاع تلقائي واحد لكل مزامنة
+      for (final e in active) {
         final opId = e.key;
         final it = e.value;
         final id = '${it['id']}';
         final row = subs.where((r) => '${_map(r['self'])['id']}' == id).toList();
-        final decision = decideIntent(
+        var proof = Proof.unknown;
+        final prover = activationProof;
+        if (prover != null) {
+          try {
+            proof = await prover({...it, 'opId': opId});
+          } catch (_) {}
+        }
+        final d = decideIntent(
           now: DateTime.now(),
           createdAt: DateTime.tryParse('${it['at'] ?? ''}'),
           endBefore: DateTime.tryParse('${it['endBefore'] ?? ''}'),
           portalExpires: row.isEmpty
               ? null
               : DateTime.tryParse('${row.first['expires'] ?? ''}'),
+          proof: proof,
         );
-        if (decision == IntentDecision.drop) {
-          _intents.remove(opId);
-          await _persist();
-          continue;
-        }
-        if (decision == IntentDecision.wait) continue;
-        if (usedSubs.contains(id)) continue; // تقدّم واحد للانتهاء = نية واحدة
-        usedSubs.add(id);
-        try {
-          await recordActivationCharge(
-            id,
-            _num(it['amount']),
-            username: '${it['username'] ?? ''}',
-            chargeNote: '${it['chargeNote'] ?? 'استحقاق تفعيل'}',
-            payNote: it['payNote'] == null ? null : '${it['payNote']}',
-            paid: it['paid'] == true,
-            opId: opId,
-          );
-          _intents.remove(opId);
-          final log = _list(settings['debtRecoveryLog'])
-            ..add({
-              'at': DateTime.now().toUtc().toIso8601String(),
-              'opId': opId,
-              'id': id,
-              'name': '${it['name'] ?? ''}',
-              'amount': _num(it['amount']),
-            });
-          while (log.length > 100) {
-            log.removeAt(0);
+        if (d.action == IntentAction.keep) continue;
+        final who = '${it['name'] ?? ''}'.trim();
+        if (d.action == IntentAction.autoRecover) {
+          if (!autoUsed.add(id)) continue;
+          try {
+            await _applyIntent(opId, 'auto');
+            recovered++;
+            unawaited(notifier(
+              ('fin:$opId').hashCode & 0x7fffffff,
+              'استُرجع دين تفعيل تلقائياً',
+              '${who.isEmpty ? id : who} — ${_num(it['amount']).toStringAsFixed(0)} د.ع (مؤكَّد برقم العملية)',
+              payload: 'sync:portal',
+            ));
+          } catch (_) {
+            // يبقى للمحاولة القادمة (المعرّف ثابت فلا تكرار)
           }
-          final st = settings;
-          st['debtRecoveryLog'] = log;
-          localState['settings'] = st;
-          await _persist();
-          done++;
-        } catch (_) {
-          // يبقى للمحاولة القادمة (المعرّف ثابت فلا تكرار)
+        } else {
+          it['status'] = IntentStatus.review;
+          it['reason'] = d.reason;
+          it['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+          toReview++;
+          unawaited(notifier(
+            ('fin-review:$opId').hashCode & 0x7fffffff,
+            'عملية مالية تحتاج مراجعة',
+            '${who.isEmpty ? id : who} — افتح «مركز العمليات المالية» لتأكيد تسجيل الدين',
+            payload: 'sync:portal',
+          ));
         }
+      }
+      if (toReview > 0) {
+        await _persist();
+        notifyListeners();
       }
     } finally {
       _resolvingIntents = false;
     }
-    if (done > 0) notifyListeners();
-    return done;
+    return recovered;
   }
 
   /// يحذف بيانات المشترك المحلية وسجل معاملاته (لا يمس اشتراك البوابة).
@@ -1370,7 +1667,7 @@ class AppState extends ChangeNotifier {
   /// أي تغيير بالديون (دين جديد أو تسديد) يعيد جدولة تنبيهات الديون بعد لحظة.
   void _debtAlertsSoon() {
     _debtAlerts.run(() {
-      if (settings['notifyExpiry'] == false) return;
+      if (!deferredChecksEnabled || settings['notifyExpiry'] == false) return;
       unawaited(_scheduleDebtOverdue());
       unawaited(_scheduleDebtPromises());
     });
@@ -1691,7 +1988,7 @@ class AppState extends ChangeNotifier {
         if (fresh.length >= threshold && !_fatAlerted.contains(fat)) {
           _fatAlerted.add(fat);
           final names = fresh.take(3).join('، ');
-          await NotificationService.i.showNow(
+          await notifier(
             fat.hashCode & 0x7fffffff,
             'احتمال عطل بالفات $fat',
             'انقطع ${fresh.length} مشتركين بنفس الوقت: $names'
@@ -1758,7 +2055,7 @@ class AppState extends ChangeNotifier {
                 DateTime.now().difference(created.toLocal()).inDays < 2;
             if (!fresh || closed) continue;
             final by = '${_map(t['createdBy'])['displayValue'] ?? ''}';
-            await NotificationService.i.showNow(
+            await notifier(
               id.hashCode & 0x7fffffff,
               'تذكرة صيانة جديدة',
               '$title${who.isEmpty ? (by.isEmpty ? '' : ' · $by') : ' · $who'}',
@@ -1766,7 +2063,7 @@ class AppState extends ChangeNotifier {
             );
             continue;
           }
-          await NotificationService.i.showNow(
+          await notifier(
             id.hashCode & 0x7fffffff,
             closed ? 'تم إغلاق تذكرة الصيانة' : 'تحديث جديد على تذكرة الصيانة',
             '$title${who.isEmpty ? '' : ' · $who'}',
@@ -1840,7 +2137,7 @@ class AppState extends ChangeNotifier {
         unawaited(_savePortalCache(rows, sig));
         unawaited(_deferredChecks());
       }
-      if (_intents.isNotEmpty) unawaited(resolveDebtIntents());
+      if (pendingDebtIntentCount > 0) unawaited(resolveDebtIntents());
     } on FtthApiException catch (e) {
       lastSyncFailed = true;
       final f = classifyRefreshFailure(
@@ -1867,7 +2164,7 @@ class AppState extends ChangeNotifier {
 
   /// فحوصات ثانوية تُؤجَّل ثواني بعد الفتح وتجري تباعاً حتى لا تتزاحم مع رسم الواجهة.
   Future<void> _deferredChecks() async {
-    if (_deferredRunning) return;
+    if (!deferredChecksEnabled || _deferredRunning) return;
     _deferredRunning = true;
     try {
       await Future.delayed(const Duration(seconds: 6));
@@ -1922,7 +2219,7 @@ class AppState extends ChangeNotifier {
           _pendingIds.add(id)) {
         _pending.add({...item, '_oldExpires': _snapshot[id]});
         final who = '${_map(item['customer'])['displayValue'] ?? item['username'] ?? ''}';
-        unawaited(NotificationService.i.showNow(
+        unawaited(notifier(
           id.hashCode & 0x7fffffff,
           'تفعيل جديد من الشركة',
           '$who — افتح «تفعيل خارجي» لتسجيله دين أو مقبوض',
@@ -1939,6 +2236,7 @@ class AppState extends ChangeNotifier {
   Future<void> resolveExternal(String id) async {
     _pending.removeWhere((e) => '${_map(e['self'])['id'] ?? ''}' == id);
     _pendingIds.remove(id);
+    await _dismissIntentsFor(id, 'سُجّل عبر «تفعيل خارجي» (لا يُحتسب دين ثانٍ)');
     await _persist();
     notifyListeners();
   }
@@ -2000,6 +2298,7 @@ class AppState extends ChangeNotifier {
     debts = _numberMap(settings['ftthDebts']);
     _loadDebtOps();
     _loadPortalBase();
+    _loadMergePolicy();
     _loadIntents();
     await _persist();
     notifyListeners();

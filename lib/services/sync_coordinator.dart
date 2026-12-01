@@ -28,24 +28,28 @@ abstract class SyncPort {
   Future<void> syncFats({bool force = false});
 }
 
-class _AppStatePort implements SyncPort {
+/// منفّذ المزامنة الحقيقي. يقبل نسخة AppState (الافتراضي: المفردة) ليسمح باختبارات التكامل.
+class AppStateSyncPort implements SyncPort {
+  AppStateSyncPort([AppState? s]) : _s = s;
+  final AppState? _s;
+  AppState get _a => _s ?? AppState.i;
   @override
-  String? get partnerId => AppState.i.partnerId;
+  String? get partnerId => _a.partnerId;
   @override
-  DateTime? get lastRefreshAt => AppState.i.lastRefreshAt;
+  DateTime? get lastRefreshAt => _a.lastRefreshAt;
   @override
-  int get portalVersion => AppState.i.portalVersion;
+  int get portalVersion => _a.portalVersion;
   @override
-  bool get lastSyncFailed => AppState.i.lastSyncFailed;
+  bool get lastSyncFailed => _a.lastSyncFailed;
   @override
   Future<void> refresh({bool silent = false}) =>
-      AppState.i.refresh(silent: silent);
+      _a.refresh(silent: silent);
   @override
   Future<void> syncTickets({bool force = false}) =>
-      AppState.i.syncTickets(force: force);
+      _a.syncTickets(force: force);
   @override
   Future<void> syncFats({bool force = false}) =>
-      AppState.i.syncFats(force: force);
+      _a.syncFats(force: force);
 }
 
 Stream<List<ConnectivityResult>> _realConnectivity() =>
@@ -53,7 +57,7 @@ Stream<List<ConnectivityResult>> _realConnectivity() =>
 
 class SyncCoordinator with WidgetsBindingObserver {
   SyncCoordinator._()
-      : _p = _AppStatePort(),
+      : _p = AppStateSyncPort(),
         _now = DateTime.now,
         _connectivity = _realConnectivity,
         _delivered = _realDelivered;

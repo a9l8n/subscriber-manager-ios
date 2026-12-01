@@ -127,52 +127,40 @@ void main() {
     final now = DateTime.utc(2026, 12, 2, 12);
     final created = DateTime.utc(2026, 12, 2, 10);
     final before = DateTime.utc(2026, 12, 5);
+    IntentDecision d({
+      DateTime? c,
+      DateTime? eb,
+      DateTime? pe,
+      Proof proof = Proof.unknown,
+    }) =>
+        decideIntent(
+            now: now,
+            createdAt: c,
+            endBefore: eb,
+            portalExpires: pe,
+            proof: proof);
 
-    test('انتهاء الاشتراك تقدّم = تنفيذ الدين', () {
-      expect(
-          decideIntent(
-              now: now,
-              createdAt: created,
-              endBefore: before,
-              portalExpires: DateTime.utc(2027, 1, 5)),
-          IntentDecision.apply);
+    test('دليل مؤكد = استرجاع تلقائي', () {
+      expect(d(c: created, eb: before, pe: before, proof: Proof.confirmed).action,
+          IntentAction.autoRecover);
     });
-    test('لم يتقدّم بعد = انتظار (قد يتأخر التفعيل 5–10 دقائق)', () {
-      expect(
-          decideIntent(
-              now: now, createdAt: created, endBefore: before, portalExpires: before),
-          IntentDecision.wait);
+    test('تقدّم الانتهاء وحده بلا دليل = مراجعة (لا تسجيل تلقائي)', () {
+      final r = d(c: created, eb: before, pe: DateTime.utc(2027, 1, 5));
+      expect(r.action, IntentAction.review);
+      expect(r.reason, intentReasonExpiryAdvanced);
     });
-    test('الاشتراك غير ظاهر أو بيانات ناقصة = انتظار', () {
-      expect(
-          decideIntent(
-              now: now, createdAt: created, endBefore: before, portalExpires: null),
-          IntentDecision.wait);
-      expect(
-          decideIntent(
-              now: now,
-              createdAt: created,
-              endBefore: null,
-              portalExpires: DateTime.utc(2027)),
-          IntentDecision.wait);
+    test('لم يتقدّم والمدة قصيرة = انتظار', () {
+      expect(d(c: created, eb: before, pe: before).action, IntentAction.keep);
+      expect(d(c: created, eb: before, pe: null).action, IntentAction.keep);
     });
-    test('أقدم من 48 ساعة = إسقاط حتى لو تقدّم الانتهاء (لا نسب دين لتفعيل آخر)', () {
-      expect(
-          decideIntent(
-              now: now,
-              createdAt: now.subtract(const Duration(hours: 49)),
-              endBefore: before,
-              portalExpires: DateTime.utc(2027)),
-          IntentDecision.drop);
+    test('أقدم من 48 ساعة = مراجعة وليس حذفاً', () {
+      final r = d(
+          c: now.subtract(const Duration(hours: 49)), eb: before, pe: before);
+      expect(r.action, IntentAction.review);
+      expect(r.reason, intentReasonTimeout);
     });
-    test('نية بلا تاريخ تالفة = إسقاط', () {
-      expect(
-          decideIntent(
-              now: now,
-              createdAt: null,
-              endBefore: before,
-              portalExpires: DateTime.utc(2027)),
-          IntentDecision.drop);
+    test('نية بلا تاريخ = مراجعة', () {
+      expect(d(c: null, eb: before, pe: before).action, IntentAction.review);
     });
   });
 }

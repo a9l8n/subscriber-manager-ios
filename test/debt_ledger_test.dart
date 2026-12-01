@@ -28,6 +28,7 @@ class Book {
 }
 
 void main() {
+  ledgerPolicyTests();
   group('عميل محلي', () {
     test('تفعيل بدين جديد (35000) يظهر 35000 بالضبط', () {
       final b = Book();
@@ -271,6 +272,25 @@ void main() {
             persist: () async {}),
       ]);
       expect(b.shown, 3000);
+    });
+  });
+}
+
+void ledgerPolicyTests() {
+  group('سياسة الدمج ومنع الاحتساب المزدوج', () {
+    test('الافتراضي يجمع المخزنين', () {
+      expect(DebtLedger.totalWithPolicy(portal: 3000, customer: 2000), 5000);
+    });
+    test('policy=customer يتجاهل رصيد البوابة', () {
+      expect(
+          DebtLedger.totalWithPolicy(portal: 3000, customer: 2000, policy: 'customer'),
+          2000);
+    });
+    test('التداخل: موجب بالمخزنين وبلا سياسة فقط', () {
+      expect(DebtLedger.overlaps(portal: 1, customer: 1), isTrue);
+      expect(DebtLedger.overlaps(portal: 0, customer: 5), isFalse);
+      expect(DebtLedger.overlaps(portal: 5, customer: 0), isFalse);
+      expect(DebtLedger.overlaps(portal: 5, customer: 5, policy: 'customer'), isFalse);
     });
   });
 }

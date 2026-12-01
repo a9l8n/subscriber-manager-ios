@@ -14,6 +14,7 @@ import '../services/cloud_backup_service.dart';
 import '../services/local_auth.dart';
 import '../services/notification_service.dart';
 import 'link_panel_screen.dart';
+import 'financial_center_screen.dart';
 import 'month_archive_screen.dart';
 import 'prices_screen.dart';
 import '../services/message_templates.dart';
@@ -1204,6 +1205,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         builder: (_) => const MonthArchiveScreen()),
                   ),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.fact_check_rounded),
+                  title: const Text('مركز العمليات المالية'),
+                  subtitle: Text(
+                      'تحتاج مراجعة: ${AppState.i.reviewIntentCount} · معلّقة: ${AppState.i.pendingDebtIntentCount - AppState.i.reviewIntentCount}'),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const FinancialCenterScreen()),
+                  ),
+                ),
               ]),
               _sec('الأمان', Icons.lock_outline_rounded, [
                 SwitchListTile(
@@ -1420,7 +1432,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.12.2 · build 494'),
+                  subtitle: Text('الإصدار 3.12.3 · build 495'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(

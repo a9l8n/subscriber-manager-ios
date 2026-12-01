@@ -1,0 +1,235 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../services/app_state.dart';
+import '../services/debt_intents.dart';
+import '../services/reconciliation.dart';
+
+/// مركز العمليات المالية: عمليات معلّقة/تحتاج مراجعة/مُسترجَعة + تقرير مطابقة الديون + نسخة احتياطية.
+class FinancialCenterScreen extends StatefulWidget {
+  const FinancialCenterScreen({super.key});
+  @override
+  State<FinancialCenterScreen> createState() => _FinancialCenterScreenState();
+}
+
+class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
+  final s = AppState.i;
+  bool _busy = false;
+
+  String _fmt(num v) => v.round().toString().replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'), (m) => ',');
+
+  Future<void> _share(String name, String content, String mime) async {
+    final dir = await getTemporaryDirectory();
+    final f = File('${dir.path}/$name');
+    await f.writeAsString(content, encoding: utf8);
+    await Share.shareXFiles([XFile(f.path, mimeType: mime)]);
+  }
+
+  Future<void> _run(Future<void> Function() f, String okMsg) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await f();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(okMsg)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('تعذّر: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<bool> _confirm(String msg) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          content: Text(msg),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('تأكيد')),
+          ],
+        ),
+      ) ??
+      false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: s,
+      builder: (context, _) {
+        final all = s.financialIntents;
+        final review = all.where((e) => e['status'] == IntentStatus.review).toList();
+        final pending = all
+            .where((e) => e['status'] == null || e['status'] == IntentStatus.pending)
+            .toList();
+        final done = all
+            .where((e) =>
+                e['status'] == IntentStatus.recovered ||
+                e['status'] == IntentStatus.dismissed)
+            .toList();
+        final rows = s.reconciliationRows;
+        final changed = rows.where((r) => r.changed).length;
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            appBar: AppBar(title: const Text('مركز العمليات المالية')),
+            body: ListView(
+              padding: const EdgeInsets.all(12),
+              children: [
+                if (_busy) const LinearProgressIndicator(),
+                _head('تحتاج مراجعة (${review.length})'),
+                if (review.isEmpty) _empty('لا توجد عمليات تحتاج مراجعة'),
+                for (final e in review) _intentCard(e, actions: true),
+                _head('بانتظار التأكيد (${pending.length})'),
+                if (pending.isEmpty) _empty('لا توجد عمليات معلّقة'),
+                for (final e in pending) _intentCard(e),
+                _head('مُسترجَعة / مغلقة (${done.length})'),
+                if (done.isEmpty) _empty('لا يوجد سجل بعد'),
+                for (final e in done) _intentCard(e),
+                _head('تقرير مطابقة الديون (${rows.length} · تغيّر $changed)'),
+                if (rows.isEmpty) _empty('لا فروقات سُجّلت عند ترحيل الديون'),
+                for (final r in rows.take(100)) _reconTile(r),
+                if (rows.length > 100)
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Text('عُرض أول 100 صف. التصدير يشمل الكل (${rows.length}).'),
+                  ),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.table_view_rounded),
+                    label: const Text('تصدير التقرير CSV'),
+                    onPressed: rows.isEmpty
+                        ? null
+                        : () => _run(
+                            () => _share('debt_reconciliation.csv',
+                                reconciliationCsv(rows), 'text/csv'),
+                            'تم التجهيز'),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.save_alt_rounded),
+                    label: const Text('نسخة مالية احتياطية'),
+                    onPressed: () => _run(
+                        () => _share(
+                            'financial_backup.json',
+                            const JsonEncoder.withIndent('  ')
+                                .convert(s.exportFinancialBackup()),
+                            'application/json'),
+                        'تم التجهيز'),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.history_rounded),
+                    label: const Text('نسخة ما قبل الترحيل'),
+                    onPressed: () => _run(() async {
+                      final j = await s.preMigrationBackupJson();
+                      if (j == null) {
+                        throw 'لا توجد نسخة ما قبل الترحيل على هذا الجهاز';
+                      }
+                      await _share('financial_pre_migration.json', j, 'application/json');
+                    }, 'تم التجهيز'),
+                  ),
+                ]),
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'النسخ المالية لا تحتوي أي بيانات بطاقات (البطاقات في سلسلة مفاتيح الجهاز فقط).',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _head(String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+        child: Text(t, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+      );
+
+  Widget _empty(String t) =>
+      Padding(padding: const EdgeInsets.all(8), child: Text(t, style: const TextStyle(color: Colors.grey)));
+
+  Widget _intentCard(Map<String, dynamic> e, {bool actions = false}) {
+    final name = '${e['name'] ?? ''}'.trim();
+    final amount = (e['amount'] as num?)?.toDouble() ?? 0;
+    final status = e['status'] as String?;
+    final label = switch (status) {
+      IntentStatus.recovered =>
+        e['source'] == 'auto' ? 'استُرجع تلقائياً' : 'سُجّل يدوياً',
+      IntentStatus.dismissed => 'أُغلقت',
+      IntentStatus.review => 'تحتاج مراجعة',
+      _ => 'بانتظار التأكيد',
+    };
+    final note = '${e['reason'] ?? ''}';
+    final opId = '${e['opId']}';
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${name.isEmpty ? e['id'] : name} — ${_fmt(amount)} د.ع',
+              style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text(label),
+          Text('${e['chargeNote'] ?? ''}', style: const TextStyle(fontSize: 12)),
+          if (note.isNotEmpty) Text(note, style: const TextStyle(fontSize: 12)),
+          Text('${e['at'] ?? ''}'.split('T').first, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+          if (actions)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(spacing: 8, children: [
+                FilledButton(
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          if (!await _confirm(
+                              'تأكيد أن التفعيل تمّ فعلاً؟ سيُسجَّل دين ${_fmt(amount)} د.ع مرة واحدة.')) {
+                            return;
+                          }
+                          await _run(() async {
+                            await s.confirmIntentRecord(opId);
+                          }, 'سُجّل الدين');
+                        },
+                  child: const Text('تمّ التفعيل — سجّل الدين'),
+                ),
+                OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          if (!await _confirm('إغلاق العملية دون تسجيل دين؟')) return;
+                          await _run(() => s.dismissIntent(opId), 'أُغلقت');
+                        },
+                  child: const Text('لم تتم / سُجّلت'),
+                ),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _reconTile(ReconRow r) {
+    final b = r.before == null ? '—' : _fmt(r.before!);
+    return Card(
+      child: ListTile(
+        dense: true,
+        title: Text(r.name.isEmpty ? r.id : r.name),
+        subtitle: Text('${r.reason}\nقبل: $b  ←  بعد: ${_fmt(r.after)}'),
+        isThreeLine: true,
+        trailing: r.changed
+            ? const Icon(Icons.change_circle_outlined, color: Colors.orange)
+            : null,
+      ),
+    );
+  }
+}

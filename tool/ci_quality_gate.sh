@@ -31,6 +31,17 @@ if [ $FAIL -eq 0 ]; then
   stage analyze 1 flutter analyze --no-fatal-infos
   # اختبارات وظيفية حرجة: منطق، عمليات مالية، محرك الفحص (منطق + خادم محلي بدون توقيت)
   stage tests_critical 1 flutter test --exclude-tags perf --reporter expanded --file-reporter "json:$REPORT_DIR/tests_critical.json"
+  # اختبارات التكامل (AppState + SQLite حقيقية + عمليات مالية): sqflite_common_ffi تُضاف مؤقتاً داخل CI فقط
+  # ولا تُحفظ بـ pubspec المستودع. حرجة: فشلها يوقف البناء.
+  if [ -d test_integration ]; then
+    cp pubspec.yaml "$REPORT_DIR/pubspec.yaml.orig"; cp pubspec.lock "$REPORT_DIR/pubspec.lock.orig" 2>/dev/null || true
+    stage integration_deps 1 flutter pub add --dev sqflite_common_ffi
+    if grep -q "FAIL  integration_deps" "$SUMMARY"; then :; else
+      stage tests_integration 1 flutter test test_integration --reporter expanded --file-reporter "json:$REPORT_DIR/tests_integration.json"
+    fi
+    cp "$REPORT_DIR/pubspec.yaml.orig" pubspec.yaml; cp "$REPORT_DIR/pubspec.lock.orig" pubspec.lock 2>/dev/null || true
+    flutter pub get > /dev/null 2>&1 || true
+  fi
   # اختبارات حساسة لسرعة البيئة: تُشغَّل وتُسجَّل، لكنها غير حرجة (لا توقف النشر بسبب مشغّل بطيء)
   stage tests_perf 0 flutter test --tags perf --reporter expanded --file-reporter "json:$REPORT_DIR/tests_perf.json"
 fi

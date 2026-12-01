@@ -93,6 +93,17 @@ class DebtLedger {
   static double total({required double portal, required double customer}) =>
       math.max(0.0, portal + customer);
 
+  /// الإجمالي مع سياسة الدمج لاشتراك له مخزنان:
+  /// null/'sum' = المجموع (الافتراضي). 'customer' = يُتجاهل رصيد البوابة لأنه نفس دين العميل مكرراً.
+  static double totalWithPolicy(
+          {required double portal, required double customer, String? policy}) =>
+      total(portal: policy == 'customer' ? 0 : portal, customer: customer);
+
+  /// هل يوجد رصيد موجب بالمخزنين معاً (احتمال احتساب مزدوج يحتاج مراجعة)؟
+  static bool overlaps(
+          {required double portal, required double customer, String? policy}) =>
+      policy == null && portal > 0.0001 && customer > 0.0001;
+
   /// أكبر معرّف حركة (للقص عند الترحيل)
   static int maxId(Iterable<LedgerEntry> entries) {
     var m = 0;
