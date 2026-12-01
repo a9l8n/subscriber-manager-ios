@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app_state.dart';
@@ -16,9 +17,73 @@ import 'notification_service.dart';
 /// - مؤقت دوري احتياطي يبطؤ تدريجياً كلما لم يتغيّر شيء، ويسرّع عند ظهور تغيير.
 /// - يتوقف المؤقت كلياً عند ذهاب التطبيق للخلفية (iOS يتكفل بـ BGAppRefresh الحالي).
 /// - الطلبات المتزامنة تُدمج (AppState.refresh وفحوصات الفات والتذاكر).
+/// ما يحتاجه المنسّق من حالة التطبيق (يسمح بمحاكاتها بالاختبارات بلا شبكة حقيقية).
+abstract class SyncPort {
+  String? get partnerId;
+  DateTime? get lastRefreshAt;
+  int get portalVersion;
+  bool get lastSyncFailed;
+  Future<void> refresh({bool silent = false});
+  Future<void> syncTickets({bool force = false});
+  Future<void> syncFats({bool force = false});
+}
+
+class _AppStatePort implements SyncPort {
+  @override
+  String? get partnerId => AppState.i.partnerId;
+  @override
+  DateTime? get lastRefreshAt => AppState.i.lastRefreshAt;
+  @override
+  int get portalVersion => AppState.i.portalVersion;
+  @override
+  bool get lastSyncFailed => AppState.i.lastSyncFailed;
+  @override
+  Future<void> refresh({bool silent = false}) =>
+      AppState.i.refresh(silent: silent);
+  @override
+  Future<void> syncTickets({bool force = false}) =>
+      AppState.i.syncTickets(force: force);
+  @override
+  Future<void> syncFats({bool force = false}) =>
+      AppState.i.syncFats(force: force);
+}
+
+Stream<List<ConnectivityResult>> _realConnectivity() =>
+    Connectivity().onConnectivityChanged;
+
 class SyncCoordinator with WidgetsBindingObserver {
-  SyncCoordinator._();
+  SyncCoordinator._()
+      : _p = _AppStatePort(),
+        _now = DateTime.now,
+        _connectivity = _realConnectivity,
+        _delivered = _realDelivered;
+
+  /// للاختبارات فقط: منسّق بمنفّذ وهمي وساعة وشبكة افتراضية.
+  @visibleForTesting
+  SyncCoordinator.forTest({
+    required SyncPort port,
+    required DateTime Function() now,
+    required Stream<List<ConnectivityResult>> Function() connectivity,
+    Future<Set<String>> Function()? delivered,
+  })  : _p = port,
+        _now = now,
+        _connectivity = connectivity,
+        _delivered = delivered ?? (() async => <String>{});
+
   static final SyncCoordinator i = SyncCoordinator._();
+
+  final SyncPort _p;
+  final DateTime Function() _now;
+  final Stream<List<ConnectivityResult>> Function() _connectivity;
+  final Future<Set<String>> Function() _delivered;
+
+  static Future<Set<String>> _realDelivered() =>
+      NotificationService.i.newDeliveredPayloads();
+
+  @visibleForTesting
+  int get quietStep => _quiet;
+  @visibleForTesting
+  Duration get currentInterval => _interval;
 
   static const _steps = [3, 5, 8, 12]; // دقائق
   // مدة صلاحية مختلفة لكل نوع بيانات (الرصيد وحالات الاشتراك أعلى أولوية)
@@ -54,7 +119,7 @@ class SyncCoordinator with WidgetsBindingObserver {
   void setFocus(String value) {
     if (_focus == value) return;
     _focus = value;
-    if (value == 'tickets') unawaited(AppState.i.syncTickets());
+    if (value == 'tickets') unawaited(_p.syncTickets());
     _schedule();
   }
 
@@ -72,14 +137,14 @@ class SyncCoordinator with WidgetsBindingObserver {
   void _listenConnectivity() {
     _net?.cancel();
     try {
-      _net = Connectivity().onConnectivityChanged.listen((results) {
+      _net = _connectivity().listen((results) {
         final offline =
             results.isEmpty || results.every((r) => r == ConnectivityResult.none);
         if (offline) {
           _wasOffline = true;
           return;
         }
-        if (_wasOffline || AppState.i.lastSyncFailed) {
+        if (_wasOffline || _p.lastSyncFailed) {
           _wasOffline = false;
           SyncStats.reconnects++;
           _quiet = 0;
@@ -130,20 +195,20 @@ class SyncCoordinator with WidgetsBindingObserver {
     // الأولوية: الاشتراكات والرصيد، ثم باقي المجالات حسب صلاحيتها
     await syncPortal();
     if (_focus == 'tickets') {
-      await AppState.i.syncTickets();
+      await _p.syncTickets();
     } else {
-      await AppState.i.syncTickets();
-      await AppState.i.syncFats();
+      await _p.syncTickets();
+      await _p.syncFats();
     }
     _schedule();
   }
 
   /// مزامنة بيانات البوابة (صامتة). [force] يتجاوز فاصل الحماية من التكرار.
   Future<void> syncPortal({bool force = false}) async {
-    final s = AppState.i;
+    final s = _p;
     if (s.partnerId == null) return;
     final last = s.lastRefreshAt;
-    if (!force && last != null && DateTime.now().difference(last) < ttlPortal) {
+    if (!force && last != null && _now().difference(last) < ttlPortal) {
       SyncStats.skipped++;
       return;
     }
@@ -168,11 +233,11 @@ class SyncCoordinator with WidgetsBindingObserver {
     _quiet = 0;
     switch (payload.substring(5)) {
       case 'tickets':
-        unawaited(AppState.i.syncTickets(force: true));
+        unawaited(_p.syncTickets(force: true));
       case 'fats':
         unawaited(() async {
           await syncPortal(force: true);
-          await AppState.i.syncFats(force: true);
+          await _p.syncFats(force: true);
         }());
       default:
         unawaited(syncPortal(force: true));
@@ -189,8 +254,8 @@ class SyncCoordinator with WidgetsBindingObserver {
       if (!diagHeld) {
         unawaited(syncPortal().then((_) {
           // باقي الأنواع بعدها (كلٌّ حسب صلاحيته) حتى لا تزاحم الاشتراكات والرصيد
-          unawaited(AppState.i.syncTickets());
-          unawaited(AppState.i.syncFats());
+          unawaited(_p.syncTickets());
+          unawaited(_p.syncFats());
         }));
       }
       unawaited(_handleDelivered());
@@ -204,7 +269,7 @@ class SyncCoordinator with WidgetsBindingObserver {
 
   /// إشعارات وصلت وأنت خارج التطبيق: نحدّث مجالاتها عند العودة.
   Future<void> _handleDelivered() async {
-    final payloads = await NotificationService.i.newDeliveredPayloads();
+    final payloads = await _delivered();
     for (final p in payloads) {
       onNotificationPayload(p);
     }

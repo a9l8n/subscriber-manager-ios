@@ -1,4 +1,7 @@
+import 'debt_intents.dart';
 import 'debt_ledger.dart';
+import 'notification_plan.dart';
+import 'refresh_gate.dart';
 import 'debt_ops.dart';
 import '../models/subscriber.dart';
 import 'notification_service.dart';
@@ -33,11 +36,10 @@ class AppState extends ChangeNotifier {
   DateTime? lastRefreshAt;
   /// يزيد كلما تغيّرت بيانات البوابة فعلاً (للتحديث الصامت والمزامنة التكيفية)
   int portalVersion = 0;
-  int _epoch = 0; // يزيد عند تسجيل الخروج: أي رد قديم يُهمل
+  // طلب واحد جارٍ + جيل يُبطل الردود القديمة عند تسجيل الخروج (انظر refresh_gate.dart)
+  final RefreshGate _gate = RefreshGate();
   bool lastSyncFailed = false;
   String _portalSig = '';
-  Future<void>? _refreshFlight;
-  Future<void>? _refreshQueued;
   String? error;
   Map<String, String> _snapshot = {};
   Map<String, double> debts = {};
@@ -933,7 +935,6 @@ class AppState extends ChangeNotifier {
   // (المعرّف نفسه، فلا تفعيل ولا خصم ولا دين مكرر). النية تُلغى عند رفض التفعيل صراحةً.
   final Map<String, Map<String, dynamic>> _intents = {};
   bool _resolvingIntents = false;
-  static const _intentMaxAge = Duration(hours: 48);
 
   void _loadIntents() {
     _intents.clear();
@@ -990,21 +991,23 @@ class AppState extends ChangeNotifier {
       for (final e in entries) {
         final opId = e.key;
         final it = e.value;
-        final at = DateTime.tryParse('${it['at'] ?? ''}');
-        if (at == null || DateTime.now().toUtc().difference(at) > _intentMaxAge) {
+        final id = '${it['id']}';
+        final row = subs.where((r) => '${_map(r['self'])['id']}' == id).toList();
+        final decision = decideIntent(
+          now: DateTime.now(),
+          createdAt: DateTime.tryParse('${it['at'] ?? ''}'),
+          endBefore: DateTime.tryParse('${it['endBefore'] ?? ''}'),
+          portalExpires: row.isEmpty
+              ? null
+              : DateTime.tryParse('${row.first['expires'] ?? ''}'),
+        );
+        if (decision == IntentDecision.drop) {
           _intents.remove(opId);
           await _persist();
           continue;
         }
-        final id = '${it['id']}';
+        if (decision == IntentDecision.wait) continue;
         if (usedSubs.contains(id)) continue; // تقدّم واحد للانتهاء = نية واحدة
-        final row = subs.where((r) => '${_map(r['self'])['id']}' == id).toList();
-        if (row.isEmpty) continue;
-        final exp = DateTime.tryParse('${row.first['expires'] ?? ''}');
-        final before = DateTime.tryParse('${it['endBefore'] ?? ''}');
-        if (exp == null || before == null || !exp.toUtc().isAfter(before.toUtc())) {
-          continue; // التفعيل لم يظهر بعد (أو لم ينجح)
-        }
         usedSubs.add(id);
         try {
           await recordActivationCharge(
@@ -1362,12 +1365,11 @@ class AppState extends ChangeNotifier {
     unawaited(_scheduleDebtPromises());
   }
 
-  Timer? _debtAlertsTimer;
+  final Debouncer _debtAlerts = Debouncer(const Duration(seconds: 3));
 
   /// أي تغيير بالديون (دين جديد أو تسديد) يعيد جدولة تنبيهات الديون بعد لحظة.
   void _debtAlertsSoon() {
-    _debtAlertsTimer?.cancel();
-    _debtAlertsTimer = Timer(const Duration(seconds: 3), () {
+    _debtAlerts.run(() {
       if (settings['notifyExpiry'] == false) return;
       unawaited(_scheduleDebtOverdue());
       unawaited(_scheduleDebtPromises());
@@ -1376,40 +1378,21 @@ class AppState extends ChangeNotifier {
 
   Future<void> _scheduleDebtOverdue() async {
     try {
-      final v = settings['debtOverdueDays'];
-      final n = v is int && (v == 7 || v == 10 || v == 15) ? v : 10;
-      final latest = <String, DateTime>{};
-      for (final t in transactions) {
-        if ('${t['type']}' != 'charge') continue;
-        final id = '${t['customerId'] ?? ''}';
-        final d = DateTime.tryParse('${t['createdAt'] ?? ''}')?.toLocal();
-        if (id.isEmpty || d == null) continue;
-        final c = latest[id];
-        if (c == null || d.isAfter(c)) latest[id] = d;
-      }
-      final list = <({String name, DateTime day})>[];
-      for (final c in customers) {
-        final d = latest['${c['id'] ?? ''}'];
-        if (d == null || debtForCustomer(c) <= 0) continue;
-        final due = DateTime(d.year, d.month, d.day).add(Duration(days: n));
-        list.add((name: '${c['name'] ?? c['firstname'] ?? ''}', day: due));
-      }
-      list.sort((a, b) => a.day.compareTo(b.day));
+      final n = NotificationPlan.overdueDays(settings['debtOverdueDays']);
+      final list = NotificationPlan.debtOverdue(
+        customers: customers,
+        transactions: transactions,
+        debtOf: debtForCustomer,
+        days: n,
+      );
       await NotificationService.i.scheduleDebtOverdue(list, n);
     } catch (_) {}
   }
 
   Future<void> _scheduleDebtPromises() async {
     try {
-      final list = <({String name, DateTime day})>[];
-      debtPromises.forEach((k, v) {
-        if (v is Map) {
-          final d = DateTime.tryParse('${v['d']}');
-          if (d != null) list.add((name: '${v['n']}', day: d));
-        }
-      });
-      list.sort((a, b) => a.day.compareTo(b.day));
-      await NotificationService.i.scheduleDebtPromises(list);
+      await NotificationService.i
+          .scheduleDebtPromises(NotificationPlan.promises(debtPromises));
     } catch (_) {}
   }
 
@@ -1599,7 +1582,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> logout() async {
     await api.logout();
-    _epoch++;
+    _gate.invalidate();
     _portalSig = '';
     try {
       await _db?.delete('app_state', where: 'id = ?', whereArgs: ['portal']);
@@ -1809,26 +1792,15 @@ class AppState extends ChangeNotifier {
 
   /// تحديث بيانات البوابة. الطلبات المتزامنة تُدمج في طلب واحد.
   /// [silent]: بدون مؤشر تحميل، والواجهة لا تُعاد رسمها إلا إذا تغيّرت البيانات.
-  Future<void> refresh({bool silent = false}) {
-    final running = _refreshFlight;
-    if (running == null) {
-      _refreshFlight =
-          _refreshImpl(silent: silent).whenComplete(() => _refreshFlight = null);
-      return _refreshFlight!;
-    }
-    // طلب صامت أثناء تحديث جارٍ: يكفيه الجاري. أما طلب المستخدم (بعد تجديد أو
-    // تسديد مثلاً) فيُجدول له تحديث واحد بعد انتهاء الجاري حتى لا يرى بيانات أقدم.
-    if (silent) return running;
-    return _refreshQueued ??= running.then((_) {
-      _refreshQueued = null;
-      return refresh();
-    });
-  }
+  Future<void> refresh({bool silent = false}) => _gate.run(
+        (s) => _refreshImpl(silent: s),
+        silent: silent,
+      );
 
   Future<void> _refreshImpl({required bool silent}) async {
     loading = !silent;
     var changed = false;
-    final epoch = _epoch;
+    final epoch = _gate.epoch;
     if (!silent) {
       error = null;
       notifyListeners();
@@ -1847,7 +1819,7 @@ class AppState extends ChangeNotifier {
       ];
       final newBalance = result[2] as double;
       // رد وصل بعد تسجيل خروج/تبديل حساب: لا يُكتب فوق شيء.
-      if (epoch != _epoch) return;
+      if (_gate.isStale(epoch)) return;
       final sig = jsonEncode([rows, newBalance]);
       changed = sig != _portalSig || subs.isEmpty;
       // الدمج مع البيانات المحلية يُحسب دائماً حتى تبقى الأرقام المالية دقيقة،
@@ -1871,16 +1843,17 @@ class AppState extends ChangeNotifier {
       if (_intents.isNotEmpty) unawaited(resolveDebtIntents());
     } on FtthApiException catch (e) {
       lastSyncFailed = true;
-      if (!silent || e.status == 401) {
-        error = e.status == 401
-            ? 'انتهت جلسة الدخول؛ أعد ربط حساب الوكيل'
-            : 'تعذر تحديث البيانات من البوابة، تحقق من الاتصال';
+      final f = classifyRefreshFailure(
+          isApi: true, status: e.status, silent: silent);
+      if (f.error != null) {
+        error = f.error;
         changed = true;
       }
     } catch (_) {
       lastSyncFailed = true;
-      if (!silent) {
-        error = 'تعذر تحديث البيانات من البوابة، تحقق من الاتصال';
+      final f = classifyRefreshFailure(isApi: false, silent: silent);
+      if (f.error != null) {
+        error = f.error;
         changed = true;
       }
     } finally {

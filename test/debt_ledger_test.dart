@@ -1,5 +1,6 @@
 // اختبارات الدين الموحد (سجل مالي واحد). منطق نقي: لا Flutter ولا قاعدة بيانات.
 //   flutter test test/debt_ledger_test.dart
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -220,6 +221,56 @@ void main() {
       expect(b.shown, 35000);
       expect(r.applied, isFalse);
       expect(r.total, 35000);
+    });
+  });
+
+  group('تزامن العمليات المالية مع التحديث الصامت', () {
+    test('تنفيذان متزامنان لنفس opId (مثلاً التحديث الصامت مع واجهة التفعيل) = تطبيق واحد', () async {
+      final b = Book();
+      final done = <String, Map<String, dynamic>>{};
+      final runner = DebtOpRunner(done);
+      final gate = Completer<void>();
+      Future<void> slowPersist() => gate.future; // الحفظ لم ينته بعد
+
+      final f1 = runner.run(
+          opId: 'ren|9|Z',
+          amount: 35000,
+          currentDebt: () => b.shown,
+          apply: () => b.charge(35000),
+          persist: slowPersist);
+      final f2 = runner.run(
+          opId: 'ren|9|Z',
+          amount: 35000,
+          currentDebt: () => b.shown,
+          apply: () => b.charge(35000),
+          persist: slowPersist);
+      gate.complete();
+      final r1 = await f1;
+      final r2 = await f2;
+      expect(b.shown, 35000, reason: 'لا دين مكرر');
+      expect([r1.applied, r2.applied].where((x) => x).length, 1);
+      expect(r1.total, 35000);
+      expect(r2.total, 35000);
+    });
+
+    test('عمليتان مختلفتان بالتوازي تُجمعان بدقة', () async {
+      final b = Book();
+      final runner = DebtOpRunner({});
+      await Future.wait([
+        runner.run(
+            opId: 'a',
+            amount: 1000,
+            currentDebt: () => b.shown,
+            apply: () => b.charge(1000),
+            persist: () async {}),
+        runner.run(
+            opId: 'b',
+            amount: 2000,
+            currentDebt: () => b.shown,
+            apply: () => b.charge(2000),
+            persist: () async {}),
+      ]);
+      expect(b.shown, 3000);
     });
   });
 }
