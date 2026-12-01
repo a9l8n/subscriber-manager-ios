@@ -13,7 +13,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../widgets/fx.dart';
 import '../widgets/glass_nav.dart';
-import 'sync_progress_screen.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/message_templates.dart';
@@ -3722,8 +3721,6 @@ class WhatsAppLogScreen extends StatelessWidget {
 
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _index = 0;
-  bool _showingRenewal = false;
-  bool _portalConnected = false;
   bool _subscriberDebtsOnly = false;
   String _subscriberFilter = 'all';
   String _subscriberSort = 'name';
@@ -3734,20 +3731,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     'فحص النت',
     'المدينون',
     'الإعدادات',
-  ];
-  static const _icons = [
-    Icons.home_outlined,
-    Icons.people_outline_rounded,
-    Icons.speed_rounded,
-    Icons.network_ping_rounded,
-    Icons.settings_outlined,
-  ];
-  static const _iconColors = [
-    Color(0xFF2785EA),
-    Color(0xFF8E43BE),
-    Color(0xFF12A394),
-    Color(0xFF3288E9),
-    Color(0xFF697586),
   ];
 
   @override
@@ -3768,7 +3751,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   Future<void> _restorePortal() async {
     if (await AppState.i.restore()) {
-      _portalConnected = true;
       // البيانات المحلية المحفوظة تظهر فوراً؛ التحديث صامت إذا كانت موجودة.
       SyncCoordinator.i.start();
       if (AppState.i.subs.isNotEmpty) SyncStats.markCacheShown();
@@ -3783,64 +3765,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   void _onState() {
-    _portalConnected = AppState.i.partnerId != null;
     if (mounted) setState(() {});
     // التفعيلات الخارجية تُراجع من شاشة «تفعيلات خارجية» بدل النافذة التلقائية.
-  }
-
-  Future<void> _drainRenewals() async {
-    _showingRenewal = true;
-    while (mounted) {
-      final item = AppState.i.takePending();
-      if (item == null) break;
-      final id = item['self']['id'].toString();
-      final name = '${item['customer']?['displayValue'] ?? item['username']}';
-      final collector =
-          '${AppState.i.settings['agentDisplayName'] ?? LocalAuthService.instance.username ?? ''}'
-              .trim();
-      final choice = await showExternalRenewalDialog(context, name);
-      if (choice == RenewalChoice.debt && mounted) {
-        final user = '${item['username'] ?? ''}';
-        final result = await showAddDebtDialog(
-          context,
-          AppState.i.debtFor(id, username: user),
-        );
-        if (result != null && mounted) {
-          // معرّف ثابت لهذا التفعيل: لا يتكرر الدين عند إعادة المحاولة
-          final res = await runDebtWithRetry(
-            context,
-            () => AppState.i.addDebtOp(id, result.amount,
-                username: user,
-                note: result.note,
-                opId: 'ext|$id|${item['expires'] ?? ''}'),
-          );
-          if (res == null) continue; // أُجّل حفظ الدين: لا رسالة ولا إنهاء
-          await AppState.i.recordActivation(
-            subscription: item,
-            onDebt: true,
-            amount: result.amount,
-            receivedFrom: name,
-            collectedBy: collector,
-          );
-          if (mounted) unawaited(showSuccessCheck(context, 'تم تسجيل الدين'));
-          await _externalWhatsApp(item, name,
-              paid: false, amount: result.amount, debtRes: res);
-        }
-      } else if (choice == RenewalChoice.paid) {
-        final price = item['localPrice'];
-        await AppState.i.recordActivation(
-          subscription: item,
-          onDebt: false,
-          amount: price is num ? price.toDouble() : 0,
-          receivedFrom: name,
-          collectedBy: collector,
-        );
-        if (mounted) unawaited(showSuccessCheck(context, 'تم تسجيل الدفعة'));
-        await _externalWhatsApp(item, name, paid: true,
-            amount: price is num ? price.toDouble() : 0);
-      }
-    }
-    _showingRenewal = false;
   }
 
   Future<void> _externalWhatsApp(
@@ -4334,13 +4260,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           onTap: () => _confirmDeleteLocalAccount(context)
         ),
       ];
-
-  Widget _drawerSubtile(String label, String filter) => ListTile(
-        dense: true,
-        contentPadding: const EdgeInsetsDirectional.only(start: 50, end: 18),
-        title: Text(label, textAlign: TextAlign.right),
-        onTap: () => _openSubscribers(context, filter: filter),
-      );
 
   Future<void> _editAgentName(BuildContext context, String currentName) async {
     final controller = TextEditingController(text: currentName);

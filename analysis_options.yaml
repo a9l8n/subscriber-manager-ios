@@ -1,7 +1,4 @@
-# تحليل افتراضي لـ Flutter. لا نخفي أخطاء ولا تحذيرات: يفشل البناء على أي error أو warning.
+# تحليل افتراضي لـ Flutter: يفشل البناء على أي error أو warning (انظر tool/ci_quality_gate.sh).
 # الملاحظات (info) تُسجَّل في التقرير ولا تُفشل البناء كي لا تُفرض قواعد أسلوب جديدة بهذه المرحلة.
-include: package:flutter/analysis_options_user.yaml
-
-analyzer:
-  exclude:
-    - test_integration/**
+# لا استثناءات: lib/main_windows.dart وtest_integration يُحلَّلان بعد إضافة sqflite_common_ffi مؤقتاً داخل الـ gate.
+analyzer: {}

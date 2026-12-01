@@ -17,6 +17,10 @@ stage() { # stage <name> <critical:1|0> <cmd...>
   tail -n 40 "$REPORT_DIR/$name.log"
   if [ $rc -ne 0 ]; then
     echo "--- [$name] errors/warnings (كامل) ---"
+    grep -E "^ *(error|warning) •" "$REPORT_DIR/$name.log" | cut -c1-400 | head -120
+  fi
+  if [ $rc -ne 0 ]; then
+    echo "--- [$name] errors/warnings (كامل) ---"
     grep -E "^ *(error|warning) •" "$REPORT_DIR/$name.log" | cut -c1-400 | head -80
   fi
   if [ $rc -eq 0 ]; then
@@ -31,23 +35,36 @@ stage() { # stage <name> <critical:1|0> <cmd...>
 
 stage pub_get 1 flutter pub get
 if [ $FAIL -eq 0 ]; then
+  # sqflite_common_ffi (مدخل ويندوز + اختبارات التكامل) تُضاف مؤقتاً وقت الفحص فقط ولا تُحفظ بـ pubspec المستودع،
+  # كي يُحلَّل lib/main_windows.dart وtest_integration بالكامل دون إخفاء أي شيء.
+  cp pubspec.yaml "$REPORT_DIR/pubspec.yaml.orig"; cp pubspec.lock "$REPORT_DIR/pubspec.lock.orig" 2>/dev/null || true
+  stage gate_deps 1 flutter pub add --dev sqflite_common_ffi
+fi
+if [ $FAIL -eq 0 ]; then
   # يفشل على error و warning، ولا يفشل على info
   stage analyze 1 flutter analyze --no-fatal-infos
   # اختبارات وظيفية حرجة: منطق، عمليات مالية، محرك الفحص (منطق + خادم محلي بدون توقيت)
   stage tests_critical 1 flutter test --exclude-tags perf --reporter expanded --file-reporter "json:$REPORT_DIR/tests_critical.json"
-  # اختبارات التكامل (AppState + SQLite حقيقية + عمليات مالية): sqflite_common_ffi تُضاف مؤقتاً داخل CI فقط
-  # ولا تُحفظ بـ pubspec المستودع. حرجة: فشلها يوقف البناء.
+  # اختبارات التكامل (AppState + SQLite حقيقية + عمليات مالية). حرجة: فشلها يوقف البناء.
+  # إعادة المحاولة فقط إذا فشل تنزيل مكتبة sqlite الجاهزة من GitHub (عطل شبكة عابر)، وليس عند فشل أي اختبار.
   if [ -d test_integration ]; then
-    cp pubspec.yaml "$REPORT_DIR/pubspec.yaml.orig"; cp pubspec.lock "$REPORT_DIR/pubspec.lock.orig" 2>/dev/null || true
-    stage integration_deps 1 flutter pub add --dev sqflite_common_ffi
-    if grep -q "FAIL  integration_deps" "$SUMMARY"; then :; else
-      stage tests_integration 1 flutter test test_integration --reporter expanded --file-reporter "json:$REPORT_DIR/tests_integration.json"
-    fi
-    cp "$REPORT_DIR/pubspec.yaml.orig" pubspec.yaml; cp "$REPORT_DIR/pubspec.lock.orig" pubspec.lock 2>/dev/null || true
-    flutter pub get > /dev/null 2>&1 || true
+    for attempt in 1 2 3; do
+      "flutter" test test_integration --reporter expanded --file-reporter "json:$REPORT_DIR/tests_integration.json" > "$REPORT_DIR/tests_integration.log" 2>&1
+      rc=$?
+      if [ $rc -ne 0 ] && grep -q "Building native assets failed" "$REPORT_DIR/tests_integration.log"; then
+        echo "تنزيل sqlite فشل (محاولة $attempt/3) — إعادة المحاولة"; sleep 10; continue
+      fi
+      break
+    done
+    echo "=== [tests_integration] flutter test test_integration ==="
+    tail -n 40 "$REPORT_DIR/tests_integration.log"
+    if [ $rc -eq 0 ]; then echo "PASS  tests_integration" | tee -a "$SUMMARY"
+    else echo "FAIL  tests_integration (critical, rc=$rc)" | tee -a "$SUMMARY"; FAIL=1; fi
   fi
   # اختبارات حساسة لسرعة البيئة: تُشغَّل وتُسجَّل، لكنها غير حرجة (لا توقف النشر بسبب مشغّل بطيء)
   stage tests_perf 0 flutter test --tags perf --reporter expanded --file-reporter "json:$REPORT_DIR/tests_perf.json"
+  cp "$REPORT_DIR/pubspec.yaml.orig" pubspec.yaml; cp "$REPORT_DIR/pubspec.lock.orig" pubspec.lock 2>/dev/null || true
+  flutter pub get > /dev/null 2>&1 || true
 fi
 
 echo "---------- Quality Gate summary ----------"

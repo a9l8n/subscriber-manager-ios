@@ -572,19 +572,6 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     );
   }
 
-  Widget _chip(String label, _Filter filter, int count) => ChoiceChip(
-        label: Text(
-          '$label  $count',
-          maxLines: 1,
-          style: const TextStyle(fontSize: 12, decoration: TextDecoration.none),
-        ),
-        selected: _filter == filter,
-        visualDensity: VisualDensity.compact,
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: const EdgeInsets.symmetric(horizontal: 7),
-        onSelected: (_) => setState(() => _filter = filter),
-      );
-
   Future<void> _ensurePhone(Subscriber item) async {
     if (item.phone.replaceAll(RegExp(r'[^0-9]'), '').length >= 8) return;
     final got = await AppState.i.fetchPhoneFor(
@@ -654,20 +641,6 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   Future<void> _sendExpiryReminder(Subscriber item) =>
       _sendTemplate(item, MessageTemplates.expiryReminder);
 
-  String? _carried(Subscriber item) =>
-      AppState.i.carriedDebtFrom(item.id, item.debt);
-
-  String? _suggestion(Subscriber item) {
-    if (item.suspended) return null;
-    if (item.status == SubStatus.expired && item.debt > 0) {
-      return 'منتهي وعليه دين: ذكّره بالتسديد';
-    }
-    if (item.status == SubStatus.expired) return 'منتهي: جدّد الاشتراك';
-    if (item.daysLeft <= 1) return 'ينتهي قريباً: أرسل تذكير تجديد';
-    if (item.debt >= 50000) return 'دين كبير: اطلب تسديد';
-    return null;
-  }
-
   Widget _card(BuildContext context, Subscriber item) {
     final color =
         item.suspended ? const Color(0xFFE9AC18) : _color(item.status);
@@ -680,15 +653,6 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final pendingExt = AppState.i.pendingExternal.any((e) =>
         '${(e['self'] as Map?)?['id'] ?? ''}' == item.portalId &&
         item.portalId.isNotEmpty);
-    final status = item.suspended
-        ? 'موقوف مؤقتاً'
-        : item.status == SubStatus.expired
-            ? 'منتهي'
-            : item.status == SubStatus.nearEnd
-                ? 'قرب الانتهاء'
-                : item.connected
-                    ? 'متصل'
-                    : 'فعال';
     return Dismissible(
       key: ValueKey('sw_${item.id}'),
       direction: DismissDirection.horizontal,
@@ -958,143 +922,6 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       ),
     );
     if (chosen != null && mounted) setState(() => _sort = chosen);
-  }
-
-  Widget _portalHeader(AppState state) {
-    final stats = <(String, String, IconData, Color)>[
-      (
-        'الرصيد',
-        NumberFormat('#,##0', 'en').format(state.balance ?? 0),
-        Icons.account_balance_wallet_outlined,
-        const Color(0xFFFFD567),
-      ),
-      (
-        'المتصلون',
-        '${state.connected}',
-        Icons.wifi_rounded,
-        const Color(0xFF77F2C2)
-      ),
-      (
-        'غير متصلين',
-        '${state.disconnected}',
-        Icons.wifi_off_rounded,
-        const Color(0xFFFFD567)
-      ),
-      (
-        'قرب الانتهاء',
-        '${state.nearEnd}',
-        Icons.timer_outlined,
-        const Color(0xFFFFD567)
-      ),
-      (
-        'منتهية',
-        '${state.expired}',
-        Icons.event_busy_outlined,
-        const Color(0xFFFF8D9C)
-      ),
-      ('الإجمالي', '${state.total}', Icons.groups_outlined, Theme.of(context).colorScheme.onPrimary),
-    ];
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [
-            Color.lerp(Theme.of(context).colorScheme.primary, Colors.black, .3)!,
-            Theme.of(context).colorScheme.primary
-          ],
-        ),
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x332578D1), blurRadius: 16, offset: Offset(0, 6)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'المشروع الوطني',
-            textAlign: TextAlign.right,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onPrimary,
-              fontSize: 19,
-              fontWeight: FontWeight.w900,
-              decoration: TextDecoration.none,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            'IP/Host: admin.ftth.iq  ·  اسحب للأسفل للتحديث',
-            textAlign: TextAlign.right,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onPrimary.withOpacity(.78),
-              fontSize: 11,
-              decoration: TextDecoration.none,
-            ),
-          ),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final cardWidth = (constraints.maxWidth - 14) / 3;
-              return Wrap(
-                textDirection: ui.TextDirection.rtl,
-                spacing: 7,
-                runSpacing: 7,
-                children: [
-                  for (final item in stats)
-                    SizedBox(
-                      width: cardWidth,
-                      height: 58,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.onPrimary.withOpacity(.14),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.onPrimary.withOpacity(.2),
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(item.$3, size: 15, color: item.$4),
-                            Text(
-                              item.$2,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: item.$4,
-                                fontWeight: FontWeight.w900,
-                                fontSize: 13,
-                                decoration: TextDecoration.none,
-                              ),
-                            ),
-                            Text(
-                              item.$1,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.onPrimary.withOpacity(.86),
-                                fontSize: 9,
-                                decoration: TextDecoration.none,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _empty(IconData icon, String text) => Padding(

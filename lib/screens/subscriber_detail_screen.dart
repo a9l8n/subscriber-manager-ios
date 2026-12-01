@@ -44,7 +44,6 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   Map<String, dynamic>? _device;
   String? _ontStatus;
   double? _rxPower;
-  bool _loading = false;
   bool _actionLoading = false;
 
   Subscriber get sub => widget.sub;
@@ -170,7 +169,6 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
   Future<void> _refreshTechnical() async {
     if (sub.panelId == null || sub.portalId.isEmpty) return;
-    setState(() => _loading = true);
     try {
       final device = await AppState.i.api.deviceDetails(sub.portalId);
       final ont = sub.username.isEmpty
@@ -182,9 +180,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         _ontStatus = ont.status;
         _rxPower = ont.rxPower;
       }
-      setState(() => _loading = false);
+      setState(() {});
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      // فشل التحديث التقني: تبقى القيم السابقة معروضة
     }
   }
 
@@ -927,30 +925,6 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         ),
       );
 
-  Widget _toolbarIcon(
-    String tooltip,
-    IconData icon,
-    Color? color,
-    VoidCallback onPressed, {
-    bool loading = false,
-  }) =>
-      SizedBox(
-        width: 35,
-        child: IconButton(
-          tooltip: tooltip,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 34, minHeight: 40),
-          onPressed: onPressed,
-          icon: loading
-              ? const SizedBox(
-                  width: 19,
-                  height: 19,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Icon(icon, color: color, size: 22),
-        ),
-      );
-
   Widget _paymentInput({required Widget child}) => Container(
         decoration: BoxDecoration(
             color: Theme.of(context).colorScheme.surface,
@@ -1605,23 +1579,6 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     Navigator.of(context).pop();
   }
 
-  void _unsupportedPortalAction() => showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('الإجراء غير متاح'),
-          content: const Text(
-            'هذا الإجراء يحتاج طلباً مؤكداً من بوابة المشروع الوطني. تفاصيل API المتاحة حالياً للقراءة فقط؛ لذلك لم أرسل أي أمر تغيير.',
-            textAlign: TextAlign.right,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إغلاق'),
-            ),
-          ],
-        ),
-      );
-
   /// اسم الجهاز: MAC، أو اسم الجهاز المحفوظ، أو الرقم التسلسلي للـ ONT، وأخيراً اليوزر.
   String _deviceName() {
     for (final v in [
@@ -1771,23 +1728,6 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         ),
       );
 
-  Widget _action(
-    String label,
-    IconData icon,
-    Color color,
-    VoidCallback onTap,
-  ) =>
-      FilledButton.tonal(
-        style: FilledButton.styleFrom(
-          foregroundColor: color,
-          padding: const EdgeInsets.symmetric(vertical: 12),
-        ),
-        onPressed: onTap,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [Icon(icon), const SizedBox(height: 4), Text(label)],
-        ),
-      );
 }
 
 

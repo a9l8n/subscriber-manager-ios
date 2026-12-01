@@ -47,7 +47,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   LoadProbe? _probe;
   List<double> _dlSeries = const [];
   List<double> _ulSeries = const [];
-  int _lastSampleMs = 0;
   DateTime? _finishedAt;
   String? _error;
   CancelToken? _token;
@@ -56,7 +55,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   PlanSpeedInfo? _plan;
   DiagMode _mode = DiagMode.quick;
   ServerPick? _pick;
-  bool _linkChanged = false;
   StackReport? _stack;
   TransferResult? _dlR;
   TransferResult? _ulR;
@@ -65,7 +63,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   String _link = 'unknown';
   double? get _planMbps => _plan?.mbps;
   String? _planLabel;
-  OnuFound? _found;
   String _phaseNote = '';
   final ValueNotifier<int> _tick = ValueNotifier(0);
 
@@ -187,7 +184,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final watch = LinkWatch((from, to) {
       // تغيّر نوع الاتصال أثناء الفحص يُبطل النتيجة: نوقف ونُعلم المستخدم
       if (token.cancelled) return;
-      _linkChanged = true;
       token.cancel();
       _probe?.stop();
       _set(() {
@@ -199,7 +195,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     });
     _watch = watch;
     await watch.begin();
-    _linkChanged = false;
     _set(() {
       _phase = _Phase.ping;
       _download = null;
@@ -217,7 +212,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _dataMb = 0;
       _liveSpeed = 0;
       _samples.clear();
-      _lastSampleMs = 0;
       _error = null;
       _pick = null;
       _stack = null;
@@ -592,7 +586,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       final saved = '${AppState.i.settings['onuIp'] ?? ''}'.trim();
       final cls = '${AppState.i.settings['onuClass'] ?? ''}';
       final found = await OnuDiscovery.find(preferred: saved);
-      _set(() => _found = found);
       if (found == null) {
         _set(() => _onuErr =
             'لم أجد جهازاً على العناوين الشائعة. تأكد أنك على واي فاي المشترك (وليس بيانات الموبايل) وأن إذن «الشبكة المحلية» مفعّل للتطبيق في إعدادات iPhone، أو أدخل العنوان يدوياً.');

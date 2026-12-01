@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
-import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_state.dart';
 
@@ -288,35 +287,6 @@ class _ReportScreenState extends State<ReportScreen> {
     }
     list.sort((a, b) => b.debt.compareTo(a.debt));
     return list.take(5).toList();
-  }
-
-  String _text() {
-    final s = AppState.i;
-    final st = _stats();
-    final df = DateFormat('yyyy/MM/dd', 'en').format(DateTime.now());
-    final b = StringBuffer()
-      ..writeln('تقرير $_periodLabel — $df')
-      ..writeln('')
-      ..writeln('المقبوض: ${_money(st.collected)} د.ع')
-      ..writeln('ديون جديدة: ${_money(st.newDebt)} د.ع')
-      ..writeln('ديون مُسقطة: ${_money(st.waived)} د.ع');
-    if (st.expenses > 0) b.writeln('المصاريف: ${_money(st.expenses)} د.ع');
-    b
-      ..writeln('')
-      ..writeln('المشتركون: ${s.total}')
-      ..writeln('المتصلون: ${s.connected} · غير المتصلين: ${s.disconnected}')
-      ..writeln('منتهي الاشتراك: ${s.expired} · قرب الانتهاء: ${s.nearEnd}')
-      ..writeln('إجمالي الديون: ${_money(s.totalDebt)} د.ع (${s.debtorsCount} مدين)');
-    final top = _topDebtors();
-    if (top.isNotEmpty) {
-      b
-        ..writeln('')
-        ..writeln('أعلى الديون:');
-      for (final e in top) {
-        b.writeln('• ${e.name}: ${_money(e.debt)}');
-      }
-    }
-    return b.toString().trim();
   }
 
   /// أسماء المشتركين المحسوبين في الشهر (حتى تقارنها مع حساب الشركة)
