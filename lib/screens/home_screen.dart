@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -24,6 +25,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  String _ringSel = 'on';
   bool _hideBalances = false;
   int _waitingTickets = 0;
   dynamic _brief; // ملخص اليوم يُحسب مرة واحدة لكل رسم
@@ -205,7 +207,7 @@ class _HomeScreenState extends State<HomeScreen> {
           cell('ديون', _money(b.debt), const Color(0xFF5B4BD6),
               () => _openSubscribers(debtsOnly: true)),
         ]),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         Builder(builder: (_) {
           final list = state.subs
               .map((row) => Subscriber.fromPortal(
@@ -214,17 +216,97 @@ class _HomeScreenState extends State<HomeScreen> {
                         '${(row['self'] as Map?)?['id'] ?? ''}'),
                   ))
               .toList();
-          final on = list.where((e) => e.connected && !e.suspended).length;
-          final off = list
-              .where((e) =>
-                  (!e.connected || e.suspended) &&
-                  e.status != SubStatus.expired)
-              .length;
+          int on = 0, off = 0, near = 0, exp = 0;
+          for (final e in list) {
+            if (e.status == SubStatus.expired) {
+              exp++;
+            } else if (e.status == SubStatus.nearEnd) {
+              near++;
+            } else if (e.connected && !e.suspended) {
+              on++;
+            } else {
+              off++;
+            }
+          }
+          final segs = <_RingSeg>[
+            _RingSeg('on', 'أونلاين', on, const Color(0xFF1E9E6A)),
+            _RingSeg('off', 'أوفلاين', off, const Color(0xFF8A8F98)),
+            _RingSeg('nearEnd', 'قريب الانتهاء', near,
+                const Color(0xFFE9A200)),
+            _RingSeg('expired', 'منتهي', exp, const Color(0xFFD64545)),
+          ];
+          final sel = segs.firstWhere((x) => x.key == _ringSel,
+              orElse: () => segs.first);
           return Row(children: [
-            cell('أونلاين', '$on', const Color(0xFF1E9E6A),
-                () => _openSubscribers(filter: 'online', sort: 'name')),
-            cell('أوفلاين', '$off', const Color(0xFF8A8F98),
-                () => _openSubscribers(filter: 'offline', sort: 'name')),
+            GestureDetector(
+              onTap: () => _openSubscribers(
+                  filter: sel.key,
+                  sort: sel.key == 'expired' ? 'expired' : 'name'),
+              child: SizedBox(
+                width: 132,
+                height: 132,
+                child: Stack(alignment: Alignment.center, children: [
+                  CustomPaint(
+                    size: const Size(132, 132),
+                    painter: _RingPainter(
+                        segs, _ringSel, cs.outlineVariant.withOpacity(.5)),
+                  ),
+                  Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text('${sel.count}',
+                        style: const TextStyle(
+                            fontSize: 28, fontWeight: FontWeight.w800)),
+                    Text(sel.label,
+                        style: TextStyle(
+                            fontSize: 11.5, color: cs.onSurfaceVariant)),
+                  ]),
+                ]),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(children: [
+                for (final g in segs)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        if (_ringSel == g.key) {
+                          _openSubscribers(
+                              filter: g.key,
+                              sort: g.key == 'expired' ? 'expired' : 'name');
+                        } else {
+                          setState(() => _ringSel = g.key);
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: g.color.withOpacity(
+                              _ringSel == g.key ? .22 : .10),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                              color: _ringSel == g.key
+                                  ? g.color
+                                  : Colors.transparent),
+                        ),
+                        child: Row(children: [
+                          Text(g.label,
+                              style: TextStyle(
+                                  fontSize: 12.5, color: g.color)),
+                          const Spacer(),
+                          Text('${g.count}',
+                              style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: g.color)),
+                        ]),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
           ]);
         }),
       ]),
@@ -2667,4 +2749,59 @@ Future<void> _bulkSuspend(
     ),
   );
   if (context.mounted) Navigator.pop(context);
+}
+
+
+class _RingSeg {
+  final String key;
+  final String label;
+  final int count;
+  final Color color;
+  const _RingSeg(this.key, this.label, this.count, this.color);
+}
+
+class _RingPainter extends CustomPainter {
+  final List<_RingSeg> segs;
+  final String selected;
+  final Color track;
+  _RingPainter(this.segs, this.selected, this.track);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    const base = 11.0;
+    final radius = size.width / 2 - 10;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = base
+          ..color = track);
+    final total = segs.fold<int>(0, (a, b) => a + b.count);
+    if (total == 0) return;
+    const gap = 0.05;
+    var start = -math.pi / 2;
+    for (final g in segs) {
+      if (g.count == 0) continue;
+      final sweep = g.count / total * 2 * math.pi;
+      final isSel = g.key == selected;
+      canvas.drawArc(
+          rect,
+          start + gap / 2,
+          math.max(sweep - gap, 0.01),
+          false,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.butt
+            ..strokeWidth = isSel ? base + 5 : base
+            ..color = g.color.withOpacity(isSel ? 1 : .55));
+      start += sweep;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.selected != selected || old.segs != segs || old.track != track;
 }
