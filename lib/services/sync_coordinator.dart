@@ -56,7 +56,7 @@ class SyncCoordinator with WidgetsBindingObserver {
   }
 
   Duration get _interval {
-    final base = _steps[_quiet.clamp(0, _steps.length - 1)];
+    final base = _steps[_quiet];
     // الصفحة النشطة لها أولوية: التذاكر أسرع، وغيرها حسب التكيّف.
     final minutes = _focus == 'tickets' ? (base > 3 ? 3 : base) : base;
     return Duration(minutes: minutes);
@@ -85,7 +85,7 @@ class SyncCoordinator with WidgetsBindingObserver {
     final before = s.portalVersion;
     await s.refresh(silent: true);
     final changed = s.portalVersion != before;
-    _quiet = changed ? 0 : (_quiet + 1).clamp(0, _steps.length - 1);
+    _quiet = changed ? 0 : (_quiet < _steps.length - 1 ? _quiet + 1 : _quiet);
   }
 
   /// حمولة إشعار: نزامن المجال المرتبط فقط.
