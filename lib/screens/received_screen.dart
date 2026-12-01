@@ -89,7 +89,8 @@ List<ReceivedEntry> monthReceived() {
     for (final h in hist) {
       if (h is! Map || !received(h['type']) || !thisMonth(_when(h))) continue;
       final id = '${h['subId'] ?? ''}';
-      if (fromTx.contains(id)) continue;
+      // سجلات قديمة بمعرّف local:<id> كانت تُكتب بالخطأ بمخزن البوابة ولم تخصم من أي دين: لا تُعدّ مقبوضاً
+      if (id.startsWith('local:') || fromTx.contains(id)) continue;
       final amount = h['amount'] is num ? (h['amount'] as num).toDouble() : 0.0;
       final n = portalName(id);
       add(id, n.isNotEmpty ? n : id, h['type'], amount, _when(h));
