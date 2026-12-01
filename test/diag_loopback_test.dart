@@ -110,7 +110,7 @@ void main() {
         print('down target=$target measured=${r.mbps.toStringAsFixed(2)} '
             'err=${(err * 100).toStringAsFixed(1)}% streams=${r.streams} cv=${r.cv.toStringAsFixed(2)}');
         expect(err, lessThan(0.10));
-      }, timeout: const Timeout(Duration(seconds: 40)));
+      }, timeout: const Timeout(Duration(seconds: 40)), tags: ['perf']);
 
       test('رفع $target Mbps ضمن ±15%', () async {
         final lab = _Lab(mbps: target);
@@ -124,7 +124,7 @@ void main() {
         print('up target=$target measured=${r.mbps.toStringAsFixed(2)} '
             'err=${(err * 100).toStringAsFixed(1)}%');
         expect(err, lessThan(0.15));
-      }, timeout: const Timeout(Duration(seconds: 40)));
+      }, timeout: const Timeout(Duration(seconds: 40)), tags: ['perf']);
     }
 
     test('ثبات: 5 تحميلات متتالية بتباين < 5%', () async {
@@ -144,8 +144,8 @@ void main() {
       // ignore: avoid_print
       print('repeat mean=${mean.toStringAsFixed(2)} cv=${(sd / mean * 100).toStringAsFixed(2)}%');
       expect(sd / mean, lessThan(0.05));
-    }, timeout: const Timeout(Duration(seconds: 120)));
-  }, tags: ['perf']);
+    }, timeout: const Timeout(Duration(seconds: 120)), tags: ['perf']);
+  });
 
   group('منع الكاش والضغط', () {
     test('كل طلب يحمل no-cache و identity ومعاملاً فريداً', () async {

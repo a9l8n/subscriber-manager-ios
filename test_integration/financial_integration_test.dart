@@ -46,7 +46,7 @@ Map<String, dynamic> _legacy() => {
       ],
       'transactions': [],
       'closedPeriods': [],
-      'settings': {
+      'settings': <String, dynamic>{
         'ftthDebts': {'S2': 3000},
       },
     };

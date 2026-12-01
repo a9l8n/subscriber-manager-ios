@@ -28,6 +28,8 @@ jobs:
 
       - name: Fill any missing iOS files (does not overwrite existing)
         run: flutter create --platforms=ios --org com.subscribermanager --project-name wakeel_app .
+          # flutter create يولّد test/widget_test.dart القالبي (MyApp) وهو ليس من مشروعنا؛ نحذفه فقط إن لم يكن مرفوعاً بالمستودع
+          git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1 || rm -f test/widget_test.dart
 
       - name: Use CocoaPods instead of Swift Package Manager
         run: flutter config --no-enable-swift-package-manager
