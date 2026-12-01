@@ -20,6 +20,10 @@ import 'prices_screen.dart';
 import '../services/message_templates.dart';
 import '../services/desktop_drive_auth.dart';
 
+/// رقم النسخة المعروض (يُحدَّث مع pubspec.yaml: version).
+const _appVersion = '3.12.3';
+const _appBuild = '495';
+
 enum _ImportAction { merge, replace }
 
 enum _DriveLinkChoice { restore, upload, cancel }
@@ -1432,7 +1436,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار 3.12.3 · build 495'),
+                  subtitle: Text('الإصدار $_appVersion · build $_appBuild'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
@@ -1501,7 +1505,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case 'النانو':
         return 'إعدادات الأجهزة';
       default:
-        return 'النسخة 3.9.11';
+        return 'النسخة $_appVersion';
     }
   }
 
@@ -1552,7 +1556,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Text(
                   problem
                       ? (AppState.i.error ?? cloud.lastError ?? '')
-                      : 'البوابة متصلة · النسخة 3.9.11',
+                      : 'البوابة متصلة · النسخة $_appVersion',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: color)),
