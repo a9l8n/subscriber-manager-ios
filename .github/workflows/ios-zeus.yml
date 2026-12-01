@@ -1,7 +1,7 @@
 # بناء IPA غير موقّع لـ Zeus على GitHub Actions (بديل عندما يتعطل طابور Codemagic).
 # نفس خطوات workflow «ios-wakeel-zeus» في codemagic.yaml، بما فيها Quality Gate (يوقف البناء عند الفشل).
 # يعمل يدوياً من تبويب Actions، أو تلقائياً عند الدفع إلى فرع flutter-wakeel.
-name: Wakeel IPA for Zeus (unsigned)
+name: Wakeel iOS (GitHub Actions)
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   ios:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     env:
       CM_BUILD_DIR: ${{ github.workspace }}
