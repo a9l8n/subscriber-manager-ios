@@ -79,6 +79,20 @@ class LocalAuthService extends ChangeNotifier {
     }
   }
 
+  /// تأكيد بصمة الوجه لعملية حساسة (مثل استخدام بطاقة محفوظة)
+  Future<bool> confirmSensitive(String reason) async {
+    try {
+      if (!await _bio.isDeviceSupported()) return true;
+      return await _bio.authenticate(
+        localizedReason: reason,
+        options: const AuthenticationOptions(
+            stickyAuth: true, biometricOnly: false),
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// دخول بالبصمة: يعتمد على الحساب المحفوظ على الجهاز
   Future<bool> signInWithBiometric() async {
     if (!hasAccount) return false;

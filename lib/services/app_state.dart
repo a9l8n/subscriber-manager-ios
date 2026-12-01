@@ -1,3 +1,4 @@
+import 'debt_ops.dart';
 import '../models/subscriber.dart';
 import 'notification_service.dart';
 import 'dart:async';
@@ -202,6 +203,7 @@ class AppState extends ChangeNotifier {
       if (t != null) _inAppIds.putIfAbsent(k, () => t);
     });
     debts = _numberMap(settings['ftthDebts']);
+    _loadDebtOps();
     fatCache = _stringMap(settings['ftthFatCache']);
     zoneCache = _stringMap(settings['ftthZoneCache']);
     if (settings['zoneScanV'] != 2) {
@@ -293,6 +295,7 @@ class AppState extends ChangeNotifier {
       for (final e in _inAppIds.entries) e.key: e.value.toIso8601String()
     };
     savedSettings['ftthDebts'] = debts;
+    savedSettings['debtOps'] = _debtOps;
     savedSettings['ftthPendingExternal'] = _pending;
     if (partnerId != null) savedSettings['ftthPartnerId'] = partnerId;
     localState['settings'] = savedSettings;
@@ -676,6 +679,87 @@ class AppState extends ChangeNotifier {
     }
     await _persist();
     notifyListeners();
+  }
+
+  // ───────── عمليات الدين المضمونة (لا تتكرر، والمجموع بعد الحفظ الفعلي) ─────────
+  final Map<String, Map<String, dynamic>> _debtOps = {};
+  late final DebtOpRunner _debtRunner = DebtOpRunner(_debtOps);
+
+  void _loadDebtOps() {
+    _debtOps.clear();
+    final raw = settings['debtOps'];
+    if (raw is Map) {
+      raw.forEach((k, v) {
+        if (v is Map) _debtOps['$k'] = Map<String, dynamic>.from(v);
+      });
+    }
+  }
+
+  void _chargeNow(String id, String? username, double amount, String note) {
+    final local = _match({'self': {'id': id}, 'username': username ?? ''});
+    if (local == null) {
+      debts[id] = (debts[id] ?? 0) + amount;
+      _logPortal(id, 'charge', amount, note);
+    } else {
+      _addTransaction(local, 'charge', amount, note);
+    }
+  }
+
+  void _payNow(String id, String? username, double amount, String note) {
+    final local = _match({'self': {'id': id}, 'username': username ?? ''});
+    if (local == null) {
+      debts[id] = ((debts[id] ?? 0) - amount).clamp(0, double.infinity);
+      _logPortal(id, 'income', amount, note);
+    } else {
+      _addTransaction(local, 'income', amount, note);
+    }
+  }
+
+  /// تسجيل دين مرة واحدة لكل [opId] (إعادة المحاولة بنفس المعرف لا تضيف شيئاً).
+  /// تُعيد: الدين السابق، المضاف، والإجمالي بعد الحفظ محسوباً من البيانات المحلية الآن.
+  /// ترمي [DebtSaveException] إذا فشل الحفظ (التسجيل في الذاكرة يبقى ولا يتكرر عند الإعادة).
+  Future<DebtOpResult> addDebtOp(
+    String id,
+    double amount, {
+    String? username,
+    String note = '',
+    required String opId,
+  }) async {
+    final r = await _debtRunner.run(
+      opId: opId,
+      amount: amount,
+      currentDebt: () => debtFor(id, username: username),
+      apply: () => _chargeNow(id, username, amount, note),
+      persist: _persist,
+    );
+    notifyListeners();
+    return r;
+  }
+
+  /// استحقاق تفعيل + قبض (اختياري) كعملية واحدة قابلة لإعادة المحاولة بأمان.
+  /// [paid] = true: يُسجَّل الاستحقاق ثم القبض، فيبقى دين المشترك كما كان.
+  Future<DebtOpResult> recordActivationCharge(
+    String id,
+    double amount, {
+    String? username,
+    required String chargeNote,
+    String? payNote,
+    required bool paid,
+    required String opId,
+  }) async {
+    final charge = await addDebtOp(id, amount,
+        username: username, note: chargeNote, opId: '$opId|charge');
+    if (!paid) return charge;
+    final pay = await _debtRunner.run(
+      opId: '$opId|pay',
+      amount: -amount,
+      currentDebt: () => debtFor(id, username: username),
+      apply: () => _payNow(id, username, amount, payNote ?? chargeNote),
+      persist: _persist,
+    );
+    notifyListeners();
+    _debtAlertsSoon();
+    return DebtOpResult(charge.previous, amount, pay.total, charge.applied || pay.applied);
   }
 
   /// يحذف بيانات المشترك المحلية وسجل معاملاته (لا يمس اشتراك البوابة).

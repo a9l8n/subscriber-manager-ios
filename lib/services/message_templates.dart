@@ -55,13 +55,15 @@ class MessageTemplates {
         'تاريخ الانتهاء: {endDate}\n'
         'الحالة: {status}\n'
         'المتبقي: {remaining}\n\n'
-        '<<💰 الدين الكلي الحالي مع التفعيل:\n{totalDebt} د.ع>>'
+        '<<💰 الدين السابق: {previousDebt} د.ع\n'
+        '➕ المضاف مع التفعيل: {addedDebt} د.ع\n'
+        '📌 إجمالي الدين: {totalDebt} د.ع>>'
         '((💰 الدين الكلي الباقي: {totalDebt} د.ع))',
   };
 
   static const _commonVars =
       '{name} {phone} {startDate} {endDate} {days} {remaining} '
-      '{debt} {amount} {subscriptionAmount} {totalDebt} {status} {unpaid}\n'
+      '{debt} {amount} {subscriptionAmount} {totalDebt} {previousDebt} {addedDebt} {status} {unpaid}\n'
       'بيانات المكتب: {officeName} {officePhone} {officeOpen} {officeClose} '
       '{officeHours} {officeAddress} {officeLocation}';
 
@@ -135,6 +137,10 @@ class MessageTemplates {
     double amount = 0,
     double subscriptionAmount = 0,
     bool unpaid = false,
+    // أرقام عملية الدين الفعلية (بعد الحفظ). إن لم تُمرَّر يُعتبر {totalDebt} = دين هذا المشترك.
+    double? previousDebt,
+    double? addedDebt,
+    double? totalDebt,
   }) {
     final saved = AppState.i.settings['messageTemplates'];
     final custom = saved is Map ? '${saved[key] ?? ''}' : '';
@@ -166,10 +172,13 @@ class MessageTemplates {
       'days': days < 0 ? '0' : '$days',
       'remaining': remaining,
       'debt': _n(debt),
-      'remainingDebt': _n(debt),
+      'remainingDebt': _n(totalDebt ?? debt),
       'amount': _n(amount),
       'subscriptionAmount': _n(subscriptionAmount),
-      'totalDebt': _n(AppState.i.totalDebt),
+      // دين هذا المشترك (وليس مجموع ديون كل المشتركين)
+      'totalDebt': _n(totalDebt ?? debt),
+      'previousDebt': _n(previousDebt ?? 0),
+      'addedDebt': _n(addedDebt ?? 0),
       'status': (days < 0 || remaining == 'منتهي') ? 'منتهي' : 'فعال',
       'unpaid': _n(unpaid ? amount : 0),
     };

@@ -1,3 +1,5 @@
+import '../services/debt_ops.dart';
+import '../widgets/debt_retry.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -187,11 +189,20 @@ class ExternalActivationsScreen extends StatelessWidget {
         '${AppState.i.settings['agentDisplayName'] ?? LocalAuthService.instance.username ?? ''}'
             .trim();
     double amount;
+    DebtOpResult? debtRes;
     if (debt) {
-      final r = await showAddDebtDialog(context, AppState.i.debts[id] ?? 0);
-      if (r == null) return;
+      final r = await showAddDebtDialog(
+          context, AppState.i.debtFor(id, username: sub.username));
+      if (r == null || !context.mounted) return;
       amount = r.amount;
-      await AppState.i.addDebt(id, amount, note: r.note);
+      // معرّف ثابت لهذا التفعيل: إعادة المحاولة أو فتح النافذة ثانية لا تكرر الدين
+      final opId = 'ext|$id|${item['expires'] ?? ''}';
+      debtRes = await runDebtWithRetry(
+        context,
+        () => AppState.i.addDebtOp(id, amount,
+            username: sub.username, note: r.note, opId: opId),
+      );
+      if (debtRes == null) return; // أُجّل: لا نُنهي الإشعار ولا نرسل رسالة
     } else {
       final price = item['localPrice'];
       amount = price is num ? price.toDouble() : 0;
@@ -226,7 +237,11 @@ class ExternalActivationsScreen extends StatelessWidget {
       endDate: d(sub.periodEnd),
       remaining: sub.status == SubStatus.expired ? 'منتهي' : '${sub.daysLeft} يوم',
       days: sub.daysLeft,
-      debt: sub.debt,
+      // الدين من البيانات المحلية بعد الحفظ (وليس من نسخة قديمة أو 0)
+      debt: debtRes?.total ?? AppState.i.debtFor(id, username: sub.username),
+      totalDebt: debtRes?.total ?? AppState.i.debtFor(id, username: sub.username),
+      previousDebt: debtRes?.previous,
+      addedDebt: debtRes?.added,
       amount: amount,
       subscriptionAmount: amount > 0 ? amount : sub.price,
       unpaid: debt,

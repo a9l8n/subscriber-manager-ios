@@ -1,3 +1,5 @@
+import '../services/debt_ops.dart';
+import '../widgets/debt_retry.dart';
 import '../core/money.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
@@ -3798,12 +3800,21 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               .trim();
       final choice = await showExternalRenewalDialog(context, name);
       if (choice == RenewalChoice.debt && mounted) {
+        final user = '${item['username'] ?? ''}';
         final result = await showAddDebtDialog(
           context,
-          AppState.i.debts[id] ?? 0,
+          AppState.i.debtFor(id, username: user),
         );
-        if (result != null) {
-          await AppState.i.addDebt(id, result.amount, note: result.note);
+        if (result != null && mounted) {
+          // معرّف ثابت لهذا التفعيل: لا يتكرر الدين عند إعادة المحاولة
+          final res = await runDebtWithRetry(
+            context,
+            () => AppState.i.addDebtOp(id, result.amount,
+                username: user,
+                note: result.note,
+                opId: 'ext|$id|${item['expires'] ?? ''}'),
+          );
+          if (res == null) continue; // أُجّل حفظ الدين: لا رسالة ولا إنهاء
           await AppState.i.recordActivation(
             subscription: item,
             onDebt: true,
@@ -3812,7 +3823,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             collectedBy: collector,
           );
           if (mounted) unawaited(showSuccessCheck(context, 'تم تسجيل الدين'));
-          await _externalWhatsApp(item, name, paid: false, amount: result.amount);
+          await _externalWhatsApp(item, name,
+              paid: false, amount: result.amount, debtRes: res);
         }
       } else if (choice == RenewalChoice.paid) {
         final price = item['localPrice'];
@@ -3836,6 +3848,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     String name, {
     required bool paid,
     required double amount,
+    DebtOpResult? debtRes,
   }) async {
     if (AppState.i.settings['notifyOnRenewal'] == false) return;
     final phone = _whatsappNumber(Subscriber.fromPortal(item).phone);
@@ -3850,7 +3863,15 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       endDate: d(subx.periodEnd),
       remaining: subx.status == SubStatus.expired ? 'منتهي' : '${subx.daysLeft} يوم',
       days: subx.daysLeft,
-      debt: subx.debt,
+      // الدين من البيانات المحلية بعد الحفظ (Subscriber.fromPortal لا يحمل دين المشترك = 0)
+      debt: debtRes?.total ??
+          AppState.i.debtFor('${item['self']['id']}',
+              username: '${item['username'] ?? ''}'),
+      totalDebt: debtRes?.total ??
+          AppState.i.debtFor('${item['self']['id']}',
+              username: '${item['username'] ?? ''}'),
+      previousDebt: debtRes?.previous,
+      addedDebt: debtRes?.added,
       amount: amount,
       subscriptionAmount: amount > 0 ? amount : subx.price,
       unpaid: !paid,

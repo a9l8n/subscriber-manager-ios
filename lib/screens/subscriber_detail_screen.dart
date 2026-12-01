@@ -1,3 +1,5 @@
+import '../services/debt_ops.dart';
+import '../widgets/debt_retry.dart';
 import '../core/money.dart';
 import '../widgets/glass_nav.dart';
 import 'dart:async';
@@ -493,6 +495,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
     setState(() => _actionLoading = true);
     final verb = extend ? 'تمديد' : 'تجديد';
+    final opStamp = DateTime.now().microsecondsSinceEpoch;
     var sent = false;
     try {
       sent = true; // بعد هذه النقطة قد تكون العملية وصلت حتى لو انقطع الرد
@@ -502,23 +505,29 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         await AppState.i.api.renew(quote);
         AppState.i.markInAppRenewal(sub.portalId);
       }
+      // التفعيل نجح هنا. تسجيل الدين عملية مستقلة بمعرّف ثابت: إن فشل الحفظ تُعاد
+      // محاولته فقط (بلا تفعيل ولا خصم ولا دين مكرر).
       final note = 'استحقاق $verb FTTH — ${quote.planName}';
-      await AppState.i.addDebt(
-        sub.portalId,
-        quote.price,
-        username: sub.username,
-        note: note,
-      );
-      if (payment == RenewPayment.paid) {
-        await AppState.i.addPayment(
+      final opId = 'ren|${sub.portalId}|$opStamp';
+      if (!mounted) return;
+      final debtRes = await runDebtWithRetry(
+        context,
+        () => AppState.i.recordActivationCharge(
           sub.portalId,
           quote.price,
           username: sub.username,
-          note: 'قبض $verb FTTH — ${quote.planName}',
-        );
-      } else {
-        sub.debt += quote.price;
+          chargeNote: note,
+          payNote: 'قبض $verb FTTH — ${quote.planName}',
+          paid: payment == RenewPayment.paid,
+          opId: opId,
+        ),
+      );
+      if (debtRes == null) {
+        // أُجّل حفظ الدين: التفعيل تمّ، ولا نرسل رسالة بأرقام غير مكتملة
+        unawaited(AppState.i.refresh());
+        return;
       }
+      sub.debt = debtRes.total;
       if (!mounted) return;
       unawaited(showSuccessCheck(context, 'تم $verb الاشتراك',
           paid: payment == RenewPayment.paid, amount: quote.price));
@@ -531,6 +540,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           subscriptionAmount: quote.price,
           amount: quote.price,
           unpaid: !paid,
+          res: debtRes,
         ));
       } else {
         unawaited(AppState.i.refresh());
@@ -933,8 +943,14 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     double amount = 0,
     double? subscriptionAmount,
     bool unpaid = false,
-  }) =>
-      MessageTemplates.render(
+    DebtOpResult? res,
+  }) {
+    // دين المشترك الآن من البيانات المحلية (أو من نتيجة العملية بعد حفظها)، لا من نسخة قديمة
+    final live = res?.total ??
+        (sub.portalId.isEmpty
+            ? sub.debt
+            : AppState.i.debtFor(sub.portalId, username: sub.username));
+    return MessageTemplates.render(
         key,
         name: sub.name,
         phone: sub.phone,
@@ -942,11 +958,15 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         endDate: _waDate((_fresh ?? sub).periodEnd),
         remaining: _waRemaining(),
         days: (_fresh ?? sub).daysLeft,
-        debt: sub.debt,
+        debt: live,
+        totalDebt: live,
+        previousDebt: res?.previous,
+        addedDebt: res?.added,
         amount: amount,
         subscriptionAmount: subscriptionAmount ?? sub.price,
         unpaid: unpaid,
       );
+  }
 
   Future<void> _openWhatsAppMessage(String message) async {
     var phone = sub.phone.replaceAll(RegExp(r'\D'), '');

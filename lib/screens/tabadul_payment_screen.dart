@@ -3,10 +3,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../services/card_vault.dart';
 import '../services/ftth_api.dart';
+import '../services/local_auth.dart';
 
 /// صفحة الدفع ببطاقة عبر «تبادل» داخل التطبيق.
 /// يمكن حفظ البطاقة محلياً (Keychain) لتعبئتها تلقائياً؛ رمز CVV لا يُحفظ أبداً ويدخله المستخدم بنفسه.
@@ -26,7 +28,40 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
   bool _error = false;
   bool _done = false;
   SavedCard? _card;
+  List<SavedCard> _cards = const [];
   int _fillTry = 0;
+  Timer? _fillTimer;
+  // يمنع سباق «البطاقة لم تُحمَّل بعد» عند انتهاء تحميل أول صفحة
+  late final Future<void> _cardsReady;
+  bool _authed = false; // بصمة الوجه مرة واحدة لكل جلسة دفع
+  bool _blockedFrames = false; // حقول البطاقة داخل إطار خارجي محمي
+  // ignore: unused_field
+  String _diag = '';
+
+  Future<void> _loadCards() async {
+    final l = await CardVault.all();
+    final d = await CardVault.load();
+    if (mounted) {
+      setState(() {
+        _cards = l;
+        _card = d;
+      });
+    }
+  }
+
+  Future<bool> _auth() async {
+    if (_authed) return true;
+    final ok = await LocalAuthService.instance
+        .confirmSensitive('تأكيد هويتك لاستخدام البطاقة المحفوظة');
+    if (ok) _authed = true;
+    return ok;
+  }
+
+  @override
+  void dispose() {
+    _fillTimer?.cancel();
+    super.dispose();
+  }
 
   void _finish(bool reached) {
     if (_done) return;
@@ -34,44 +69,79 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
     if (mounted) Navigator.of(context).pop(reached);
   }
 
-  Future<int> _fill({bool quiet = true}) async {
+  /// يعبّي حقول البطاقة في الصفحة وفي الإطارات من نفس النطاق فقط.
+  /// الإطارات من نطاق آخر (iframe خارجي) تمنعها المتصفحات عمداً، ولا نحاول تجاوزها.
+  /// يرجع عدد الحقول المعبّأة، ويحدّث _blockedFrames/_diag.
+  Future<int> _fill({bool quiet = true, bool needAuth = false}) async {
+    await _cardsReady;
     final c = _card;
     if (c == null) return 0;
+    if (needAuth && !await _auth()) return 0;
+    if (!_authed) return 0; // لا تعبئة بدون بصمة الوجه
     final js = '''
 (function(NUM,MM,YY,NAME){
  function setv(el,v){
   if(!el||el.value===v) return 0;
-  var proto=el.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+  var w=el.ownerDocument.defaultView||window;
+  var proto=el.tagName==='SELECT'?w.HTMLSelectElement.prototype:w.HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto,'value').set.call(el,v);
-  ['input','change','blur'].forEach(function(t){el.dispatchEvent(new Event(t,{bubbles:true}));});
+  ['input','change','blur'].forEach(function(t){el.dispatchEvent(new w.Event(t,{bubbles:true}));});
   return 1;}
  function pick(el,v){
   if(el.tagName!=='SELECT') return setv(el,v);
   for(var i=0;i<el.options.length;i++){var o=el.options[i];
    if(o.value===v||o.text.trim()===v||parseInt(o.value)===parseInt(v)||(v.length===2&&o.value==='20'+v)){return setv(el,o.value);}}
   return 0;}
- function at(e){return ((e.autocomplete||'')+' '+(e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')+' '+(e.getAttribute('aria-label')||'')).toLowerCase();}
- var n=0;
- [].slice.call(document.querySelectorAll('input,select')).forEach(function(e){
-  if(e.disabled||/hidden|checkbox|radio|submit|button/.test(e.type)) return;
-  var a=at(e);
-  if(/cc-number|card.?(number|no)|cardnumber|\\bpan\\b/.test(a)) n+=setv(e,NUM);
-  else if(/cc-name|holder|name.?on.?card/.test(a)) n+=NAME?setv(e,NAME):0;
-  else if(/cc-exp-month|exp.?month|expmonth|\\bmm\\b/.test(a)) n+=pick(e,MM);
-  else if(/cc-exp-year|exp.?year|expyear|\\byy(yy)?\\b/.test(a)) n+=pick(e,YY);
-  else if(/cc-exp|expir|\\bexp\\b/.test(a)) n+=setv(e,MM+'/'+YY);
- });
- return n;
+ function at(e){return ((e.autocomplete||'')+' '+(e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')+' '+(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('data-name')||'')).toLowerCase();}
+ var st={filled:0,inputs:0,frames:0,blocked:0};
+ function scan(doc,depth){
+  [].slice.call(doc.querySelectorAll('input,select')).forEach(function(e){
+   if(e.disabled||/hidden|checkbox|radio|submit|button/.test(e.type)) return;
+   st.inputs++;
+   var a=at(e);
+   if(/cc-number|card.?(number|no)|cardnumber|\\bpan\\b/.test(a)) st.filled+=setv(e,NUM);
+   else if(/cc-name|holder|name.?on.?card/.test(a)) st.filled+=NAME?setv(e,NAME):0;
+   else if(/cc-exp-month|exp.?month|expmonth|\\bmm\\b/.test(a)) st.filled+=pick(e,MM);
+   else if(/cc-exp-year|exp.?year|expyear|\\byy(yy)?\\b/.test(a)) st.filled+=pick(e,YY);
+   else if(/cc-exp|expir|\\bexp\\b/.test(a)) st.filled+=setv(e,MM+'/'+YY);
+  });
+  if(depth>3) return;
+  [].slice.call(doc.querySelectorAll('iframe,frame')).forEach(function(f){
+   st.frames++;
+   var d=null; try{d=f.contentDocument;}catch(x){d=null;}
+   if(d&&d.body) scan(d,depth+1); else st.blocked++;
+  });
+ }
+ try{scan(document,0);}catch(x){}
+ return JSON.stringify(st);
 })(${jsonEncode(c.number)},${jsonEncode(c.month)},${jsonEncode(c.year)},${jsonEncode(c.name)})
 ''';
     try {
       final r = await _c.runJavaScriptReturningResult(js);
-      final n = int.tryParse('$r') ?? 0;
+      Map st;
+      try {
+        dynamic d = jsonDecode('$r');
+        if (d is String) d = jsonDecode(d);
+        st = d as Map;
+      } catch (_) {
+        return 0;
+      }
+      final n = (st['filled'] as num?)?.toInt() ?? 0;
+      final blocked = (st['blocked'] as num?)?.toInt() ?? 0;
+      final inputs = (st['inputs'] as num?)?.toInt() ?? 0;
+      if (mounted) {
+        setState(() {
+          _blockedFrames = n == 0 && blocked > 0;
+          _diag = 'حقول: $inputs · إطارات: ${st['frames']} · محمية: $blocked';
+        });
+      }
       if (!quiet && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(n > 0
                 ? 'تمت تعبئة البطاقة، أدخل رمز CVV بنفسك'
-                : 'ما لقيت حقول البطاقة بالصفحة (قد تكون داخل إطار محمي). أدخلها يدوياً')));
+                : blocked > 0
+                    ? 'حقول البطاقة داخل إطار محمي من نطاق آخر ولا يمكن تعبئتها من التطبيق. استخدم «فتح بـ Safari» (AutoFill الرسمي) أو أدخلها يدوياً'
+                    : 'ما لقيت حقول البطاقة بالصفحة بعد. انتظر تحميلها ثم أعد المحاولة')));
       }
       return n;
     } catch (_) {
@@ -79,12 +149,103 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
     }
   }
 
+  /// بديل رسمي: Safari داخل التطبيق (SFSafariViewController) يدعم AutoFill للبطاقات المحفوظة في iOS
+  /// ويعمل مع الإطارات المحمية و3D Secure. التحقق من الدفع بعده يتم من البوابة.
+  Future<void> _openSafari() async {
+    final ok = await launchUrl(Uri.parse(widget.paymentUrl),
+        mode: LaunchMode.inAppBrowserView);
+    if (!ok || !mounted) return;
+    final done = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (d) => AlertDialog(
+        title: const Text('الدفع عبر Safari'),
+        content: const Text(
+            'أكمل الدفع في نافذة Safari ثم اضغط «تحقق». لا تعيد الدفع إذا تأخر التفعيل.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d, false),
+              child: const Text('رجوع')),
+          FilledButton(
+              onPressed: () => Navigator.pop(d, true),
+              child: const Text('تحقق')),
+        ],
+      ),
+    );
+    if (done == true) _finish(true);
+  }
+
+  Future<void> _manageCards() async {
+    await _cardsReady;
+    if (_cards.isNotEmpty && !await _auth()) return;
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        Future<void> reload() async {
+          await _loadCards();
+          setS(() {});
+        }
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('البطاقات المحفوظة',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              const Text('تُحفظ في Keychain على جهازك فقط، ولا يُحفظ CVV أبداً.',
+                  style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 8),
+              for (final c in _cards)
+                ListTile(
+                  leading: Icon(
+                      c.id == _card?.id
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off,
+                      color: Theme.of(ctx).colorScheme.primary),
+                  title: Text('•••• ${c.last4}',
+                      textDirection: TextDirection.ltr),
+                  subtitle: Text('${c.month}/${c.year}'
+                      '${c.name.isEmpty ? '' : ' · ${c.name}'}'
+                      '${c.id == _card?.id ? ' · افتراضية' : ''}'),
+                  onTap: () async {
+                    await CardVault.setDefault(c.id);
+                    await reload();
+                  },
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () async {
+                      await CardVault.remove(c.id);
+                      await reload();
+                    },
+                  ),
+                ),
+              if (_cards.isEmpty)
+                const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text('لا توجد بطاقة محفوظة')),
+              const SizedBox(height: 4),
+              FilledButton.icon(
+                icon: const Icon(Icons.add_card_rounded),
+                label: const Text('إضافة بطاقة'),
+                onPressed: () async {
+                  await _cardDialog();
+                  await reload();
+                },
+              ),
+            ]),
+          ),
+        );
+      }),
+    );
+  }
+
   Future<void> _cardDialog() async {
-    final old = _card;
-    final numC = TextEditingController(text: old?.number ?? '');
-    final exp = TextEditingController(
-        text: old == null ? '' : '${old.month}/${old.year}');
-    final name = TextEditingController(text: old?.name ?? '');
+    final numC = TextEditingController();
+    final exp = TextEditingController();
+    final name = TextEditingController();
     String? err;
     final res = await showDialog<String>(
       context: context,
@@ -124,10 +285,6 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
             ]),
           ),
           actions: [
-            if (old != null)
-              TextButton(
-                  onPressed: () => Navigator.pop(d, 'del'),
-                  child: const Text('حذف')),
             TextButton(
                 onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
             FilledButton(
@@ -150,25 +307,22 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
     );
     if (res == 'del') {
       await CardVault.clear();
-      if (mounted) setState(() => _card = null);
+      await _loadCards();
     } else if (res == 'ok') {
       final n = numC.text.replaceAll(RegExp(r'\D'), '');
       final m = RegExp(r'^(\d{2})\s*/?\s*(\d{2})$').firstMatch(exp.text.trim())!;
       final c = SavedCard(n, m[1]!, m[2]!, name.text.trim());
-      await CardVault.save(c);
-      if (mounted) {
-        setState(() => _card = c);
-        unawaited(_fill(quiet: false));
-      }
+      await CardVault.save(c, makeDefault: _cards.isEmpty);
+      await _loadCards();
+      _authed = true; // المستخدم أدخلها للتو
+      if (mounted) unawaited(_fill(quiet: false));
     }
   }
 
   @override
   void initState() {
     super.initState();
-    CardVault.load().then((c) {
-      if (mounted) setState(() => _card = c);
-    });
+    _cardsReady = _loadCards();
     _c = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setUserAgent(_ua)
@@ -179,8 +333,11 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
         onPageFinished: (_) {
           // يضمن ظهور الكيبورد عند لمس حقل الإدخال
           _fillTry = 0;
-          Timer.periodic(const Duration(milliseconds: 700), (t) async {
-            if (!mounted || ++_fillTry > 5 || _card == null) {
+          _fillTimer?.cancel();
+          _fillTimer =
+              Timer.periodic(const Duration(milliseconds: 900), (t) async {
+            await _cardsReady;
+            if (!mounted || ++_fillTry > 8 || _card == null || !_authed) {
               t.cancel();
               return;
             }
@@ -249,7 +406,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 IconButton(
                   tooltip: 'تعبئة البطاقة',
                   icon: const Icon(Icons.auto_fix_high_rounded),
-                  onPressed: () => _fill(quiet: false),
+                  onPressed: () => _fill(quiet: false, needAuth: true),
                 ),
               IconButton(
                 tooltip: _card == null
@@ -258,12 +415,32 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 icon: Icon(_card == null
                     ? Icons.add_card_rounded
                     : Icons.credit_card_rounded),
-                onPressed: _cardDialog,
+                onPressed: _manageCards,
+              ),
+              IconButton(
+                tooltip: 'فتح بـ Safari (AutoFill الرسمي)',
+                icon: const Icon(Icons.open_in_browser_rounded),
+                onPressed: _openSafari,
               ),
             ],
           ),
           body: Column(children: [
             if (_progress < 100) LinearProgressIndicator(value: _progress / 100),
+            if (_blockedFrames)
+              Container(
+                width: double.infinity,
+                color: Colors.orange.withOpacity(.15),
+                padding: const EdgeInsets.all(10),
+                child: Row(children: [
+                  const Expanded(
+                    child: Text(
+                        'حقول البطاقة داخل إطار محمي من بوابة الدفع، ولا يمكن للتطبيق تعبئتها (حماية متعمدة).',
+                        style: TextStyle(fontSize: 12)),
+                  ),
+                  TextButton(
+                      onPressed: _openSafari, child: const Text('فتح بـ Safari')),
+                ]),
+              ),
             Expanded(
               child: _error
                   ? Center(
