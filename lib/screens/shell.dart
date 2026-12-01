@@ -2486,20 +2486,6 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
   );
 }
 
-/// عدد المشتركين الذين سُجّل منهم تسديد (واصل) خلال الشهر الحالي (كل مشترك يُعدّ مرة واحدة).
-int monthPayersCount() {
-  final now = DateTime.now();
-  final ids = <String>{};
-  for (final t in AppState.i.transactions) {
-    if (t['type'] != 'income') continue;
-    final d = _localTransactionDate(t);
-    if (d == null || d.year != now.year || d.month != now.month) continue;
-    final id = '${t['customerId'] ?? ''}';
-    ids.add(id.isEmpty ? '${t['id'] ?? ''}' : id);
-  }
-  return ids.length;
-}
-
 /// دخل آخر [days] يوم (آخر عنصر = اليوم)
 List<double> revenueByDay(int days) {
   final now = DateTime.now();
