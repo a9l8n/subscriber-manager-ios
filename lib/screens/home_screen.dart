@@ -1205,13 +1205,6 @@ class _FullRecentScreen extends StatelessWidget {
   }
 }
 
-String _fmt12(DateTime d) {
-  final l = d.toLocal();
-  final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
-  final m = l.minute.toString().padLeft(2, '0');
-  return '${DateFormat('yyyy/MM/dd', 'en').format(l)} · $h:$m ${l.hour < 12 ? 'ص' : 'م'}';
-}
-
 
 /// زر تعليق/استئناف الاشتراك مباشرة من قائمة المديونين.
 class _SuspendChip extends StatefulWidget {
