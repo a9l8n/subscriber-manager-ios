@@ -2,3 +2,5 @@
 tags:
   perf:
     timeout: 3x
+  integration:
+    timeout: 2x
