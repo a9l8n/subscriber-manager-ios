@@ -95,6 +95,44 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                 _head('مُسترجَعة / مغلقة (${done.length})'),
                 if (done.isEmpty) _empty('لا يوجد سجل بعد'),
                 for (final e in done) _intentCard(e),
+                if (s.orphanPortalEntries.isNotEmpty) ...[
+                  _head('حركات غير مرتبطة بأي مشترك (${s.orphanPortalEntries.length})'),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                        'سُجّلت بخلل قديم تحت معرّف وهمي ولم تؤثر على أي دين. نقلها للأرشيف يخفيها من السجل دون حذف نهائي.',
+                        style: TextStyle(fontSize: 12)),
+                  ),
+                  for (final o in s.orphanPortalEntries)
+                    Card(
+                      child: ListTile(
+                        dense: true,
+                        title: Text(
+                            '${o['type'] == 'income' ? 'تسديد' : o['type'] == 'charge' ? 'إضافة دين' : '${o['type']}'} — ${_fmt((o['amount'] as num?) ?? 0)} د.ع'),
+                        subtitle: Text(
+                            '${o['createdAt'] ?? o['date'] ?? ''}\n${o['description'] ?? ''}'),
+                        isThreeLine: true,
+                      ),
+                    ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.archive_outlined),
+                      label: const Text('نقلها للأرشيف'),
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              if (!await _confirm(
+                                  'نقل ${s.orphanPortalEntries.length} حركة غير مرتبطة للأرشيف؟ لن تتغير ديون أي مشترك.')) {
+                                return;
+                              }
+                              await _run(() async {
+                                await s.archiveOrphanPortalEntries();
+                              }, 'تم النقل للأرشيف');
+                            },
+                    ),
+                  ),
+                ],
                 _head('تقرير مطابقة الديون (${rows.length} · تغيّر $changed)'),
                 if (rows.isEmpty) _empty('لا فروقات سُجّلت عند ترحيل الديون'),
                 for (final r in rows.take(100)) _reconTile(r),

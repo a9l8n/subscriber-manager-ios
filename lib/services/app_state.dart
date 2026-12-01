@@ -1736,6 +1736,35 @@ class AppState extends ChangeNotifier {
       .where((e) => '${e['subId']}' == id)
       .toList();
 
+  /// حركات كُتبت بالخطأ بمخزن البوابة تحت معرّف عميل محلي 'local:<id>' (خلل قديم) ولا تخص أي اشتراك بوابة.
+  /// لا تؤثر على ديون المشتركين المعروضة. تُعرض بمركز العمليات المالية ويمكن نقلها للأرشيف.
+  List<Map<String, dynamic>> get orphanPortalEntries => _list(
+          settings['ftthHistory'])
+      .where((e) => '${e['subId'] ?? ''}'.startsWith('local:'))
+      .toList();
+
+  /// ينقل الحركات اليتيمة إلى أرشيف داخل الإعدادات (لا حذف نهائي: تبقى قابلة للمراجعة).
+  Future<int> archiveOrphanPortalEntries() async {
+    final hist = _list(settings['ftthHistory']);
+    final orphan = hist
+        .where((e) => '${e['subId'] ?? ''}'.startsWith('local:'))
+        .toList();
+    if (orphan.isEmpty) return 0;
+    final stamp = DateTime.now().toUtc().toIso8601String();
+    final saved = settings;
+    final arch = _list(saved['archivedOrphanHistory'])
+      ..addAll([for (final e in orphan) {...e, 'archivedAt': stamp}]);
+    saved['archivedOrphanHistory'] = arch;
+    saved['ftthHistory'] = [
+      for (final e in hist)
+        if (!'${e['subId'] ?? ''}'.startsWith('local:')) e
+    ];
+    localState['settings'] = saved;
+    await _persist();
+    notifyListeners();
+    return orphan.length;
+  }
+
   void _logPortal(String id, String type, double amount, String note) {
     final now = DateTime.now();
     _migrateLedger(); // يثبّت قاعدة الرصيد القديم قبل أول حركة جديدة
