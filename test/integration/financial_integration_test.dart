@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:wakeel_app/screens/home_screen.dart';
 import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/debt_intents.dart';
 import 'package:wakeel_app/services/ftth_api.dart';
@@ -328,6 +329,22 @@ void main() {
       final h = (s.settings['ftthHistory'] as List).last as Map;
       expect(await s.deleteOperation(portal: true, id: '${h['id']}'), 1);
       expect(s.debtFor('S2'), 3000);
+    });
+  });
+
+  group('تفضيلات الرئيسية', () {
+    test('ترتيب الأقسام وإخفاؤها يبقيان بعد إغلاق التطبيق وإعادة فتحه', () async {
+      final db = await _seed(_legacy());
+      final s = await _open(db);
+      await s.setSetting('homeLayout', <String, dynamic>{
+        'order': ['activity', 'finance', 'tasks', 'actions', 'stats', 'collection', 'chart'],
+        'hidden': ['chart', 'collection'],
+      });
+      final b = await _open(db);
+      final lay = normalizeHomeLayout(b.settings['homeLayout']);
+      expect(lay.order.first, 'activity');
+      expect(lay.order, hasLength(homeSectionKeys.length));
+      expect(lay.hidden, {'chart', 'collection'});
     });
   });
 }

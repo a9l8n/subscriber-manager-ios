@@ -1903,8 +1903,9 @@ class _ArcPainter extends CustomPainter {
     final c = Offset(size.width / 2, size.height / 2);
     final r = math.min(size.width, size.height) / 2 - 14;
     final rect = Rect.fromCircle(center: c, radius: r);
-    const start = 3 * math.pi / 4;
-    const sweep = 3 * math.pi / 2;
+    // يبدأ العداد من اليمين (أسفل اليمين) ويدور عكس عقارب الساعة.
+    const start = math.pi / 4;
+    const sweep = -3 * math.pi / 2;
     canvas.drawArc(
         rect,
         start,
@@ -1942,10 +1943,9 @@ class _ArcPainter extends CustomPainter {
             ..strokeWidth = 16
             ..strokeCap = StrokeCap.round
             ..shader = SweepGradient(
-              startAngle: start,
-              endAngle: start + sweep,
-              colors: [color.withOpacity(.35), color],
-              transform: const GradientRotation(0),
+              startAngle: 3 * math.pi / 4,
+              endAngle: 3 * math.pi / 4 + 3 * math.pi / 2,
+              colors: [color, color.withOpacity(.35)],
             ).createShader(rect));
       final a = start + sweep * f;
       final p = Offset(c.dx + r * math.cos(a), c.dy + r * math.sin(a));

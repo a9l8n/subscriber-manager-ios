@@ -21,7 +21,6 @@ import 'home_screen.dart';
 import 'insights_screens.dart';
 import 'tickets_screen.dart';
 import '../services/sync_coordinator.dart';
-import 'ops_log_screen.dart';
 import 'link_panel_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/tab_fade.dart';
@@ -3848,7 +3847,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     return Scaffold(
       extendBody: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
+      // الرئيسية لها شريطها العلوي الخاص داخل الصفحة
+      appBar: _index == 0 ? null : AppBar(
         title: AnimatedSwitcher(
           duration: const Duration(milliseconds: 180),
           child: _index == 1
@@ -3856,26 +3856,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               : Text(_titles[_index], key: ValueKey('t-$_index')),
         ),
         centerTitle: true,
-        actions: _index == 0
-            ? [
-                IconButton(
-                  tooltip: 'سجل العمليات',
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                        builder: (_) => const OpsLogScreen()),
-                  ),
-                  icon: const Icon(Icons.history_rounded),
-                ),
-                IconButton(
-                  tooltip: 'بحث شامل',
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                        builder: (_) => const GlobalSearchScreen()),
-                  ),
-                  icon: const Icon(Icons.search_rounded),
-                ),
-              ]
-            : null,
       ),
       drawer: _drawer(context),
       body: TabFade(

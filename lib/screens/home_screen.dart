@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -10,11 +9,51 @@ import '../services/ftth_api.dart';
 import '../widgets/fx.dart';
 import 'sync_progress_screen.dart';
 import 'external_activations_screen.dart';
+import 'financial_center_screen.dart';
+import 'global_search_screen.dart';
 import 'insights_screens.dart';
 import 'ops_log_screen.dart';
 import 'received_screen.dart';
 import 'tickets_screen.dart';
 import 'shell.dart';
+
+/// أقسام الرئيسية بترتيبها الافتراضي.
+const homeSectionKeys = <String>[
+  'finance',
+  'actions',
+  'tasks',
+  'stats',
+  'collection',
+  'chart',
+  'activity',
+];
+
+/// يقرأ تفضيل الرئيسية المحفوظ (settings['homeLayout']) ويصحّحه: يتجاهل المفاتيح
+/// المجهولة والمكررة ويضيف أي قسم ناقص في آخر الترتيب.
+({List<String> order, Set<String> hidden}) normalizeHomeLayout(Object? raw) {
+  final order = <String>[];
+  final hidden = <String>{};
+  if (raw is Map) {
+    final o = raw['order'];
+    if (o is List) {
+      for (final k in o) {
+        if (homeSectionKeys.contains(k) && !order.contains('$k')) {
+          order.add('$k');
+        }
+      }
+    }
+    final h = raw['hidden'];
+    if (h is List) {
+      for (final k in h) {
+        if (homeSectionKeys.contains(k)) hidden.add('$k');
+      }
+    }
+  }
+  for (final k in homeSectionKeys) {
+    if (!order.contains(k)) order.add(k);
+  }
+  return (order: order, hidden: hidden);
+}
 
 class HomeScreen extends StatefulWidget {
   final void Function(bool debtsOnly, String filter, String sort)
@@ -25,9 +64,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  String _ringSel = 'onlineActive';
   int _chartDays = 7;
-  int? _pingMs;
+  final ValueNotifier<int?> _ping = ValueNotifier<int?>(null);
   Timer? _pingTimer;
   bool _hideBalances = false;
   int _waitingTickets = 0;
@@ -47,6 +85,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _pingTimer?.cancel();
+    _ping.dispose();
     super.dispose();
   }
 
@@ -56,9 +95,9 @@ class _HomeScreenState extends State<HomeScreen> {
       final sock = await Socket.connect('1.1.1.1', 443,
           timeout: const Duration(seconds: 3));
       sock.destroy();
-      if (mounted) setState(() => _pingMs = sw.elapsedMilliseconds);
+      if (mounted) _ping.value = sw.elapsedMilliseconds;
     } catch (_) {
-      if (mounted) setState(() => _pingMs = null);
+      if (mounted) _ping.value = null;
     }
   }
 
@@ -86,10 +125,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return h.toColor();
   }
 
-  String _greeting() {
-    final h = DateTime.now().hour;
-    return h < 12 ? 'صباح الخير' : 'مساء الخير';
-  }
 
   String _updatedAgo(AppState state) {
     if (state.loading) return 'جارٍ التحديث…';
@@ -109,187 +144,12 @@ class _HomeScreenState extends State<HomeScreen> {
     return 'محدّث قبل ${h ~/ 24} يوم';
   }
 
-  Widget _greetingHeader() {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 2, 4, 12),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_greeting(),
-                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-            const SizedBox(height: 2),
-            const Text('إدارة المشتركين',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: (_pingMs == null
-                        ? const Color(0xFFD64545)
-                        : const Color(0xFF1E9E6A))
-                    .withOpacity(.14),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.circle,
-                    size: 8,
-                    color: _pingMs == null
-                        ? const Color(0xFFD64545)
-                        : const Color(0xFF1E9E6A)),
-                const SizedBox(width: 6),
-                Text(
-                    _pingMs == null
-                        ? 'لا يوجد اتصال'
-                        : 'الشبكة متصلة · ${_pingMs}ms',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: _pingMs == null
-                            ? const Color(0xFFD64545)
-                            : const Color(0xFF1E9E6A))),
-              ]),
-            ),
-          ]),
-        ),
-        IconButton(
-          tooltip: 'مزامنة',
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => const SyncProgressScreen())),
-          icon: Icon(Icons.sync_rounded, color: cs.primary),
-        ),
-      ]),
-    );
-  }
 
   String _money(num v) => NumberFormat('#,###', 'en').format(v);
 
   void _push(Widget w) =>
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
 
-  Widget _statusRing(AppState state) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text('حالة المشتركين',
-              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-          const Spacer(),
-          Text('${state.total} مشترك',
-              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-        ]),
-        const SizedBox(height: 10),
-        Builder(builder: (_) {
-          final list = state.subs
-              .map((row) => Subscriber.fromPortal(
-                    row,
-                    suspended: state.subscriptionSuspended(
-                        '${(row['self'] as Map?)?['id'] ?? ''}'),
-                  ))
-              .toList();
-          int on = 0, off = 0, near = 0, exp = 0;
-          for (final e in list) {
-            if (e.status == SubStatus.expired) {
-              exp++;
-            } else if (e.status == SubStatus.nearEnd) {
-              near++;
-            } else if (e.connected && !e.suspended) {
-              on++;
-            } else {
-              off++;
-            }
-          }
-          final segs = <_RingSeg>[
-            _RingSeg('onlineActive', 'أونلاين', on, const Color(0xFF1E9E6A)),
-            _RingSeg('offlineActive', 'أوفلاين', off, const Color(0xFF8A8F98)),
-            _RingSeg('nearEnd', 'قريب الانتهاء', near,
-                const Color(0xFFE9A200)),
-            _RingSeg('expired', 'منتهي', exp, const Color(0xFFD64545)),
-          ];
-          final sel = segs.firstWhere((x) => x.key == _ringSel,
-              orElse: () => segs.first);
-          return Row(children: [
-            GestureDetector(
-              onTap: () => _openSubscribers(
-                  filter: sel.key,
-                  sort: sel.key == 'expired' ? 'expired' : 'name'),
-              child: SizedBox(
-                width: 132,
-                height: 132,
-                child: Stack(alignment: Alignment.center, children: [
-                  CustomPaint(
-                    size: const Size(132, 132),
-                    painter: _RingPainter(
-                        segs, _ringSel, cs.outlineVariant.withOpacity(.5)),
-                  ),
-                  Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text('${sel.count}',
-                        style: const TextStyle(
-                            fontSize: 28, fontWeight: FontWeight.w800)),
-                    Text(sel.label,
-                        style: TextStyle(
-                            fontSize: 11.5, color: cs.onSurfaceVariant)),
-                  ]),
-                ]),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(children: [
-                for (final g in segs)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () {
-                        if (_ringSel == g.key) {
-                          _openSubscribers(
-                              filter: g.key,
-                              sort: g.key == 'expired' ? 'expired' : 'name');
-                        } else {
-                          setState(() => _ringSel = g.key);
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: g.color.withOpacity(
-                              _ringSel == g.key ? .22 : .10),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                              color: _ringSel == g.key
-                                  ? g.color
-                                  : Colors.transparent),
-                        ),
-                        child: Row(children: [
-                          Text(g.label,
-                              style: TextStyle(
-                                  fontSize: 12.5, color: g.color)),
-                          const Spacer(),
-                          Text('${g.count}',
-                              style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: g.color)),
-                        ]),
-                      ),
-                    ),
-                  ),
-              ]),
-            ),
-          ]);
-        }),
-      ]),
-    );
-  }
 
   Widget _weekChart() {
     final cs = Theme.of(context).colorScheme;
@@ -300,8 +160,8 @@ class _HomeScreenState extends State<HomeScreen> {
     const names = ['إث', 'ثل', 'أر', 'خم', 'جم', 'سب', 'أح'];
     final today = DateTime.now();
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: BorderRadius.circular(20),
@@ -385,281 +245,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _todayCard(AppState state) {
-    final cs = Theme.of(context).colorScheme;
-    final b = _brief ?? homeBriefing();
-    Widget cell(String label, String value, Color color, VoidCallback onTap) =>
-        Expanded(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: onTap,
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 4),
-              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest.withOpacity(.55),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label,
-                    style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
-                const SizedBox(height: 2),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(value,
-                      style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: color)),
-                ),
-              ]),
-            ),
-          ),
-        );
-    final bal = _hideBalances || state.balance == null
-        ? '—'
-        : _money(state.balance!);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text('المقبوض اليوم',
-              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-          const Spacer(),
-          Text(_updatedAgo(state),
-              style: TextStyle(
-                  fontSize: 11.5,
-                  color: state.error != null
-                      ? const Color(0xFFD64545)
-                      : const Color(0xFF1E9E6A))),
-          const SizedBox(width: 10),
-          InkWell(
-            onTap: () => setState(() => _hideBalances = !_hideBalances),
-            child: Icon(
-                _hideBalances
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                size: 20,
-                color: cs.onSurfaceVariant),
-          ),
-        ]),
-        const SizedBox(height: 4),
-        InkWell(
-          onTap: () => _push(const OpsLogScreen()),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                if (_hideBalances)
-                  const Text('—',
-                      style:
-                          TextStyle(fontSize: 28, fontWeight: FontWeight.w800))
-                else
-                  CountUp(
-                      value: b.collected,
-                      style: const TextStyle(
-                          fontSize: 28, fontWeight: FontWeight.w800)),
-                const SizedBox(width: 6),
-                Text('د.ع',
-                    style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-              ]),
-        ),
-        const SizedBox(height: 6),
-        Builder(builder: (_) {
-          final m = monthRevenue();
-          final pct = m.last <= 0
-              ? null
-              : ((m.current - m.last) / m.last * 100).round();
-          final up = (pct ?? 0) >= 0;
-          final c = up ? const Color(0xFF1E9E6A) : const Color(0xFFD64545);
-          return Row(children: [
-            Text(
-                _hideBalances
-                    ? 'دخل الشهر —'
-                    : 'دخل الشهر ${_money(m.current)} د.ع',
-                style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
-            if (pct != null) ...[
-              const SizedBox(width: 8),
-              Icon(up ? Icons.trending_up_rounded : Icons.trending_down_rounded,
-                  size: 16, color: c),
-              const SizedBox(width: 3),
-              Text('${pct.abs()}% عن الشهر الماضي',
-                  style: TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w700, color: c)),
-            ],
-          ]);
-        }),
-        const SizedBox(height: 10),
-        Row(children: [
-          cell('رصيد المحفظة', bal, cs.primary, () {}),
-          cell('الديون', _hideBalances ? '—' : _money(b.debt),
-              const Color(0xFFE9A200), () => _openSubscribers(debtsOnly: true)),
-        ]),
-      ]),
-    );
-  }
 
-  /// عداد تسديد الديون: يمشي من 0 حتى يتصفّر الدين كله.
-  Widget _debtRing() {
-    final cs = Theme.of(context).colorScheme;
-    final b = _brief ?? homeBriefing();
-    final r = AppState.i.debtRing(b.debt);
-    final finished = b.debt <= 0.5 && r.base > 0;
-    if (r.base <= 0 && b.debt <= 0.5) return const SizedBox.shrink();
-    final color = finished ? const Color(0xFF22A06B) : const Color(0xFFE9A200);
-    final hide = _hideBalances;
-    return PressScale(
-      onTap: () => _openSubscribers(debtsOnly: true),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: cs.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
-        ),
-        child: Row(children: [
-          SizedBox(
-            width: 84,
-            height: 84,
-            child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(begin: 0, end: r.frac),
-              duration: const Duration(milliseconds: 900),
-              curve: Curves.easeOutCubic,
-              builder: (_, v, __) => Stack(alignment: Alignment.center, children: [
-                SizedBox(
-                  width: 84,
-                  height: 84,
-                  child: CircularProgressIndicator(
-                    value: v,
-                    strokeWidth: 9,
-                    backgroundColor: cs.outlineVariant.withOpacity(.5),
-                    color: color,
-                  ),
-                ),
-                finished
-                    ? Icon(Icons.check_rounded, color: color, size: 38)
-                    : Text('${(v * 100).round()}%',
-                        style: const TextStyle(
-                            fontSize: 20, fontWeight: FontWeight.w900)),
-              ]),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(finished ? 'الديون كلها صُفّرت' : 'تسديد الديون',
-                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-              const SizedBox(height: 2),
-              if (hide)
-                const Text('—',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900))
-              else
-                Row(crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      CountUp(
-                          value: r.paid,
-                          style: const TextStyle(
-                              fontSize: 20, fontWeight: FontWeight.w900)),
-                      Text('  من ${_money(r.base)}',
-                          style: TextStyle(
-                              fontSize: 12.5, color: cs.onSurfaceVariant)),
-                    ]),
-              const SizedBox(height: 2),
-              Text(
-                  finished
-                      ? 'ماكو دين عليك أي مشترك'
-                      : (hide ? 'باقي —' : 'باقي ${_money(b.debt)} د.ع'),
-                  style: TextStyle(
-                      fontSize: 12.5,
-                      color: finished ? color : cs.onSurfaceVariant)),
-              const SizedBox(height: 2),
-              GestureDetector(
-                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => const ReceivedScreen())),
-                child: Text(
-                    'عليهم دين: ${AppState.i.debtorsCount} · قبضت من: ${monthReceived().length} هذا الشهر ›',
-                    style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: cs.primary)),
-              ),
-            ]),
-          ),
-          Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
-        ]),
-      ),
-    );
-  }
 
-  Widget _actionsRow() {
-    final cs = Theme.of(context).colorScheme;
-    Widget small(IconData icon, String label, VoidCallback onTap) => Expanded(
-          flex: 10,
-          child: PressScale(
-            onTap: onTap,
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: cs.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
-              ),
-              child: Column(children: [
-                Icon(icon, size: 22, color: cs.primary),
-                const SizedBox(height: 4),
-                Text(label,
-                    style: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w700)),
-              ]),
-            ),
-          ),
-        );
-    final st = AppState.i;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(children: [
-        PressScale(
-          onTap: () => _push(const DebtorsScreen(mode: DebtorsMode.payment)),
-          child: Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            decoration: BoxDecoration(
-              color: _deep,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(Icons.south_rounded, color: Colors.white, size: 24),
-              SizedBox(width: 8),
-              Text('تسجيل واصل',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800)),
-            ]),
-          ),
-        ),
-        Row(children: [
-          small(Icons.payments_outlined, 'المقبوض',
-              () => _openFullList(st, paid: true)),
-          small(Icons.receipt_long_rounded, 'المديونون',
-              () => _openFullList(st, paid: false)),
-          small(Icons.chat_rounded, 'واتساب',
-              () => _push(const ReminderSectionsScreen())),
-          small(Icons.assessment_rounded, 'التقرير',
-              () => _push(const ReportScreen())),
-        ]),
-      ]),
-    );
-  }
 
   int get _overdueDays {
     final v = AppState.i.settings['debtOverdueDays'];
@@ -685,14 +272,14 @@ class _HomeScreenState extends State<HomeScreen> {
         PressScale(
           onTap: onTap,
           child: Container(
-          margin: const EdgeInsets.only(bottom: 8),
+          margin: const EdgeInsets.only(bottom: 6),
           decoration: BoxDecoration(
             color: cs.surface,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
           ),
           child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Row(children: [
                 Stack(clipBehavior: Clip.none, children: [
                   Container(
@@ -739,6 +326,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final overdue = _overdueRows(AppState.i);
     final rebateDue = now.day >= 17 && !AppState.i.rebateHandledThisMonth();
     final pend = AppState.i.pendingExternal.length;
+    final reviewOps = AppState.i.reviewIntentCount;
+    final activeOps = AppState.i.pendingDebtIntentCount;
     final rows = <Widget>[
       if (b.soon > 0)
         row(Icons.schedule_rounded, const Color(0xFFE9A200),
@@ -788,20 +377,49 @@ class _HomeScreenState extends State<HomeScreen> {
         row(Icons.confirmation_number_outlined, const Color(0xFFE9A200),
             '$_waitingTickets تذكرة بانتظار ردك', 'افتح الصيانة للرد',
             () => _push(const TicketsScreen())),
+      if (reviewOps > 0)
+        row(Icons.sync_problem_rounded, const Color(0xFFD64545),
+            '$reviewOps عملية مالية تحتاج مراجعة', 'افتح المركز المالي',
+            () => _push(const FinancialCenterScreen()), pulse: true)
+      else if (activeOps > 0)
+        row(Icons.hourglass_top_rounded, const Color(0xFFE9A200),
+            '$activeOps عملية مالية قيد التنفيذ', 'افتح المركز المالي',
+            () => _push(const FinancialCenterScreen())),
       if (rebateDue)
         row(Icons.savings_rounded, const Color(0xFF1E9E6A),
             'نزل راجع الشركة؟ سجّله', 'وقارنه بعدد المفعّلين',
             () => _push(const ReportScreen())),
     ];
-    if (rows.isEmpty) return const SizedBox.shrink();
+    if (rows.isEmpty) {
+      return _card(
+        child: Row(children: [
+          const Icon(Icons.check_circle_rounded,
+              color: Color(0xFF22A06B), size: 20),
+          const SizedBox(width: 8),
+          const Text('مركز المهام',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+          const Spacer(),
+          Text('ماكو شي ينتظرك',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+        ]),
+      );
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Padding(
-        padding: EdgeInsets.fromLTRB(2, 2, 2, 8),
-        child: Text('ينتظرك',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
+        child: Row(children: [
+          const Text('مركز المهام',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+          const SizedBox(width: 6),
+          Text('${rows.length}',
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: cs.primary)),
+        ]),
       ),
       ...rows,
-      const SizedBox(height: 6),
+      const SizedBox(height: 2),
     ]);
   }
 
@@ -926,103 +544,587 @@ class _HomeScreenState extends State<HomeScreen> {
     return rows;
   }
 
-  Widget _recentCard({
-    required String title,
-    required String subtitle,
-    required List<Map<String, dynamic>> rows,
-    required Color color,
-    required bool showPhone,
-    required VoidCallback onAll,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withOpacity(.35),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: scheme.outlineVariant.withOpacity(.5)),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          TextButton(onPressed: onAll, child: const Text('عرض الكل')),
-          const Spacer(),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(title,
-                style:
-                    const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
-            Text(subtitle,
-                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11)),
+
+
+
+  // ───────────────────────── الرئيسية الجديدة (Smart Agent Dashboard) ─────────────────────────
+
+  static const _sectionKeys = homeSectionKeys;
+  static const _sectionNames = {
+    'finance': 'البطاقة المالية',
+    'actions': 'إجراءات سريعة',
+    'tasks': 'مركز المهام',
+    'stats': 'إحصائيات المشتركين',
+    'collection': 'تحصيل الديون',
+    'chart': 'رسم الدخل',
+    'activity': 'آخر النشاطات',
+  };
+
+  ({List<String> order, Set<String> hidden}) _layout() =>
+      normalizeHomeLayout(AppState.i.settings['homeLayout']);
+
+  void _customize() {
+    final lay = _layout();
+    final order = [...lay.order];
+    final hidden = {...lay.hidden};
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        void save() => AppState.i.setSetting('homeLayout', {
+              'order': List<String>.from(order),
+              'hidden': hidden.toList(),
+            });
+        return SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text('ترتيب وإظهار أقسام الرئيسية',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+              ),
+            ),
+            Flexible(
+              child: ReorderableListView(
+                shrinkWrap: true,
+                buildDefaultDragHandles: false,
+                onReorder: (a, b) {
+                  setS(() {
+                    final to = b > a ? b - 1 : b;
+                    order.insert(to, order.removeAt(a));
+                  });
+                  save();
+                },
+                children: [
+                  for (var i = 0; i < order.length; i++)
+                    SwitchListTile(
+                      key: ValueKey(order[i]),
+                      secondary: ReorderableDragStartListener(
+                          index: i,
+                          child: const Icon(Icons.drag_handle_rounded)),
+                      title: Text(_sectionNames[order[i]] ?? order[i]),
+                      value: !hidden.contains(order[i]),
+                      onChanged: (v) {
+                        setS(() {
+                          if (v) {
+                            hidden.remove(order[i]);
+                          } else {
+                            hidden.add(order[i]);
+                          }
+                        });
+                        save();
+                      },
+                    ),
+                ],
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                setS(() {
+                  order
+                    ..clear()
+                    ..addAll(_sectionKeys);
+                  hidden.clear();
+                });
+                save();
+              },
+              child: const Text('استعادة الترتيب الافتراضي'),
+            ),
           ]),
-        ]),
-        if (rows.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(14),
-            child: Text('لا توجد بيانات بعد', textAlign: TextAlign.center),
+        );
+      }),
+    );
+  }
+
+  Widget _card({required Widget child, VoidCallback? onTap}) {
+    final cs = Theme.of(context).colorScheme;
+    final box = Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+      ),
+      child: child,
+    );
+    return onTap == null ? box : PressScale(onTap: onTap, child: box);
+  }
+
+  Widget _topBar(AppState state) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(children: [
+        Row(children: [
+          IconButton(
+            tooltip: 'القائمة',
+            onPressed: () => Scaffold.of(context).openDrawer(),
+            icon: const Icon(Icons.menu_rounded),
           ),
-        for (final entry in rows.asMap().entries)
-          FadeSlideIn(
-            index: entry.key + 2,
-            child: Builder(builder: (context) {
-              final r = entry.value;
-              return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 7),
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => _push(const GlobalSearchScreen()),
+              child: Container(
+                height: 42,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest.withOpacity(.6),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(children: [
+                  Icon(Icons.search_rounded,
+                      size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 8),
+                  Text('ابحث عن مشترك أو رقم…',
+                      style:
+                          TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                ]),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'تخصيص الرئيسية',
+            onPressed: _customize,
+            icon: const Icon(Icons.tune_rounded),
+          ),
+        ]),
+        InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _push(const SyncProgressScreen()),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(children: [
-              Text('${NumberFormat('#,##0', 'en').format(r['amount'])} د.ع',
-                  style: TextStyle(
-                      color: color, fontWeight: FontWeight.w900, fontSize: 14)),
-              const Spacer(),
-              Expanded(
-                flex: 4,
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text('${r['name']}'.isEmpty ? 'غير معروف' : '${r['name']}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w800, fontSize: 14)),
-                      Text(
-                        [
-                          if (showPhone && '${r['phone']}'.isNotEmpty)
-                            '${r['phone']}',
-                          DateFormat('yyyy/MM/dd · h:mm a', 'en')
-                              .format(r['date'] as DateTime)
-                              .replaceAll('AM', 'ص')
-                              .replaceAll('PM', 'م'),
-                        ].join(' · '),
+              // الشبكة: يُعاد رسم هذا الجزء فقط عند تغيّر قياس الـ ping
+              ValueListenableBuilder<int?>(
+                valueListenable: _ping,
+                builder: (_, ms, __) {
+                  final ok = ms != null;
+                  final c =
+                      ok ? const Color(0xFF1E9E6A) : const Color(0xFFD64545);
+                  return Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.circle, size: 8, color: c),
+                    const SizedBox(width: 6),
+                    Text(ok ? 'الشبكة متصلة · ${ms}ms' : 'لا يوجد اتصال',
                         style: TextStyle(
-                            color: scheme.onSurfaceVariant, fontSize: 11),
-                      ),
-                    ]),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: c)),
+                  ]);
+                },
+              ),
+              const SizedBox(width: 10),
+              Icon(Icons.sync_rounded, size: 14, color: cs.onSurfaceVariant),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(_updatedAgo(state),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: state.error != null
+                            ? const Color(0xFFD64545)
+                            : cs.onSurfaceVariant)),
               ),
             ]),
-          );
-            }),
           ),
+        ),
       ]),
     );
   }
 
-  /// «عرض الكل»: قائمة كاملة بنفس النوع فقط (الواصل أو الديون)
-  void _openFullList(AppState state, {required bool paid}) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => _FullRecentScreen(
-          title: paid ? 'كل الواصل' : 'كل الديون',
-          color: paid ? const Color(0xFF22A06B) : const Color(0xFFE5736B),
-          showPhone: !paid,
-          rows: _recentRows(state, paid: paid, limit: 0),
+  Widget _financeCard(AppState state) {
+    final cs = Theme.of(context).colorScheme;
+    final b = _brief ?? homeBriefing();
+    final m = monthRevenue();
+    final pct =
+        m.last <= 0 ? null : ((m.current - m.last) / m.last * 100).round();
+    final up = (pct ?? 0) >= 0;
+    final tc = up ? const Color(0xFF1E9E6A) : const Color(0xFFD64545);
+    String v(num x) => _hideBalances ? '••••' : _money(x);
+    Widget mini(String label, String value, Color color, VoidCallback? onTap) =>
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest.withOpacity(.55),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label,
+                        style: TextStyle(
+                            fontSize: 11, color: cs.onSurfaceVariant)),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(value,
+                          style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: color)),
+                    ),
+                  ]),
+            ),
+          ),
+        );
+    return _card(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('المقبوض اليوم',
+              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+          const Spacer(),
+          InkWell(
+            onTap: () => setState(() => _hideBalances = !_hideBalances),
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Icon(
+                  _hideBalances
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 20,
+                  color: cs.onSurfaceVariant),
+            ),
+          ),
+        ]),
+        InkWell(
+          onTap: () => _push(const OpsLogScreen()),
+          child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                if (_hideBalances)
+                  const Text('••••',
+                      style:
+                          TextStyle(fontSize: 28, fontWeight: FontWeight.w800))
+                else
+                  CountUp(
+                      value: b.collected,
+                      style: const TextStyle(
+                          fontSize: 28, fontWeight: FontWeight.w800)),
+                const SizedBox(width: 6),
+                Text('د.ع',
+                    style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                if (pct != null) ...[
+                  const Spacer(),
+                  Icon(
+                      up
+                          ? Icons.trending_up_rounded
+                          : Icons.trending_down_rounded,
+                      size: 16,
+                      color: tc),
+                  const SizedBox(width: 3),
+                  Text('${pct.abs()}% عن الشهر الماضي',
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: tc)),
+                ],
+              ]),
         ),
-      ),
+        const SizedBox(height: 8),
+        Row(children: [
+          mini('دخل الشهر', v(m.current), cs.onSurface,
+              () => _push(const ReceivedScreen())),
+          mini('رصيد المحفظة',
+              state.balance == null ? '—' : v(state.balance!), cs.primary, null),
+          mini('إجمالي الديون', v(b.debt), const Color(0xFFE9A200),
+              () => _openSubscribers(debtsOnly: true)),
+        ]),
+      ]),
     );
   }
 
-  String _totalOf(AppState state, {required bool paid}) {
-    if (!paid) return NumberFormat('#,##0', 'en').format(state.totalDebt);
-    final total = _recentRows(state, paid: paid, limit: 0).fold<double>(
-        0, (n, r) => n + ((r['amount'] as num?)?.toDouble() ?? 0));
-    return NumberFormat('#,##0', 'en').format(total);
+  Widget _quickActions() {
+    final cs = Theme.of(context).colorScheme;
+    Widget tile(IconData icon, String label, VoidCallback onTap,
+            {bool primary = false}) =>
+        Expanded(
+          child: PressScale(
+            onTap: onTap,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              decoration: BoxDecoration(
+                color: primary ? _deep : cs.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: primary
+                    ? null
+                    : Border.all(color: cs.outlineVariant.withOpacity(.6)),
+              ),
+              child: Column(children: [
+                Icon(icon,
+                    size: 22, color: primary ? Colors.white : cs.primary),
+                const SizedBox(height: 4),
+                Text(label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: primary ? Colors.white : cs.onSurface)),
+              ]),
+            ),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(children: [
+        tile(Icons.autorenew_rounded, 'تجديد اشتراك',
+            () => _openSubscribers(filter: 'nearEnd', sort: 'nearEnd')),
+        tile(Icons.south_rounded, 'تسجيل واصل',
+            () => _push(const DebtorsScreen(mode: DebtorsMode.payment)),
+            primary: true),
+        tile(Icons.chat_rounded, 'واتساب',
+            () => _push(const ReminderSectionsScreen())),
+        tile(Icons.assessment_rounded, 'التقارير',
+            () => _push(const ReportScreen())),
+      ]),
+    );
+  }
+
+  Widget _statsSection(AppState state) {
+    final cs = Theme.of(context).colorScheme;
+    var online = 0, offline = 0, near = 0, expired = 0, active = 0;
+    for (final row in state.subs) {
+      final e = Subscriber.fromPortal(row,
+          suspended: state
+              .subscriptionSuspended('${(row['self'] as Map?)?['id'] ?? ''}'));
+      final isOn = e.connected && !e.suspended;
+      if (isOn) {
+        online++;
+      } else if (e.panelId != null && e.status != SubStatus.expired) {
+        offline++;
+      }
+      switch (e.status) {
+        case SubStatus.expired:
+          expired++;
+        case SubStatus.nearEnd:
+          near++;
+        case SubStatus.active:
+          active++;
+      }
+    }
+    Widget chip(String label, int count, Color color,
+            {String? filter, String sort = 'name'}) =>
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: filter == null
+                ? null
+                : () => _openSubscribers(filter: filter, sort: sort),
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              decoration: BoxDecoration(
+                color: color.withOpacity(.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(children: [
+                Text('$count',
+                    style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: color)),
+                Text(label,
+                    style: TextStyle(fontSize: 11, color: color)),
+              ]),
+            ),
+          ),
+        );
+    Widget group(String title, List<Widget> chips) => Row(children: [
+          SizedBox(
+            width: 52,
+            child: Text(title,
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+          ),
+          ...chips,
+        ]);
+    return _card(
+      child: Column(children: [
+        Row(children: [
+          const Text('المشتركون',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+          const Spacer(),
+          Text('${state.total} مشترك',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+        ]),
+        const SizedBox(height: 8),
+        group('الاتصال', [
+          chip('أونلاين', online, const Color(0xFF1E9E6A), filter: 'online'),
+          chip('أوفلاين', offline, const Color(0xFF8A8F98),
+              filter: 'offline'),
+        ]),
+        const SizedBox(height: 6),
+        group('الاشتراك', [
+          chip('ساري', active, const Color(0xFF2F6FED)),
+          chip('قريب الانتهاء', near, const Color(0xFFE9A200),
+              filter: 'nearEnd', sort: 'nearEnd'),
+          chip('منتهي', expired, const Color(0xFFD64545),
+              filter: 'expired', sort: 'expired'),
+        ]),
+      ]),
+    );
+  }
+
+  /// مؤشر تحصيل الديون: نفس منطق debtRing (يبدأ من 0 ويكتمل عند تصفير الدين).
+  Widget _collectionBar() {
+    final cs = Theme.of(context).colorScheme;
+    final b = _brief ?? homeBriefing();
+    final r = AppState.i.debtRing(b.debt);
+    final finished = b.debt <= 0.5 && r.base > 0;
+    if (r.base <= 0 && b.debt <= 0.5) return const SizedBox.shrink();
+    final color = finished ? const Color(0xFF22A06B) : const Color(0xFFE9A200);
+    final frac = r.frac.clamp(0.0, 1.0).toDouble();
+    return _card(
+      onTap: () => _openSubscribers(debtsOnly: true),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text(finished ? 'الديون كلها صُفّرت' : 'تحصيل الديون',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+          const Spacer(),
+          Text('${(frac * 100).round()}%',
+              style: TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w900, color: color)),
+        ]),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 0, end: frac),
+            duration: const Duration(milliseconds: 700),
+            curve: Curves.easeOutCubic,
+            builder: (_, v, __) => LinearProgressIndicator(
+              value: v,
+              minHeight: 8,
+              backgroundColor: cs.outlineVariant.withOpacity(.5),
+              color: color,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+            _hideBalances
+                ? 'سُدّد — · باقي —'
+                : 'سُدّد ${_money(r.paid)} من ${_money(r.base)} · باقي ${_money(b.debt)} د.ع',
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+        const SizedBox(height: 2),
+        GestureDetector(
+          onTap: () => _push(const ReceivedScreen()),
+          child: Text(
+              'عليهم دين: ${AppState.i.debtorsCount} · قبضت من: ${monthReceived().length} هذا الشهر ›',
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: cs.primary)),
+        ),
+      ]),
+    );
+  }
+
+  /// آخر الواصل والتفعيلات من السجل المحلي نفسه (بلا طلبات شبكة).
+  Widget _activityFeed(AppState state) {
+    final cs = Theme.of(context).colorScheme;
+    final items = state.transactions.where((t) {
+      final ty = _txType(t);
+      final a = double.tryParse('${t['amount'] ?? 0}') ?? 0;
+      return a > 0 &&
+          (ty == 'income' || ty == 'activation_paid' || ty == 'activation_debt');
+    }).toList()
+      ..sort((a, b) => _activationDate(b).compareTo(_activationDate(a)));
+    final top = items.take(6).toList();
+    String label(String ty) => switch (ty) {
+          'income' => 'واصل',
+          'activation_paid' => 'تفعيل مدفوع',
+          _ => 'تفعيل على دين',
+        };
+    return _card(
+      child: Column(children: [
+        Row(children: [
+          const Text('آخر النشاطات',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+          const Spacer(),
+          InkWell(
+            onTap: () => _push(const OpsLogScreen()),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Text('السجل الكامل ›',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: cs.primary)),
+            ),
+          ),
+        ]),
+        if (top.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Text('لا توجد حركات بعد',
+                style: TextStyle(color: cs.onSurfaceVariant)),
+          ),
+        for (final t in top)
+          Builder(builder: (_) {
+            final ty = _txType(t);
+            final good = ty != 'activation_debt';
+            final color =
+                good ? const Color(0xFF22A06B) : const Color(0xFFE9A200);
+            final name = _eventText([
+              _customerOf(state, t)?['name'],
+              t['customerName'],
+              t['subscriberName'],
+              t['name'],
+            ]);
+            final amount = double.tryParse('${t['amount'] ?? 0}') ?? 0;
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                      color: color.withOpacity(.14),
+                      borderRadius: BorderRadius.circular(10)),
+                  child: Icon(
+                      ty == 'income'
+                          ? Icons.south_rounded
+                          : Icons.bolt_rounded,
+                      size: 18,
+                      color: color),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(name.isEmpty ? 'غير معروف' : name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 13.5, fontWeight: FontWeight.w800)),
+                        Text(
+                            '${label(ty)} · ${DateFormat('MM/dd h:mm a', 'en').format(_activationDate(t)).replaceAll('AM', 'ص').replaceAll('PM', 'م')}',
+                            style: TextStyle(
+                                fontSize: 11, color: cs.onSurfaceVariant)),
+                      ]),
+                ),
+                Text('${_money(amount)} د.ع',
+                    style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w900,
+                        color: color)),
+              ]),
+            );
+          }),
+      ]),
+    );
   }
 
   @override
@@ -1031,28 +1133,42 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (context, _) {
           final state = AppState.i;
           _brief = homeBriefing();
+          final lay = _layout();
+          final inset = MediaQuery.paddingOf(context);
+          Widget? section(String k) => switch (k) {
+                'finance' => _financeCard(state),
+                'actions' => _quickActions(),
+                'tasks' => _attentionSection(),
+                'stats' => _statsSection(state),
+                'collection' => _collectionBar(),
+                'chart' => _weekChart(),
+                'activity' => _activityFeed(state),
+                _ => null,
+              };
+          final children = <Widget>[];
+          var i = 2;
+          for (final k in lay.order) {
+            if (lay.hidden.contains(k)) continue;
+            final w = section(k);
+            if (w != null) children.add(FadeSlideIn(index: i++, child: RepaintBoundary(child: w)));
+          }
           return RefreshIndicator(
             onRefresh: state.refresh,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 128),
-              children: [
-                if (state.error != null) _errorBanner(state.error!),
-                FadeSlideIn(index: 0, child: _greetingHeader()),
-                FadeSlideIn(index: 1, child: _todayCard(state)),
-                FadeSlideIn(index: 2, child: _debtRing()),
-                FadeSlideIn(index: 3, child: _attentionSection()),
-                const BackupWarning(),
-                FadeSlideIn(index: 4, child: _actionsRow()),
-                FadeSlideIn(index: 5, child: _statusRing(state)),
-                FadeSlideIn(index: 6, child: _weekChart()),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(2, 0, 2, 8),
-                  child: Text('آخر النشاط',
-                      style:
-                          TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: ListView(
+                  // الشريط السفلي عائم: نترك له مساحة كاملة تحت آخر عنصر
+                  padding: EdgeInsets.fromLTRB(
+                      14, inset.top + 4, 14, inset.bottom + 124),
+                  children: [
+                    FadeSlideIn(index: 0, child: _topBar(state)),
+                    if (state.error != null) _errorBanner(state.error!),
+                    const BackupWarning(),
+                    ...children,
+                  ],
                 ),
-                _activitySection(state),
-              ],
+              ),
             ),
           );
         },
@@ -1068,60 +1184,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Text(message, style: const TextStyle(color: Color(0xFFB42332))),
       );
 
-  int _activityTab = 0; // 0 الواصل · 1 الديون
 
-  Widget _activitySection(AppState state) {
-    final cs = Theme.of(context).colorScheme;
-    Widget tab(int i, String label, String total, Color color) => Expanded(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => setState(() => _activityTab = i),
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              decoration: BoxDecoration(
-                color: _activityTab == i ? cs.surface : Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(children: [
-                Text(label,
-                    style: TextStyle(
-                        fontWeight: _activityTab == i
-                            ? FontWeight.w900
-                            : FontWeight.w600,
-                        fontSize: 13.5)),
-                Text(total,
-                    style: TextStyle(
-                        color: color, fontSize: 12, fontWeight: FontWeight.w800)),
-              ]),
-            ),
-          ),
-        );
-    final paid = _activityTab == 0;
-    return Column(children: [
-      Container(
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest.withOpacity(.6),
-          borderRadius: BorderRadius.circular(15),
-        ),
-        child: Row(children: [
-          tab(0, 'الواصل', '${_totalOf(state, paid: true)} د.ع',
-              const Color(0xFF22A06B)),
-          tab(1, 'الديون', '${_totalOf(state, paid: false)} د.ع',
-              const Color(0xFFD64545)),
-        ]),
-      ),
-      const SizedBox(height: 10),
-      _recentCard(
-        title: paid ? 'آخر الواصل' : 'آخر الديون',
-        subtitle: paid ? 'أحدث الدفعات' : 'أحدث الديون',
-        rows: _recentRows(state, paid: paid, limit: 3),
-        color: paid ? const Color(0xFF22A06B) : const Color(0xFFE5736B),
-        showPhone: !paid,
-        onAll: () => _openFullList(state, paid: paid),
-      ),
-    ]);
-  }
 
 }
 
@@ -1480,59 +1543,4 @@ Future<void> _bulkSuspend(
     ),
   );
   if (context.mounted) Navigator.pop(context);
-}
-
-
-class _RingSeg {
-  final String key;
-  final String label;
-  final int count;
-  final Color color;
-  const _RingSeg(this.key, this.label, this.count, this.color);
-}
-
-class _RingPainter extends CustomPainter {
-  final List<_RingSeg> segs;
-  final String selected;
-  final Color track;
-  _RingPainter(this.segs, this.selected, this.track);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    const base = 11.0;
-    final radius = size.width / 2 - 10;
-    final rect = Rect.fromCircle(center: center, radius: radius);
-    canvas.drawCircle(
-        center,
-        radius,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = base
-          ..color = track);
-    final total = segs.fold<int>(0, (a, b) => a + b.count);
-    if (total == 0) return;
-    const gap = 0.05;
-    var start = -math.pi / 2;
-    for (final g in segs) {
-      if (g.count == 0) continue;
-      final sweep = g.count / total * 2 * math.pi;
-      final isSel = g.key == selected;
-      canvas.drawArc(
-          rect,
-          start + gap / 2,
-          math.max(sweep - gap, 0.01),
-          false,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.butt
-            ..strokeWidth = isSel ? base + 5 : base
-            ..color = g.color.withOpacity(isSel ? 1 : .55));
-      start += sweep;
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter old) =>
-      old.selected != selected || old.segs != segs || old.track != track;
 }
