@@ -873,7 +873,9 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
 }
 
 class ExpenseLedgerScreen extends StatefulWidget {
-  const ExpenseLedgerScreen({super.key});
+  /// true: تفتح نافذة تسجيل حركة جديدة فور فتح الشاشة (من زر +).
+  final bool openAddOnStart;
+  const ExpenseLedgerScreen({super.key, this.openAddOnStart = false});
   @override
   State<ExpenseLedgerScreen> createState() => _ExpenseLedgerScreenState();
 }
@@ -901,6 +903,11 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
   void initState() {
     super.initState();
     AppState.i.addListener(_refresh);
+    if (widget.openAddOnStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _add();
+      });
+    }
   }
 
   @override
@@ -3917,6 +3924,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) =>
                     const DebtorsScreen(mode: DebtorsMode.payment)));
+          }),
+          tile(Icons.receipt_long_rounded, 'تسجيل حركة',
+              'شراء رصيد، نقل، كهرباء، رواتب...', const Color(0xFF7A6FD0), () {
+            Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) =>
+                    const ExpenseLedgerScreen(openAddOnStart: true)));
           }),
           tile(Icons.autorenew_rounded, 'تجديد اشتراك',
               'افتح المشتركين القريبين من الانتهاء', const Color(0xFFE9A200),
