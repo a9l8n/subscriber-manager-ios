@@ -578,6 +578,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   style: TextStyle(
                       fontSize: 12.5,
                       color: finished ? color : cs.onSurfaceVariant)),
+              const SizedBox(height: 2),
+              Text(
+                  'عليهم دين: ${AppState.i.debtorsCount} · قبضت من: ${monthPayersCount()} هذا الشهر',
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface)),
             ]),
           ),
           Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
