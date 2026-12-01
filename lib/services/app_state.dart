@@ -1736,6 +1736,82 @@ class AppState extends ChangeNotifier {
       .where((e) => '${e['subId']}' == id)
       .toList();
 
+  /// يحذف حركة مالية من السجل (من حركات العميل المحلي أو من سجل البوابة) والأرصدة تُحسب من السجل،
+  /// فيتحدّث الدين والدخل والقوائم تلقائياً. تفعيل بدين مع إضافة الدين المقترنة به (نفس العميل والمبلغ
+  /// وبفارق دقيقتين) يُحذفان معاً. المحذوف يُحفظ بأرشيف داخلي (deletedOps) ولا يضيع.
+  /// يُعيد عدد السجلات المحذوفة (0 = لم تُوجد).
+  Future<int> deleteOperation({required bool portal, required String id}) async {
+    if (id.trim().isEmpty) return 0;
+    final removed = <Map<String, dynamic>>[];
+    DateTime? at(Map e) =>
+        DateTime.tryParse('${e['createdAt'] ?? e['date'] ?? ''}');
+    if (portal) {
+      final hist = _list(settings['ftthHistory']);
+      final i = hist.indexWhere((e) => '${e['id']}' == id);
+      if (i < 0) return 0;
+      removed.add({...hist.removeAt(i), 'source': 'portal'});
+      final saved = settings;
+      saved['ftthHistory'] = hist;
+      localState['settings'] = saved;
+      final sub = '${removed.first['subId'] ?? ''}';
+      if (sub.isNotEmpty && !sub.startsWith('local:')) {
+        _ensureIndex();
+        debts[sub] = _portalDebt(sub);
+      }
+    } else {
+      final tx = _list(localState['transactions']);
+      final i = tx.indexWhere((e) => '${e['id']}' == id);
+      if (i < 0) return 0;
+      final first = tx[i];
+      final type = '${first['type']}';
+      if (type == 'expense') {
+        return await deleteExpense(first) ? 1 : 0;
+      }
+      tx.removeAt(i);
+      removed.add({...first, 'source': 'local'});
+      final partnerType = type == 'activation_debt'
+          ? 'charge'
+          : type == 'charge'
+              ? 'activation_debt'
+              : null;
+      if (partnerType != null) {
+        final t0 = at(first);
+        var best = -1;
+        Duration? bestGap;
+        for (var k = 0; k < tx.length; k++) {
+          final e = tx[k];
+          if ('${e['type']}' != partnerType ||
+              '${e['customerId']}' != '${first['customerId']}' ||
+              _num(e['amount']) != _num(first['amount'])) {
+            continue;
+          }
+          final t1 = at(e);
+          if (t0 == null || t1 == null) continue;
+          final gap = t0.difference(t1).abs();
+          if (gap <= const Duration(minutes: 2) &&
+              (bestGap == null || gap < bestGap)) {
+            best = k;
+            bestGap = gap;
+          }
+        }
+        if (best >= 0) removed.add({...tx.removeAt(best), 'source': 'local'});
+      }
+      localState['transactions'] = tx;
+    }
+    final saved = settings;
+    final log = _list(saved['deletedOps'])
+      ..addAll([
+        for (final e in removed)
+          {...e, 'deletedAt': DateTime.now().toUtc().toIso8601String()}
+      ]);
+    saved['deletedOps'] = log.length > 500 ? log.sublist(log.length - 500) : log;
+    localState['settings'] = saved;
+    await _persist();
+    notifyListeners();
+    _debtAlertsSoon();
+    return removed.length;
+  }
+
   /// حركات كُتبت بالخطأ بمخزن البوابة تحت معرّف عميل محلي 'local:<id>' (خلل قديم) ولا تخص أي اشتراك بوابة.
   /// لا تؤثر على ديون المشتركين المعروضة. تُعرض بمركز العمليات المالية ويمكن نقلها للأرشيف.
   List<Map<String, dynamic>> get orphanPortalEntries => _list(

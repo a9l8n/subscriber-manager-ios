@@ -300,4 +300,34 @@ void main() {
       expect(hist is List && hist.any((h) => '${h['subId']}' == 'local:c2'), isFalse);
     });
   });
+
+  group('حذف حركة', () {
+    test('حذف تسديد يرجع الدين ويبقى بعد إعادة الفتح، ويُؤرشف', () async {
+      final db = await _seed(_legacy());
+      final s = await _open(db);
+      expect(s.debtFor('S1', username: 'ahmed'), 5000);
+      await s.addPayment('S1', 2000, username: 'ahmed', note: 'x');
+      expect(s.debtFor('S1', username: 'ahmed'), 3000);
+      final id = '${s.transactions.last['id']}';
+      expect(await s.deleteOperation(portal: false, id: id), 1);
+      expect(s.debtFor('S1', username: 'ahmed'), 5000);
+      final b = await _open(db);
+      expect(b.debtFor('S1', username: 'ahmed'), 5000);
+      expect(b.transactions.any((t) => '${t['id']}' == id), isFalse);
+      expect((b.settings['deletedOps'] as List).length, 1);
+      expect(await b.deleteOperation(portal: false, id: id), 0);
+      expect(await b.deleteOperation(portal: false, id: ''), 0);
+    });
+
+    test('حذف إضافة دين لمشترك بوابة يعيد الرصيد', () async {
+      final db = await _seed(_legacy());
+      final s = await _open(db);
+      expect(s.debtFor('S2'), 3000);
+      await s.addDebtOp('S2', 500, note: 'n', opId: 'op-del');
+      expect(s.debtFor('S2'), 3500);
+      final h = (s.settings['ftthHistory'] as List).last as Map;
+      expect(await s.deleteOperation(portal: true, id: '${h['id']}'), 1);
+      expect(s.debtFor('S2'), 3000);
+    });
+  });
 }

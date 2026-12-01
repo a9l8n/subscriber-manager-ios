@@ -117,9 +117,11 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
     final out = <Map<String, dynamic>>[];
     for (final t in st.transactions) {
       out.add({
+        'src': 'local',
+        'id': '${t['id'] ?? ''}',
         'type': '${t['type']}',
         'amount': (t['amount'] as num?) ?? 0,
-        'who': names['${t['customerId']}'] ?? '',
+        'who': names['${t['customerId']}'] ?? '${t['customerName'] ?? ''}',
         'note': '${t['description'] ?? ''}',
         'at': '${t['createdAt'] ?? t['date'] ?? ''}',
       });
@@ -129,6 +131,8 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
       for (final h in hist) {
         if (h is! Map) continue;
         out.add({
+          'src': 'portal',
+          'id': '${h['id'] ?? ''}',
           'type': '${h['type']}',
           'amount': (h['amount'] as num?) ?? 0,
           'who': subNames['${h['subId']}'] ?? '',
@@ -139,6 +143,58 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
     }
     out.sort((a, b) => b['at'].compareTo(a['at']));
     return out;
+  }
+
+  Widget _delBg(Alignment a) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        alignment: a,
+        decoration: BoxDecoration(
+            color: const Color(0xFFE5484D),
+            borderRadius: BorderRadius.circular(12)),
+        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+      );
+
+  String _effect(String t, String amount) => switch (t) {
+        'income' => 'سيرجع دين المشترك بمقدار $amount (يُلغى التسديد).',
+        'charge' => 'سينقص دين المشترك بمقدار $amount (يُلغى الدين).',
+        'activation_debt' =>
+          'سيُحذف التفعيل بدين وإضافة الدين المقترنة به، وينقص دين المشترك بمقدار $amount.',
+        'waiver' => 'سيرجع دين المشترك بمقدار $amount (يُلغى الإعفاء).',
+        'activation_paid' => 'سيُحذف سجل التفعيل المدفوع ولا يتغيّر دين المشترك.',
+        'expense' => 'سيُحذف المصروف من المصاريف.',
+        _ => 'ستُحذف هذه الحركة.',
+      };
+
+  Future<bool> _confirmDelete(Map<String, dynamic> e, NumberFormat money) async {
+    final t = '${e['type']}';
+    final ok = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('حذف الحركة؟'),
+            content: Text(
+                '${_labels[t] ?? t} · ${money.format(e['amount'])}\n${'${e['who']}'.isEmpty ? '' : '${e['who']}\n'}\n${_effect(t, money.format(e['amount']))}\nتُحذف من السجل وكل الحسابات. تُحفظ نسخة بأرشيف داخلي.'),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(c, false),
+                  child: const Text('إلغاء')),
+              FilledButton(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFE5484D)),
+                  onPressed: () => Navigator.pop(c, true),
+                  child: const Text('حذف')),
+            ],
+          ),
+        ) ??
+        false;
+    if (!ok) return false;
+    final n = await AppState.i
+        .deleteOperation(portal: e['src'] == 'portal', id: '${e['id']}');
+    if (!mounted) return false;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(n == 0 ? 'لم تُوجد الحركة' : 'تم الحذف ($n)')));
+    setState(() {});
+    return false; // القائمة تُعاد بناؤها من البيانات؛ لا نترك العنصر مخفياً بالـ Dismissible
   }
 
   @override
@@ -202,7 +258,13 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
                     final when = dt == null
                         ? '${e['at']}'
                         : DateFormat('yyyy-MM-dd HH:mm').format(dt);
-                    return Card(
+                    return Dismissible(
+                      key: ValueKey('${e['src']}|${e['id']}|${e['at']}'),
+                      direction: DismissDirection.horizontal,
+                      background: _delBg(Alignment.centerRight),
+                      secondaryBackground: _delBg(Alignment.centerLeft),
+                      confirmDismiss: (_) => _confirmDelete(e, money),
+                      child: Card(
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
                         leading: CircleAvatar(
@@ -226,7 +288,7 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
                                 color: colors.onSurfaceVariant, fontSize: 12)),
                         isThreeLine: '${e['who']}'.isNotEmpty,
                       ),
-                    );
+                    ));
                   },
                 ),
         ),
