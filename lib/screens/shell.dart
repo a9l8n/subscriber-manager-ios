@@ -23,6 +23,7 @@ import 'global_search_screen.dart';
 import 'home_screen.dart';
 import 'insights_screens.dart';
 import 'tickets_screen.dart';
+import '../services/sync_coordinator.dart';
 import 'ops_log_screen.dart';
 import 'link_panel_screen.dart';
 import 'settings_screen.dart';
@@ -3747,23 +3748,18 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     Color(0xFF697586),
   ];
 
-  Timer? _poll;
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     AppState.i.addListener(_onState);
     _restorePortal();
-    _poll = Timer.periodic(const Duration(minutes: 5), (_) {
-      if (_portalConnected && !AppState.i.loading) AppState.i.refresh();
-    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _poll?.cancel();
+    SyncCoordinator.i.stop();
     AppState.i.removeListener(_onState);
     super.dispose();
   }
@@ -3771,15 +3767,15 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Future<void> _restorePortal() async {
     if (await AppState.i.restore()) {
       _portalConnected = true;
-      await AppState.i.refresh();
+      // البيانات المحلية المحفوظة تظهر فوراً؛ التحديث صامت إذا كانت موجودة.
+      SyncCoordinator.i.start();
+      await AppState.i.refresh(silent: AppState.i.subs.isNotEmpty);
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _portalConnected) {
-      AppState.i.refresh();
-    }
+    // العودة للتطبيق والمؤقت الدوري تديرهما SyncCoordinator.
   }
 
   void _onState() {

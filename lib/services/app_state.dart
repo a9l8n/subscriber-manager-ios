@@ -29,6 +29,11 @@ class AppState extends ChangeNotifier {
   String? partnerId;
   bool loading = false;
   DateTime? lastRefreshAt;
+  /// يزيد كلما تغيّرت بيانات البوابة فعلاً (للتحديث الصامت والمزامنة التكيفية)
+  int portalVersion = 0;
+  String _portalSig = '';
+  Future<void>? _refreshFlight;
+  Future<void>? _refreshQueued;
   String? error;
   Map<String, String> _snapshot = {};
   Map<String, double> debts = {};
@@ -217,6 +222,7 @@ class AppState extends ChangeNotifier {
       settings['appearanceLightDefaultV335'] = true;
     }
     final rebateMigrated = _migrateRebates();
+    await _loadPortalCache();
     _ready = true;
     if (applyLightThemeMigration || transactionMigrationApplied || rebateMigrated) {
       await _persist();
@@ -229,6 +235,43 @@ class AppState extends ChangeNotifier {
         _mergeState(_normalize(local), _normalize(remote));
     return true;
   })();
+
+  /// آخر بيانات بوابة محفوظة محلياً: تظهر فور فتح التطبيق قبل اكتمال الشبكة.
+  Future<void> _loadPortalCache() async {
+    try {
+      final r = await _db!.query('app_state',
+          where: 'id = ?', whereArgs: ['portal'], limit: 1);
+      if (r.isEmpty) return;
+      final d = jsonDecode('${r.first['json']}');
+      if (d is! Map) return;
+      final rows = _list(d['rows']);
+      if (rows.isEmpty) return;
+      _portalSig = '${d['sig'] ?? ''}';
+      balance = (d['balance'] as num?)?.toDouble();
+      lastRefreshAt = DateTime.tryParse('${d['at'] ?? ''}');
+      subs = _mergePortal(rows);
+    } catch (_) {}
+  }
+
+  Future<void> _savePortalCache(
+      List<Map<String, dynamic>> rows, String sig) async {
+    try {
+      final encoded = await compute(_encodeJson, <String, dynamic>{
+        'rows': rows,
+        'sig': sig,
+        'balance': balance,
+        'at': DateTime.now().toIso8601String(),
+      });
+      await _db!.insert(
+          'app_state',
+          {
+            'id': 'portal',
+            'json': encoded,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    } catch (_) {}
+  }
 
   Future<void> _persistTail = Future.value();
 
@@ -1201,7 +1244,27 @@ class AppState extends ChangeNotifier {
   final Set<String> _fatAlerted = {};
 
   /// إذا انقطع عدد من المشتركين (الحد من الإعدادات) على نفس الفات بين تحديثين → إشعار.
-  Future<void> _checkFatOutages() async {
+  Future<void>? _fatFlight;
+  DateTime? _fatAt;
+  Future<void> _checkFatOutages({bool force = false}) {
+    final f = _fatFlight;
+    if (f != null) return f;
+    final at = _fatAt;
+    if (!force &&
+        at != null &&
+        DateTime.now().difference(at) < const Duration(seconds: 45)) {
+      return Future.value();
+    }
+    _fatFlight = _checkFatOutagesImpl().whenComplete(() {
+      _fatAt = DateTime.now();
+      _fatFlight = null;
+    });
+    return _fatFlight!;
+  }
+
+  Future<void> syncFats({bool force = false}) => _checkFatOutages(force: force);
+
+  Future<void> _checkFatOutagesImpl() async {
     try {
       if (settings['fatAlertEnabled'] == false) return;
       final t = settings['fatAlertThreshold'];
@@ -1241,6 +1304,7 @@ class AppState extends ChangeNotifier {
             'احتمال عطل بالفات $fat',
             'انقطع ${fresh.length} مشتركين بنفس الوقت: $names'
                 '${fresh.length > 3 ? ' …' : ''}',
+            payload: 'sync:fats',
           );
         } else if (offCount[fat]! < threshold) {
           _fatAlerted.remove(fat);
@@ -1255,7 +1319,28 @@ class AppState extends ChangeNotifier {
 
   /// تُستدعى من التحديث الخلفي في iOS: تحدّث البيانات وتفحص عطل الفات.
   /// إشعار عند تحديث تذكرة صيانة (تعليق جديد من الشركة أو تغيّر الحالة)
-  Future<void> _checkTickets() async {
+  Future<void>? _ticketFlight;
+  DateTime? _ticketAt;
+  Future<void> _checkTickets({bool force = false}) {
+    final f = _ticketFlight;
+    if (f != null) return f;
+    final at = _ticketAt;
+    if (!force &&
+        at != null &&
+        DateTime.now().difference(at) < const Duration(seconds: 90)) {
+      return Future.value();
+    }
+    _ticketFlight = _checkTicketsImpl().whenComplete(() {
+      _ticketAt = DateTime.now();
+      _ticketFlight = null;
+    });
+    return _ticketFlight!;
+  }
+
+  Future<void> syncTickets({bool force = false}) =>
+      _checkTickets(force: force);
+
+  Future<void> _checkTicketsImpl() async {
     try {
       final prevRaw = _map(settings['ticketSnapshot']);
       final first = prevRaw.isEmpty;
@@ -1285,6 +1370,7 @@ class AppState extends ChangeNotifier {
               id.hashCode & 0x7fffffff,
               'تذكرة صيانة جديدة',
               '$title${who.isEmpty ? (by.isEmpty ? '' : ' · $by') : ' · $who'}',
+              payload: 'sync:tickets',
             );
             continue;
           }
@@ -1292,6 +1378,7 @@ class AppState extends ChangeNotifier {
             id.hashCode & 0x7fffffff,
             closed ? 'تم إغلاق تذكرة الصيانة' : 'تحديث جديد على تذكرة الصيانة',
             '$title${who.isEmpty ? '' : ' · $who'}',
+            payload: 'sync:tickets',
           );
         }
       }
@@ -1311,11 +1398,31 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> refresh() async {
-    if (loading) return;
-    loading = true;
-    error = null;
-    notifyListeners();
+  /// تحديث بيانات البوابة. الطلبات المتزامنة تُدمج في طلب واحد.
+  /// [silent]: بدون مؤشر تحميل، والواجهة لا تُعاد رسمها إلا إذا تغيّرت البيانات.
+  Future<void> refresh({bool silent = false}) {
+    final running = _refreshFlight;
+    if (running == null) {
+      _refreshFlight =
+          _refreshImpl(silent: silent).whenComplete(() => _refreshFlight = null);
+      return _refreshFlight!;
+    }
+    // طلب صامت أثناء تحديث جارٍ: يكفيه الجاري. أما طلب المستخدم (بعد تجديد أو
+    // تسديد مثلاً) فيُجدول له تحديث واحد بعد انتهاء الجاري حتى لا يرى بيانات أقدم.
+    if (silent) return running;
+    return _refreshQueued ??= running.then((_) {
+      _refreshQueued = null;
+      return refresh();
+    });
+  }
+
+  Future<void> _refreshImpl({required bool silent}) async {
+    loading = !silent;
+    var changed = false;
+    if (!silent) {
+      error = null;
+      notifyListeners();
+    }
     try {
       await loadLocal();
       partnerId ??= '${(await api.currentUser())['self']['id']}';
@@ -1328,21 +1435,42 @@ class AppState extends ChangeNotifier {
         ...(result[0] as List<Map<String, dynamic>>),
         ...(result[1] as List<Map<String, dynamic>>),
       ];
+      final newBalance = result[2] as double;
+      final sig = jsonEncode([rows, newBalance]);
+      changed = sig != _portalSig || subs.isEmpty;
+      // الدمج مع البيانات المحلية يُحسب دائماً حتى تبقى الأرقام المالية دقيقة،
+      // لكن الحفظ والإشعار بالتغيير لا يجريان إلا عند تغيّر بيانات البوابة.
       subs = _mergePortal(rows);
-      balance = result[2] as double;
+      balance = newBalance;
       lastRefreshAt = DateTime.now();
-      _detectRenewals();
-      await _persist();
-      unawaited(_deferredChecks());
+      if (error != null) {
+        error = null;
+        changed = true;
+      }
+      if (changed) {
+        _portalSig = sig;
+        portalVersion++;
+        _detectRenewals();
+        await _persist();
+        unawaited(_savePortalCache(rows, sig));
+        unawaited(_deferredChecks());
+      }
     } on FtthApiException catch (e) {
-      error = e.status == 401
-          ? 'انتهت جلسة الدخول؛ أعد ربط حساب الوكيل'
-          : 'تعذر تحديث البيانات من البوابة، تحقق من الاتصال';
+      if (!silent || e.status == 401) {
+        error = e.status == 401
+            ? 'انتهت جلسة الدخول؛ أعد ربط حساب الوكيل'
+            : 'تعذر تحديث البيانات من البوابة، تحقق من الاتصال';
+        changed = true;
+      }
     } catch (_) {
-      error = 'تعذر تحديث البيانات من البوابة، تحقق من الاتصال';
+      if (!silent) {
+        error = 'تعذر تحديث البيانات من البوابة، تحقق من الاتصال';
+        changed = true;
+      }
     } finally {
+      final wasLoading = loading;
       loading = false;
-      notifyListeners();
+      if (wasLoading || changed) notifyListeners();
     }
   }
 
@@ -1409,6 +1537,7 @@ class AppState extends ChangeNotifier {
           id.hashCode & 0x7fffffff,
           'تفعيل جديد من الشركة',
           '$who — افتح «تفعيل خارجي» لتسجيله دين أو مقبوض',
+          payload: 'sync:portal',
         ));
       }
     }

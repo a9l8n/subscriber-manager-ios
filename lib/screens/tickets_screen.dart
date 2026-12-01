@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
+import '../services/sync_coordinator.dart';
 
 Map<String, dynamic> _m(Map<String, dynamic> t) =>
     t['model'] is Map ? Map<String, dynamic>.from(t['model']) : t;
@@ -140,10 +141,12 @@ class _TicketsScreenState extends State<TicketsScreen>
       }
     });
     _load(0, reset: true).then((_) => _fill(0));
+    SyncCoordinator.i.setFocus('tickets');
   }
 
   @override
   void dispose() {
+    SyncCoordinator.i.setFocus('portal');
     _tabs.dispose();
     super.dispose();
   }

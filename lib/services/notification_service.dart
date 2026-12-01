@@ -12,6 +12,10 @@ class NotificationService {
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _ready = false;
 
+  /// يُستدعى عند الضغط على أي إشعار؛ المزامنة تربط نفسها هنا.
+  static void Function(String? payload)? onPayload;
+  final Set<String> _seenActive = {};
+
   Future<void> init() async {
     if (_ready) return;
     tzdata.initializeTimeZones();
@@ -23,7 +27,7 @@ class NotificationService {
         requestBadgePermission: false,
         requestSoundPermission: false,
       ),
-    ));
+    ), onDidReceiveNotificationResponse: (r) => onPayload?.call(r.payload));
     // قنوات أندرويد بصوت صريح (القناة لا تتغير بعد إنشائها، لذا معرّف جديد)
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
@@ -37,6 +41,23 @@ class NotificationService {
       enableVibration: true,
     ));
     _ready = true;
+  }
+
+  /// حمولات الإشعارات التي وصلت ولم تُعالَج بعد (تُقرأ عند العودة للتطبيق).
+  Future<Set<String>> newDeliveredPayloads() async {
+    try {
+      await init();
+      final list = await _plugin.getActiveNotifications();
+      final out = <String>{};
+      for (final n in list) {
+        final p = n.payload;
+        if (p == null || !p.startsWith('sync:')) continue;
+        if (_seenActive.add('${n.id}|$p')) out.add(p);
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
   }
 
   Future<bool> requestPermission() async {
@@ -94,6 +115,7 @@ class NotificationService {
         u.name,
         u.at,
         _details,
+        payload: 'sync:portal',
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.absoluteTime,
@@ -104,7 +126,8 @@ class NotificationService {
   /// ملخص صباحي (الساعة 8:30) للأيام السبعة القادمة: كم اشتراكاً ينتهي ذلك اليوم.
   /// يجب استدعاؤه بعد [scheduleExpiry] لأن الأخير يمسح كل التنبيهات.
   /// إشعار فوري (تنبيه عطل فات).
-  Future<void> showNow(int id, String title, String body) async {
+  Future<void> showNow(int id, String title, String body,
+      {String payload = 'sync:portal'}) async {
     await init();
     await _plugin.show(
       id,
@@ -124,6 +147,7 @@ class NotificationService {
         iOS: DarwinNotificationDetails(
             presentAlert: true, presentSound: true, presentBadge: true),
       ),
+      payload: payload,
     );
   }
 
@@ -145,6 +169,7 @@ class NotificationService {
         'ينتهي اليوم $n اشتراك — افتح التطبيق وذكّرهم بالواتساب',
         at,
         _details,
+        payload: 'sync:portal',
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.absoluteTime,
@@ -175,7 +200,8 @@ class NotificationService {
       'نزل راجع الشهر؟ سجّله وقارنه بعدد المفعّلين',
       at,
       _details,
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      payload: 'sync:portal',
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
       matchDateTimeComponents: DateTimeComponents.dayOfMonthAndTime,
@@ -197,6 +223,7 @@ class NotificationService {
         p.name,
         at,
         _details,
+        payload: 'sync:portal',
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.absoluteTime,
@@ -219,6 +246,7 @@ class NotificationService {
         p.name,
         at,
         _details,
+        payload: 'sync:portal',
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.absoluteTime,
