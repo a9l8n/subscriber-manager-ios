@@ -850,11 +850,16 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                               decoration: BoxDecoration(
                                   color: dotColor, shape: BoxShape.circle)),
                           const SizedBox(width: 4),
-                          Text(connText,
-                              style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: connColor)),
+                          Flexible(
+                            flex: 2,
+                            child: Text(connText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: connColor)),
+                          ),
                           if (fat.isNotEmpty) ...[
                             const SizedBox(width: 6),
                             Container(
@@ -863,6 +868,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                                 color: cs.outlineVariant),
                             const SizedBox(width: 6),
                             Flexible(
+                              flex: 3,
                               child: Text(fat,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -875,7 +881,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                         if (showDate || pendingExt)
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
-                            child: Row(children: [
+                            child: Wrap(spacing: 6, children: [
                               if (showDate)
                                 Text(
                                     DateFormat('yyyy/MM/dd', 'en')
@@ -884,7 +890,6 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                                         fontSize: 10.5,
                                         color: cs.onSurfaceVariant)),
                               if (pendingExt) ...[
-                                if (showDate) const SizedBox(width: 6),
                                 GestureDetector(
                                   behavior: HitTestBehavior.opaque,
                                   onTap: () => Navigator.of(context).push(
