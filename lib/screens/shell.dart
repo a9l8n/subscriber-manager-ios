@@ -3895,7 +3895,18 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     );
   }
 
+  // صفحات التبويبات تُبنى مرة واحدة وتُعاد نفس النسخة، فلا تُعاد هندستها
+  // عند كل تنقل (هذا كان سبب التقطيع).
+  final Map<int, Widget> _pageCache = {};
+
+  Widget _cachedPage(int index) {
+    if (index > 3) return RepaintBoundary(child: _pageFor(index));
+    return _pageCache.putIfAbsent(
+        index, () => RepaintBoundary(child: _pageFor(index)));
+  }
+
   void _selectTab(int index) {
+    if (index == _index) return;
     setState(() => _index = index);
   }
 
@@ -3910,6 +3921,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       _subscriberFilter = filter;
       _subscriberSort = sort;
       _subscriberPageVersion++;
+      _pageCache.remove(1);
     });
   }
 
@@ -3960,7 +3972,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       extendBody: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: _index == 1 ? const SizedBox.shrink() : Text(_titles[_index]),
+        title: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: _index == 1
+              ? const SizedBox.shrink(key: ValueKey('t-empty'))
+              : Text(_titles[_index], key: ValueKey('t-$_index')),
+        ),
         centerTitle: true,
         actions: _index == 0
             ? [
@@ -3988,7 +4005,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         index: _index,
         child: IndexedStack(
           index: _index,
-          children: List.generate(_titles.length, _pageFor),
+          children: List.generate(_titles.length, _cachedPage),
         ),
       ),
       bottomNavigationBar: _glassNav(context, order),

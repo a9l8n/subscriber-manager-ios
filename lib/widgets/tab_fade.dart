@@ -12,7 +12,7 @@ class TabFade extends StatefulWidget {
 class _TabFadeState extends State<TabFade> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 260),
+    duration: const Duration(milliseconds: 200),
     value: 1,
   );
   late final Animation<double> _curve =
@@ -33,11 +33,6 @@ class _TabFadeState extends State<TabFade> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) => FadeTransition(
         opacity: _curve,
-        child: SlideTransition(
-          position: Tween<Offset>(
-                  begin: const Offset(0, .02), end: Offset.zero)
-              .animate(_curve),
-          child: widget.child,
-        ),
+        child: widget.child,
       );
 }
