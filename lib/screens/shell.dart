@@ -3880,8 +3880,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final id = center.takePending()!;
     final rec = center.byId(id);
     final nav = Navigator.of(context);
-    nav.push(MaterialPageRoute<void>(
-        builder: (_) => const NotificationCenterScreen()));
+    // إن كان مركز الإشعارات (أو إشعار فوقه) مفتوحاً أصلاً نرجع إليه بدل تكديس نسخة ثانية؛
+    // فيبقى تمرير المركز وفلاتره عند الرجوع. لا يمس تبويبات الشل ولا فلاتر المشتركين.
+    NotificationNavigator.ensureCenter(nav);
     if (rec == null) {
       ScaffoldMessenger.of(context)
         ..clearSnackBars()

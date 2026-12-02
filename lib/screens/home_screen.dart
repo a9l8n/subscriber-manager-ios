@@ -803,7 +803,10 @@ class _HomeScreenState extends State<HomeScreen> {
               final n = state.notifications.unreadCount;
               return IconButton(
                 tooltip: 'الإشعارات',
-                onPressed: () => _push(const NotificationCenterScreen()),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    settings: const RouteSettings(
+                        name: NotificationNavigator.centerRouteName),
+                    builder: (_) => const NotificationCenterScreen())),
                 icon: Badge(
                   label: Text('$n'),
                   isLabelVisible: n > 0,

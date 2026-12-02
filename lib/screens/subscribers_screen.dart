@@ -58,6 +58,10 @@ class SubscribersScreen extends StatefulWidget {
   /// قائمة مفلترة بمشتركين محددين (إشعار مجمّع مثل عطل فات).
   final Set<String>? onlyIds;
 
+  /// القائمة مفتوحة من إشعار: نطاق مستقل. لا تقرأ وضع العرض المحفوظ للتبويب الرئيسي (يبدأ «الكل»
+  /// حتى لا يُخفي وضعٌ محفوظ بعض مشتركي الإشعار)، ولا تكتب شيئاً فوق فلاتر التبويب الرئيسي.
+  final bool notifScope;
+
   /// للاختبارات فقط: حالة بديلة بدل AppState.i.
   @visibleForTesting
   final AppState? state;
@@ -66,6 +70,7 @@ class SubscribersScreen extends StatefulWidget {
     this.state,
     this.payMode = false,
     this.onlyIds,
+    this.notifScope = false,
     this.debtsOnly = false,
     this.initialFilter,
     this.initialSort,
@@ -100,9 +105,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final ui = _state.settings['subscribersUi'];
     if (ui is Map) {
       _detailed = ui['card'] == 'detailed';
-      final m = '${ui['mode'] ?? ''}';
-      for (final v in _Mode.values) {
-        if (v.name == m) _mode = v;
+      if (!widget.notifScope) {
+        final m = '${ui['mode'] ?? ''}';
+        for (final v in _Mode.values) {
+          if (v.name == m) _mode = v;
+        }
       }
     }
     switch (widget.initialFilter) {
@@ -158,8 +165,14 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   }
 
   void _savePrefs() {
+    // بنطاق الإشعار نحفظ شكل البطاقة فقط، ونُبقي الوضع المحفوظ للتبويب الرئيسي كما هو.
+    var mode = _mode.name;
+    if (widget.notifScope) {
+      final ui = _state.settings['subscribersUi'];
+      mode = ui is Map && ui['mode'] != null ? '${ui['mode']}' : _Mode.all.name;
+    }
     _state.setSetting('subscribersUi',
-        {'mode': _mode.name, 'card': _detailed ? 'detailed' : 'compact'});
+        {'mode': mode, 'card': _detailed ? 'detailed' : 'compact'});
   }
 
   // ---------------------------------------------------------------- الفلترة
@@ -253,7 +266,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final t = DateTime.now();
     final key = '${state.revision}|${t.day}|${_search.text}|${_conn.index}|'
         '${_sub.index}|$_debtOnly|${_mode.index}|${_period.index}|'
-        '${_sort.index}|$_groupId';
+        '${_sort.index}|$_groupId|${widget.onlyIds?.length}';
     if (key == _viewKey) return _viewCache;
     final index = SmartIndex.of(state, now: t);
     final q = SmartQuery.parse(_search.text);
@@ -417,7 +430,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final count = _filtersActive
         ? '$shown نتيجة'
         : (widget.debtsOnly ? '$shown مدين' : 'إدارة $shown مشترك');
-    final subtitle = '$count · المشروع الوطني';
+    // بنطاق الإشعار كل العدّادات (الأولوية والمالية والإحصائيات) تخص مشتركي الإشعار فقط.
+    final scope = widget.onlyIds?.length;
+    final subtitle = scope != null
+        ? 'من الإشعار: $shown من $scope مشترك'
+        : '$count · المشروع الوطني';
     Widget square(IconData icon, String tip, VoidCallback? onTap,
             {bool dot = false}) =>
         SizedBox(

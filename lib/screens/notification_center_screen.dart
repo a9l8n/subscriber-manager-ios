@@ -35,12 +35,47 @@ class NotificationNavigator {
         ..showSnackBar(const SnackBar(content: Text(goneText)));
       return;
     }
+    // الصفحات التي بلا AppBar (قائمة المشتركين المفلترة) تحتاج زر رجوع من الإطار نفسه؛
+    // أما التفاصيل والعمليات والتذاكر ففيها شريطها وزر رجوعها التلقائي.
+    final needsBack = page is SubscribersScreen;
+    // MaterialPageRoute يعطي إيماءة الرجوع الأصلية بآيفون (من الحافة، ويعكسها RTL تلقائياً).
     await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => NotifTargetFrame(record: r, state: st, child: page),
+      settings: const RouteSettings(name: targetRouteName),
+      builder: (_) => NotifTargetFrame(
+          record: r, state: st, showBack: needsBack, child: page),
     ));
   }
 
+  /// أسماء المسارات: تمنع تكديس مراكز إشعارات متعددة عند ضغط إشعار جديد والتطبيق مفتوح على إشعار.
+  static const centerRouteName = 'notif-center';
+  static const targetRouteName = 'notif-target';
+
+  /// يضمن وجود مركز الإشعارات أسفل الهدف: إن كان موجوداً بالمكدس نرجع إليه (دون إعادة بنائه
+  /// فيبقى التمرير والفلاتر)، وإلا ندفعه. يرجع true إذا كان موجوداً مسبقاً.
+  static bool ensureCenter(NavigatorState nav) {
+    var found = false;
+    nav.popUntil((route) {
+      if (route.settings.name == centerRouteName) {
+        found = true;
+        return true;
+      }
+      return route.isFirst;
+    });
+    if (!found) {
+      nav.push(MaterialPageRoute<void>(
+          settings: const RouteSettings(name: centerRouteName),
+          builder: (_) => const NotificationCenterScreen()));
+    }
+    return found;
+  }
+
+  /// للاختبارات فقط: بديل خفيف لصفحة هدف تحتاج الشبكة (تذكرة/عملية) لاختبار المكدس والرجوع.
+  @visibleForTesting
+  static Widget? Function(AppState, NotifRecord, NotifLookup)? debugPageBuilder;
+
   static Widget? _pageFor(AppState state, NotifRecord r, NotifLookup lookup) {
+    final override = debugPageBuilder?.call(state, r, lookup);
+    if (override != null) return override;
     final l = r.link;
     switch (l.kind) {
       case NotifKind.subscriber:
@@ -61,7 +96,8 @@ class NotificationNavigator {
       case NotifKind.group:
         final ids = NotifResolver.liveRefs(l, lookup).toSet();
         if (ids.isEmpty && l.kind == NotifKind.group) return null;
-        return SubscribersScreen(onlyIds: ids.isEmpty ? null : ids);
+        return SubscribersScreen(
+            onlyIds: ids.isEmpty ? null : ids, notifScope: true);
     }
   }
 }
@@ -69,11 +105,18 @@ class NotificationNavigator {
 /// إطار الصفحة المستهدفة: شريط علوي يبرز الحدث وحالته الحالية، والرجوع يعيدك للمركز.
 class NotifTargetFrame extends StatefulWidget {
   const NotifTargetFrame(
-      {super.key, required this.record, required this.state, required this.child});
+      {super.key,
+      required this.record,
+      required this.state,
+      required this.child,
+      this.showBack = false});
 
   final NotifRecord record;
   final TargetState state;
   final Widget child;
+
+  /// زر رجوع صريح (أعلى اليمين بـRTL) للصفحات التي لا تملك شريطاً علوياً.
+  final bool showBack;
 
   @override
   State<NotifTargetFrame> createState() => _NotifTargetFrameState();
@@ -100,6 +143,7 @@ class _NotifTargetFrameState extends State<NotifTargetFrame> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
                 child: Row(children: [
+                  if (widget.showBack) _backButton(),
                   Icon(resolved ? Icons.check_circle_rounded : Icons.notifications_active_rounded,
                       color: color, size: 20),
                   const SizedBox(width: 10),
@@ -130,8 +174,20 @@ class _NotifTargetFrameState extends State<NotifTargetFrame> {
               ),
             ),
           ),
+        // البانر مخفي والصفحة بلا شريط: يبقى شريط رجوع رفيع حتى لا يُحبس المستخدم.
+        if (!_shown && widget.showBack)
+          SafeArea(
+            bottom: false,
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 6, top: 2),
+                child: _backButton(),
+              ),
+            ),
+          ),
         Expanded(
-          child: _shown
+          child: (_shown || widget.showBack)
               ? MediaQuery.removePadding(
                   context: context, removeTop: true, child: widget.child)
               : widget.child,
@@ -139,6 +195,16 @@ class _NotifTargetFrameState extends State<NotifTargetFrame> {
       ]),
     );
   }
+
+  /// BackButton يعكس اتجاهه حسب RTL (أول عنصر بالصف = اليمين) ويستدعي maybePop.
+  Widget _backButton() => Semantics(
+        button: true,
+        label: 'رجوع',
+        child: BackButton(
+          key: const ValueKey('notif-target-back'),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+      );
 }
 
 class NotificationCenterScreen extends StatefulWidget {
