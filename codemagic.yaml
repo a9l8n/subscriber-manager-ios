@@ -151,8 +151,10 @@ workflows:
           git log --oneline -1
       - name: Fill any missing iOS files (does not overwrite existing)
         script: flutter create --platforms=ios --org com.subscribermanager --project-name wakeel_app .
-      - name: Remove flutter-create template test (not ours; references MyApp)
-        script: rm -f test/widget_test.dart
+      - name: Remove flutter-create template test only if it is not tracked in the repo
+        # test/widget_test.dart غير موجود بالمستودع (لم يُرفع قط)؛ يولّده flutter create بقالب MyApp فيُحذف.
+        # لو رُفع يوماً كاختبار حقيقي فلا يُحذف.
+        script: git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1 || rm -f test/widget_test.dart
       - name: Use CocoaPods instead of Swift Package Manager
         script: flutter config --no-enable-swift-package-manager
       - name: Get packages
