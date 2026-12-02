@@ -97,7 +97,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused && _running) {
       _stop();
-      _set(() => _error = 'أُوقف الفحص لأن التطبيق انتقل للخلفية. أعد الفحص.');
+      _set(() => _error = 'الفحص وقف لأن التطبيق راح للخلفية. أعد الفحص.');
     }
   }
 
@@ -130,9 +130,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   Future<bool?> _confirmMobile() => showDialog<bool>(
         context: context,
         builder: (d) => AlertDialog(
-          title: const Text('أنت على بيانات الموبايل'),
+          title: const Text('إنت على بيانات الموبايل'),
           content: const Text(
-              'الفحص عبر بيانات الموبايل لا يمثّل خط الألياف ويستهلك باقة الموبايل. الأفضل الاتصال بواي فاي المشترك أو كيبل.',
+              'الفحص ببيانات الموبايل ما يمثّل خط الألياف ويصرف من باقة الموبايل. الأحسن تتصل بواي فاي المشترك أو بالكيبل.',
               textAlign: TextAlign.right),
           actions: [
             TextButton(
@@ -157,13 +157,13 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final pre = await DiagEngine.linkType();
     if (!mounted) return;
     if (pre == 'none') {
-      _set(() => _error = 'لا يوجد اتصال بالإنترنت.');
+      _set(() => _error = 'ماكو اتصال بالإنترنت.');
       return;
     }
     if (pre == 'mobile') {
       if (spec.deep) {
         _set(() => _error =
-            'الفحص الشامل غير متاح على بيانات الموبايل (استهلاك كبير ولا يمثل الخط). اتصل بواي فاي المشترك.');
+            'الفحص الشامل مو متاح ببيانات الموبايل (يصرف هواي وما يمثّل الخط). اتصل بواي فاي المشترك.');
         return;
       }
       if (await _confirmMobile() != true || !mounted) return;
@@ -329,7 +329,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       if (lat == null) {
         _set(() {
           _error =
-              'تعذر قياس زمن الاستجابة؛ قد يحجب مزود الخدمة خادم القياس. جرّب مجدداً.';
+              'ما كدرنا نقيس زمن الاستجابة؛ يمكن مزوّد الخدمة حاجب سيرفر القياس. جرّب مرة ثانية.';
           _phase = _Phase.idle;
         });
         return;
@@ -392,7 +392,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       if (!token.cancelled) {
         _set(() {
           _error =
-              'تعذر إكمال الفحص؛ قد يحجب مزود الخدمة خادم القياس. جرّب مجدداً.';
+              'ما كدرنا نكمل الفحص؛ يمكن مزوّد الخدمة حاجب سيرفر القياس. جرّب مرة ثانية.';
           _phase = _Phase.idle;
         });
       }
@@ -472,7 +472,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: TextField(
                       decoration: const InputDecoration(
-                          hintText: 'ابحث عن مشترك لمقارنة سرعته بباقته',
+                          hintText: 'دوّر على مشترك حتى تقارن سرعته بباقته',
                           prefixIcon: Icon(Icons.search_rounded)),
                       onChanged: (v) => setS(() => q = v.trim()),
                     ),
@@ -582,7 +582,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       final found = await OnuDiscovery.find(preferred: saved);
       if (found == null) {
         _set(() => _onuErr =
-            'لم أجد جهازاً على العناوين الشائعة. تأكد أنك على واي فاي المشترك (وليس بيانات الموبايل) وأن إذن «الشبكة المحلية» مفعّل للتطبيق في إعدادات iPhone، أو أدخل العنوان يدوياً.');
+            'ما لكيت جهاز على العناوين المعروفة. تأكد إنك على واي فاي المشترك (مو بيانات الموبايل) وإن إذن «الشبكة المحلية» مفعّل للتطبيق بإعدادات الآيفون، أو اكتب العنوان بيدك.');
         return;
       }
       if (found.vendor == 'zte' || found.vendor == 'fiberhome') {
@@ -599,15 +599,15 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     } on OnuError catch (e) {
       _set(() => _onuErr = switch (e.code) {
             'login' =>
-              'رُفض الدخول للجهاز: بيانات الدخول مختلفة عن الافتراضية. أدخل بياناتك من زر «بيانات الدخول».',
+              'الجهاز رفض الدخول: بيانات الدخول غير الافتراضية. اكتب بياناتك من زر «بيانات الدخول».',
             'unsupported' =>
               'هذا الموديل لا يدعم طريقة القراءة الحالية؛ لا أعرض أي قراءة غير حقيقية.',
             'unreachable' =>
-              'تعذّر الوصول للجهاز. تأكد أنك على واي فاي المشترك (وليس بيانات الموبايل) وأن إذن «الشبكة المحلية» مفعّل.',
-            _ => 'تعذّر فهم استجابة الجهاز؛ قد يكون موديلاً غير مدعوم.',
+              'ما كدرنا نوصل للجهاز. تأكد إنك على واي فاي المشترك (مو بيانات الموبايل) وإن إذن «الشبكة المحلية» مفعّل.',
+            _ => 'ما فهمنا رد الجهاز؛ يمكن الموديل مو مدعوم.',
           });
     } catch (_) {
-      _set(() => _onuErr = 'تعذّر قراءة الجهاز.');
+      _set(() => _onuErr = 'ما كدرنا نقرأ الجهاز.');
     } finally {
       _set(() => _onuLoading = false);
     }
@@ -689,7 +689,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   // ───────── التقييم ─────────
   (String, Color) _fit(bool good, bool ok) =>
-      good ? ('يناسب', _green) : (ok ? ('مقبول', _amber) : ('لا يناسب', _red));
+      good ? ('يناسب', _green) : (ok ? ('مقبول', _amber) : ('ما يناسب', _red));
 
   List<(String, IconData, (String, Color))> _suits() {
     final d = _download ?? 0, u = _upload ?? 0;
@@ -739,7 +739,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   (String, Color) _rateFail(double? v) {
     if (v == null) return ('—', _muted);
-    if (v == 0) return ('لا يوجد', _green);
+    if (v == 0) return ('ماكو', _green);
     if (v < 10) return ('قليل', _amber);
     return ('مرتفع', _red);
   }
@@ -1146,9 +1146,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           if (pick != null)
             _kv('خادم التحميل', _serverLabel(pick.down)),
           if (pick != null)
-            _kv('خادم الرفع', pick.up?.name ?? 'لا يوجد خادم رفع صالح'),
+            _kv('خادم الرفع', pick.up?.name ?? 'ماكو سيرفر رفع شغّال'),
           if (pick != null && pick.down.locality == 'international')
-            _kv('خادم محلي', 'لم يُعثر على خادم محلي مؤكد'),
+            _kv('خادم محلي', 'ما لكينا سيرفر محلي مؤكد'),
           if (_intlR != null)
             _kv('سرعة دولية (${_intlR!.server})',
                 '${_intlR!.mbps.toStringAsFixed(1)} Mbps'),
@@ -1442,7 +1442,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               _chip('تفتح ${_sites.where((x) => !x.blocked).length} من ${_sites.length}',
                   _sites.every((x) => !x.blocked) ? _green : _amber),
               for (final x in _sites.where((x) => x.blocked))
-                _chip('${x.name}: لا يصل', _red),
+                _chip('${x.name}: ما يوصل', _red),
             ]),
             SizedBox(height: 10),
             GridView.count(
@@ -1486,7 +1486,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                                     color: _ink,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800)),
-                            Text(x.blocked ? 'لا يفتح' : '${x.ms} ms',
+                            Text(x.blocked ? 'ما يفتح' : '${x.ms} ms',
                                 style: TextStyle(
                                     color: x.blocked
                                         ? _red
@@ -1618,7 +1618,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                 padding: EdgeInsets.only(bottom: 10),
                 child: Column(children: [
                   Row(children: [
-                    Text(r.ms == null ? 'لا يصل' : '${r.ms} ms',
+                    Text(r.ms == null ? 'ما يوصل' : '${r.ms} ms',
                         style: TextStyle(
                             color: r.ms == null ? _red : _ink,
                             fontWeight: FontWeight.w800)),
@@ -1719,7 +1719,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         _card(
           child: Column(children: [
             Text(
-                'اقرأ قدرة الإشارة والحرارة والجهد مباشرة من جهاز الألياف عند المشترك. اتصل بواي فاي المشترك أولاً.',
+                'اقرأ قوة الإشارة والحرارة والفولتية مباشرة من جهاز الألياف عند المشترك. اتصل بواي فاي المشترك أولاً.',
                 textAlign: TextAlign.right,
                 style: TextStyle(color: _muted, fontSize: 12)),
             if (_onuErr != null) ...[
