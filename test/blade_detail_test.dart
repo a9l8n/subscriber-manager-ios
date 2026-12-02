@@ -126,16 +126,18 @@ void main() {
         testWidgets('بلا Overflow: ${e.key} ${b.name} خط×$scale', (t) async {
           t.view.devicePixelRatio = 1;
           t.view.physicalSize = e.value;
-          t.platformDispatcher.textScaleFactorTestValue = scale;
           addTearDown(t.view.reset);
-          addTearDown(t.platformDispatcher.clearAllTestValues);
-          await t.pumpWidget(_page(
-              name: longName,
-              phone: '07701234567',
-              rx: -23.4,
-              adminCut: true,
-              kind: StatusKind.expired,
-              brightness: b));
+          await t.pumpWidget(MediaQuery(
+            data: MediaQueryData(
+                size: e.value, textScaler: TextScaler.linear(scale)),
+            child: _page(
+                name: longName,
+                phone: '07701234567',
+                rx: -23.4,
+                adminCut: true,
+                kind: StatusKind.expired,
+                brightness: b),
+          ));
           expect(t.takeException(), isNull);
           // تمرير للأسفل يتأكد من رسم كل الأقسام
           await t.drag(find.byType(ListView), const Offset(0, -3000));
