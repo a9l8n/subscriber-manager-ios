@@ -265,8 +265,12 @@ class BladePlanCard extends StatelessWidget {
       child: Row(children: [
         Icon(Icons.speed_rounded, color: cs.primary, size: 22),
         const SizedBox(width: 10),
-        Text('نوع الاشتراك',
-            style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+        Flexible(
+          child: Text('نوع الاشتراك',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+        ),
         const SizedBox(width: 10),
         Expanded(
           child: Text(text,
@@ -485,10 +489,15 @@ class BladeInfoRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label,
-            style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+        // العنوان مرن (حد أعلى 40% من السطر) حتى لا يدفع القيمة خارج الشاشة بالخط الكبير
+        Flexible(
+          flex: 2,
+          child: Text(label,
+              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+        ),
         const SizedBox(width: 12),
         Expanded(
+          flex: 3,
           child: onLink != null
               ? InkWell(
                   onTap: onLink,

@@ -34,7 +34,10 @@ class ServiceControl extends StatelessWidget {
                 fontWeight: FontWeight.w800,
                 color: cs.onSurfaceVariant)),
         const SizedBox(height: 4),
-        Row(children: [
+        LayoutBuilder(builder: (context, c) {
+        // سقف عرض الزر 62% من المتاح: بالخط الطبيعي لا يتغيّر شي، وبالخط الكبير/الشاشة الضيقة يتقلّص نصه بدل Overflow
+        final maxBtn = (c.maxWidth - 38) * .62;
+        return Row(children: [
         Icon(suspended ? Icons.pause_circle_rounded : Icons.check_circle_rounded,
             color: color, size: 22),
         const SizedBox(width: 8),
@@ -48,7 +51,9 @@ class ServiceControl extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        SizedBox(
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxBtn),
+          child: SizedBox(
           height: 36,
           child: FilledButton.icon(
             onPressed: busy ? null : onToggle,
@@ -68,11 +73,17 @@ class ServiceControl extends StatelessWidget {
                         ? Icons.play_arrow_rounded
                         : Icons.power_settings_new_rounded,
                     size: 18),
-            label: Text(suspended ? 'رجّع الخدمة' : 'اقطع الخدمة',
-                style: const TextStyle(fontWeight: FontWeight.w800)),
+            label: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(suspended ? 'رجّع الخدمة' : 'اقطع الخدمة',
+                  maxLines: 1,
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ),
           ),
         ),
-        ]),
+        ]);
+        }),
       ]),
     );
   }

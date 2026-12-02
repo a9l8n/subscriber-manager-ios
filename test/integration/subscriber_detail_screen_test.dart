@@ -38,6 +38,13 @@ Subscriber _sub({
       apiStatus: days < 0 ? 'Expired' : 'Active',
     );
 
+/// نفس التحقق السابق (بلا استثناء)، مع طباعة نص الخطأ الكامل (مثل Overflow ومكانه) بسبب الفشل.
+void _expectNoError(WidgetTester t) {
+  final ex = t.takeException();
+  expect(ex, isNull,
+      reason: ex is FlutterError ? ex.toStringDeep() : '$ex');
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -108,7 +115,7 @@ void main() {
       testWidgets('${c.key} على ${sz.key}: بلا overflow وبلا شريط سفلي',
           (t) async {
         await pump(t, themes['light']!, sz.value, c.value);
-        expect(t.takeException(), isNull);
+        _expectNoError(t);
         expect(find.byType(GlassNavBar), findsNothing,
             reason: 'لا شريط تنقل بتفاصيل المشترك');
         // القائمة كسولة: نمرّر حتى يُبنى القسمان قبل التأكد من وجودهما
@@ -127,7 +134,7 @@ void main() {
         }
         await t.drag(find.byType(ListView), const Offset(0, -4000));
         await t.pump();
-        expect(t.takeException(), isNull);
+        _expectNoError(t);
       });
     }
   }
@@ -135,7 +142,7 @@ void main() {
   for (final e in themes.entries) {
     testWidgets('كل الثيمات: ${e.key}', (t) async {
       await pump(t, e.value, sizes['15']!, cases['قريب ينتهي + دين']!);
-      expect(t.takeException(), isNull);
+      _expectNoError(t);
       expect(find.text('FTTH BASIC'), findsOneWidget);
       expect(find.text('MINI CONTROL'), findsOneWidget);
       expect(find.text('OPTICAL RADAR'), findsOneWidget);

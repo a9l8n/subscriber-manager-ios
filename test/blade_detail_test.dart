@@ -111,6 +111,13 @@ Widget _page({
   );
 }
 
+/// نفس التحقق السابق (بلا استثناء)، مع طباعة نص الخطأ الكامل (مثل Overflow ومكانه) بسبب الفشل.
+void _expectNoError(WidgetTester t) {
+  final ex = t.takeException();
+  expect(ex, isNull,
+      reason: ex is FlutterError ? ex.toStringDeep() : '$ex');
+}
+
 void main() {
   const longName =
       'عبد الرحمن محمد حسين علي الموسوي الكعبي البغدادي أبو جاسم الطويل جداً';
@@ -138,11 +145,11 @@ void main() {
                 kind: StatusKind.expired,
                 brightness: b),
           ));
-          expect(t.takeException(), isNull);
+          _expectNoError(t);
           // تمرير للأسفل يتأكد من رسم كل الأقسام
           await t.drag(find.byType(ListView), const Offset(0, -3000));
           await t.pump();
-          expect(t.takeException(), isNull);
+          _expectNoError(t);
         });
       }
     }
@@ -161,7 +168,7 @@ void main() {
         plan: '',
         tech: '',
         debt: '0'));
-    expect(t.takeException(), isNull);
+    _expectNoError(t);
     expect(find.text('مشترك بلا اسم'), findsOneWidget);
     expect(find.text('ماكو رقم هاتف'), findsOneWidget);
     expect(find.text('FTTH'), findsOneWidget);
