@@ -69,7 +69,11 @@ void main() {
     ];
     final e = ChangeDetector.diff(prev: prev, cur: cur, now: now);
     final by = {for (final x in e) '${x.type.name}:${x.link.ref}': x};
-    expect(by.keys, containsAll(['suspended:1', 'suspended:2', 'offline:3', 'weakSignal:5']));
+    // 1 و4 كلاهما انوقف → إشعار مجمّع واحد (ref = النوع:اليوم)، و2 رجع شغّال → إشعار مفرد.
+    expect(by.keys, containsAll(['suspended:suspended:2026-12-02', 'suspended:2', 'offline:3', 'weakSignal:5']));
+    final grp = by['suspended:suspended:2026-12-02']!;
+    expect(grp.link.kind, NotifKind.group);
+    expect(grp.link.refs, ['1', '4']);
     expect(by.keys.any((k) => k == 'offline:4'), isFalse, reason: 'الموقوف ليس انقطاعاً');
     expect(by.length, 4);
   });

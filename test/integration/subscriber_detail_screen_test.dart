@@ -111,8 +111,13 @@ void main() {
         expect(t.takeException(), isNull);
         expect(find.byType(GlassNavBar), findsNothing,
             reason: 'لا شريط تنقل بتفاصيل المشترك');
-        expect(find.byType(OpticalRadar), findsOneWidget);
+        // القائمة كسولة: نمرّر حتى يُبنى القسمان قبل التأكد من وجودهما
+        await t.dragUntilVisible(find.byType(ServiceControl),
+            find.byType(ListView), const Offset(0, -120));
         expect(find.byType(ServiceControl), findsOneWidget);
+        await t.dragUntilVisible(find.byType(OpticalRadar),
+            find.byType(ListView), const Offset(0, -120));
+        expect(find.byType(OpticalRadar), findsOneWidget);
         // تمرير حتى الأقسام القابلة للتوسيع وفتحها، ثم لآخر الصفحة
         for (final title in ['المعلومات الشخصية', 'معلومات فنية إضافية']) {
           await t.dragUntilVisible(find.text(title), find.byType(ListView),

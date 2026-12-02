@@ -438,7 +438,13 @@ class BladeExpandable extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return BladePanel(
       padding: EdgeInsets.zero,
-      child: Theme(
+      // ListTile داخل ExpansionTile يرسم الخلفية والتأثير على أقرب Material؛ لوحة بخلفية ملوّنة
+      // (DecoratedBox) فوقه تخفي ذلك وتُطلق تحذيراً. نضع Material شفاف مقصوص بنفس الحدّ.
+      child: Material(
+        type: MaterialType.transparency,
+        clipBehavior: Clip.antiAlias,
+        borderRadius: BorderRadius.circular(16),
+        child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
           initiallyExpanded: initiallyExpanded,
@@ -449,6 +455,7 @@ class BladeExpandable extends StatelessWidget {
               style:
                   const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
           children: children,
+        ),
         ),
       ),
     );
