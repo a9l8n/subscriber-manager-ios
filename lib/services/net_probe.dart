@@ -50,10 +50,13 @@ class LoadProbe {
     }();
   }
 
+  /// أقل عدد عينات لنتيجة «تأخير تحت الحمل»: بأقل منها لا نُصدر رقماً (غير مؤكد).
+  static const minSamples = 5;
+
   int? stop() {
     _on = false;
     _c.close();
-    if (ms.isEmpty) return null;
+    if (ms.length < minSamples) return null;
     final s = [...ms]..sort();
     return s[s.length ~/ 2];
   }

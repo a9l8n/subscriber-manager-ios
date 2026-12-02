@@ -251,6 +251,32 @@ void main() {
     }, timeout: const Timeout(Duration(seconds: 60)));
   });
 
+  group('التأخير تحت الحمل', () {
+    test('عينات قليلة → لا رقم (null) بدل رقم غير مؤكد', () async {
+      final lab = _Lab(mbps: 50, delayMs: 20);
+      await lab.start();
+      addTearDown(lab.stop);
+      final srv = lab.asServer();
+      final p = LoadProbe(uri: () => srv.downUri(1000), headers: () => srv.downHeaders(1000))
+        ..start();
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(p.stop(), isNull);
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('عينات كافية → وسيط قريب من التأخير الفعلي', () async {
+      final lab = _Lab(mbps: 50, delayMs: 60);
+      await lab.start();
+      addTearDown(lab.stop);
+      final srv = lab.asServer();
+      final p = LoadProbe(uri: () => srv.downUri(1000), headers: () => srv.downHeaders(1000))
+        ..start();
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      final m = p.stop();
+      expect(m, isNotNull);
+      expect(m!, inInclusiveRange(55, 140));
+    }, timeout: const Timeout(Duration(seconds: 20)), tags: ['perf']);
+  });
+
   group('الخادم البديل', () {
     const quickSpec = ModeSpec(DiagMode.quick, 'test', 6, 4, 4, 2, 4, false);
 

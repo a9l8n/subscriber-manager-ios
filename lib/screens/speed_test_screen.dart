@@ -224,7 +224,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       if (pick == null) {
         _set(() {
           _error =
-              'لم يستجب أي خادم قياس؛ قد يحجب مزود الخدمة خوادم القياس أو لا يوجد إنترنت. جرّب لاحقاً.';
+              'ماكو سيرفر قياس رد علينا؛ يمكن المزود حاجب سيرفرات القياس أو ماكو إنترنت. جرّب بعدين.';
           _phase = _Phase.idle;
         });
         return;
@@ -819,8 +819,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                     textAlign: TextAlign.center,
                     style: TextStyle(color: _red, fontSize: 12)),
               ),
-            if (_phase == _Phase.done) ..._diagCards(),
             if (_phase == _Phase.done) ..._results(),
+            if (_phase == _Phase.done) ..._diagCards(),
             ..._historyCard(),
             SizedBox(height: 16),
             _onuCard(),
@@ -859,12 +859,12 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final bp = isPing ? _pingTicks : _speedTicks;
     final frac = _mapTick(value, bp);
     final label = switch (_phase) {
-      _Phase.ping => 'اختبار الاتصال',
+      _Phase.ping => 'دا يفحص الاتصال',
       _Phase.sites => 'فحص المواقع',
-      _Phase.download => 'جاري التحميل',
-      _Phase.upload => 'جاري الرفع',
+      _Phase.download => 'دا يحمّل',
+      _Phase.upload => 'دا يرفع',
       _Phase.done => 'اكتمل الفحص · التحميل',
-      _ => 'جاهز للفحص',
+      _ => 'جاهز نفحص',
     };
     final text = _phase == _Phase.sites
         ? '…'
@@ -1084,21 +1084,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                   textAlign: TextAlign.right,
                   style: TextStyle(color: _amber, fontSize: 11.5)),
           ],
-          if (c != null) ...[
-            SizedBox(height: 8),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final e in c.parts.entries)
-                _chip('${e.key} ${e.value}/20',
-                    e.value >= 15 ? _green : (e.value >= 9 ? _amber : _red)),
-            ]),
-          ],
-          if (c != null && c.notes.isNotEmpty) ...[
-            SizedBox(height: 8),
-            for (final n in c.notes)
-              Text('• $n',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(color: _muted, fontSize: 11.5)),
-          ],
         ]),
       ),
       for (final f in d.findings) ...[
@@ -1139,12 +1124,25 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               ]),
         ),
       ],
+      if (c != null) ...[
+        SizedBox(height: 8),
+        _fold('موثوقية القياس', [
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final e in c.parts.entries)
+              _chip('${e.key} ${e.value}/20',
+                  e.value >= 15 ? _green : (e.value >= 9 ? _amber : _red)),
+          ]),
+          for (final n in c.notes)
+            Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('• $n',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: _muted, fontSize: 11.5)),
+            ),
+        ]),
+      ],
       SizedBox(height: 8),
-      _card(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('تفاصيل القياس',
-              style: TextStyle(color: _ink, fontWeight: FontWeight.w800)),
-          SizedBox(height: 6),
+      _fold('تفاصيل متقدمة', [
           if (pick != null)
             _kv('خادم التحميل', _serverLabel(pick.down)),
           if (pick != null)
@@ -1164,10 +1162,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             _kv('اتصالات التحميل', '${_dlR!.streams} (قياس ${(_dlR!.measuredMs / 1000).toStringAsFixed(1)} ث بعد الإحماء)'),
           if (_ulR != null)
             _kv('اتصالات الرفع', '${_ulR!.streams} (قياس ${(_ulR!.measuredMs / 1000).toStringAsFixed(1)} ث بعد الإحماء)'),
-          if (_loadedDown != null && _latency != null)
-            _kv('تأخير تحت التحميل', '$_loadedDown ms (بدون حمل $_latency ms)'),
-          if (_loadedUp != null && _latency != null)
-            _kv('تأخير تحت الرفع', '$_loadedUp ms'),
           if (st != null) ...[
             _kv('DNS (مواقع شائعة)', st.dnsMs == null ? 'لم يُقَس' : '${st.dnsMs} ms'),
             _kv('DNS (اسم غير مخزن)',
@@ -1175,13 +1169,27 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             _kv('IPv4', st.v4 ? '${st.v4Ms} ms' : 'غير متاح'),
             _kv('IPv6', st.v6 ? '${st.v6Ms} ms' : 'غير متاح'),
           ],
-          _kv('البيانات المستهلكة', '${_dataMb.toStringAsFixed(1)} MB'),
-          _kv('زمن الاستجابة', 'HTTPS وليس ICMP Ping'),
+          _kv('نوع زمن الاستجابة', 'HTTPS وليس ICMP Ping'),
           if (_plan != null) _kv('مصدر سرعة الباقة', _plan!.source == 'manual' ? 'إدخال يدوي' : _plan!.source),
-        ]),
-      ),
+      ]),
     ];
   }
+
+  /// قسم قابل للتوسيع للتفاصيل المتقدمة (مغلق افتراضياً).
+  Widget _fold(String title, List<Widget> children) => _card(
+        pad: EdgeInsets.zero,
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding: EdgeInsets.symmetric(horizontal: 14),
+            childrenPadding: EdgeInsets.fromLTRB(14, 0, 14, 12),
+            title: Text(title,
+                style: TextStyle(
+                    color: _ink, fontWeight: FontWeight.w800, fontSize: 13.5)),
+            children: children,
+          ),
+        ),
+      );
 
   Widget _kv(String k, String v) => Padding(
         padding: EdgeInsets.symmetric(vertical: 2),
