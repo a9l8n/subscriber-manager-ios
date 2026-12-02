@@ -123,7 +123,9 @@ class ChangeDetector {
         susp = <SubSnap>[],
         resumed = <SubSnap>[],
         off = <SubSnap>[],
-        weak = <SubSnap>[];
+        back = <SubSnap>[],
+        weak = <SubSnap>[],
+        okSignal = <SubSnap>[];
     for (final c in cur) {
       final p = prev[c.id];
       if (p == null) continue;
@@ -134,7 +136,11 @@ class ChangeDetector {
       if (p.online && !c.online && c.active && !c.suspended && !c.expired) {
         off.add(c);
       }
+      if (!p.online && c.online && c.active && !c.suspended && !c.expired) {
+        back.add(c);
+      }
       if (!p.weak && c.weak) weak.add(c);
+      if (p.weak && !c.weak) okSignal.add(c);
     }
     emit(NotifType.expired, 'انتهى اشتراكهم', expired, (s) => s.expiresIso);
     near.sort((a, b) => a.name.compareTo(b.name));
@@ -142,7 +148,9 @@ class ChangeDetector {
     emit(NotifType.suspended, 'انوقفوا مؤقتاً', susp, (s) => day);
     emit(NotifType.suspended, 'رجعوا شغّالين', resumed, (s) => 'r$day');
     emit(NotifType.offline, 'انقطعوا', off, (s) => day);
+    emit(NotifType.offline, 'رجعوا متصلين', back, (s) => 'b$day');
     emit(NotifType.weakSignal, 'إشارتهم الضوئية ضعيفة', weak, (s) => day);
+    emit(NotifType.weakSignal, 'رجعت إشارتهم طبيعية', okSignal, (s) => 'k$day');
 
     void timeBased(NotifType type, String what, Map<String, String> m) {
       if (m.isEmpty) return;

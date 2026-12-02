@@ -111,4 +111,12 @@ void main() {
     final restored = NotificationCenter()..load(c.toJson());
     expect(restored.items.single.type, NotifType.expired);
   });
+
+  test('عودة الاتصال وعودة الإشارة طبيعية أحداث مستقلة بلا تكرار', () {
+    final prev = m([s('1', name: 'علي', online: false), s('2', name: 'سعد', weak: true)]);
+    final cur = [s('1', name: 'علي'), s('2', name: 'سعد')];
+    final e = ChangeDetector.diff(prev: prev, cur: cur, now: now);
+    expect(e.map((x) => x.title), containsAll(['علي رجعوا متصلين', 'سعد رجعت إشارتهم طبيعية']));
+    expect(ChangeDetector.diff(prev: m(cur), cur: cur, now: now), isEmpty);
+  });
 }
