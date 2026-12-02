@@ -361,6 +361,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           return Stack(children: [
             RefreshIndicator(
               onRefresh: state.refresh,
+              edgeOffset: inset.top,
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 720),

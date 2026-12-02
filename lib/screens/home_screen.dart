@@ -31,11 +31,11 @@ import 'shell.dart';
 /// أقسام الرئيسية بترتيبها الافتراضي.
 const homeSectionKeys = <String>[
   'summary',
+  'tasks',
   'stats',
-  'national',
   'finance',
   'actions',
-  'tasks',
+  'national',
   'collection',
   'chart',
   'activity',
@@ -1571,6 +1571,7 @@ class _HomeScreenState extends State<HomeScreen> {
           }
           return RefreshIndicator(
             onRefresh: state.refresh,
+            edgeOffset: inset.top,
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 720),

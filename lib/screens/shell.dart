@@ -4085,26 +4085,50 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final order = _navigationOrder();
-    return Scaffold(
-      extendBody: true,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      // الرئيسية والمشتركون لها عنوانها وزر القائمة داخل الصفحة
-      appBar: (_index == 0 || _index == 1) ? null : AppBar(
-        title: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
-          child: Text(_titles[_index], key: ValueKey('t-$_index')),
-        ),
-        centerTitle: true,
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final bg = Theme.of(context).scaffoldBackgroundColor;
+    // الرئيسية والمشتركون بلا AppBar: المحتوى كان يمرّ تحت الساعة والبطارية أثناء
+    // التمرير. نغطي منطقة شريط الحالة بلون الخلفية (غير قابلة للّمس) ونحدد لون
+    // أيقونات شريط الحالة حسب الثيم حتى ما تضيع الساعة فوق خلفية مشابهة.
+    final statusInset = MediaQuery.viewPaddingOf(context).top;
+    final noAppBar = _index == 0 || _index == 1;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        extendBody: true,
+        backgroundColor: bg,
+        // الرئيسية والمشتركون لها عنوانها وزر القائمة داخل الصفحة
+        appBar: noAppBar
+            ? null
+            : AppBar(
+                title: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  child: Text(_titles[_index], key: ValueKey('t-$_index')),
+                ),
+                centerTitle: true,
+              ),
+        drawer: _drawer(context),
+        body: Stack(children: [
+          Positioned.fill(
+            child: TabFade(
+              index: _index,
+              child: IndexedStack(
+                index: _index,
+                children: List.generate(_titles.length, _cachedPage),
+              ),
+            ),
+          ),
+          if (noAppBar && statusInset > 0)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: statusInset,
+              child: IgnorePointer(child: ColoredBox(color: bg)),
+            ),
+        ]),
+        bottomNavigationBar: _glassNav(context, order),
       ),
-      drawer: _drawer(context),
-      body: TabFade(
-        index: _index,
-        child: IndexedStack(
-          index: _index,
-          children: List.generate(_titles.length, _cachedPage),
-        ),
-      ),
-      bottomNavigationBar: _glassNav(context, order),
     );
   }
 
