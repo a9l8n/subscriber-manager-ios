@@ -142,6 +142,9 @@ void main() {
         final r = await DiagEngine.download(
             lab.asServer(), spec, CancelToken(), (_, __) {});
         v.add(r!.mbps);
+        // ignore: avoid_print
+        print('repeat run#$i mbps=${r.mbps.toStringAsFixed(1)} streams=${r.streams} '
+            'failures=${r.failures} lab.requests=${lab.queries.length}');
       }
       final mean = v.reduce((a, b) => a + b) / v.length;
       final sd = math.sqrt(
