@@ -48,27 +48,33 @@ class _Lab {
       }
       if (req.uri.path == '/down') {
         final n = int.parse(req.uri.queryParameters['bytes'] ?? '1000');
-        req.response.headers.contentLength = n;
-        var left = n;
         final piece = this.piece;
         final buf = List<int>.filled(piece, 7);
-        // عند إغلاق العميل للاتصال (انتهاء قياس سابق) نتوقف فوراً؛ وإلا تبقى
-        // كتّاب قدامى يحجزون الخط المشترك ويسرقون سرعة القياس التالي.
+        // سوكيت خام: نكتشف إغلاق العميل فوراً (FIN) ونتوقف عن الكتابة. عبر HttpResponse
+        // قد يستمر الكاتب بحجز الخط المشترك بعد انتهاء القياس ويسرق سرعة القياس التالي.
+        final socket = await req.response.detachSocket(writeHeaders: false);
         var gone = false;
-        req.response.done.then((_) {}, onError: (Object _) {
-          gone = true;
-        });
+        socket.listen((_) {}, onDone: () => gone = true, onError: (Object _) => gone = true,
+            cancelOnError: true);
         try {
+          socket.add(
+              'HTTP/1.1 200 OK\r\ncontent-length: $n\r\ncontent-type: application/octet-stream\r\nconnection: close\r\n\r\n'
+                  .codeUnits);
+          var left = n;
           while (left > 0 && !gone) {
             final k = math.min(piece, left);
             await _pace(k);
-            req.response.add(k == piece ? buf : buf.sublist(0, k));
-            await req.response.flush();
+            if (gone) break;
+            socket.add(k == piece ? buf : buf.sublist(0, k));
+            await socket.flush();
             downBytes += k;
             left -= k;
           }
-          await req.response.close();
-        } catch (_) {}
+          await socket.close();
+        } catch (_) {
+        } finally {
+          socket.destroy();
+        }
       } else if (req.uri.path == '/up') {
         try {
           await for (final c in req) {
