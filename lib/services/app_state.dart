@@ -2301,21 +2301,26 @@ eventKey: 'review',
       ids.remove(subscriptionId);
     }
     await setSetting('suspendedSubscriptionIds', ids.toList()..sort());
-    if (logName != null && was != suspended) {
-      if (logName.isEmpty) {
+    final given = logName;
+    if (given != null && was != suspended) {
+      var who = given;
+      if (who.isEmpty) {
         for (final row in subs) {
           if ('${_map(row['self'])['id'] ?? ''}' == subscriptionId) {
-            logName = '${_map(row['customer'])['displayValue'] ?? ''}';
+            who = '${_map(row['customer'])['displayValue'] ?? ''}';
             break;
           }
         }
       }
       logActivity(
           suspended ? 'تم تعليق اشتراك' : 'تم استئناف اشتراك',
-          logName.isEmpty ? 'تأكدنا من الحالة من البوابة.' : '$logName — تأكدنا من الحالة من البوابة.',
+          who.isEmpty
+              ? 'تأكدنا من الحالة من البوابة.'
+              : '$who — تأكدنا من الحالة من البوابة.',
           type: NotifType.suspended,
           link: NotifLink(NotifKind.subscriber, subscriptionId),
-          eventKey: 'susp:$subscriptionId:${suspended ? 1 : 0}:${DateTime.now().millisecondsSinceEpoch ~/ 60000}');
+          eventKey:
+              'susp:$subscriptionId:${suspended ? 1 : 0}:${DateTime.now().millisecondsSinceEpoch ~/ 60000}');
     }
   }
 
