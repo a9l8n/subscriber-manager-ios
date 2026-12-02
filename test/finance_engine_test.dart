@@ -394,6 +394,6 @@ void main() {
       expect(s1.payments, greaterThan(0));
       expect(built, lessThan(5000));
       expect(cached, lessThan(50000));
-    });
+    }, tags: ['perf']);
   });
 }
