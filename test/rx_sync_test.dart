@@ -294,8 +294,16 @@ void main() {
             now: now,
             lookup: (_) => null);
         expect(plan.length, n);
-        expect(plan.take(20).every((t) => t.tier == 1), isTrue);
-        expect(plan.skip(20).every((t) => t.tier == 3), isTrue);
+        // مزج موزون (8 من الظاهر ثم 2 من «بلا قراءة»...) وليس ظاهر كلهم أولاً: لا حرمان لأحد
+        expect(plan.where((t) => t.tier == 1).length, 20);
+        expect(plan.where((t) => t.tier == 3).length, n - 20);
+        expect(plan.take(8).every((t) => t.tier == 1), isTrue);
+        expect(plan.map((t) => t.username).toSet().length, n);
+        final vis = plan.where((t) => t.tier == 1).map((t) => t.username).toList();
+        expect(vis, [for (var i = 0; i < 20; i++) 'user$i']);
+        // الظاهرون كلهم داخل أول 3 دورات وزنية
+        final lastVisible = plan.lastIndexWhere((t) => t.tier == 1);
+        expect(lastVisible, lessThan(60));
       });
     }
   });
@@ -350,7 +358,8 @@ void main() {
       final m = make((t) async => RxFetchOutcome.success);
       await m.q.run(targets(10));
       final waited = m.sleeps.fold<Duration>(Duration.zero, (a, b) => a + b);
-      expect(waited, greaterThanOrEqualTo(const Duration(milliseconds: 250 * 9)));
+      // 10 طلبات = 9 فواصل على الأقل، كل فاصل ≥ الحد الأدنى المضبوط للطابور
+      expect(waited, greaterThanOrEqualTo(m.q.minGap * 9));
     });
 
     test('تراجع تدريجي عند الفشل ثم عودة للمعدل الطبيعي بعد النجاح', () async {
