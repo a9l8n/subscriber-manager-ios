@@ -10,6 +10,7 @@ import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/diag_engine.dart';
 import '../services/ftth_api.dart';
+import '../services/net_health.dart';
 import '../services/net_probe.dart';
 import '../services/sync_coordinator.dart';
 
@@ -688,31 +689,41 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   }
 
   // ───────── التقييم ─────────
-  (String, Color) _fit(bool good, bool ok) =>
-      good ? ('يناسب', _green) : (ok ? ('مقبول', _amber) : ('ما يناسب', _red));
+  BloatReport get _bloat => BloatReport(
+      baseline: _latency, loadedDown: _loadedDown, loadedUp: _loadedUp);
 
-  List<(String, IconData, (String, Color))> _suits() {
-    final d = _download ?? 0, u = _upload ?? 0;
-    final p = _latency ?? 999, j = _jitter ?? 999, l = _failPct ?? 100;
-    return [
-      ('فيديو 4K', Icons.live_tv_rounded, _fit(d >= 25, d >= 15)),
-      (
-        'مكالمات فيديو',
-        Icons.videocam_rounded,
-        _fit(u >= 3 && p <= 100 && j <= 30, u >= 1.5 && p <= 200)
-      ),
-      (
-        'تصفح وتواصل',
-        Icons.public_rounded,
-        _fit(d >= 5 && p <= 150, d >= 2)
-      ),
-      (
-        'ألعاب أونلاين',
-        Icons.sports_esports_rounded,
-        _fit(p <= 60 && j <= 20 && l < 1, p <= 100 && l < 3)
-      ),
-    ];
-  }
+  /// تصنيف الاستخدام من منطق موحد قابل للاختبار (net_health.dart): ثلاث حالات + سبب.
+  List<UsageVerdict> _usage() => UsageAssessor.assess(
+      dl: _download,
+      ul: _upload,
+      ping: _latency,
+      jitter: _jitter,
+      failPct: _failPct,
+      bloat: _bloat);
+
+  (String, Color) _fitOf(UsageFit f) => switch (f) {
+        UsageFit.fits => (UsageAssessor.fitLabel(f), _green),
+        UsageFit.conditional => (UsageAssessor.fitLabel(f), _amber),
+        UsageFit.notNow => (UsageAssessor.fitLabel(f), _red),
+        UsageFit.unknown => (UsageAssessor.fitLabel(f), _muted),
+      };
+
+  static const _usageIcons = {
+    'video4k': Icons.live_tv_rounded,
+    'calls': Icons.videocam_rounded,
+    'gaming': Icons.sports_esports_rounded,
+    'browsing': Icons.public_rounded,
+    'upload': Icons.cloud_upload_rounded,
+  };
+
+  List<(String, IconData, (String, Color))> _suits() => [
+        for (final v in _usage())
+          (
+            UsageAssessor.names[v.key]!,
+            _usageIcons[v.key]!,
+            _fitOf(v.fit),
+          ),
+      ];
 
   (String, Color) _rateSpeed(double? v) {
     if (v == null) return ('—', _muted);
@@ -1077,6 +1088,17 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                       ? _muted
                       : (e.value! >= 75 ? _green : (e.value! >= 50 ? _amber : _red))),
           ]),
+          if (d.reasons.isNotEmpty) ...[
+            SizedBox(height: 8),
+            Text('ليش هذي الدرجة؟',
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                    color: _ink, fontSize: 12, fontWeight: FontWeight.w800)),
+            for (final r in d.reasons)
+              Text('• $r',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: _muted, fontSize: 11.5)),
+          ],
           if (!d.conclusive && d.limits.isNotEmpty) ...[
             SizedBox(height: 8),
             for (final l in d.limits)
@@ -1108,7 +1130,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                               color: _ink,
                               fontWeight: FontWeight.w800,
                               fontSize: 13.5))),
-                  Text('ثقة ${f.confidence}%',
+                  Text(
+                      'ثقة ${f.confidence >= 80 ? 'عالية' : (f.confidence >= 55 ? 'متوسطة' : 'منخفضة')}',
                       style: TextStyle(color: _muted, fontSize: 11)),
                 ]),
                 SizedBox(height: 6),
@@ -1434,6 +1457,14 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             ),
         ],
       ),
+      for (final v in _usage().where(
+          (v) => v.fit == UsageFit.conditional || v.fit == UsageFit.notNow))
+        Padding(
+          padding: EdgeInsets.only(top: 6),
+          child: Text('${UsageAssessor.names[v.key]}: ${v.reason}',
+              textAlign: TextAlign.right,
+              style: TextStyle(color: _muted, fontSize: 11.5)),
+        ),
       if (_sites.isNotEmpty) ...[
         _title('المواقع والألعاب'),
         _card(
@@ -1537,15 +1568,15 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   List<Widget> _loadedCard() {
     final idle = _latency ?? 0;
-    final worst = math.max(_loadedDown ?? 0, _loadedUp ?? 0);
-    final delta = worst - idle;
-    final (g, c, note) = delta <= 20
-        ? ('A', _green, 'ممتاز، التأخير ثابت حتى مع الضغط')
-        : delta <= 60
-            ? ('B', _green, 'جيد، وقد يتأخر قليلاً عند التحميل الكثيف')
-            : delta <= 150
-                ? ('C', _amber, 'يتأخر عند الضغط، قد تتقطع المكالمات والألعاب')
-                : ('D', _red, 'تأخير كبير عند الضغط (Bufferbloat)');
+    final br = _bloat;
+    final delta = br.worstDelta ?? 0;
+    final (g, c, note) = switch (br.grade) {
+      BloatGrade.a => ('A', _green, 'ممتاز، التأخير ثابت حتى مع الضغط'),
+      BloatGrade.b => ('B', _green, 'جيد، وقد يتأخر قليلاً عند التحميل الكثيف'),
+      BloatGrade.c => ('C', _amber, 'يتأخر عند الضغط، قد تتقطع المكالمات والألعاب'),
+      BloatGrade.d => ('D', _red, 'تأخير كبير عند الضغط (Bufferbloat)'),
+      null => ('—', _muted, 'ما اكتملت عينات كافية لدرجة مؤكدة'),
+    };
     Widget bar(String l, int? v) {
       final x = v ?? 0;
       return Padding(
@@ -1604,6 +1635,23 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           Text(note,
               textAlign: TextAlign.center,
               style: TextStyle(color: c, fontSize: 12)),
+          if (br.deltaDown != null || br.deltaUp != null) ...[
+            SizedBox(height: 6),
+            Text(
+                'الفرق عن الأساسي: تحميل ${br.deltaDown == null ? '--' : '+${br.deltaDown}'} ms · رفع ${br.deltaUp == null ? '--' : '+${br.deltaUp}'} ms',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: _muted, fontSize: 11.5)),
+          ],
+          if (br.grade == BloatGrade.c || br.grade == BloatGrade.d) ...[
+            SizedBox(height: 8),
+            for (final t in BloatReport.suggestions)
+              Padding(
+                padding: EdgeInsets.only(bottom: 3),
+                child: Text('• $t',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(color: _muted, fontSize: 11.5)),
+              ),
+          ],
         ]),
       ),
     ];

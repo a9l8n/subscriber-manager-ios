@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:http/http.dart' as http;
 
+import 'net_health.dart';
 import 'net_probe.dart';
 
 /// Smart FTTH Diagnostics Engine — محرك القياس والتشخيص.
@@ -1161,8 +1162,18 @@ class DiagResult {
   final Map<String, int?> parts; // اسم المكوّن → درجة 0..100 (null = لم يُقَس)
   final List<Finding> findings;
   final double? planRatio;
+
+  /// الدرجة قبل تطبيق السقوف (المتوسط الموزون للمكوّنات المقاسة).
+  final int? rawScore;
+
+  /// سقوف سببتها مشاكل مؤكدة أو قياسات ناقصة؛ الدرجة النهائية = min(الخام، أصغر سقف).
+  final List<ScoreCap> caps;
+
+  /// أسباب مختصرة للدرجة النهائية بالترتيب (أهمها أولاً).
+  final List<String> reasons;
   const DiagResult(this.score, this.grade, this.conclusive, this.limits,
-      this.parts, this.findings, this.planRatio);
+      this.parts, this.findings, this.planRatio,
+      {this.rawScore, this.caps = const [], this.reasons = const []});
 }
 
 class DiagAnalyzer {
@@ -1170,7 +1181,7 @@ class DiagAnalyzer {
   static const _w = {
     'السرعة': 30,
     'الاستجابة': 25,
-    'الازدحام': 10,
+    'الازدحام': 15,
     'DNS والوصول': 15,
     'الألياف': 20,
   };
@@ -1190,7 +1201,8 @@ class DiagAnalyzer {
         ratio = d.dl! / d.planMbps!;
         parts['السرعة'] = _lin(ratio, 0.3, 0.9);
       } else {
-        parts['السرعة'] = _lin(d.dl!, 3, 25);
+        // بلا باقة مؤكدة لا مرجع للسرعة: لا نمنحها 100/100 (سقف 85).
+        parts['السرعة'] = math.min(85, _lin(d.dl!, 3, 25));
       }
     } else {
       parts['السرعة'] = null;
@@ -1234,6 +1246,8 @@ class DiagAnalyzer {
       var sc = 100;
       final lvl = o.rxRating.$2;
       sc = lvl == 0 ? 100 : (lvl == 1 ? 55 : 15);
+      // فئة غير مؤكدة أو حالة PON غير معروفة: معلومات ناقصة فلا 100/100 للألياف.
+      if (!o.spec.confirmed || o.ponState == null) sc = math.min(sc, 85);
       if (o.ponState != null && !o.ponOnline) sc = math.min(sc, 20);
       if ((o.tempC ?? 0) > 75) sc -= 15;
       parts['الألياف'] = sc.clamp(0, 100).toInt();
@@ -1248,6 +1262,11 @@ class DiagAnalyzer {
       den += _w[k]!;
     });
     final rawScore = den == 0 ? 0 : (acc / den).round();
+    final caps = _caps(d, parts, ratio);
+    var capped = rawScore;
+    for (final c in caps) {
+      capped = math.min(capped, c.max);
+    }
     // لا قطعية بدون قياسات كافية: السرعة + الاستجابة على الأقل وثقة معقولة ولا تغيّر في الاتصال.
     final limits = <String>[];
     if (d.dl == null) limits.add('لم يُقَس التحميل.');
@@ -1258,7 +1277,7 @@ class DiagAnalyzer {
     if (d.link == 'mobile') limits.add('الفحص تم عبر بيانات الموبايل.');
     if (d.linkChanged) limits.add('تغيّر نوع الاتصال أثناء الفحص.');
     final conclusive = limits.isEmpty && den >= 55;
-    final int? score = den < 40 ? null : rawScore;
+    final int? score = den < 40 ? null : capped;
     final grade = score == null
         ? 'غير كافٍ'
         : !conclusive
@@ -1420,10 +1439,10 @@ class DiagAnalyzer {
     final bl = d.bloat;
     if (bl != null && bl >= 150) {
       f.add(Finding(
-          'router',
-          'ازدحام داخلي: التأخير يرتفع $bl ms تحت الحمل',
-          'طابور الراوتر يمتلئ عند الاستخدام الكثيف (Bufferbloat).',
-          'فعّل QoS/Smart Queue بالراوتر إن توفر، أو حدّد السرعة أقل بـ5–10%.',
+          'congestion',
+          'ازدحام: التأخير يرتفع $bl ms تحت الحمل',
+          'التأخير يزيد كثير لما الخط ينضغط (Bufferbloat). السبب قد يكون بالراوتر أو الواي فاي أو مسار الشبكة أو جهة أخرى، وما نگدر نجزم بواحد منها من هذا الفحص.',
+          'أعد الفحص بكيبل مباشر إن أمكن. وإذا الراوتر يدعم SQM/QoS جرّب تفعيله، أو حدّد السرعة تجريبياً أقل بـ5–10% ثم أعد القياس. ما ننفّذ أي تغيير على الراوتر تلقائياً.',
           conf(72),
           bl >= 300 ? 2 : 1));
     }
@@ -1528,6 +1547,56 @@ class DiagAnalyzer {
               'القياسات ضمن الحدود الطبيعية.', 'لا إجراء مطلوب.',
               conf(75), 0));
     }
-    return DiagResult(score, grade, conclusive, limits, parts, out, ratio);
+    final reasons = <String>[
+      for (final c in caps)
+        if (score != null && c.max < rawScore) c.reason,
+    ];
+    return DiagResult(score, grade, conclusive, limits, parts, out, ratio,
+        rawScore: den < 40 ? null : rawScore, caps: caps, reasons: reasons);
+  }
+
+  /// سقوف الدرجة العامة: قواعد صريحة قابلة للاختبار. السرعة العالية لا تُخفي مشكلة استقرار،
+  /// والقياس المفقود لا يُعتبر ممتازاً (ممتاز يتطلب قياس السرعة والاستجابة والازدحام معاً).
+  static List<ScoreCap> _caps(DiagInput d, Map<String, int?> parts, double? ratio) {
+    final c = <ScoreCap>[];
+    final bloat = BloatReport(
+        baseline: d.ping, loadedDown: d.loadedDown, loadedUp: d.loadedUp);
+    final wd = bloat.worstDelta;
+    if (wd != null) {
+      if (bloat.critical) {
+        c.add(ScoreCap(60, 'ازدحام شديد تحت الحمل: التأخير يرتفع +${wd}ms.'));
+      } else if (bloat.grade == BloatGrade.d) {
+        c.add(ScoreCap(70, 'ازدحام واضح تحت الحمل: التأخير يرتفع +${wd}ms.'));
+      } else if (bloat.grade == BloatGrade.c) {
+        c.add(ScoreCap(85, 'ازدحام متوسط تحت الحمل: +${wd}ms.'));
+      }
+    } else if (d.dl != null) {
+      c.add(const ScoreCap(89, 'التأخير تحت الحمل ما اتقاس، فما يصير التقييم ممتاز.'));
+    }
+    if ((d.jitter ?? 0) > 40) c.add(ScoreCap(75, 'تذبذب مرتفع (${d.jitter}ms).'));
+    if ((d.ping ?? 0) > 150) c.add(ScoreCap(70, 'استجابة بطيئة (${d.ping}ms).'));
+    final o = d.onu;
+    if (o != null && o.rxDbm != null) {
+      if (o.rxRating.$2 == 2 || (o.ponState != null && !o.ponOnline)) {
+        c.add(const ScoreCap(50, 'مشكلة مؤكدة بالإشارة الضوئية أو تسجيل الـPON.'));
+      } else if (o.rxRating.$2 == 1) {
+        c.add(const ScoreCap(80, 'الإشارة الضوئية ضعيفة أو قريبة من الحد.'));
+      }
+    }
+    if (ratio != null) {
+      if (ratio < 0.6) {
+        c.add(const ScoreCap(60, 'السرعة أقل من 60% من الباقة.'));
+      } else if (ratio < 0.85) {
+        c.add(const ScoreCap(85, 'السرعة أقل من 85% من الباقة.'));
+      }
+    }
+    final st = d.stack;
+    if (st != null && (st.dnsFail >= 2 || !st.v4)) {
+      c.add(const ScoreCap(75, 'مشكلة DNS أو وصول IPv4.'));
+    }
+    if (d.confidence.score < 55) {
+      c.add(const ScoreCap(70, 'موثوقية القياس منخفضة.'));
+    }
+    return c;
   }
 }
