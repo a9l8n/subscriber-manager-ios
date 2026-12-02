@@ -54,5 +54,7 @@ class SignalCache {
     }
   }
 
+  static bool get isEmpty => _byUser.isEmpty;
+
   static void clearForTest() => _byUser.clear();
 }

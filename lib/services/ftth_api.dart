@@ -6,6 +6,9 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'app_state.dart';
+import 'smart/signal_cache.dart';
+
 /// عميل لوحة المشروع الوطني (admin.ftth.iq) — مبني على طلبات التقطناها من اللوحة.
 /// ملاحظة: API غير موثق رسمياً، قد يتغير. تحقق دائماً من الأخطاء.
 class FtthApiException implements Exception {
@@ -399,10 +402,15 @@ class FtthApi {
     final m = (await _get('/api/subscriptions/device/ont', {
       'username': username,
     }))['model'];
-    return (
-      status: (m['status']?['displayValue'] ?? '') as String,
-      rxPower: (m['rxPower'] as num?)?.toDouble(),
-    );
+    final status = (m['status']?['displayValue'] ?? '') as String;
+    final rx = (m['rxPower'] as num?)?.toDouble();
+    // قراءة فعلية: تُحفظ محلياً لمحرك التنبيه الفني (لا تُجلب لكل مشترك تلقائياً)
+    SignalCache.record(username, status, rx, persist: (map) {
+      try {
+        unawaited(AppState.i.setSetting('signalCache', map));
+      } catch (_) {}
+    });
+    return (status: status, rxPower: rx);
   }
 
   /// الإجراءات المسموحة لاشتراك (Renew, Suspend, ImmediateExtend ...)

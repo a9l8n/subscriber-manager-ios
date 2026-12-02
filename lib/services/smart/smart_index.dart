@@ -1,0 +1,191 @@
+import '../../models/subscriber.dart';
+import '../app_state.dart';
+import '../reminder_log.dart';
+import 'arabic_text.dart';
+import 'signal_cache.dart';
+import 'smart_engine.dart';
+
+/// صف جاهز لكل مشترك: بيانات + تقييم ذكي + نص بحث مطبَّع (يُحسب مرة لكل تغيير بيانات).
+class SmartRow {
+  final Subscriber sub;
+  final SmartVerdict verdict;
+  final bool favorite;
+  final String haystack;
+  final String phoneDigits;
+  final DateTime? lastReminder;
+  final DateTime? promiseDay;
+  final double? rxDbm;
+  const SmartRow(this.sub, this.verdict, this.favorite, this.haystack,
+      this.phoneDigits, this.lastReminder, this.promiseDay, this.rxDbm);
+
+  bool get online => sub.connected && !sub.suspended;
+  bool get offline => verdict.offline;
+}
+
+class SmartIndex {
+  final List<SmartRow> rows;
+  final SmartRules rules;
+  final String key;
+  const SmartIndex(this.rows, this.rules, this.key);
+
+  static SmartIndex? _cache;
+  static AppState? _owner;
+
+  static SmartRules rulesOf(AppState state) =>
+      SmartRules.fromJson(state.settings['smartRules']);
+
+  static Set<String> favoritesOf(AppState state) {
+    final v = state.settings['favoriteSubscribers'];
+    return v is List ? {for (final e in v) '$e'} : <String>{};
+  }
+
+  /// الفهرس الحالي؛ يُعاد بناؤه فقط عند تغيّر revision أو اليوم أو قواعد الذكاء.
+  static SmartIndex of(AppState state, {DateTime? now}) {
+    final t = now ?? DateTime.now();
+    final key = '${state.revision}|${t.year}${t.month}${t.day}|'
+        '${state.settings['smartRules']}';
+    final c = _cache;
+    if (c != null && identical(_owner, state) && c.key == key) return c;
+    final built = build(state, now: t, key: key);
+    _cache = built;
+    _owner = state;
+    return built;
+  }
+
+  static double _num(Object? v) =>
+      v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+
+  static String _extra(Map<String, dynamic> raw) {
+    final b = StringBuffer();
+    for (final e in raw.entries) {
+      final k = '${e.key}'.toLowerCase();
+      if (!(k.contains('serial') || k.contains('mac') || k.contains('fdt'))) {
+        continue;
+      }
+      final v = e.value;
+      if (v is Map) {
+        b.write(' ${v['displayValue'] ?? v['name'] ?? ''}');
+      } else if (v != null) {
+        b.write(' $v');
+      }
+    }
+    return b.toString();
+  }
+
+  static SmartIndex build(AppState state, {required DateTime now, String key = ''}) {
+    if (SignalCache.isEmpty) SignalCache.load(state.settings['signalCache']);
+    final rules = rulesOf(state);
+    final favs = favoritesOf(state);
+    final prices = state.settings['prices'];
+    final rows = <SmartRow>[];
+    for (final raw in state.subs) {
+      final selfId = '${(raw['self'] as Map?)?['id'] ?? ''}';
+      final s = Subscriber.fromPortal(
+        raw,
+        suspended: state.subscriptionSuspended(selfId),
+        debt: state.debtFor(selfId, username: '${raw['username'] ?? ''}'),
+      );
+      final plan = s.planType.trim();
+      if (prices is Map && prices[plan] != null) s.price = _num(prices[plan]);
+      final pk = s.portalId.isEmpty ? s.id : s.portalId;
+      final sig = SignalCache.of(s.username);
+      final reminder = ReminderLog.lastAt(s.id);
+      final promise = state.promiseFor(pk);
+      final input = SmartInput.fromSubscriber(
+        s,
+        now: now,
+        promiseDay: s.debt > 0 ? promise : null,
+        lastReminder: reminder,
+        rxDbm: sig?.rxDbm,
+        signalAt: sig?.at,
+        ontStatus: sig?.status ?? '',
+      );
+      final verdict = SmartEngine.evaluate(input, rules: rules);
+      final fat = state.fatLabel(s.portalId);
+      final hay = ArabicText.normalize(
+          '${s.name} ${s.username} ${s.phone} ${s.deviceName} ${s.ip} $fat ${_extra(s.raw)}');
+      rows.add(SmartRow(s, verdict, favs.contains(s.id), hay,
+          ArabicText.digitsOnly(s.phone), reminder, promise, sig?.rxDbm));
+    }
+    return SmartIndex(rows, rules, key);
+  }
+
+  /// عدّادات سريعة للصفحة الرئيسية وشريط الإحصاءات (مرور واحد).
+  SmartCounts counts() {
+    var online = 0, offline = 0, active = 0, near = 0, expired = 0;
+    var debtors = 0, remind = 0, priority = 0, weak = 0, suspended = 0;
+    var debtTotal = 0.0, promisesDue = 0, overdue = 0;
+    for (final r in rows) {
+      final s = r.sub;
+      if (r.online) online++;
+      if (r.offline) offline++;
+      switch (s.status) {
+        case SubStatus.active:
+          active++;
+        case SubStatus.nearEnd:
+          near++;
+        case SubStatus.expired:
+          expired++;
+      }
+      if (s.debt > 0) {
+        debtors++;
+        debtTotal += s.debt;
+      }
+      if (r.verdict.needsReminder) remind++;
+      if (r.verdict.inPriority) priority++;
+      if (r.verdict.weakSignal) weak++;
+      if (s.suspended) suspended++;
+      if (r.verdict.promiseDue) promisesDue++;
+      if (r.verdict.overdueDebt) overdue++;
+    }
+    return SmartCounts(
+      total: rows.length,
+      online: online,
+      offline: offline,
+      active: active,
+      nearEnd: near,
+      expired: expired,
+      debtors: debtors,
+      debtTotal: debtTotal,
+      needReminder: remind,
+      priority: priority,
+      weakSignal: weak,
+      suspended: suspended,
+      promisesDue: promisesDue,
+      overdueDebts: overdue,
+    );
+  }
+}
+
+class SmartCounts {
+  final int total,
+      online,
+      offline,
+      active,
+      nearEnd,
+      expired,
+      debtors,
+      needReminder,
+      priority,
+      weakSignal,
+      suspended,
+      promisesDue,
+      overdueDebts;
+  final double debtTotal;
+  const SmartCounts({
+    required this.total,
+    required this.online,
+    required this.offline,
+    required this.active,
+    required this.nearEnd,
+    required this.expired,
+    required this.debtors,
+    required this.debtTotal,
+    required this.needReminder,
+    required this.priority,
+    required this.weakSignal,
+    required this.suspended,
+    required this.promisesDue,
+    required this.overdueDebts,
+  });
+}
