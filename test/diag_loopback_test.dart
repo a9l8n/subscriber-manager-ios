@@ -97,7 +97,31 @@ class _Lab {
       } finally {
         active--;
       }
-    });
+    }, onError: _onServerError);
+  }
+
+  /// أخطاء متوقعة فقط: العميل يقطع الاتصال (RST) قبل قبوله أو أثناء الإغلاق. تُعدّ ولا تُخفى.
+  /// أي خطأ آخر يُسجَّل بـ[unexpected] ويفشل الاختبار عند [stop] بدل أن يظهر بعد انتهائه.
+  int resets = 0;
+  final List<Object> unexpected = [];
+  bool _stopped = false;
+
+  static const _resetCodes = {
+    54, // ECONNRESET (macOS/iOS)
+    53, // ECONNABORTED (macOS)
+    104, // ECONNRESET (Linux)
+    103, // ECONNABORTED (Linux)
+    32, // EPIPE
+    10054, // WSAECONNRESET (ويندوز)
+    10053, // WSAECONNABORTED (ويندوز)
+  };
+
+  void _onServerError(Object e, StackTrace st) {
+    if (e is SocketException && _resetCodes.contains(e.osError?.errorCode)) {
+      resets++;
+    } else {
+      unexpected.add('$e\n$st');
+    }
   }
 
   /// يحجز زمن إرسال/استقبال [bytes] على الخط المشترك (يحاكي سرعة الخط).
@@ -122,7 +146,22 @@ class _Lab {
         scope: 'intl',
       );
 
-  Future<void> stop() => server.close(force: true);
+  /// يغلق الخادم بترتيب نظيف: لا قبول جديد، ثم ننتظر انتهاء المعالجات الجارية (سقف 3 ث)
+  /// قبل إنهاء الاختبار، فلا يصل أي خطأ سوكيت بعد اكتماله. الأخطاء غير المتوقعة تُرمى هنا.
+  Future<void> stop() async {
+    if (_stopped) return;
+    _stopped = true;
+    await server.close(force: true);
+    final deadline = DateTime.now().add(const Duration(seconds: 3));
+    while (active > 0 && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    // فرصة لإيصال أي خطأ RST متأخر لمعالج onError داخل نطاق الاختبار نفسه
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    if (unexpected.isNotEmpty) {
+      throw StateError('أخطاء غير متوقعة بخادم المختبر: ${unexpected.join('\n---\n')}');
+    }
+  }
 }
 
 void main() {

@@ -74,6 +74,12 @@ void main() {
     final grp = by['suspended:suspended:2026-12-02']!;
     expect(grp.link.kind, NotifKind.group);
     expect(grp.link.refs, ['1', '4']);
+    expect(grp.link.ref, 'suspended:2026-12-02');
+    expect(grp.type, NotifType.suspended);
+    expect(grp.title, startsWith('2 مشتركين'));
+    final resumed = by['suspended:2']!;
+    expect(resumed.link.kind, NotifKind.subscriber);
+    expect(resumed.link.refs, isEmpty);
     expect(by.keys.any((k) => k == 'offline:4'), isFalse, reason: 'الموقوف ليس انقطاعاً');
     expect(by.length, 4);
   });
