@@ -18,15 +18,20 @@ class GlassNavBar extends StatelessWidget {
     required this.onSelect,
   });
 
-  /// الترتيب المحفوظ للتبويبات (الرئيسية والمشتركون ثابتان بالأول).
+  /// الترتيب المحفوظ للتبويبات الأربعة (الرئيسية والمشتركون ثابتان بالأول). زر الإضافة المركزي يبقى بالوسط.
   static List<int> savedOrder() {
-    const fallback = [0, 1, 2, 3, 4];
     final value = AppState.i.settings['bottomNavOrder'];
+    const fallback = [0, 1, 2, 3];
     if (value is! List) return fallback;
-    final order = value.whereType<num>().map((item) => item.toInt()).toList();
-    if (order.length != 5 ||
-        order.toSet().length != 5 ||
-        order.any((item) => item < 0 || item > 4) ||
+    // قيم قديمة بخمس عناصر: يُحذف الفهرس 4 (المزيد سابقاً) ويبقى الترتيب المحفوظ للباقي.
+    final order = value
+        .whereType<num>()
+        .map((item) => item.toInt())
+        .where((item) => item != 4)
+        .toList();
+    if (order.length != 4 ||
+        order.toSet().length != 4 ||
+        order.any((item) => item < 0 || item > 3) ||
         order[0] != 0 ||
         order[1] != 1) {
       return fallback;
@@ -42,7 +47,6 @@ class GlassNavBar extends StatelessWidget {
       (Icons.account_balance_wallet_outlined,
           Icons.account_balance_wallet_rounded, 'المالية'),
       (Icons.network_check_rounded, Icons.network_check_rounded, 'الشبكة'),
-      (Icons.grid_view_outlined, Icons.grid_view_rounded, 'المزيد'),
     ];
     final entries = <int>[...order];
     if (onAdd != null) entries.insert(entries.length >= 2 ? 2 : entries.length, -1);
