@@ -141,7 +141,7 @@ class _NotifTargetFrameState extends State<NotifTargetFrame> {
   }
 }
 
-class NotificationCenterScreen extends StatelessWidget {
+class NotificationCenterScreen extends StatefulWidget {
   const NotificationCenterScreen(
       {super.key, this.state, this.center, this.onOpen, this.showReminders = true});
 
@@ -150,18 +150,6 @@ class NotificationCenterScreen extends StatelessWidget {
   final NotificationCenter? center;
   final Future<void> Function(BuildContext context, NotifRecord r)? onOpen;
   final bool showReminders;
-
-  AppState get _s => state ?? AppState.i;
-
-  void _open(BuildContext context, NotifRecord r) {
-    (center ?? _s.notifications).markRead(r.id);
-    final f = onOpen;
-    if (f != null) {
-      f(context, r);
-    } else {
-      NotificationNavigator.open(context, _s, r);
-    }
-  }
 
   static String ago(DateTime t, [DateTime? now]) {
     final d = (now ?? DateTime.now()).difference(t);
@@ -180,9 +168,57 @@ class NotificationCenterScreen extends StatelessWidget {
       };
 
   @override
+  State<NotificationCenterScreen> createState() =>
+      _NotificationCenterScreenState();
+}
+
+class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
+  bool _unreadOnly = false;
+  NotifType? _type;
+
+  AppState get _s => widget.state ?? AppState.i;
+  NotificationCenter get _center => widget.center ?? _s.notifications;
+
+  void _open(BuildContext context, NotifRecord r) {
+    _center.markRead(r.id);
+    final f = widget.onOpen;
+    if (f != null) {
+      f(context, r);
+    } else {
+      NotificationNavigator.open(context, _s, r);
+    }
+  }
+
+  void _settings(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => ListenableBuilder(
+        listenable: _s,
+        builder: (_, __) => SafeArea(
+          child: ListView(shrinkWrap: true, children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(18, 0, 18, 6),
+              child: Text('شنو تريد تجيك إشعاراته؟',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+            ),
+            for (final t in NotifType.values)
+              SwitchListTile(
+                title: Text(t.label),
+                value: NotifType.enabled(_s.settings['notifTypes'], t),
+                onChanged: (v) => _s.setNotifType(t, v),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final center = this.center ?? _s.notifications;
+    final center = _center;
     return Scaffold(
       appBar: AppBar(
         title: const Text('الإشعارات'),
@@ -196,28 +232,68 @@ class NotificationCenterScreen extends StatelessWidget {
               icon: const Icon(Icons.done_all_rounded),
             ),
           ),
+          IconButton(
+            tooltip: 'أنواع الإشعارات',
+            onPressed: () => _settings(context),
+            icon: const Icon(Icons.tune_rounded),
+          ),
         ],
       ),
       body: ListenableBuilder(
         listenable: center,
         builder: (context, _) {
-          final items = center.items;
+          final all = center.items;
+          final present = [
+            for (final t in NotifType.values)
+              if (all.any((e) => e.type == t)) t
+          ];
+          final type = present.contains(_type) ? _type : null;
+          final items = [
+            for (final r in all)
+              if ((!_unreadOnly || !r.read) && (type == null || r.type == type)) r
+          ];
           return ListView(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
             children: [
-              if (showReminders) Card(
-                elevation: 0,
-                child: ListTile(
-                  leading: const Icon(Icons.alarm_rounded),
-                  title: const Text('تذكيرات واتساب',
-                      style: TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: const Text('اللي ينتهي أو عليه دين'),
-                  trailing: const Icon(Icons.chevron_left_rounded),
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => const ReminderSectionsScreen())),
+              if (widget.showReminders)
+                Card(
+                  elevation: 0,
+                  child: ListTile(
+                    leading: const Icon(Icons.alarm_rounded),
+                    title: const Text('تذكيرات واتساب',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: const Text('اللي ينتهي أو عليه دين'),
+                    trailing: const Icon(Icons.chevron_left_rounded),
+                    onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                            builder: (_) => const ReminderSectionsScreen())),
+                  ),
                 ),
-              ),
-              if (showReminders) const SizedBox(height: 6),
+              if (all.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Wrap(spacing: 6, runSpacing: 4, children: [
+                    ChoiceChip(
+                      label: const Text('الكل'),
+                      selected: !_unreadOnly && type == null,
+                      onSelected: (_) => setState(() {
+                        _unreadOnly = false;
+                        _type = null;
+                      }),
+                    ),
+                    ChoiceChip(
+                      label: Text('غير المقروء (${center.unreadCount})'),
+                      selected: _unreadOnly,
+                      onSelected: (v) => setState(() => _unreadOnly = v),
+                    ),
+                    for (final t in present)
+                      ChoiceChip(
+                        label: Text(t.label),
+                        selected: type == t,
+                        onSelected: (v) => setState(() => _type = v ? t : null),
+                      ),
+                  ]),
+                ),
               if (items.isEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 60),
@@ -225,7 +301,7 @@ class NotificationCenterScreen extends StatelessWidget {
                     Icon(Icons.notifications_none_rounded,
                         size: 54, color: cs.outline),
                     const SizedBox(height: 10),
-                    Text('ماكو إشعارات',
+                    Text(all.isEmpty ? 'ماكو إشعارات' : 'ماكو إشعارات بهذا الفلتر',
                         style: TextStyle(color: cs.onSurfaceVariant)),
                   ]),
                 ),
@@ -259,7 +335,7 @@ class NotificationCenterScreen extends StatelessWidget {
             CircleAvatar(
               radius: 19,
               backgroundColor: cs.primary.withOpacity(.12),
-              child: Icon(iconOf(r.link.kind), color: cs.primary, size: 20),
+              child: Icon(NotificationCenterScreen.iconOf(r.link.kind), color: cs.primary, size: 20),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -292,7 +368,7 @@ class NotificationCenterScreen extends StatelessWidget {
                         style: TextStyle(
                             fontSize: 12.5, color: cs.onSurfaceVariant)),
                     const SizedBox(height: 4),
-                    Text(ago(r.at),
+                    Text(NotificationCenterScreen.ago(r.at),
                         style: TextStyle(fontSize: 11, color: cs.outline)),
                   ]),
             ),

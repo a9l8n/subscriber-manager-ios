@@ -177,6 +177,42 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('الفلترة بالنوع وغير المقروء وتحديد الكل مقروء', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 900);
+      addTearDown(tester.view.reset);
+      final c = NotificationCenter();
+      c.record(
+          link: const NotifLink(NotifKind.ticket, 'T1'),
+          title: 'تذكرة ١',
+          body: 'ب١',
+          type: NotifType.ticket);
+      final e = c.record(
+          link: const NotifLink(NotifKind.subscriber, 'S1'),
+          title: 'انتهى اشتراك علي',
+          body: 'ب٢',
+          type: NotifType.expired);
+      c.markRead(e.id);
+      await tester.pumpWidget(host(c, []));
+      expect(find.text('تذكرة ١'), findsOneWidget);
+      expect(find.text('انتهى اشتراك علي'), findsOneWidget);
+      await tester.tap(find.text('غير المقروء (1)'));
+      await tester.pump();
+      expect(find.text('تذكرة ١'), findsOneWidget);
+      expect(find.text('انتهى اشتراك علي'), findsNothing);
+      await tester.tap(find.text('الكل'));
+      await tester.tap(find.text(NotifType.expired.label));
+      await tester.pump();
+      expect(find.text('تذكرة ١'), findsNothing);
+      expect(find.text('انتهى اشتراك علي'), findsOneWidget);
+      await tester.tap(find.text('الكل'));
+      await tester.pump();
+      c.markAllRead();
+      await tester.pump();
+      expect(c.unreadCount, 0);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('فارغ: ماكو إشعارات', (tester) async {
       await tester.pumpWidget(host(NotificationCenter(), []));
       expect(find.text('ماكو إشعارات'), findsOneWidget);
