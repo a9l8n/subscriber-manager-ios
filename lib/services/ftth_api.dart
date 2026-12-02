@@ -397,19 +397,35 @@ class FtthApi {
       (await _get('/api/customers/$customerId'))['model']
           as Map<String, dynamic>;
 
-  /// حالة الـ ONT (Up/Down) وقدرة الاستقبال rxPower
-  Future<({String status, double? rxPower})> ontStatus(String username) async {
+  /// حالة الـ ONT (Up/Down) وقدرة الاستقبال rxPower.
+  /// القراءة تُسجَّل بوقتها الفعلي ([readAt] = بداية الطلب) ومصدرها؛ [persistNow]=false
+  /// للمزامنة الجماعية (يحفظها المنسّق دفعة واحدة بدل حفظ كل قراءة).
+  Future<({String status, double? rxPower})> ontStatus(
+    String username, {
+    DateTime? readAt,
+    String source = 'detail',
+    String subId = '',
+    String deviceKey = '',
+    bool persistNow = true,
+  }) async {
+    final started = readAt ?? DateTime.now();
     final m = (await _get('/api/subscriptions/device/ont', {
       'username': username,
     }))['model'];
     final status = (m['status']?['displayValue'] ?? '') as String;
     final rx = (m['rxPower'] as num?)?.toDouble();
-    // قراءة فعلية: تُحفظ محلياً لمحرك التنبيه الفني (لا تُجلب لكل مشترك تلقائياً)
-    SignalCache.record(username, status, rx, persist: (map) {
-      try {
-        unawaited(AppState.i.setSetting('signalCache', map));
-      } catch (_) {}
-    });
+    SignalCache.record(username, status, rx,
+        at: started,
+        source: source,
+        subId: subId,
+        deviceKey: deviceKey,
+        persist: persistNow
+            ? (map) {
+                try {
+                  unawaited(AppState.i.setSetting('signalCache', map));
+                } catch (_) {}
+              }
+            : null);
     return (status: status, rxPower: rx);
   }
 

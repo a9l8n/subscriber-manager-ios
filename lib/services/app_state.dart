@@ -14,6 +14,9 @@ import '../models/subscriber.dart';
 import 'notif_detector.dart';
 import 'notification_center.dart';
 import 'smart/signal_cache.dart';
+import 'smart/rx_sync.dart';
+import 'smart/smart_index.dart';
+import 'sync_coordinator.dart';
 import '../core/optical_signal.dart';
 import 'notification_service.dart';
 import 'dart:async';
@@ -435,6 +438,9 @@ class AppState extends ChangeNotifier {
     _loadNotifications();
     fatCache = _stringMap(settings['ftthFatCache']);
     zoneCache = _stringMap(settings['ftthZoneCache']);
+    deviceKeyCache = _stringMap(settings['ftthDeviceKeys']);
+    SignalCache.load(settings['signalCache']);
+    SignalCache.onTrend = _onRxTrend;
     if (settings['zoneScanV'] != 2) {
       zoneCache.clear();
       final sv = settings;
@@ -1794,6 +1800,8 @@ eventKey: 'review',
                   : '${raw ?? ''}')
               .trim();
           fatCache[id] = fat.isEmpty ? '-' : fat;
+          final dk = rxDeviceKey(d);
+          if (dk.isNotEmpty) deviceKeyCache[id] = dk;
           var z = _findZone(d);
           if (settings['ftthDeviceSample'] == null) {
             final sv = settings;
@@ -1810,10 +1818,128 @@ eventKey: 'review',
     final saved = settings;
     saved['ftthFatCache'] = fatCache;
     saved['ftthZoneCache'] = zoneCache;
+    saved['ftthDeviceKeys'] = deviceKeyCache;
     localState['settings'] = saved;
     await _persist();
     notifyListeners();
   }
+
+  // ───────── Smart RX Sync: مزامنة الباور لكل المشتركين ─────────
+
+  /// هوية جهاز كل اشتراك (من تفاصيل الجهاز) لربط القراءة بالجهاز الحالي.
+  Map<String, String> deviceKeyCache = {};
+  RxSyncQueue? _rxQueue;
+
+  /// أسماء مستخدمي المشتركين الظاهرين الآن (تضبطها شاشة القائمة) لتُجلب قراءاتهم أولاً.
+  Set<String> rxVisible = {};
+  final Set<String> _rxDirty = {};
+  final Map<String, DateTime> _rxTried = {};
+  Timer? _rxFlush;
+
+  /// لا نعيد محاولة نفس المشترك (نجحت أو فشلت) قبل هذه المدة: يمنع الطرق المتكرر.
+  static const Duration rxRetryCooldown = Duration(minutes: 30);
+
+  RxSyncQueue get rxSync => _rxQueue ??= RxSyncQueue(
+        fetch: _rxFetch,
+        // لا مزامنة أثناء فحص السرعة (تؤثر على دقته) ولا أثناء عمليات التجديد
+        shouldPause: () =>
+            SyncCoordinator.i.diagHeld || FtthApi.changesActive > 0,
+      );
+
+  Future<bool> _rxFetch(RxTarget t) async {
+    _rxTried[t.username.trim().toLowerCase()] = DateTime.now();
+    try {
+      await api.ontStatus(t.username,
+          readAt: DateTime.now(),
+          source: 'sync',
+          subId: t.subId,
+          deviceKey: t.deviceKey,
+          persistNow: false);
+      _rxDirty.add(t.username);
+      _rxFlush ??= Timer(const Duration(milliseconds: 800), () {
+        _rxFlush = null;
+        _rxFlushNow();
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _rxFlushNow() {
+    if (_rxDirty.isEmpty) return;
+    final users = {..._rxDirty};
+    _rxDirty.clear();
+    rxApplied(users);
+  }
+
+  /// وصلت قراءة جديدة: نحدّث الصفوف المتأثرة فقط ثم نُعلم الواجهات (بلا إعادة بناء الجميع).
+  int rxRevision = 0;
+
+  void rxApplied(Set<String> users) {
+    SmartIndex.applySignals(this, users);
+    rxRevision++;
+    notifyListeners();
+  }
+
+  /// يشغّل جولة مزامنة (آمن لاستدعائه مراراً: جولة واحدة فقط بنفس الوقت).
+  Future<RxSyncProgress> syncRx({Set<String>? visible}) async {
+    if (visible != null) rxVisible = visible;
+    final q = rxSync;
+    if (q.running || subs.isEmpty) return q.progress.value;
+    final now = DateTime.now();
+    final cands = <RxCandidate>[];
+    for (final row in subs) {
+      final u = '${row['username'] ?? ''}'.trim();
+      if (u.isEmpty) continue;
+      final tried = _rxTried[u.toLowerCase()];
+      if (tried != null && now.difference(tried) < rxRetryCooldown) continue;
+      final id = '${_map(row['self'])['id'] ?? ''}';
+      cands.add(RxCandidate(u, subId: id, deviceKey: deviceKeyCache[id] ?? ''));
+    }
+    final targets = RxSyncPlanner.plan(cands, visible: rxVisible, now: now);
+    if (targets.isEmpty) return q.progress.value;
+    final res = await q.run(targets);
+    _rxFlushNow();
+    await setSetting('signalCache', SignalCache.export());
+    return res;
+  }
+
+  void cancelRxSync() => _rxQueue?.cancel();
+
+  /// تدهور/تحسن مؤكد بالإشارة: إشعار واحد لكل حلقة، والرابط يفتح المشترك المعني.
+  void _onRxTrend(TrendEvent e) {
+    if (!deferredChecksEnabled) return;
+    for (final row in subs) {
+      if ('${row['username'] ?? ''}'.trim().toLowerCase() != e.username) {
+        continue;
+      }
+      final id = '${_map(row['self'])['id'] ?? ''}';
+      if (id.isEmpty) return;
+      final name =
+          '${_map(row['customer'])['displayValue'] ?? row['username'] ?? ''}';
+      String f(double v) => v.toStringAsFixed(1);
+      final bad = e.kind == TrendEventKind.degraded;
+      final title = bad ? 'تدهور بإشارة $name' : 'تحسّنت إشارة $name';
+      final body = bad
+          ? 'الباور نزل من ${f(e.baseline)} إلى ${f(e.current)} dBm '
+              '(${f(e.deltaDb.abs())} dB). سبب النزول غير معروف من البيانات الحالية.'
+          : 'رجع الباور قريب من وضعه السابق (${f(e.current)} dBm).';
+      final key = 'rx:${e.kind.name}:${e.since.millisecondsSinceEpoch}';
+      unawaited(_emit(
+        key.hashCode & 0x7fffffff,
+        title,
+        body,
+        sync: 'sync:portal',
+        link: NotifLink(NotifKind.subscriber, id),
+        type: NotifType.weakSignal,
+        eventKey: key,
+        dedupe: true,
+      ));
+      return;
+    }
+  }
+
 
   Future<void> setSetting(String key, Object? value) async {
     final savedSettings = settings;
@@ -2527,6 +2653,7 @@ eventKey: upd,
         unawaited(_deferredChecks());
       }
       unawaited(_detectNotifChanges());
+      if (deferredChecksEnabled) unawaited(syncRx());
       if (pendingDebtIntentCount > 0) unawaited(resolveDebtIntents());
     } on FtthApiException catch (e) {
       lastSyncFailed = true;

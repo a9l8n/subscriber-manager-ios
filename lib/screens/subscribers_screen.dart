@@ -6,6 +6,7 @@ import '../core/status_palette.dart';
 import '../core/theme.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
+import '../widgets/rx_sync_strip.dart';
 import '../services/message_templates.dart';
 import '../services/reminder_log.dart';
 import '../services/smart/smart_engine.dart';
@@ -264,7 +265,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   /// عدّاد كل فلتر يُحسب مع تطبيق الفلاتر الأخرى، فيطابق عدد الصفوف الذي يظهر عند الضغط عليه.
   _View _view(AppState state) {
     final t = DateTime.now();
-    final key = '${state.revision}|${t.day}|${_search.text}|${_conn.index}|'
+    final key = '${state.revision}|${state.rxRevision}|${t.day}|${_search.text}|${_conn.index}|'
         '${_sub.index}|$_debtOnly|${_mode.index}|${_period.index}|'
         '${_sort.index}|$_groupId|${widget.onlyIds?.length}';
     if (key == _viewKey) return _viewCache;
@@ -342,6 +343,12 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           final state = _state;
           final view = _view(state);
           final items = view.items;
+          // الظاهرون أولاً بمزامنة الباور (حقل عادي؛ لا يُعيد البناء)
+          if (widget.onlyIds == null) {
+            state.rxVisible = {
+              for (final r in items.take(40)) r.sub.username
+            };
+          }
           final inset = MediaQuery.paddingOf(context);
           final indexOf = <String, int>{
             for (var i = 0; i < items.length; i++) items[i].sub.id: i,
@@ -383,7 +390,13 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                     slivers: [
                       SliverPadding(
                         padding: EdgeInsets.fromLTRB(14, inset.top + 6, 14, 0),
-                        sliver: SliverToBoxAdapter(child: _header(state, view)),
+                        sliver: SliverToBoxAdapter(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                              _header(state, view),
+                              RxSyncStrip(queue: state.rxSync),
+                            ])),
                       ),
                       SliverPadding(
                         padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1710,7 +1723,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                       child: const Text('استعادة الافتراضي'),
                     ),
                     Text(
-                        'ملاحظة: التنبيه الفني يعتمد على آخر قراءة ضوئية جُلبت فعلياً من المشروع الوطني (عند فتح تفاصيل المشترك)، ولا تُخترع قراءات.',
+                        'ملاحظة: التنبيه الفني يعتمد على آخر قراءة ضوئية جُلبت فعلياً من المشروع الوطني (تُحدَّث تدريجياً بالخلفية وعند فتح التفاصيل)، ولا تُخترع قراءات.',
                         style: TextStyle(
                             fontSize: 11,
                             color: Theme.of(sheetContext)

@@ -129,47 +129,75 @@ class SmartIndex {
     final rules = rulesOf(state);
     final favs = favoritesOf(state);
     final prices = state.settings['prices'];
-    final rows = <SmartRow>[];
-    for (final raw in state.subs) {
-      final selfId = '${(raw['self'] as Map?)?['id'] ?? ''}';
-      final s = Subscriber.fromPortal(
-        raw,
-        suspended: state.subscriptionSuspended(selfId),
-        debt: state.debtFor(selfId, username: '${raw['username'] ?? ''}'),
-      );
-      final plan = s.planType.trim();
-      if (prices is Map && prices[plan] != null) s.price = _num(prices[plan]);
-      final pk = s.portalId.isEmpty ? s.id : s.portalId;
-      final sig = SignalCache.of(s.username);
-      final reminder = ReminderLog.lastAt(s.id);
-      final promise = state.promiseFor(pk);
-      final input = SmartInput.fromSubscriber(
-        s,
-        now: now,
-        promiseDay: s.debt > 0 ? promise : null,
-        lastReminder: reminder,
-        rxDbm: sig?.rxDbm,
-        signalAt: sig?.at,
-        ontStatus: sig?.status ?? '',
-      );
-      final verdict = SmartEngine.evaluate(input, rules: rules);
-      final fat = state.fatLabel(s.portalId);
-      final text =
-          '${s.name} ${s.username} ${s.phone} ${s.deviceName} ${s.ip} $fat ${_extra(s.raw)}';
-      // التطبيع (مرور على كل حرف) هو الجزء الأغلى؛ نعيد استعمال نتيجته لنفس الصف
-      // طالما النص الخام لم يتغيّر حرفياً، فلا يتأثر صواب البيانات.
-      final cachedHay = _hayCache[raw];
-      final String hay;
-      if (cachedHay != null && cachedHay.text == text) {
-        hay = cachedHay.hay;
-      } else {
-        hay = ArabicText.normalize(text);
-        _hayCache[raw] = _Hay(text, hay);
-      }
-      rows.add(SmartRow(s, verdict, favs.contains(s.id), hay,
-          ArabicText.digitsOnly(s.phone), reminder, promise, sig?.rxDbm));
-    }
+    final rows = <SmartRow>[
+      for (final raw in state.subs) _row(state, raw, now, rules, favs, prices)
+    ];
     return SmartIndex(rows, rules, key);
+  }
+
+  static SmartRow _row(AppState state, Map<String, dynamic> raw, DateTime now,
+      SmartRules rules, Set<String> favs, Object? prices) {
+    final selfId = '${(raw['self'] as Map?)?['id'] ?? ''}';
+    final s = Subscriber.fromPortal(
+      raw,
+      suspended: state.subscriptionSuspended(selfId),
+      debt: state.debtFor(selfId, username: '${raw['username'] ?? ''}'),
+    );
+    final plan = s.planType.trim();
+    if (prices is Map && prices[plan] != null) s.price = _num(prices[plan]);
+    final pk = s.portalId.isEmpty ? s.id : s.portalId;
+    final sig = SignalCache.of(s.username);
+    final reminder = ReminderLog.lastAt(s.id);
+    final promise = state.promiseFor(pk);
+    final input = SmartInput.fromSubscriber(
+      s,
+      now: now,
+      promiseDay: s.debt > 0 ? promise : null,
+      lastReminder: reminder,
+      rxDbm: sig?.rxDbm,
+      signalAt: sig?.at,
+      ontStatus: sig?.status ?? '',
+    );
+    final verdict = SmartEngine.evaluate(input, rules: rules);
+    final fat = state.fatLabel(s.portalId);
+    final text =
+        '${s.name} ${s.username} ${s.phone} ${s.deviceName} ${s.ip} $fat ${_extra(s.raw)}';
+    // التطبيع (مرور على كل حرف) هو الجزء الأغلى؛ نعيد استعمال نتيجته لنفس الصف
+    // طالما النص الخام لم يتغيّر حرفياً، فلا يتأثر صواب البيانات.
+    final cachedHay = _hayCache[raw];
+    final String hay;
+    if (cachedHay != null && cachedHay.text == text) {
+      hay = cachedHay.hay;
+    } else {
+      hay = ArabicText.normalize(text);
+      _hayCache[raw] = _Hay(text, hay);
+    }
+    return SmartRow(s, verdict, favs.contains(s.id), hay,
+        ArabicText.digitsOnly(s.phone), reminder, promise, sig?.rxDbm);
+  }
+
+  /// تحديث الصفوف المتأثرة فقط بقراءات ضوئية جديدة (بدون إعادة بناء كل المشتركين).
+  /// يرجع عدد الصفوف التي حُدّثت.
+  static int applySignals(AppState state, Set<String> usernames) {
+    final c = _cache;
+    if (c == null || !identical(_owner, state) || usernames.isEmpty) return 0;
+    final want = {for (final u in usernames) u.trim().toLowerCase()};
+    final now = DateTime.now();
+    final favs = favoritesOf(state);
+    final prices = state.settings['prices'];
+    var n = 0;
+    final rows = <SmartRow>[
+      for (final r in c.rows)
+        if (want.contains(r.sub.username.trim().toLowerCase()))
+          () {
+            n++;
+            return _row(state, r.sub.raw, now, c.rules, favs, prices);
+          }()
+        else
+          r
+    ];
+    if (n > 0) _cache = SmartIndex(rows, c.rules, c.key);
+    return n;
   }
 
   /// عدّادات سريعة للصفحة الرئيسية وشريط الإحصاءات (مرور واحد).

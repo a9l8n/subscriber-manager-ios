@@ -3,6 +3,7 @@ import '../widgets/debt_retry.dart';
 import '../core/money.dart';
 import '../core/optical_signal.dart';
 import '../services/net_probe.dart' show OnuSpec;
+import '../services/smart/rx_sync.dart' show rxDeviceKey;
 import '../widgets/blade_detail.dart';
 import '../core/status_palette.dart';
 import '../services/smart/smart_engine.dart' show StatusKind;
@@ -188,7 +189,11 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       final device = await AppState.i.api.deviceDetails(sub.portalId);
       final ont = sub.username.isEmpty
           ? null
-          : await AppState.i.api.ontStatus(sub.username);
+          : await AppState.i.api.ontStatus(sub.username,
+              source: 'detail',
+              subId: sub.portalId,
+              deviceKey: rxDeviceKey(device));
+      if (ont != null) AppState.i.rxApplied({sub.username});
       if (!mounted) return;
       _device = device;
       if (ont != null) {
@@ -1023,8 +1028,12 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       ? null
       : SignalCache.of(sub.username);
 
-  double? get _rx => _rxPower ?? _cachedReading?.rxDbm;
-  DateTime? get _lastReadingAt => _rxAt ?? _cachedReading?.at;
+  // المصدر الموحّد = الكاش (يحمل آخر قراءة صالحة ووقتها الفعلي)؛ قيمة الشاشة احتياط فقط.
+  double? get _rx => _cachedReading?.rxDbm ?? _rxPower;
+  DateTime? get _lastReadingAt =>
+      _cachedReading != null && SignalCache.validRx(_cachedReading!.rxDbm)
+          ? _cachedReading!.at
+          : _rxAt;
 
   Future<void> _manualRefreshTechnical() async {
     if (_techLoading) return;

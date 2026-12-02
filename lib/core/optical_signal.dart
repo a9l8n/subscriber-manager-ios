@@ -2,6 +2,19 @@
 /// الحدود حسب فئة الجهاز الضوئية (B+ / C+) عند معرفتها؛ بدونها تُعتمد B+ كتقييم مبدئي غير مؤكد.
 enum OpticalLevel { unknown, overload, excellent, good, weak, bad }
 
+/// عمر القراءة الفعلية (وقت جلبها من الجهاز لا وقت تحميلها من الكاش).
+enum ReadingAge { fresh, saved, old, needsRefresh, none }
+
+/// مصادر العتبات (توثيق):
+/// - ITU-T G.984.2 (GPON): الفئة B+ حساسية المستقبل −27 dBm وحد التشبع −8 dBm؛ الفئة C+ −32 / −12 dBm.
+/// - القيمة المقروءة من `/api/subscriptions/device/ont` (rxPower) هي استقبال الـONU، ولا تُخلط
+///   مع استقبال الـOLT (غير متاح من الـAPI، فلا يُعرض ولا يُستنتج).
+/// - «النطاق المريح» = 7 dB فأكثر فوق الحساسية؛ القريب من الحد الأدنى لا يُعتبر ممتازاً.
+/// - حد الحساسية والتشبع هما حدّا العمل الأقصيان، وليسا نطاق التشغيل المريح؛ لذلك الهامش (3 dB) يُعدّ «ضعيفة».
+/// - فئة الجهاز لا تُستنتج من قيمة RX؛ بدون فئة مؤكدة يكون التقييم «مبدئي».
+const String kOpticalThresholdSources =
+    'ITU-T G.984.2 (B+ −27/−8, C+ −32/−12 dBm), ONU RX only';
+
 /// حدود الاستقبال لفئة جهاز: الحساسية وحد التشبع. [confirmed] = اختارها المستخدم أو عُرفت من الموديل.
 class OpticalSpec {
   final String cls;
@@ -53,8 +66,26 @@ class OpticalSignal {
   static const double scaleMin = -35;
   static const double scaleMax = -5;
 
-  /// عمر القراءة الذي بعده تُعتبر «قديمة» (يطابق مهلة محرك الذكاء 72 ساعة).
+  /// عمر القراءة الذي تُعتبر بعده «تحتاج تحديث» (يطابق مهلة محرك الذكاء 72 ساعة).
   static const int staleHours = 72;
+
+  /// تصنيف عمر القراءة (منفصل تماماً عن جدول المزامنة؛ لا يعني طلباً كل ساعة).
+  static ReadingAge ageOf(DateTime? at, {DateTime? now}) {
+    if (at == null) return ReadingAge.none;
+    final h = (now ?? DateTime.now()).difference(at).inMinutes / 60.0;
+    if (h < 1) return ReadingAge.fresh;
+    if (h < 24) return ReadingAge.saved;
+    if (h < staleHours) return ReadingAge.old;
+    return ReadingAge.needsRefresh;
+  }
+
+  static String ageLabel(ReadingAge a) => switch (a) {
+        ReadingAge.fresh => 'قراءة حديثة',
+        ReadingAge.saved => 'قراءة محفوظة',
+        ReadingAge.old => 'قراءة قديمة',
+        ReadingAge.needsRefresh => 'تحتاج تحديث',
+        ReadingAge.none => 'ماكو قراءة',
+      };
 
   /// [sensitivity]/[overload] من فئة الجهاز؛ الافتراضي B+ (−27/−8).
   /// «ممتازة» = 7 dB أو أكثر فوق الحساسية (−20 لـB+).
@@ -71,8 +102,7 @@ class OpticalSignal {
   /// المقيّم الموحّد: كل الشاشات تستدعيه بدل عتبات خاصة بها.
   static OpticalAssessment assess(double? rx,
       {OpticalSpec spec = OpticalSpec.classB, DateTime? at, DateTime? now}) {
-    final stale = at != null &&
-        (now ?? DateTime.now()).difference(at).inHours > staleHours;
+    final stale = ageOf(at, now: now) == ReadingAge.needsRefresh;
     return OpticalAssessment(
         rx,
         classify(rx, sensitivity: spec.sensitivity, overload: spec.overload),
