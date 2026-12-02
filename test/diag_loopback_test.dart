@@ -52,7 +52,13 @@ class _Lab {
         final buf = List<int>.filled(piece, 7);
         // سوكيت خام: نكتشف إغلاق العميل فوراً (FIN) ونتوقف عن الكتابة. عبر HttpResponse
         // قد يستمر الكاتب بحجز الخط المشترك بعد انتهاء القياس ويسرق سرعة القياس التالي.
-        final socket = await req.response.detachSocket(writeHeaders: false);
+        // العميل قد يقطع الاتصال قبل فصل السوكيت (طلب ملغى): detachSocket يرمي حينها، وهذا ليس فشل اختبار.
+        Socket socket;
+        try {
+          socket = await req.response.detachSocket(writeHeaders: false);
+        } catch (_) {
+          return;
+        }
         var gone = false;
         socket.listen((_) {}, onDone: () => gone = true, onError: (Object _) => gone = true,
             cancelOnError: true);
