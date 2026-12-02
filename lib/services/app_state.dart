@@ -118,6 +118,65 @@ class AppState extends ChangeNotifier {
     return notifier(id, title, body, payload: NotifPayload.build(sync, recId));
   }
 
+  /// يسجّل حدثاً بمركز الإشعارات فقط (بلا إشعار نظام): لعمليات المستخدم نفسه
+  /// وأحداث الحالة، حتى يبقى لها سجل من غير إزعاج.
+  void logActivity(
+    String title,
+    String body, {
+    required NotifType type,
+    required NotifLink link,
+    String eventKey = '',
+  }) {
+    if (!NotifType.enabled(settings['notifTypes'], type)) return;
+    if (notifications.exists(link, title, eventKey)) return;
+    try {
+      notifications.record(
+          link: link, title: title, body: body, eventKey: eventKey, type: type);
+    } catch (_) {}
+  }
+
+  int _syncFailStreak = 0;
+  bool _syncFailLogged = false;
+  double? _lastBalanceSeen;
+
+  /// فشل مزامنة متكرر (مرتين متتاليتين) ثم عودتها: حدث واحد لكل انتقال.
+  void _noteSyncResult(bool ok) {
+    const link = NotifLink(NotifKind.issue, 'sync');
+    if (ok) {
+      if (_syncFailLogged) {
+        logActivity('رجعت المزامنة تشتغل', 'تم تحديث بيانات المشروع الوطني بنجاح.',
+            type: NotifType.sync,
+            link: link,
+            eventKey: 'ok:${DateTime.now().millisecondsSinceEpoch ~/ 60000}');
+      }
+      _syncFailStreak = 0;
+      _syncFailLogged = false;
+      return;
+    }
+    _syncFailStreak++;
+    if (_syncFailStreak >= 2 && !_syncFailLogged) {
+      _syncFailLogged = true;
+      logActivity('فشلت المزامنة', 'ما قدرنا نحدّث البيانات من المشروع الوطني. الأرقام المعروضة آخر نسخة محفوظة.',
+          type: NotifType.sync,
+          link: link,
+          eventKey: 'fail:${DateTime.now().millisecondsSinceEpoch ~/ 60000}');
+    }
+  }
+
+  /// تغيّر رصيد المحفظة بين مزامنتين (أول قراءة تسجّل الأساس فقط).
+  void _noteBalance(double nb) {
+    final old = _lastBalanceSeen;
+    _lastBalanceSeen = nb;
+    if (old == null || (nb - old).abs() < 1) return;
+    final up = nb > old;
+    String f(double v) => v.toStringAsFixed(0);
+    logActivity(up ? 'زاد رصيد المحفظة' : 'نزل رصيد المحفظة',
+        'من ${f(old)} إلى ${f(nb)} د.ع',
+        type: NotifType.wallet,
+        link: const NotifLink(NotifKind.issue, 'wallet'),
+        eventKey: f(nb));
+  }
+
   /// يفعّل/يطفّي نوع إشعار من الإعدادات.
   Future<void> setNotifType(NotifType t, bool on) {
     final m = settings['notifTypes'];
@@ -1334,6 +1393,13 @@ class AppState extends ChangeNotifier {
       persist: _persist,
     );
     notifyListeners();
+    if (amount > 0 && r.applied) {
+      logActivity('تسجيل دين',
+          '${(username ?? id)} — ${amount.toStringAsFixed(0)} د.ع',
+          type: NotifType.finance,
+          link: NotifLink(NotifKind.subscriber, id),
+          eventKey: 'debt:$opId');
+    }
     return r;
   }
 
@@ -2736,6 +2802,8 @@ eventKey: upd,
       balance = newBalance;
       lastRefreshAt = DateTime.now();
       lastSyncFailed = false;
+      _noteBalance(newBalance);
+      _noteSyncResult(true);
       if (error != null) {
         error = null;
         changed = true;
@@ -2753,6 +2821,7 @@ eventKey: upd,
       if (pendingDebtIntentCount > 0) unawaited(resolveDebtIntents());
     } on FtthApiException catch (e) {
       lastSyncFailed = true;
+      _noteSyncResult(false);
       final f = classifyRefreshFailure(
           isApi: true, status: e.status, silent: silent);
       if (f.error != null) {
@@ -2761,6 +2830,7 @@ eventKey: upd,
       }
     } catch (_) {
       lastSyncFailed = true;
+      _noteSyncResult(false);
       final f = classifyRefreshFailure(isApi: false, silent: silent);
       if (f.error != null) {
         error = f.error;
@@ -4079,6 +4149,13 @@ eventKey: expires,
           'customerName': '${d.first['name'] ?? ''}',
         },
       );
+      if (!debtorId.startsWith('local:')) {
+        logActivity('تسديد دين من دورة مؤرشفة',
+            '${d.first['name'] ?? ''} — ${amount.toStringAsFixed(0)} د.ع',
+            type: NotifType.finance,
+            link: NotifLink(NotifKind.subscriber, debtorId),
+            eventKey: 'arch:$cycleKey:${DateTime.now().millisecondsSinceEpoch ~/ 1000}');
+      }
     } finally {
       _archivePaying = false;
     }

@@ -14,7 +14,9 @@ enum NotifType {
   offline('انقطاع مشترك', false),
   weakSignal('إشارة ضوئية ضعيفة', true),
   promise('وعود التسديد', true),
-  overdue('ديون متأخرة', true);
+  overdue('ديون متأخرة', true),
+  wallet('رصيد المحفظة', true),
+  sync('حالة المزامنة', true);
 
   const NotifType(this.label, this.defaultOn);
   final String label;

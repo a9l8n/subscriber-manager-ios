@@ -1,3 +1,4 @@
+import '../services/notification_center.dart' show NotifType, NotifLink, NotifKind;
 import '../services/debt_ops.dart';
 import '../services/device_info.dart';
 import '../widgets/debt_retry.dart';
@@ -570,6 +571,11 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       }
       await AppState.i.finishDebtIntent(opId);
       sub.debt = debtRes.total;
+      AppState.i.logActivity('نجح $verb الاشتراك',
+          '${sub.name} — ${quote.planName}',
+          type: NotifType.finance,
+          link: NotifLink(NotifKind.subscriber, sub.portalId),
+          eventKey: 'renew:$opId');
       if (!mounted) return;
       unawaited(showSuccessCheck(context, 'تم $verb الاشتراك',
           paid: payment == RenewPayment.paid, amount: quote.price));
@@ -588,8 +594,16 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         unawaited(AppState.i.refresh());
       }
     } on FtthApiException catch (e) {
-      if (!mounted) return;
       sent = e.status == null; // رفض صريح من اللوحة = لم تُنفَّذ
+      AppState.i.logActivity(
+          sent ? 'نتيجة $verb الاشتراك غير مؤكدة' : 'فشل $verb الاشتراك',
+          sent
+              ? '${sub.name} — تحقق من اللوحة قبل إعادة المحاولة'
+              : '${sub.name} — ${e.message}',
+          type: NotifType.finance,
+          link: NotifLink(NotifKind.subscriber, sub.portalId),
+          eventKey: 'renewfail:$opId');
+      if (!mounted) return;
       if (!sent) await AppState.i.finishDebtIntent(opId);
       await _failedDialog(
         sent

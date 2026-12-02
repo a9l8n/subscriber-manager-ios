@@ -101,6 +101,21 @@ void main() {
     expect(NotifType.enabled({'expired': false}, NotifType.expired), isFalse);
   });
 
+  test('أنواع المحفظة والمزامنة: مفعّلة افتراضياً وتُحفظ بالسجل وتُستعاد', () {
+    expect(NotifType.enabled(null, NotifType.wallet), isTrue);
+    expect(NotifType.enabled(null, NotifType.sync), isTrue);
+    List<Map<String, dynamic>>? saved;
+    final c = NotificationCenter(persist: (j) async => saved = j);
+    c.record(
+        link: const NotifLink(NotifKind.issue, 'wallet'),
+        title: 'نزل رصيد المحفظة',
+        body: 'من 100 إلى 50 د.ع',
+        eventKey: '50',
+        type: NotifType.wallet);
+    final r = NotificationCenter()..load(saved);
+    expect(r.items.single.type, NotifType.wallet);
+  });
+
   test('منع التكرار بالسجل: exists بنفس الحدث', () {
     final c = NotificationCenter();
     const link = NotifLink(NotifKind.subscriber, '1');
