@@ -317,7 +317,7 @@ class SmartEngine {
     } else if (offline || ontDown) {
       action = SmartActionKind.checkConnection;
       label = 'فحص الاتصال';
-      reason = ontDown ? 'جهاز ONT غير متصل' : 'اشتراكه ساري لكنه غير متصل الآن';
+      reason = ontDown ? 'جهاز ONT غير متصل' : 'اشتراكه ساري لكنه غير متصل هسه';
     } else if (s.suspended) {
       action = SmartActionKind.resume;
       label = 'استئناف الخدمة';
@@ -325,7 +325,7 @@ class SmartEngine {
     } else {
       action = SmartActionKind.details;
       label = 'التفاصيل';
-      reason = 'اشتراك ساري ولا توجد مشاكل';
+      reason = 'اشتراك ساري وماكو مشاكل';
     }
 
     String? techNote;

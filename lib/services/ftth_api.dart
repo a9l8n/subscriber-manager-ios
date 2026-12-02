@@ -101,7 +101,7 @@ class FtthApi {
     final u = await _storage.read(key: 'ftth_user');
     final p = await _storage.read(key: 'ftth_pass');
     if (u == null || p == null)
-      throw FtthApiException('لا توجد بيانات دخول محفوظة');
+      throw FtthApiException('ماكو بيانات دخول محفوظة');
     await login(u, p);
   }
 
@@ -161,7 +161,7 @@ class FtthApi {
     }
     if (response.statusCode != 200) {
       throw FtthApiException(
-        'تعذر تنفيذ الإجراء في بوابة المشروع الوطني',
+        'ما نجح تنفيذ الإجراء في بوابة المشروع الوطني',
         response.statusCode,
       );
     }
@@ -195,7 +195,7 @@ class FtthApi {
       res = await send();
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw FtthApiException('تعذر تنفيذ الطلب', res.statusCode);
+      throw FtthApiException('ما نجح تنفيذ الطلب', res.statusCode);
     }
     final t = utf8.decode(res.bodyBytes);
     if (t.trim().isEmpty) return null;
@@ -224,7 +224,7 @@ class FtthApi {
       res = await send();
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw FtthApiException('تعذر رفع الصورة', res.statusCode);
+      throw FtthApiException('ما نجح رفع الصورة', res.statusCode);
     }
     final j = jsonDecode(utf8.decode(res.bodyBytes));
     final id = j is Map ? (j['id'] ?? (j['model'] is Map ? j['model']['id'] : null)) : null;

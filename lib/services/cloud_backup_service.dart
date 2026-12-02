@@ -498,12 +498,12 @@ class CloudBackupService extends ChangeNotifier {
 
   Future<void> uploadICloud(String json) async {
     if (kIsWeb || !Platform.isIOS) {
-      throw const FormatException('نسخ iCloud متاح على iPhone وiPad فقط');
+      throw const FormatException('نسخ iCloud متاح على iPhone وiPad بس');
     }
     try {
       await _icloudChannel.invokeMethod<void>('saveBackup', {'json': json});
     } on PlatformException catch (error) {
-      throw FormatException(error.message ?? 'تعذر الحفظ في iCloud Drive');
+      throw FormatException(error.message ?? 'ما نجح الحفظ في iCloud Drive');
     } on MissingPluginException {
       throw const FormatException('نسخ iCloud غير مهيأ في نسخة iOS');
     }
@@ -514,7 +514,7 @@ class CloudBackupService extends ChangeNotifier {
     try {
       return await _icloudChannel.invokeMethod<String>('readBackup');
     } on PlatformException catch (error) {
-      throw FormatException(error.message ?? 'تعذر قراءة نسخة iCloud');
+      throw FormatException(error.message ?? 'ما نجح قراءة نسخة iCloud');
     }
   }
 
@@ -524,14 +524,14 @@ class CloudBackupService extends ChangeNotifier {
         'رفض Google الوصول إلى Drive؛ أعد ربط الحساب وتأكد من صلاحيات النسخ',
       );
     }
-    return FormatException('تعذر الاتصال بـ Google Drive (رمز $statusCode)');
+    return FormatException('ما نجح الاتصال بـ Google Drive (رمز $statusCode)');
   }
 
   String _arabicError(Object error) {
     if (error is FormatException) return error.message;
     if (error is TimeoutException)
       return 'انتهت مهلة الاتصال؛ بقيت بياناتك محفوظة محلياً';
-    return 'تعذر رفع النسخة إلى السحابة؛ بقيت بياناتك محفوظة محلياً';
+    return 'ما نجح رفع النسخة إلى السحابة؛ بقيت بياناتك محفوظة محلياً';
   }
 
   @override

@@ -61,7 +61,7 @@ class DesktopDriveAuth {
         'state': state,
       });
       if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
-        throw const FormatException('تعذر فتح المتصفح لتسجيل الدخول');
+        throw const FormatException('ما نجح فتح المتصفح لتسجيل الدخول');
       }
       final request = await server.first.timeout(const Duration(minutes: 3));
       final params = request.uri.queryParameters;
