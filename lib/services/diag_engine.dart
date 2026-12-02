@@ -458,7 +458,7 @@ class DiagEngine {
     var streams = 0;
     var failures = 0;
     var ended = false;
-    var size = 500000;
+    var size = 128000;
     final series = <double>[];
     var lastSent = 0;
     var lastMs = 0;
@@ -488,8 +488,12 @@ class DiagEngine {
             warmAtUs = lastDoneUs;
             sentAtWarm = sent;
           }
-          if (w.elapsedMilliseconds < 400 && size < 4000000) {
-            size = math.min(size * 2, 4000000);
+          // حجم الدفعة التالية يتبع سرعة هذا الاتصال الفعلية (≈0.4 ث لكل دفعة):
+          // دفعة أكبر من ذلك على خط بطيء تُدخل بايتات «في الطريق» بنافذة القياس فتضخّم الرفع.
+          final secs = w.elapsedMicroseconds / 1e6;
+          if (secs > 0) {
+            final perStream = mySize / secs; // بايت/ث لهذا الاتصال
+            size = (perStream * 0.4).round().clamp(64000, 4000000);
           }
         } catch (_) {
           if (ended || t.cancelled) return;
