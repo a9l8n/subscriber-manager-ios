@@ -1,10 +1,10 @@
 # فحص الجودة فقط للفرع network-diagnostics. لا يبني IPA ولا ينشر شيئاً.
 name: Quality Gate network-diagnostics (no IPA)
 
+# التشغيل التلقائي معطّل مؤقتاً (فوترة GitHub Actions). التشغيل اليدوي فقط من تبويب Actions.
+# لإعادة التفعيل: أضف  push: { branches: [network-diagnostics] }  تحت on.
 on:
   workflow_dispatch:
-  push:
-    branches: [network-diagnostics]
 
 concurrency:
   group: nd-gate-${{ github.ref }}
