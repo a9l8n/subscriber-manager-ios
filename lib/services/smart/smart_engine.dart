@@ -1,3 +1,4 @@
+import '../../core/optical_signal.dart';
 import '../../models/subscriber.dart';
 
 /// حالات المشترك الدلالية (كل واحدة لها لون وأيقونة ونص، ولا يُعتمد اللون وحده).
@@ -253,8 +254,10 @@ class SmartEngine {
     final fresh = s.signalAt != null &&
         s.now.difference(s.signalAt!).inHours <= rules.signalFreshHours;
     final rx = fresh ? s.rxDbm : null;
-    final badSignal = rx != null && rx < s.sensitivityDbm;
-    final weakSignal = rx != null && rx < s.sensitivityDbm + 3;
+    // التصنيف من المقيّم الموحد (نفس العتبات بكل الشاشات): ضعيفة أو سيئة = تنبيه فني
+    final rxLevel = OpticalSignal.classify(rx, sensitivity: s.sensitivityDbm);
+    final badSignal = rxLevel == OpticalLevel.bad;
+    final weakSignal = badSignal || rxLevel == OpticalLevel.weak;
     final ontDown = fresh && s.ontStatus == 'Down';
     final technical = (weakSignal || ontDown || offline) && !s.suspended;
 

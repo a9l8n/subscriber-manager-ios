@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import '../core/optical_signal.dart';
+
 /// نتيجة فحص موقع واحد: زمن الاستجابة بالميلي ثانية، أو null إذا لم يُفتح.
 class SiteResult {
   final String name;
@@ -163,14 +165,19 @@ class OnuReading {
 
   bool get ponOnline => ponState == 'O5';
 
-  /// تقييم RX حسب فئة الجهاز: (نص، مستوى 0 جيد / 1 تحذير / 2 سيئ)
+  /// تقييم RX حسب فئة الجهاز: (نص، مستوى 0 جيد / 1 تحذير / 2 سيئ).
+  /// من المقيّم الموحد [OpticalSignal] فلا عتبات خاصة بهذه الشاشة.
   (String, int) get rxRating {
     final v = rxDbm;
     if (v == null) return ('—', 1);
-    if (v >= spec.overload) return ('قوية جداً', 1);
-    if (v >= spec.sensitivity + 3) return ('طبيعي', 0);
-    if (v >= spec.sensitivity) return ('ضعيفة', 1);
-    return ('سيئة', 2);
+    return switch (OpticalSignal.classify(v,
+        sensitivity: spec.sensitivity, overload: spec.overload)) {
+      OpticalLevel.overload => ('قوية جداً', 1),
+      OpticalLevel.excellent || OpticalLevel.good => ('طبيعي', 0),
+      OpticalLevel.weak => ('ضعيفة', 1),
+      OpticalLevel.bad => ('سيئة', 2),
+      OpticalLevel.unknown => ('—', 1),
+    };
   }
 }
 
@@ -186,6 +193,10 @@ class OnuSpec {
 
   static const classB = OnuSpec('B+', -27, -8);
   static const classC = OnuSpec('C+', -32, -12);
+
+  /// نفس الحدود بصيغة المقيّم الموحّد.
+  OpticalSpec get optical =>
+      OpticalSpec(cls, sensitivity, overload, confirmed: confirmed);
 
   static OnuSpec forClass(String cls, {bool confirmed = false}) => cls == 'C+'
       ? OnuSpec('C+', -32, -12, confirmed: confirmed)

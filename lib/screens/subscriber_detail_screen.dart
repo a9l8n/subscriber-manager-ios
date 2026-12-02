@@ -1,6 +1,8 @@
 import '../services/debt_ops.dart';
 import '../widgets/debt_retry.dart';
 import '../core/money.dart';
+import '../core/optical_signal.dart';
+import '../services/net_probe.dart' show OnuSpec;
 import '../widgets/blade_detail.dart';
 import '../core/status_palette.dart';
 import '../services/smart/smart_engine.dart' show StatusKind;
@@ -179,8 +181,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     }
   }
 
-  Future<void> _refreshTechnical() async {
-    if (sub.panelId == null || sub.portalId.isEmpty) return;
+  /// true = وصلت استجابة سليمة؛ false = فشل (تبقى القيم السابقة).
+  Future<bool> _refreshTechnical() async {
+    if (sub.panelId == null || sub.portalId.isEmpty) return false;
     try {
       final device = await AppState.i.api.deviceDetails(sub.portalId);
       final ont = sub.username.isEmpty
@@ -193,8 +196,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         _rxPower = ont.rxPower;
       }
       setState(() {});
+      return true;
     } catch (_) {
       // فشل التحديث التقني: تبقى القيم السابقة معروضة
+      return false;
     }
   }
 
@@ -1011,6 +1016,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
   // ===== حالة ONT وقراءة RX (فعلية فقط، ما نخترع قيمة) =====
   bool _techLoading = false;
+  bool _techFailed = false;
   DateTime? _rxAt;
 
   SignalReading? get _cachedReading => sub.username.isEmpty
@@ -1022,22 +1028,26 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
   Future<void> _manualRefreshTechnical() async {
     if (_techLoading) return;
-    setState(() => _techLoading = true);
+    setState(() {
+      _techLoading = true;
+      _techFailed = false;
+    });
+    var ok = false;
     try {
-      await _refreshTechnical();
-      if (_rxPower != null || _ontStatus != null) _rxAt = DateTime.now();
+      ok = await _refreshTechnical();
+      if (ok && (_rxPower != null || _ontStatus != null)) _rxAt = DateTime.now();
     } finally {
-      if (mounted) setState(() => _techLoading = false);
+      // الفشل لا يمسح آخر قراءة صالحة؛ نُظهر فقط أن التحديث فشل
+      if (mounted) {
+        setState(() {
+          _techLoading = false;
+          _techFailed = !ok;
+        });
+      }
     }
   }
 
-  String _ago(DateTime at) {
-    final d = DateTime.now().difference(at);
-    if (d.inMinutes < 1) return 'هسه';
-    if (d.inMinutes < 60) return 'قبل ${d.inMinutes} دقيقة';
-    if (d.inHours < 24) return 'قبل ${d.inHours} ساعة';
-    return 'قبل ${d.inDays} يوم';
-  }
+  String _ago(DateTime at) => OpticalSignal.ago(at);
 
   Future<void> _remind() async {
     await _resolvePhone();
@@ -1246,34 +1256,29 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             // 8–9) OPTICAL RADAR + آخر قراءة + تحديث
             BladePanel(
               child: Column(children: [
-                Row(children: [
-                  const Expanded(
+                const Row(children: [
+                  Expanded(
                       child: BladeLabel('OPTICAL RADAR', note: 'الإشارة الضوئية')),
-                  _techLoading
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : TextButton.icon(
-                          onPressed: sub.portalId.isEmpty || sub.panelId == null
-                              ? null
-                              : _manualRefreshTechnical,
-                          icon: const Icon(Icons.refresh_rounded, size: 18),
-                          label: const Text('حدّث'),
-                          style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact),
-                        ),
                 ]),
-                OpticalRadar(rxDbm: _rx),
-                const SizedBox(height: 4),
-                Text(
-                  readingAt == null
-                      ? 'ما وصلت قراءة فعلية من البوابة بعد'
-                      : 'آخر قراءة فعلية: ${_ago(readingAt)}',
-                  textAlign: TextAlign.center,
-                  style:
-                      TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                OpticalRadar(
+                  rxDbm: _rx,
+                  spec: OnuSpec.resolve(null,
+                          userClass: '${AppState.i.settings['onuClass'] ?? ''}')
+                      .optical,
+                  readingAt: readingAt,
+                  refreshing: _techLoading,
+                  failedRefresh: _techFailed,
+                  onRefresh: sub.portalId.isEmpty || sub.panelId == null
+                      ? null
+                      : _manualRefreshTechnical,
                 ),
+                if (readingAt == null)
+                  Text(
+                    'ماكو قراءة فعلية من البوابة لحد الآن',
+                    textAlign: TextAlign.center,
+                    style:
+                        TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                  ),
               ]),
             ),
             _gap(),

@@ -8,32 +8,47 @@ import '../core/optical_signal.dart';
 /// ولا توهج: قوس مدرّج بمناطق لونية + مؤشر + القيمة والتصنيف بالمنتصف.
 /// التدريج LTR دائماً (الضعيف يسار والقوي يمين) حتى بالواجهة العربية RTL.
 class OpticalRadar extends StatelessWidget {
-  const OpticalRadar({super.key, required this.rxDbm, this.size = 220});
+  const OpticalRadar({
+    super.key,
+    required this.rxDbm,
+    this.size = 187,
+    this.spec = OpticalSpec.classB,
+    this.readingAt,
+    this.onRefresh,
+    this.refreshing = false,
+    this.failedRefresh = false,
+  });
 
   final double? rxDbm;
+
+  /// 187 = 220 مصغَّراً 15%.
   final double size;
+
+  /// حدود فئة الجهاز؛ بدون فئة مؤكدة (confirmed=false) يظهر «تقييم مبدئي».
+  final OpticalSpec spec;
+  final DateTime? readingAt;
+
+  /// زر «حدّث» (اختياري). [refreshing]/[failedRefresh] تُظهران حالة التحديث والفشل بوضوح.
+  final VoidCallback? onRefresh;
+  final bool refreshing;
+  final bool failedRefresh;
 
   /// قوس 270° و60 تدريجة (كل 5 تدريجات تدريجة رئيسية).
   static const int tickCount = 60;
   static const double sweepDegrees = 270;
 
-  static Color colorOf(OpticalLevel l) => switch (l) {
-        OpticalLevel.excellent => const Color(0xFF22A06B),
-        OpticalLevel.good => const Color(0xFF56AD62),
-        OpticalLevel.weak => const Color(0xFFE9A200),
-        OpticalLevel.bad => const Color(0xFFD64545),
-        OpticalLevel.overload => const Color(0xFF3B82F6),
-        OpticalLevel.unknown => const Color(0xFF8A8F98),
-      };
+  static Color colorOf(OpticalLevel l) => Color(OpticalSignal.colorValue(l));
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final level = OpticalSignal.classify(rxDbm);
+    final a = OpticalSignal.assess(rxDbm, spec: spec, at: readingAt);
+    final level = a.level;
     final color = colorOf(level);
-    return Semantics(
+    final hasFooter = readingAt != null || onRefresh != null || a.preliminary;
+    final radar = Semantics(
       label: rxDbm == null
-          ? 'الإشارة الضوئية غير معروفة'
+          ? 'ماكو قراءة للإشارة الضوئية'
           : 'الإشارة الضوئية ${rxDbm!.toStringAsFixed(2)} ديسيبل، ${OpticalSignal.label(level)}',
       child: SizedBox(
         width: size,
@@ -44,10 +59,12 @@ class OpticalRadar extends StatelessWidget {
             painter: _RadarPainter(
               rx: rxDbm,
               color: color,
+              spec: spec,
               track: cs.outlineVariant.withOpacity(.55),
               tick: cs.onSurfaceVariant.withOpacity(.55),
               ring: cs.outlineVariant.withOpacity(.35),
               dotRim: cs.surface,
+              label: cs.onSurfaceVariant,
             ),
             // لا نحسب الحجم من حجم الخط: كل نص داخل FittedBox حتى لا يطلع Overflow
             child: Center(
@@ -56,12 +73,16 @@ class OpticalRadar extends StatelessWidget {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text(
-                      rxDbm == null ? '—' : rxDbm!.toStringAsFixed(2),
-                      style: TextStyle(
-                          fontSize: size * .2,
-                          fontWeight: FontWeight.w900,
-                          color: color),
+                    // الرقم والإشارة السالبة والوحدة LTR دائماً حتى لا ينعكس ترتيبها بالـRTL
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        rxDbm == null ? '—' : rxDbm!.toStringAsFixed(2),
+                        style: TextStyle(
+                            fontSize: size * .2,
+                            fontWeight: FontWeight.w900,
+                            color: color),
+                      ),
                     ),
                     Text('dBm',
                         style: TextStyle(
@@ -83,6 +104,48 @@ class OpticalRadar extends StatelessWidget {
         ),
       ),
     );
+    if (!hasFooter) return radar;
+    final footer = <Widget>[
+      if (a.stale)
+        Text('قراءة قديمة · ${OpticalSignal.ago(readingAt!)}',
+            key: const ValueKey('radar-stale'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFFE9A200)))
+      else if (readingAt != null)
+        Text('آخر قراءة: ${OpticalSignal.ago(readingAt!)}',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+      if (a.preliminary)
+        Text('تقييم مبدئي: فئة الجهاز (${spec.cls}) غير مؤكدة',
+            key: const ValueKey('radar-prelim'),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
+      if (failedRefresh)
+        const Text('ما گدرنا نحدّث القراءة، تبقى آخر قراءة محفوظة',
+            key: ValueKey('radar-failed'),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11.5, color: Color(0xFFD64545))),
+      if (onRefresh != null || refreshing)
+        refreshing
+            ? const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2)))
+            : TextButton.icon(
+                key: const ValueKey('radar-refresh'),
+                onPressed: onRefresh,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('حدّث'),
+                style:
+                    TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              ),
+    ];
+    return Column(mainAxisSize: MainAxisSize.min, children: [radar, ...footer]);
   }
 }
 
@@ -90,13 +153,17 @@ class _RadarPainter extends CustomPainter {
   _RadarPainter(
       {required this.rx,
       required this.color,
+      required this.spec,
       required this.track,
       required this.tick,
       required this.ring,
-      required this.dotRim});
+      required this.dotRim,
+      required this.label});
 
   final double? rx;
   final Color color;
+  final OpticalSpec spec;
+  final Color label;
   final Color track;
   final Color tick;
   final Color ring;
@@ -130,11 +197,15 @@ class _RadarPainter extends CustomPainter {
           line(col.withOpacity(.85), stroke));
     }
 
-    zone(OpticalSignal.scaleMin, -27, const Color(0xFFD64545));
-    zone(-27, -24, const Color(0xFFE9A200));
-    zone(-24, -20, const Color(0xFF56AD62));
-    zone(-20, -8, const Color(0xFF22A06B));
-    zone(-8, OpticalSignal.scaleMax, const Color(0xFF3B82F6));
+    // نطاقات الألوان من حدود فئة الجهاز (حساسية/تشبع)، لا أرقام ثابتة لكل الأجهزة
+    final sens = spec.sensitivity, over = spec.overload;
+    zone(OpticalSignal.scaleMin, sens, OpticalRadar.colorOf(OpticalLevel.bad));
+    zone(sens, sens + OpticalSignal.weakMargin,
+        OpticalRadar.colorOf(OpticalLevel.weak));
+    zone(sens + OpticalSignal.weakMargin, sens + 7,
+        OpticalRadar.colorOf(OpticalLevel.good));
+    zone(sens + 7, over, OpticalRadar.colorOf(OpticalLevel.excellent));
+    zone(over, OpticalSignal.scaleMax, OpticalRadar.colorOf(OpticalLevel.overload));
 
     // 60 تدريجة داخل القوس (الرئيسية كل 5)
     final tickOuter = arcR - stroke / 2 - 3;
@@ -146,6 +217,28 @@ class _RadarPainter extends CustomPainter {
       canvas.drawLine(c + d * tickOuter, c + d * (tickOuter - len),
           line(tick, major ? 1.6 : 1));
     }
+
+    // قيم حدود المقياس (LTR): الأضعف يسار الأسفل والأقوى يمين الأسفل، وحدّا الفئة على القوس
+    void text(String t, double dbm, {bool inside = false}) {
+      final ang = _start + _sweep * OpticalSignal.fraction(dbm);
+      final d = Offset(math.cos(ang), math.sin(ang));
+      final tp = TextPainter(
+        text: TextSpan(
+            text: t,
+            style: TextStyle(
+                fontSize: size.width * .052, color: label, fontWeight: FontWeight.w700)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final r = inside ? tickOuter - 22 : outer + 1;
+      final at = c + d * r - Offset(tp.width / 2, tp.height / 2);
+      tp.paint(canvas, at);
+    }
+
+    text(OpticalSignal.scaleMin.toStringAsFixed(0), OpticalSignal.scaleMin,
+        inside: true);
+    text(OpticalSignal.scaleMax.toStringAsFixed(0), OpticalSignal.scaleMax,
+        inside: true);
+    text(spec.sensitivity.toStringAsFixed(0), spec.sensitivity, inside: true);
 
     // مؤشر نقطي على القوس (بدون إبرة ولا توهج)
     final v = rx;
@@ -160,6 +253,9 @@ class _RadarPainter extends CustomPainter {
   bool shouldRepaint(_RadarPainter o) =>
       o.rx != rx ||
       o.color != color ||
+      o.spec.sensitivity != spec.sensitivity ||
+      o.spec.overload != spec.overload ||
+      o.label != label ||
       o.track != track ||
       o.tick != tick ||
       o.ring != ring ||
