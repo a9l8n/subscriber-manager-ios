@@ -1,0 +1,198 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../services/app_state.dart';
+import '../services/finance/finance_engine.dart';
+import '../services/finance/finance_time.dart';
+
+/// تدقيق مالي محلي على بيانات الجهاز الفعلية. لا يرفع شيئاً ولا يعدّل أي رصيد أو عملية.
+/// يقارن مجموع القبض الخام (مسح مستقل للمخزنين) بمجموع المحرك، ويشرح كل فرق بعملية مستبعدة وسببها.
+class FinanceAuditScreen extends StatefulWidget {
+  const FinanceAuditScreen({super.key, this.initialMonth});
+  final String? initialMonth;
+  @override
+  State<FinanceAuditScreen> createState() => _FinanceAuditScreenState();
+}
+
+class _RawRow {
+  _RawRow(this.store, this.id, this.type, this.amount, this.wall, this.name);
+  final String store, id, type, name;
+  final double amount;
+  final DateTime? wall;
+}
+
+const _reasonLabel = {
+  'duplicate': 'مكررة (نفس المعرّف والمحتوى): تُحتسب مرة واحدة',
+  'tombstoned': 'محذوفة معتمدة سابقاً',
+  'orphan': 'سجل بوابة بمعرّف عميل محلي (خلل قديم)',
+  'unknown_type': 'نوع غير معروف: لا يدخل أي مجموع',
+  'no_date': 'بلا تاريخ صالح: لا تدخل أي شهر',
+  'unattributed': 'مشترك غير محدد (محتسبة لكن بلا اسم)',
+  'conflict': 'تعارض بنفس المعرّف (محتسبة للمراجعة)',
+  'no_id': 'بلا معرّف (محتسبة)',
+};
+
+class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
+  late String _month =
+      widget.initialMonth ?? BaghdadTime.monthKey(BaghdadTime.nowWall());
+  static final _nf = NumberFormat('#,##0', 'en');
+  static final _df = DateFormat('yyyy/MM/dd HH:mm', 'en');
+
+  String _shift(int d) {
+    final p = _month.split('-');
+    final dt = DateTime.utc(int.parse(p[0]), int.parse(p[1]) + d, 1);
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
+  }
+
+  // مسح خام مستقل عن المحرك: كل سجل نوعه تسديد/تجديد نقدي بأي مخزن، بلا إزالة تكرار أو محذوف.
+  List<_RawRow> _scan(AppState s) {
+    const dateKeys = ['createdAt', 'timestamp', 'operationDate', 'date', 'time'];
+    final rows = <_RawRow>[];
+    void add(String store, Object? raw, String idKey) {
+      if (raw is! List) return;
+      for (final r in raw) {
+        if (r is! Map) continue;
+        final type = '${r['type']}';
+        if (type != 'income' && type != 'activation_paid') continue;
+        DateTime? w;
+        for (final k in dateKeys) {
+          w = BaghdadTime.parse(r[k]);
+          if (w != null) break;
+        }
+        final a = double.tryParse('${r['amount'] ?? r['value'] ?? r['total'] ?? 0}') ?? 0;
+        rows.add(_RawRow(store, '${r['opId'] ?? r['id'] ?? ''}', type, a, w,
+            '${r['customerName'] ?? ''}'));
+      }
+    }
+
+    add('محلي', s.localState['transactions'], 'id');
+    add('سجل البوابة', s.settings['ftthHistory'], 'id');
+    return rows;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('تدقيق المقبوضات')),
+      body: ListenableBuilder(
+        listenable: AppState.i,
+        builder: (context, _) {
+          final s = AppState.i;
+          final e = s.finance;
+          final range = FinRange.monthOf(_month);
+          final sum = e.summarize(range);
+          final raw = _scan(s);
+          bool inMonth(_RawRow r) =>
+              r.wall != null && !r.wall!.isBefore(range.from) && r.wall!.isBefore(range.to);
+          final rawIn = raw.where(inMonth).toList();
+          final rawTotal = rawIn.fold<double>(0, (a, r) => a + r.amount);
+          final noDate = raw.where((r) => r.wall == null).toList();
+
+          // المستبعدة من الحساب بهذا الشهر (مكرر/محذوف/يتيم) مع السبب
+          final reasonByUid = <String, String>{};
+          for (final i in e.issues) {
+            reasonByUid.putIfAbsent(i.uid, () => i.code);
+          }
+          final excl = [
+            for (final t in e.excluded)
+              if (finCollectedKinds.contains(t.kind) &&
+                  t.wall != null &&
+                  !t.wall!.isBefore(range.from) &&
+                  t.wall!.isBefore(range.to))
+                t
+          ];
+          final exclTotal = excl.fold<double>(0, (a, t) => a + t.amount);
+          final gap = rawTotal - exclTotal - sum.collected;
+          final listRows = e.query(range: range, kinds: finCollectedKinds);
+          final listTotal = listRows.fold<double>(0, (a, t) => a + t.amount);
+
+          Widget line(String l, String v, {Color? c, bool bold = false}) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(children: [
+                  Expanded(child: Text(l)),
+                  Text(v,
+                      style: TextStyle(
+                          fontWeight: bold ? FontWeight.w900 : FontWeight.w600,
+                          color: c)),
+                ]),
+              );
+
+          return ListView(padding: const EdgeInsets.all(14), children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              IconButton(
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  onPressed: () => setState(() => _month = _shift(-1))),
+              Text(_month,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+              IconButton(
+                  icon: const Icon(Icons.chevron_left_rounded),
+                  onPressed: () => setState(() => _month = _shift(1))),
+            ]),
+            const Text('الحدود: أول الشهر 00:00 إلى أول الشهر التالي بتوقيت بغداد (UTC+3).',
+                style: TextStyle(fontSize: 12)),
+            const SizedBox(height: 10),
+            Card(
+                child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(children: [
+                line('مسح خام للمخزنين (تسديد + تجديد نقدي)',
+                    '${_nf.format(rawTotal)}  (${rawIn.length})'),
+                line('− مستبعد (مكرر/محذوف/يتيم)',
+                    '${_nf.format(exclTotal)}  (${excl.length})'),
+                const Divider(),
+                line('= المقبوض حسب المحرك', _nf.format(sum.collected), bold: true),
+                line('مجموع كشف الحركات (نفس الفترة)', _nf.format(listTotal)),
+                line('الفرق غير المفسَّر', _nf.format(gap),
+                    c: gap.abs() < 0.5 ? const Color(0xFF1F9D61) : const Color(0xFFD64545),
+                    bold: true),
+                line('عدد المشتركين الذين سددوا', '${sum.payers}'),
+                line('عدد عمليات القبض', '${listRows.length}'),
+              ]),
+            )),
+            if (gap.abs() >= 0.5)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                    'يوجد فرق لا يفسّره أي استبعاد معروف: لا تعتمد الأرقام وأرسل هذا التقرير للمراجعة.',
+                    style: TextStyle(color: Color(0xFFD64545), fontWeight: FontWeight.w800)),
+              ),
+            if (noDate.isNotEmpty)
+              Card(
+                color: const Color(0xFFFFF4E0),
+                child: ListTile(
+                  title: Text('${noDate.length} عملية قبض بلا تاريخ صالح'),
+                  subtitle: Text(
+                      'مجموعها ${_nf.format(noDate.fold<double>(0, (a, r) => a + r.amount))} د.ع، لا تدخل أي شهر.'),
+                ),
+              ),
+            const SizedBox(height: 8),
+            const Text('العمليات المستبعدة من هذا الشهر وسببها',
+                style: TextStyle(fontWeight: FontWeight.w900)),
+            if (excl.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('لا شيء مستبعد.')),
+            for (final t in excl)
+              ListTile(
+                dense: true,
+                title: Text(t.name.isEmpty ? (t.subject.isEmpty ? 'غير محدَّد' : t.subject) : t.name),
+                subtitle: Text(
+                    '${finKindLabel(t.kind)} · ${t.wall == null ? '' : _df.format(t.wall!)} · '
+                    '${_reasonLabel[reasonByUid[t.uid]] ?? reasonByUid[t.uid] ?? ''}'),
+                trailing: Text(_nf.format(t.amount),
+                    style: TextStyle(fontWeight: FontWeight.w800, color: cs.error)),
+              ),
+            const Divider(),
+            const Text('عمليات محتسبة بملاحظة',
+                style: TextStyle(fontWeight: FontWeight.w900)),
+            for (final i in e.issues.where((i) =>
+                i.code == 'conflict' || i.code == 'unattributed' || i.code == 'no_id'))
+              ListTile(
+                dense: true,
+                title: Text(_reasonLabel[i.code] ?? i.code),
+                subtitle: Text(i.detail, maxLines: 2),
+              ),
+          ]);
+        },
+      ),
+    );
+  }
+}

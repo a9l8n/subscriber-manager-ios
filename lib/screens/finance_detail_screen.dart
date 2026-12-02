@@ -4,13 +4,15 @@ import 'package:intl/intl.dart';
 import '../services/app_state.dart';
 import '../services/finance/finance_engine.dart';
 import '../services/finance/finance_time.dart';
+import 'finance_audit_screen.dart';
 
-enum FinPeriod { today, week, month, all }
+enum FinPeriod { today, week, month, pick, all }
 
 String finPeriodLabel(FinPeriod p) => switch (p) {
       FinPeriod.today => 'اليوم',
       FinPeriod.week => '7 أيام',
       FinPeriod.month => 'الشهر',
+      FinPeriod.pick => 'شهر محدد',
       FinPeriod.all => 'الكل',
     };
 
@@ -18,6 +20,7 @@ FinRange finRangeOf(FinPeriod p) => switch (p) {
       FinPeriod.today => FinRange.today(),
       FinPeriod.week => FinRange.week(),
       FinPeriod.month => FinRange.month(),
+      FinPeriod.pick => FinRange.month(), // يُستبدل بالشهر المختار داخل الشاشة
       FinPeriod.all => FinRange.all,
     };
 
@@ -89,6 +92,13 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
       ? FinKind.values.where((k) => k != FinKind.other).toSet()
       : {...widget.kinds!};
   String _q = '';
+  late String _month = BaghdadTime.monthKey(BaghdadTime.nowWall());
+
+  String _shiftMonth(String key, int d) {
+    final p = key.split('-');
+    final dt = DateTime.utc(int.parse(p[0]), int.parse(p[1]) + d, 1);
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
+  }
 
   static final NumberFormat _nf = NumberFormat('#,##0', 'en');
   static final DateFormat _df = DateFormat('yyyy/MM/dd  h:mm a', 'en');
@@ -105,12 +115,21 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(title: Text(widget.title), actions: [
+        IconButton(
+          tooltip: 'تدقيق ومطابقة',
+          icon: const Icon(Icons.fact_check_outlined),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => FinanceAuditScreen(
+                  initialMonth: _period == FinPeriod.pick ? _month : null))),
+        ),
+      ]),
       body: ListenableBuilder(
         listenable: AppState.i,
         builder: (context, _) {
           final e = AppState.i.finance;
-          final range = finRangeOf(_period);
+          final range =
+              _period == FinPeriod.pick ? FinRange.monthOf(_month) : finRangeOf(_period);
           final keys = widget.subjects ??
               (widget.subject == null ? null : {widget.subject!});
           List<FinTx> rows;
@@ -144,6 +163,11 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
               .where((t) => f(t.kind))
               .fold<double>(0, (a, t) => a + t.amount);
           final inSum = sum(finIncomeKinds.contains);
+          final inRows = rows.where((t) => finIncomeKinds.contains(t.kind));
+          final inOps = inRows.length;
+          final inPayers = {
+            for (final t in inRows) t.subject.isEmpty ? 'tx:${t.uid}' : t.subject
+          }.length;
           final outSum = sum((k) => k == FinKind.expense);
           return Column(children: [
             Padding(
@@ -157,6 +181,41 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
                 onSelectionChanged: (v) => setState(() => _period = v.first),
               ),
             ),
+            if (_period == FinPeriod.pick)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  IconButton(
+                      tooltip: 'الشهر السابق',
+                      icon: const Icon(Icons.chevron_right_rounded),
+                      onPressed: () =>
+                          setState(() => _month = _shiftMonth(_month, -1))),
+                  TextButton(
+                    onPressed: () async {
+                      final p = _month.split('-');
+                      final d = await showDatePicker(
+                        context: context,
+                        initialDate: DateTime(int.parse(p[0]), int.parse(p[1]), 1),
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2100),
+                        helpText: 'اختر أي يوم من الشهر المطلوب',
+                      );
+                      if (d != null) {
+                        setState(() => _month =
+                            '${d.year}-${d.month.toString().padLeft(2, '0')}');
+                      }
+                    },
+                    child: Text(_month,
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w900)),
+                  ),
+                  IconButton(
+                      tooltip: 'الشهر التالي',
+                      icon: const Icon(Icons.chevron_left_rounded),
+                      onPressed: () =>
+                          setState(() => _month = _shiftMonth(_month, 1))),
+                ]),
+              ),
             SizedBox(
               height: 46,
               child: ListView(
@@ -191,6 +250,9 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
               child: Wrap(spacing: 14, runSpacing: 2, children: [
                 Text('${rows.length} حركة',
                     style: TextStyle(color: cs.onSurfaceVariant)),
+                if (inOps > 0)
+                  Text('$inPayers مشترك سدّد · $inOps عملية قبض',
+                      style: TextStyle(color: cs.onSurfaceVariant)),
                 Text('مقبوض: ${_nf.format(inSum)} د.ع',
                     style: const TextStyle(
                         fontWeight: FontWeight.w800, color: Color(0xFF1F9D61))),

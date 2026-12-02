@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import '../services/app_state.dart';
 import '../services/debt_intents.dart';
 import '../services/reconciliation.dart';
+import 'finance_audit_screen.dart';
 
 /// مركز العمليات المالية: عمليات معلّقة/تحتاج مراجعة/مُسترجَعة + تقرير مطابقة الديون + نسخة احتياطية.
 class FinancialCenterScreen extends StatefulWidget {
@@ -164,6 +165,13 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                                 .convert(s.exportFinancialBackup()),
                             'application/json'),
                         'تم التجهيز'),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.rule_rounded),
+                    label: const Text('تدقيق المقبوضات (شهر)'),
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                            builder: (_) => const FinanceAuditScreen())),
                   ),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.fact_check_outlined),
