@@ -1,7 +1,10 @@
 import '../services/debt_ops.dart';
 import '../widgets/debt_retry.dart';
 import '../core/money.dart';
-import '../widgets/glass_nav.dart';
+import '../widgets/blade_detail.dart';
+import '../core/status_palette.dart';
+import '../services/smart/smart_engine.dart' show StatusKind;
+import '../services/smart/signal_cache.dart';
 import '../widgets/optical_radar.dart';
 import '../widgets/service_control.dart';
 import 'dart:async';
@@ -883,29 +886,6 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         ]),
       );
 
-  Widget _heroTile(String label, String value) => Expanded(
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(.2),
-            borderRadius: BorderRadius.circular(13),
-          ),
-          child: Column(children: [
-            Text(label,
-                style: TextStyle(
-                    color: Colors.white.withOpacity(.85), fontSize: 11.5)),
-            const SizedBox(height: 2),
-            Text(value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800)),
-          ]),
-        ),
-      );
-
   Widget _bigBtn(String label, IconData icon, Color color, VoidCallback onTap,
           {bool filled = false}) =>
       Material(
@@ -1029,31 +1009,98 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     return '${left.inDays} يوم · ${left.inHours % 24} ساعة · ${left.inMinutes % 60} دقيقة';
   }
 
+  // ===== حالة ONT وقراءة RX (فعلية فقط، ما نخترع قيمة) =====
+  bool _techLoading = false;
+  DateTime? _rxAt;
+
+  SignalReading? get _cachedReading => sub.username.isEmpty
+      ? null
+      : SignalCache.of(sub.username);
+
+  double? get _rx => _rxPower ?? _cachedReading?.rxDbm;
+  DateTime? get _lastReadingAt => _rxAt ?? _cachedReading?.at;
+
+  Future<void> _manualRefreshTechnical() async {
+    if (_techLoading) return;
+    setState(() => _techLoading = true);
+    try {
+      await _refreshTechnical();
+      if (_rxPower != null || _ontStatus != null) _rxAt = DateTime.now();
+    } finally {
+      if (mounted) setState(() => _techLoading = false);
+    }
+  }
+
+  String _ago(DateTime at) {
+    final d = DateTime.now().difference(at);
+    if (d.inMinutes < 1) return 'هسه';
+    if (d.inMinutes < 60) return 'قبل ${d.inMinutes} دقيقة';
+    if (d.inHours < 24) return 'قبل ${d.inHours} ساعة';
+    return 'قبل ${d.inDays} يوم';
+  }
+
+  Future<void> _remind() async {
+    await _resolvePhone();
+    if (!mounted) return;
+    if (cleanPhone(sub.phone).isEmpty) {
+      _toast('ماكو رقم هاتف لهذا المشترك');
+      return;
+    }
+    final key = sub.debt > 0 && !_isExpired
+        ? MessageTemplates.debtReminder
+        : MessageTemplates.expiryReminder;
+    await _openWhatsAppMessage(_tpl(key));
+    await ReminderLog.record(sub.id);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _call() async {
+    await _resolvePhone();
+    if (!mounted) return;
+    final p = sub.phone.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (p.length < 8) {
+      _toast('ماكو رقم هاتف لهذا المشترك');
+      return;
+    }
+    final ok = await launchUrl(Uri(scheme: 'tel', path: p));
+    if (!ok && mounted) _toast('ما اكدر افتح الاتصال على هذا الجهاز');
+  }
+
+  Widget _gap([double h = 10]) => SizedBox(height: h);
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final statusColor = sub.suspended
-        ? const Color(0xFFE9AC18)
-        : sub.status == SubStatus.expired
-            ? const Color(0xFFE94242)
-            : sub.status == SubStatus.nearEnd
-                ? const Color(0xFFF0A01B)
-                : const Color(0xFF56AD62);
-    final colors = sub.suspended
-        ? isDark
-            ? const [Color(0xFF534222), Color(0xFF392F1D)]
-            : const [Color(0xFFFFF0D5), Color(0xFFFFF8E9)]
-        : sub.status == SubStatus.expired
-            ? isDark
-                ? const [Color(0xFF542D32), Color(0xFF3B2428)]
-                : const [Color(0xFFFFE7E8), Color(0xFFFFF5F5)]
-            : sub.status == SubStatus.nearEnd
-                ? isDark
-                    ? const [Color(0xFF534222), Color(0xFF392F1D)]
-                    : const [Color(0xFFFFF0D5), Color(0xFFFFF8E9)]
-                : isDark
-                    ? const [Color(0xFF234631), Color(0xFF1C3326)]
-                    : const [Color(0xFFE5F5E8), Color(0xFFF4FBF5)];
+    final cs = Theme.of(context).colorScheme;
+    final s = _fresh ?? sub;
+    final expired = s.status == SubStatus.expired;
+    final subKind = expired
+        ? StatusKind.expired
+        : s.status == SubStatus.nearEnd
+            ? StatusKind.nearEnd
+            : StatusKind.active;
+    final subTone = StatusPalette.of(cs, subKind);
+    final subLabel = expired
+        ? 'منتهي'
+        : s.status == SubStatus.nearEnd
+            ? 'قريب ينتهي'
+            : 'فعّال';
+    final adminCut = sub.suspended || AppState.i.subscriptionSuspended(_pk);
+    final ontKnown = _ontStatus != null || sub.connected;
+    final ontOnline = _ontStatus == 'Up' || (_ontStatus == null && sub.connected);
+    final ontLabel = !ontKnown
+        ? 'ماكو جلسة'
+        : ontOnline
+            ? 'متصل'
+            : 'مطفي';
+    final promise = AppState.i.promiseFor(_pk);
+    final ip = sub.connected ? _value(_device?['ipAddress'] ?? sub.ip) : '';
+    final ipValid = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(ip);
+    final readingAt = _lastReadingAt;
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final durationText = expired
+        ? 'منذ ${s.daysLeft.abs()} يوم'
+        : '${s.daysLeft} يوم';
+
     return Scaffold(
       appBar: AppBar(
         title: const SizedBox.shrink(),
@@ -1067,34 +1114,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                   child: CircularProgressIndicator(strokeWidth: 2)),
             ),
           PopupMenuButton<String>(
-            tooltip: 'المزيد',
+            tooltip: 'خيارات أكثر',
             icon: const Icon(Icons.more_horiz_rounded),
             onSelected: (v) {
               switch (v) {
-                case 'debt':
-                  _addDebt();
-                  break;
-                case 'manage':
-                  _manageDebt();
-                  break;
-                case 'promise':
-                  _debtPromise();
-                  break;
-                case 'history':
-                  _showHistory();
-                  break;
-                case 'edit':
-                  _editData();
-                  break;
-                case 'share':
-                  _shareDetails();
-                  break;
-                case 'print':
-                  _printDetails();
-                  break;
-                case 'suspend':
-                  _toggleSuspension();
-                  break;
                 case 'disconnect':
                   _disconnectSession();
                   break;
@@ -1104,120 +1127,68 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               }
             },
             itemBuilder: (_) => [
-              _menuItem('debt', Icons.add_circle_outline, 'إضافة دين'),
-              _menuItem('manage', Icons.money_off_csred_outlined, 'إدارة المديونية'),
-              _menuItem('promise', Icons.event_available_outlined, 'وعد تسديد'),
-              _menuItem('history', Icons.history, 'سجل العمليات'),
-              _menuItem('edit', Icons.edit_outlined, 'تعديل البيانات'),
-              _menuItem('share', Icons.share_outlined, 'مشاركة التفاصيل عبر واتساب'),
-              _menuItem('print', Icons.print_outlined, 'طباعة / وصل'),
               _menuItem(
-                  'suspend',
-                  sub.suspended
-                      ? Icons.play_circle_outline
-                      : Icons.pause_circle_outline,
-                  sub.suspended ? 'استئناف الاشتراك' : 'إيقاف مؤقت'),
-              _menuItem('disconnect', Icons.power_settings_new_rounded,
-                  'قطع الاتصال'),
-              _menuItem('delete', Icons.delete_outline, 'حذف المشترك'),
+                  'disconnect', Icons.power_settings_new_rounded, 'اقطع الجلسة'),
+              _menuItem('delete', Icons.delete_outline, 'احذف المشترك'),
             ],
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: statusColor,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: statusColor.withOpacity(.24),
-                  blurRadius: 12,
-                  offset: const Offset(0, 5),
-                ),
-              ],
+      // لا شريط تنقل سفلي هنا: الصفحة ملء الشاشة وتحترم الحافة السفلية للآيفون
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(14, 6, 14, bottom > 0 ? 16 : 24),
+          children: [
+            // 1) الهوية
+            BladeIdentityCard(
+              name: sub.name,
+              phone: sub.phone,
+              accent: subTone.bar,
+              onCopyPhone: () {
+                Clipboard.setData(ClipboardData(text: sub.phone));
+                _toast('اننسخ الرقم');
+              },
             ),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 23,
-                      backgroundColor: Colors.white.withOpacity(.25),
-                      child: Text(
-                          sub.name.trim().isEmpty ? '؟' : sub.name.trim()[0],
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 19,
-                              fontWeight: FontWeight.w800)),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(sub.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800)),
-                          if (sub.phone.isNotEmpty)
-                            Text(sub.phone,
-                                style: TextStyle(
-                                    color: Colors.white.withOpacity(.88),
-                                    fontSize: 12.5)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    _heroTile(
-                        'الحالة',
-                        sub.suspended
-                            ? 'موقوف'
-                            : sub.status == SubStatus.expired
-                                ? 'منتهي'
-                                : sub.status == SubStatus.nearEnd
-                                    ? 'قريب'
-                                    : 'فعال'),
-                    const SizedBox(width: 8),
-                    _heroTile(
-                        sub.status == SubStatus.expired ? 'منذ' : 'المتبقي',
-                        sub.status == SubStatus.expired
-                            ? '${sub.daysLeft.abs()} يوم'
-                            : '${sub.daysLeft} يوم'),
-                    const SizedBox(width: 8),
-                    _heroTile('الدين', NumberFormat('#,##0', 'en').format(sub.debt)),
-                  ],
-                ),
-                if (ReminderLog.lastAt(sub.id) != null) ...[
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(ReminderLog.label(sub.id),
-                        style: TextStyle(
-                            color: Colors.white.withOpacity(.85),
-                            fontSize: 12)),
-                  ),
-                ],
-              ],
+            _gap(),
+            // 2) ثلاث حالات منفصلة
+            BladeStatusTrio(
+              subscription: subLabel,
+              subscriptionKind: subKind,
+              ont: ontLabel,
+              ontOnline: ontOnline,
+              ontKnown: ontKnown,
+              adminCut: adminCut,
             ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
+            _gap(),
+            // 3) نوع الاشتراك
+            BladePlanCard(plan: sub.planType),
+            _gap(),
+            // 4) دين | مبلغ التجديد | المدة
+            Row(children: [
+              BladeStat(
+                  label: 'الدين',
+                  value: sub.debt > 0
+                      ? NumberFormat('#,##0', 'en').format(sub.debt)
+                      : '0',
+                  color: sub.debt > 0 ? cs.error : null),
+              const SizedBox(width: 8),
+              BladeStat(
+                  label: 'مبلغ التجديد',
+                  value: NumberFormat('#,##0', 'en').format(sub.price)),
+              const SizedBox(width: 8),
+              BladeStat(
+                  label: expired ? 'منتهي' : 'المتبقي',
+                  value: durationText,
+                  color: subTone.fg),
+            ]),
+            _gap(),
+            // 5) التجديد والتسديد
+            Row(children: [
               Expanded(
                 flex: 5,
-                child: _bigBtn(_isExpired ? 'تجديد' : 'تمديد', Icons.refresh,
-                    Theme.of(context).colorScheme.primary, _renewOrExtend,
+                child: _bigBtn(expired ? 'تجديد' : 'تمديد', Icons.refresh,
+                    cs.primary, _renewOrExtend,
                     filled: true),
               ),
               const SizedBox(width: 8),
@@ -1226,120 +1197,190 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 child: _bigBtn('تسديد', Icons.payments_outlined,
                     const Color(0xFF2EAD70), _payment),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: _bigBtn('', Icons.chat_rounded,
-                    const Color(0xFF1D9E75), () async {
-                  await _resolvePhone();
-                  if (mounted) _openWhatsAppMessage('');
-                }),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ServiceControl(
-            suspended: sub.suspended || AppState.i.subscriptionSuspended(_pk),
-            busy: _actionLoading,
-            onToggle: _toggleSuspension,
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(colors: colors),
-              borderRadius: BorderRadius.circular(13),
-              border:
-                  Border.all(color: statusColor.withOpacity(.85), width: 1.5),
-              boxShadow: [
-                BoxShadow(
-                  color: statusColor.withOpacity(.12),
-                  blurRadius: 7,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: Column(children: [
-              _row('الاسم', sub.name),
-              _row('رقم الهاتف', sub.phone.isEmpty ? 'غير متوفر' : sub.phone,
-                  copy: sub.phone.isNotEmpty),
-              _row(
-                'اليوزر',
-                sub.suspended ? '${sub.username} — موقوف مؤقتاً' : sub.username,
-                valueColor: sub.suspended ? const Color(0xFFE9AC18) : null,
-                copy: sub.username.isNotEmpty,
-              ),
-              _row('اسم الجهاز', _deviceName()),
-              Builder(builder: (_) {
-                final ip = sub.connected
-                    ? _value(_device?['ipAddress'] ?? sub.ip)
-                    : '';
-                final valid = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(ip);
-                return _row(
-                  'آيبي المشترك (IP)',
-                  sub.connected ? ip : 'لا توجد جلسة نشطة الآن',
-                  linkUrl: valid ? 'http://$ip' : null,
-                );
-              }),
-              _row('مبلغ الاشتراك', _money(sub.price)),
-              _row('نوع الاشتراك', sub.planType),
-              _row('تاريخ التفعيل', _date(sub.periodBegin)),
-              _row('تاريخ الانتهاء', _date(sub.periodEnd)),
-              if (sub.debt > 0) _row('الدين', _money(sub.debt)),
-              if (AppState.i.promiseFor(_pk) != null)
-                _row('وعد التسديد', DateFormat('yyyy/MM/dd', 'en').format(AppState.i.promiseFor(_pk)!)),
-              _row('الوقت المتبقي', _remaining(), valueColor: statusColor),
             ]),
-          ),
-          const SizedBox(height: 12),
-          _section('المعلومات الفنية للاشتراك', Icons.router_outlined, [
-            Row(
-              children: [
-                Expanded(
-                  child: _metric(
-                    'الحالة',
-                    _ontStatus == 'Up' || sub.connected
-                        ? 'Up — متصل'
-                        : 'Down — غير متصل',
-                    _ontStatus == 'Up' || sub.connected
-                        ? Colors.green
-                        : Colors.red,
-                  ),
-                ),
-              ],
+            _gap(),
+            // 6) MINI CONTROL
+            ServiceControl(
+              suspended: adminCut,
+              busy: _actionLoading,
+              onToggle: _toggleSuspension,
             ),
-            const SizedBox(height: 10),
-            Center(child: OpticalRadar(rxDbm: _rxPower)),
-            if (_rxPower == null)
+            _gap(),
+            // 7) تذكير / مشاركة / واتساب / اتصال
+            Row(children: [
+              BladeIconAction(
+                  icon: Icons.notifications_active_outlined,
+                  label: 'تذكير',
+                  onTap: _actionLoading ? null : _remind),
+              const SizedBox(width: 8),
+              BladeIconAction(
+                  icon: Icons.share_outlined,
+                  label: 'مشاركة',
+                  onTap: _actionLoading ? null : _shareDetails),
+              const SizedBox(width: 8),
+              BladeIconAction(
+                  icon: Icons.chat_rounded,
+                  label: 'واتساب',
+                  color: const Color(0xFF1D9E75),
+                  onTap: _actionLoading
+                      ? null
+                      : () async {
+                          await _resolvePhone();
+                          if (mounted) _openWhatsAppMessage('');
+                        }),
+              const SizedBox(width: 8),
+              BladeIconAction(
+                  icon: Icons.call_rounded,
+                  label: 'اتصال',
+                  onTap: _actionLoading ? null : _call),
+            ]),
+            if (ReminderLog.lastAt(sub.id) != null)
               Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text('ما وصلت قراءة فعلية من البوابة بعد',
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(ReminderLog.label(sub.id),
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                        fontSize: 12, color: cs.onSurfaceVariant)),
               ),
-            const SizedBox(height: 6),
-            _row('FAT', _value(_device?['fat'])),
-            _row('FDT', _value(_device?['fdt'])),
-            _row('الشركة المصنعة', _value(_device?['ontVendor'])),
-            _row('الرقم التسلسلي', _value(_device?['ontSerial'])),
-          ]),
-          const SizedBox(height: 10),
-          const Text(
-            'التجديد/التمديد يُنفَّذان من محفظتك عبر البوابة بعد تأكيدك. الدين والتسديد يُحفظان محلياً مع نسخ Drive/iCloud.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12),
-          ),
-        ],
-      ),
-      bottomNavigationBar: GlassNavBar(
-        order: GlassNavBar.savedOrder(),
-        selected: 1,
-        onSelect: (index) {
-          Navigator.pop(context);
-          if (index != 1) widget.onNavigate?.call(index);
-        },
+            _gap(12),
+            // 8–9) OPTICAL RADAR + آخر قراءة + تحديث
+            BladePanel(
+              child: Column(children: [
+                Row(children: [
+                  const Expanded(
+                      child: BladeLabel('OPTICAL RADAR', note: 'الإشارة الضوئية')),
+                  _techLoading
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : TextButton.icon(
+                          onPressed: sub.portalId.isEmpty || sub.panelId == null
+                              ? null
+                              : _manualRefreshTechnical,
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('حدّث'),
+                          style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact),
+                        ),
+                ]),
+                OpticalRadar(rxDbm: _rx),
+                const SizedBox(height: 4),
+                Text(
+                  readingAt == null
+                      ? 'ما وصلت قراءة فعلية من البوابة بعد'
+                      : 'آخر قراءة فعلية: ${_ago(readingAt)}',
+                  textAlign: TextAlign.center,
+                  style:
+                      TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                ),
+              ]),
+            ),
+            _gap(),
+            // 10) المعلومات الفنية المختصرة
+            BladePanel(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const BladeLabel('TECH', note: 'المعلومات الفنية'),
+                    const SizedBox(height: 8),
+                    BladeTechGrid(cells: [
+                      BladeTechCell(label: 'FAT', value: _value(_device?['fat'])),
+                      BladeTechCell(label: 'FDT', value: _value(_device?['fdt'])),
+                      BladeTechCell(
+                          label: 'VENDOR',
+                          value: _value(_device?['ontVendor'])),
+                      BladeTechCell(
+                          label: 'SERIAL',
+                          value: _value(_device?['ontSerial'])),
+                    ]),
+                  ]),
+            ),
+            _gap(),
+            // 11) معلومات قابلة للتوسيع (بلا تكرار لما بالأعلى)
+            BladeExpandable(
+              title: 'المعلومات الشخصية',
+              icon: Icons.person_outline_rounded,
+              children: [
+                BladeInfoRow(
+                  'اليوزر',
+                  sub.username.isEmpty ? '—' : sub.username,
+                  onCopy: sub.username.isEmpty
+                      ? null
+                      : () {
+                          Clipboard.setData(ClipboardData(text: sub.username));
+                          _toast('اننسخ اليوزر');
+                        },
+                ),
+                BladeInfoRow('تاريخ التفعيل', _date(s.periodBegin)),
+                BladeInfoRow('تاريخ الانتهاء', _date(s.periodEnd)),
+                BladeInfoRow('الوقت المتبقي', _remaining(),
+                    valueColor: subTone.fg),
+                if (promise != null)
+                  BladeInfoRow('وعد التسديد',
+                      DateFormat('yyyy/MM/dd', 'en').format(promise)),
+              ],
+            ),
+            _gap(8),
+            BladeExpandable(
+              title: 'معلومات فنية إضافية',
+              icon: Icons.settings_ethernet_rounded,
+              children: [
+                BladeInfoRow('اسم الجهاز', _deviceName()),
+                BladeInfoRow(
+                  'آيبي المشترك (IP)',
+                  sub.connected ? ip : 'ماكو جلسة شغّالة هسه',
+                  onLink: ipValid
+                      ? () => launchUrl(Uri.parse('http://$ip'),
+                          mode: LaunchMode.externalApplication)
+                      : null,
+                ),
+              ],
+            ),
+            _gap(),
+            // 12) شبكة الإجراءات الإدارية
+            BladePanel(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const BladeLabel('ADMIN', note: 'إجراءات إدارية'),
+                    const SizedBox(height: 8),
+                    BladeAdminGrid(tiles: [
+                      BladeAdminTile(
+                          icon: Icons.add_circle_outline,
+                          label: 'إضافة دين',
+                          onTap: _actionLoading ? null : _addDebt),
+                      BladeAdminTile(
+                          icon: Icons.event_available_outlined,
+                          label: 'وعد تسديد',
+                          onTap: _actionLoading ? null : _debtPromise),
+                      BladeAdminTile(
+                          icon: Icons.history,
+                          label: 'السجل',
+                          onTap: _showHistory),
+                      BladeAdminTile(
+                          icon: Icons.manage_accounts_outlined,
+                          label: 'الإدارة',
+                          onTap: _actionLoading ? null : _manageDebt),
+                      BladeAdminTile(
+                          icon: Icons.print_outlined,
+                          label: 'الطباعة',
+                          onTap: _printDetails),
+                      BladeAdminTile(
+                          icon: Icons.edit_outlined,
+                          label: 'التعديل',
+                          onTap: _actionLoading ? null : _editData),
+                    ]),
+                  ]),
+            ),
+            _gap(12),
+            Text(
+              'التجديد والتمديد يتنفذون من محفظتك عبر البوابة بعد ما تأكّد. الدين والتسديد ينحفظون محلياً مع نسخ Drive وiCloud.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1621,122 +1662,4 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final text = '${value ?? ''}'.trim();
     return text.isEmpty || text == 'null' ? '—' : text;
   }
-
-  Widget _section(String title, IconData icon, List<Widget> children) => Card(
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(icon, color: Theme.of(context).colorScheme.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const Divider(height: 20),
-              ...children,
-            ],
-          ),
-        ),
-      );
-
-  Widget _row(String label, String value,
-          {Color? valueColor, bool copy = false, String? linkUrl}) =>
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Flexible(
-              child: linkUrl != null
-                  ? InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => launchUrl(Uri.parse(linkUrl),
-                          mode: LaunchMode.externalApplication),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.open_in_browser_rounded,
-                              size: 22, color: Theme.of(context).colorScheme.primary),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              value,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: Theme.of(context).colorScheme.primary,
-                                decoration: TextDecoration.underline,
-                                decorationColor: Theme.of(context).colorScheme.primary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : Text(
-                      value.isEmpty ? '—' : value,
-                      textAlign: TextAlign.end,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: valueColor,
-                      ),
-                    ),
-            ),
-            if (copy)
-              InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () {
-                  Clipboard.setData(ClipboardData(text: value));
-                  _toast('تم النسخ');
-                },
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
-                  child: Icon(Icons.copy_rounded, size: 20),
-                ),
-              ),
-          ],
-        ),
-      );
-
-  Widget _metric(String label, String value, Color color) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: color.withOpacity(.09),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: color.withOpacity(.25)),
-        ),
-        child: Column(
-          children: [
-            Text(label, style: const TextStyle(fontSize: 12)),
-            const SizedBox(height: 5),
-            Text(
-              value,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: color, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-      );
-
 }
-

@@ -26,7 +26,15 @@ class ServiceControl extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: color.withOpacity(.45)),
       ),
-      child: Row(children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('MINI CONTROL',
+            style: TextStyle(
+                fontSize: 10.5,
+                letterSpacing: 1.4,
+                fontWeight: FontWeight.w800,
+                color: cs.onSurfaceVariant)),
+        const SizedBox(height: 4),
+        Row(children: [
         Icon(suspended ? Icons.pause_circle_rounded : Icons.check_circle_rounded,
             color: color, size: 22),
         const SizedBox(width: 8),
@@ -64,6 +72,7 @@ class ServiceControl extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w800)),
           ),
         ),
+        ]),
       ]),
     );
   }
