@@ -9,6 +9,8 @@ import '../services/ftth_api.dart';
 import '../core/status_palette.dart';
 import '../core/theme.dart';
 import '../services/smart/smart_engine.dart';
+import '../core/optical_signal.dart';
+import '../services/smart/signal_cache.dart';
 import '../services/smart/smart_index.dart';
 import 'link_panel_screen.dart';
 import 'speed_test_screen.dart';
@@ -300,6 +302,26 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// مديونون مربوطون بالبوابة، غير معلّقين، مرّ على دينهم عدد الأيام المحدد.
+  /// سطر توضيح بطاقة الإشارة الضعيفة: يذكر عمر القراءات ويربط بحالة مزامنة الباور.
+  String _weakNote() {
+    final st = AppState.i;
+    var old = 0;
+    for (final r in SmartIndex.of(st).rows) {
+      if (!r.verdict.weakSignal) continue;
+      final at = SignalCache.of(r.sub.username)?.at;
+      final age = OpticalSignal.ageOf(at);
+      if (age == ReadingAge.old || age == ReadingAge.needsRefresh) old++;
+    }
+    final syncing = st.rxSync.running;
+    final base = 'حسب آخر قراءة محفوظة';
+    if (old > 0) {
+      return syncing
+          ? '$base · $old قراءة قديمة، دا نحدّثها'
+          : '$base · $old قراءة قديمة تحتاج تحديث';
+    }
+    return syncing ? '$base · دا نحدّث الباور' : '$base من المشروع الوطني';
+  }
+
   List<Map<String, dynamic>> _overdueRows(AppState state) {
     final now = DateTime.now();
     final n = _overdueDays;
@@ -359,7 +381,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (sc.weakSignal > 0)
         row(Icons.network_check_rounded, tint(StatusKind.technical),
             sc.weakSignal, 'إشارة ضوئية ضعيفة',
-            'حسب آخر قراءة فعلية من المشروع الوطني',
+            _weakNote(),
             () => _openSubscribers(filter: 'weak')),
       if (sc.offline > 0)
         row(Icons.wifi_off_rounded, tint(StatusKind.suspended), sc.offline,

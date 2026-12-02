@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../models/subscriber.dart';
 import '../services/speed_stats.dart';
+import '../widgets/optical_radar.dart';
 import '../services/app_state.dart';
 import '../services/diag_engine.dart';
 import '../services/ftth_api.dart';
@@ -69,6 +70,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   final ValueNotifier<int> _tick = ValueNotifier(0);
 
   OnuReading? _onu;
+  DateTime? _onuAt; // وقت القراءة الفعلي من الجهاز
   bool _onuLoading = false;
   String? _onuErr;
 
@@ -599,6 +601,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           ip: found.ip, userClass: cls.isEmpty ? null : cls);
       _set(() {
         _onu = r;
+        _onuAt = DateTime.now();
         _onuErr = null;
       });
     } on OnuError catch (e) {
@@ -1040,7 +1043,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         ? _muted
         : (sc >= 80 ? _green : (sc >= 55 ? _amber : _red));
     return [
-      _title('التشخيص الذكي'),
+      _title('ملخص Zeus Network Intelligence'),
       _card(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
@@ -1092,17 +1095,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                       ? _muted
                       : (e.value! >= 75 ? _green : (e.value! >= 50 ? _amber : _red))),
           ]),
-          if (d.reasons.isNotEmpty) ...[
-            SizedBox(height: 8),
-            Text('ليش هذي الدرجة؟',
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                    color: _ink, fontSize: 12, fontWeight: FontWeight.w800)),
-            for (final r in d.reasons)
-              Text('• $r',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(color: _muted, fontSize: 11.5)),
-          ],
           if (!d.conclusive && d.limits.isNotEmpty) ...[
             SizedBox(height: 8),
             for (final l in d.limits)
@@ -1112,7 +1104,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           ],
         ]),
       ),
-      for (final f in d.findings) ...[
+      for (final f in d.findings.where((x) => x.severity >= 1)) ...[
         SizedBox(height: 8),
         _card(
           child: Column(
@@ -1150,6 +1142,30 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                 ],
               ]),
         ),
+      ],
+      if (d.reasons.isNotEmpty) ...[
+        SizedBox(height: 8),
+        _fold('ليش هذي الدرجة؟', [
+          for (final r in d.reasons)
+            Padding(
+              padding: EdgeInsets.only(top: 3),
+              child: Text('• $r',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: _muted, fontSize: 11.5)),
+            ),
+        ]),
+      ],
+      if (d.findings.any((x) => x.severity < 1)) ...[
+        SizedBox(height: 8),
+        _fold('ملاحظات إضافية (${d.findings.where((x) => x.severity < 1).length})', [
+          for (final f in d.findings.where((x) => x.severity < 1))
+            Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('• ${f.title}: ${f.cause}',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: _muted, fontSize: 11.5)),
+            ),
+        ]),
       ],
       if (c != null) ...[
         SizedBox(height: 8),
@@ -1823,49 +1839,43 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         )
       else ...[
         _card(
-          color: _blue,
           child: Column(children: [
             Row(children: [
               if (o.model != null)
-                Text(o.model!,
-                    style: TextStyle(
-                        color: Colors.white70, fontSize: 12)),
+                Text(o.model!, style: TextStyle(color: _muted, fontSize: 12)),
               Spacer(),
-              Text('RX Power',
-                  style: TextStyle(color: Colors.white70, fontSize: 12)),
-            ]),
-            SizedBox(height: 4),
-            Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text('dBm',
-                      style: TextStyle(color: Colors.white70, fontSize: 12)),
-                  SizedBox(width: 4),
-                  Text(o.rxDbm?.toStringAsFixed(2) ?? '--',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 38,
-                          fontWeight: FontWeight.w900)),
-                ]),
-            SizedBox(height: 8),
-            Row(children: [
-              _onuMini('الحالة', o.rxRating.$1),
-              _onuMini('TX', '${o.txDbm?.toStringAsFixed(2) ?? '--'} dBm'),
-              _onuMini('الهامش',
-                  '${o.marginDb?.toStringAsFixed(1) ?? '--'} dB'),
+              Text('OPTICAL RADAR',
+                  style: TextStyle(
+                      color: _muted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1)),
             ]),
             SizedBox(height: 6),
+            OpticalRadar(
+              rxDbm: o.rxDbm,
+              spec: o.spec.optical,
+              readingAt: _onuAt,
+              refreshing: _onuLoading,
+              onRefresh: _onuLoading ? null : _readOnu,
+            ),
+            SizedBox(height: 8),
+            Row(children: [
+              _onuTile('TX', o.txDbm == null ? '--' : '${o.txDbm!.toStringAsFixed(2)} dBm', _blue),
+              SizedBox(width: 8),
+              _onuTile('الهامش',
+                  o.marginDb == null ? '--' : '${o.marginDb!.toStringAsFixed(1)} dB', _blue),
+            ]),
+            SizedBox(height: 4),
             Text(
                 'فئة ${o.spec.cls} (حساسية ${o.spec.sensitivity.toStringAsFixed(0)} / تشبع ${o.spec.overload.toStringAsFixed(0)} dBm)${o.spec.confirmed ? '' : ' · غير مؤكدة'}',
-                style: TextStyle(color: Colors.white70, fontSize: 11)),
+                style: TextStyle(color: _muted, fontSize: 11)),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
                 onPressed: _cycleOnuClass,
                 child: Text('تغيير الفئة (B+ ← C+ ← تلقائي)',
-                    style: TextStyle(color: Colors.white, fontSize: 11.5)),
+                    style: TextStyle(fontSize: 11.5)),
               ),
             ),
           ]),
@@ -1905,26 +1915,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                 textAlign: TextAlign.center,
                 style: TextStyle(color: _muted, fontSize: 11)),
           ),
-        TextButton.icon(
-          onPressed: _onuLoading ? null : _readOnu,
-          icon: Icon(Icons.refresh_rounded, size: 16),
-          label: Text('تحديث القراءة'),
-        ),
       ],
     ]);
   }
-
-  Widget _onuMini(String l, String v) => Expanded(
-        child: Column(children: [
-          Text(l, style: TextStyle(color: Colors.white60, fontSize: 10.5)),
-          SizedBox(height: 2),
-          Text(v,
-              style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800)),
-        ]),
-      );
 
   Widget _onuTile(String l, String v, Color c) => Expanded(
         child: _card(

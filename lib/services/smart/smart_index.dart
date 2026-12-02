@@ -160,8 +160,11 @@ class SmartIndex {
     );
     final verdict = SmartEngine.evaluate(input, rules: rules);
     final fat = state.fatLabel(s.portalId);
+    // بيانات الجهاز المحفوظة (FDT/المصنّع/السيريال) تدخل البحث بلا أي طلب شبكة
+    final di = state.deviceInfoFor(s.id);
     final text =
-        '${s.name} ${s.username} ${s.phone} ${s.deviceName} ${s.ip} $fat ${_extra(s.raw)}';
+        '${s.name} ${s.username} ${s.phone} ${s.deviceName} ${s.ip} $fat '
+        '${di.fdt} ${di.vendor} ${di.serial} ${state.deviceKeyCache[s.id] ?? ''} ${_extra(s.raw)}';
     // التطبيع (مرور على كل حرف) هو الجزء الأغلى؛ نعيد استعمال نتيجته لنفس الصف
     // طالما النص الخام لم يتغيّر حرفياً، فلا يتأثر صواب البيانات.
     final cachedHay = _hayCache[raw];
