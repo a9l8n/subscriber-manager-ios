@@ -2213,10 +2213,14 @@ eventKey: 'review',
     return false;
   }
 
+  /// [logName] يُمرَّر فقط عند إجراء المستخدم نفسه (تعليق/استئناف يدوي مؤكَّد من البوابة):
+  /// يسجَّل حدث صامت بمركز الإشعارات إذا تغيّرت الحالة فعلاً. المزامنة العادية لا تمرّره.
   Future<void> setSubscriptionSuspended(
     String subscriptionId,
-    bool suspended,
-  ) async {
+    bool suspended, {
+    String? logName,
+  }) async {
+    final was = subscriptionSuspended(subscriptionId);
     final stored = settings['suspendedSubscriptionIds'];
     final ids = stored is List
         ? stored.map((value) => '$value').toSet()
@@ -2232,6 +2236,22 @@ eventKey: 'review',
       ids.remove(subscriptionId);
     }
     await setSetting('suspendedSubscriptionIds', ids.toList()..sort());
+    if (logName != null && was != suspended) {
+      if (logName.isEmpty) {
+        for (final row in subs) {
+          if ('${_map(row['self'])['id'] ?? ''}' == subscriptionId) {
+            logName = '${_map(row['customer'])['displayValue'] ?? ''}';
+            break;
+          }
+        }
+      }
+      logActivity(
+          suspended ? 'تم تعليق اشتراك' : 'تم استئناف اشتراك',
+          logName.isEmpty ? 'تأكدنا من الحالة من البوابة.' : '$logName — تأكدنا من الحالة من البوابة.',
+          type: NotifType.suspended,
+          link: NotifLink(NotifKind.subscriber, subscriptionId),
+          eventKey: 'susp:$subscriptionId:${suspended ? 1 : 0}:${DateTime.now().millisecondsSinceEpoch ~/ 60000}');
+    }
   }
 
   /// معرّفات المحذوف المعتمد تُحفظ دائماً (بلا سقف 500 الخاص بنسخ deletedOps الكاملة)

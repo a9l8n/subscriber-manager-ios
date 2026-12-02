@@ -1774,7 +1774,8 @@ class _SuspendChipState extends State<_SuspendChip> {
       if (verified == null) {
         msg = 'وصل الطلب للبوابة، لكن ما نجح تأكيد الحالة.';
       } else {
-        await AppState.i.setSubscriptionSuspended(widget.portalId, verified);
+        await AppState.i
+            .setSubscriptionSuspended(widget.portalId, verified, logName: '');
         if (mounted) setState(() => _suspended = verified);
         msg = verified == suspend
             ? (verified ? 'تم تعليق الاشتراك' : 'تم استئناف الاشتراك')
@@ -1958,7 +1959,7 @@ Future<void> _bulkSuspend(
       }
       final v = await st.api.subscriptionSuspended(pid, '${r['portalCustomerId']}');
       if (v == suspend) {
-        await st.setSubscriptionSuspended(pid, suspend);
+        await st.setSubscriptionSuspended(pid, suspend, logName: '');
         ok++;
       } else {
         failed++;
