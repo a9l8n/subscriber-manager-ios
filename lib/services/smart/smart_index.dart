@@ -31,6 +31,46 @@ class SmartIndex {
   static SmartIndex? _cache;
   static AppState? _owner;
 
+  static Map<String, List<String>> _changes = {};
+  static DateTime? _baseRefresh;
+
+  /// تغيّرات المشترك بين آخر مزامنتين في هذه الجلسة (تُفقد عند إغلاق التطبيق؛ لا سجل تاريخي دائم).
+  static List<String> changesFor(String id) => _changes[id] ?? const [];
+
+  static String _st(SubStatus s) => switch (s) {
+        SubStatus.active => 'ساري',
+        SubStatus.nearEnd => 'قرب الانتهاء',
+        SubStatus.expired => 'منتهي',
+      };
+
+  static Map<String, List<String>> diff(
+      List<SmartRow> before, List<SmartRow> after) {
+    final prev = {for (final r in before) r.sub.id: r};
+    final out = <String, List<String>>{};
+    for (final n in after) {
+      final p = prev[n.sub.id];
+      if (p == null) continue;
+      final l = <String>[];
+      if (p.online != n.online) {
+        l.add(n.online ? 'أصبح متصلاً' : 'أصبح غير متصل');
+      }
+      if (p.sub.status != n.sub.status) {
+        l.add('حالة الاشتراك: ${_st(p.sub.status)} ← ${_st(n.sub.status)}');
+      }
+      if ((p.sub.debt - n.sub.debt).abs() > 0.5) {
+        l.add('الدين: ${p.sub.debt.round()} ← ${n.sub.debt.round()}');
+      }
+      if (p.sub.suspended != n.sub.suspended) {
+        l.add(n.sub.suspended ? 'قُطعت خدمته إدارياً' : 'استُؤنفت خدمته');
+      }
+      if (p.verdict.weakSignal != n.verdict.weakSignal) {
+        l.add(n.verdict.weakSignal ? 'ظهرت إشارة ضعيفة' : 'عادت الإشارة طبيعية');
+      }
+      if (l.isNotEmpty) out[n.sub.id] = l;
+    }
+    return out;
+  }
+
   static SmartRules rulesOf(AppState state) =>
       SmartRules.fromJson(state.settings['smartRules']);
 
@@ -47,6 +87,12 @@ class SmartIndex {
     final c = _cache;
     if (c != null && identical(_owner, state) && c.key == key) return c;
     final built = build(state, now: t, key: key);
+    if (c != null &&
+        identical(_owner, state) &&
+        state.lastRefreshAt != _baseRefresh) {
+      _changes = diff(c.rows, built.rows);
+    }
+    _baseRefresh = state.lastRefreshAt;
     _cache = built;
     _owner = state;
     return built;

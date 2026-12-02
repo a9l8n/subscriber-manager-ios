@@ -28,12 +28,14 @@ class SubscriberDetailScreen extends StatefulWidget {
   final ValueChanged<int>? onNavigate;
   final bool autoPayment;
   final bool autoRenew;
+  final bool autoSuspendToggle;
   const SubscriberDetailScreen({
     super.key,
     required this.sub,
     this.onNavigate,
     this.autoPayment = false,
     this.autoRenew = false,
+    this.autoSuspendToggle = false,
   });
 
   @override
@@ -83,6 +85,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     } else if (widget.autoRenew) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _renewOrExtend();
+      });
+    } else if (widget.autoSuspendToggle) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _toggleSuspension(); // يعرض نافذة التأكيد الحالية قبل أي تنفيذ
       });
     }
   }

@@ -1,27 +1,52 @@
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/status_palette.dart';
 import '../core/theme.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/message_templates.dart';
 import '../services/reminder_log.dart';
+import '../services/smart/smart_engine.dart';
+import '../services/smart/smart_groups.dart';
+import '../services/smart/smart_index.dart';
+import '../services/smart/smart_query.dart';
 import '../widgets/fx.dart';
 import 'external_activations_screen.dart';
+import 'receipt_screen.dart';
 import 'subscriber_detail_screen.dart';
 
-/// حالة الاتصال (الصفوف العليا) وحالة الاشتراك/الدين (البطاقات): فلتران مستقلان.
+/// حالة الاتصال والاشتراك والدين: ثلاثة فلاتر مستقلة تُجمع دون تعارض.
 enum _Conn { all, online, offline }
 
-enum _Sub { all, active, nearEnd, expired, debtors }
+enum _SubF { all, active, nearEnd, expired }
+
+/// أوضاع مساحة العمل الذكية.
+enum _Mode { all, priority, subscriptions, finance, network }
 
 enum _Period { all, today, twoDays, week, month }
 
-enum _Panel { all, portal }
+enum _Sort {
+  auto,
+  name,
+  days,
+  start,
+  debt,
+  price,
+  phone,
+  expired,
+  nearEnd,
+  smart
+}
 
-enum _Sort { name, days, start, debt, price, phone, expired, nearEnd }
+const _modeNames = {
+  _Mode.all: 'الكل',
+  _Mode.priority: 'الأولوية',
+  _Mode.subscriptions: 'الاشتراكات',
+  _Mode.finance: 'المالية',
+  _Mode.network: 'الشبكة',
+};
 
 class SubscribersScreen extends StatefulWidget {
   final bool debtsOnly;
@@ -49,15 +74,33 @@ class SubscribersScreen extends StatefulWidget {
 class _SubscribersScreenState extends State<SubscribersScreen> {
   AppState get _state => widget.state ?? AppState.i;
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();
   _Conn _conn = _Conn.all;
-  _Sub _sub = _Sub.all;
-  _Sort _sort = _Sort.name;
-  _Panel _panel = _Panel.all;
+  _SubF _sub = _SubF.all;
+  bool _debtOnly = false;
+  _Mode _mode = _Mode.all;
+  _Sort _sort = _Sort.auto;
   _Period _period = _Period.all;
+  String? _groupId;
+  bool _detailed = false;
+  bool _selecting = false;
+  final Set<String> _selected = <String>{};
+
+  String _viewKey = '';
+  _View _viewCache = _View.empty;
 
   @override
   void initState() {
     super.initState();
+    _debtOnly = widget.debtsOnly;
+    final ui = _state.settings['subscribersUi'];
+    if (ui is Map) {
+      _detailed = ui['card'] == 'detailed';
+      final m = '${ui['mode'] ?? ''}';
+      for (final v in _Mode.values) {
+        if (v.name == m) _mode = v;
+      }
+    }
     switch (widget.initialFilter) {
       case 'online':
         _conn = _Conn.online;
@@ -65,212 +108,211 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         _conn = _Conn.offline;
       case 'onlineActive':
         _conn = _Conn.online;
-        _sub = _Sub.active;
+        _sub = _SubF.active;
       case 'offlineActive':
         _conn = _Conn.offline;
-        _sub = _Sub.active;
+        _sub = _SubF.active;
       case 'nearEnd':
-        _sub = _Sub.nearEnd;
+        _sub = _SubF.nearEnd;
       case 'expired':
-        _sub = _Sub.expired;
+        _sub = _SubF.expired;
+      case 'debtors':
+        _debtOnly = true;
+      case 'priority':
+        _mode = _Mode.priority;
+      case 'remind':
+      case 'weak':
+      case 'overdue':
+      case 'promise':
+      case 'suspended':
+      case 'fav':
+      case 'offlineGroup':
+        _groupId = widget.initialFilter == 'offlineGroup'
+            ? 'offline'
+            : widget.initialFilter;
     }
     _sort = widget.initialFilter == 'expired'
         ? _Sort.expired
         : switch (widget.initialSort) {
-      'days' => _Sort.days,
-      'start' => _Sort.start,
-      'debt' => _Sort.debt,
-      'price' => _Sort.price,
-      'phone' => _Sort.phone,
-      'expired' => _Sort.expired,
-      'nearEnd' => _Sort.nearEnd,
-      _ => _Sort.name,
-    };
+            'days' => _Sort.days,
+            'start' => _Sort.start,
+            'debt' => _Sort.debt,
+            'price' => _Sort.price,
+            'phone' => _Sort.phone,
+            'expired' => _Sort.expired,
+            'nearEnd' => _Sort.nearEnd,
+            'name' => _Sort.name,
+            _ => _Sort.auto,
+          };
   }
 
   @override
   void dispose() {
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
-  double _number(Object? value) =>
-      value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
-
-  Subscriber _legacySubscriber(Map<String, dynamic> customer, AppState state) {
-    final start = DateTime.tryParse(
-          '${customer['activationDate'] ?? customer['startDate'] ?? ''}',
-        ) ??
-        DateTime.now();
-    final end = DateTime.tryParse(
-          '${customer['renewalDate'] ?? customer['expiryDate'] ?? ''}',
-        ) ??
-        DateTime.now();
-    final customerId = '${customer['id'] ?? ''}';
-    return Subscriber(
-      id: 'local:$customerId',
-      name: '${customer['name'] ?? 'مشترك محلي'}',
-      phone: '${customer['phone'] ?? customer['line'] ?? ''}',
-      username:
-          '${customer['username'] ?? customer['user'] ?? customer['profile'] ?? ''}',
-      planType: '${customer['subscriptionName'] ?? customer['package'] ?? ''}',
-      price: _number(customer['price']),
-      debt: state.debtForCustomer(customer),
-      start: start,
-      end: end,
-      panelId: null,
-      raw: {'_localOnly': true, '_legacy': customer},
-    );
+  void _savePrefs() {
+    _state.setSetting('subscribersUi',
+        {'mode': _mode.name, 'card': _detailed ? 'detailed' : 'compact'});
   }
 
-  Subscriber _portalSubscriber(Map<String, dynamic> row, AppState state) {
-    final item = Subscriber.fromPortal(
-      row,
-      suspended: state.subscriptionSuspended(
-        '${(row['self'] as Map?)?['id'] ?? ''}',
-      ),
-      debt: state.debtFor(
-        '${(row['self'] as Map?)?['id'] ?? ''}',
-        username: '${row['username'] ?? ''}',
-      ),
-    );
-    final bundle = row['bundle'];
-    final plan = bundle is Map
-        ? '${bundle['displayValue'] ?? bundle['name'] ?? ''}'.trim()
-        : '${bundle ?? ''}'.trim();
-    final saved = state.settings['prices'];
-    if (saved is Map && saved[plan] != null) {
-      item.price = _number(saved[plan]);
-    }
-    return item;
-  }
+  // ---------------------------------------------------------------- الفلترة
 
-  List<Subscriber> _allCache = const [];
-  String _allKey = '';
-  String _viewKey = '';
-  _View _viewCache = _View.empty;
-
-  /// كل المشتركين (حساب الدين لكل واحد) يُعاد فقط عند تغيّر بيانات AppState أو اليوم.
-  List<Subscriber> _allSubs(AppState state) {
-    final key = '${state.revision}|${DateTime.now().day}';
-    if (key != _allKey) {
-      _allKey = key;
-      _allCache = <Subscriber>[
-        for (final row in state.subs) _portalSubscriber(row, state),
-        for (final customer in state.unmatchedCustomers)
-          _legacySubscriber(customer, state),
-      ];
-    }
-    return _allCache;
-  }
-
-  bool _connOk(Subscriber s, _Conn c) => switch (c) {
+  bool _connOk(SmartRow r, _Conn c) => switch (c) {
         _Conn.all => true,
-        _Conn.online => _isOnline(s),
-        _Conn.offline => _isOffline(s),
+        _Conn.online => r.online,
+        _Conn.offline => r.offline,
       };
 
-  bool _subOk(Subscriber s, _Sub v) => switch (v) {
-        _Sub.all => true,
-        _Sub.active => s.status == SubStatus.active,
-        _Sub.nearEnd => s.status == SubStatus.nearEnd,
-        _Sub.expired => s.status == SubStatus.expired,
-        _Sub.debtors => s.debt > 0,
+  bool _subOk(Subscriber s, _SubF v) => switch (v) {
+        _SubF.all => true,
+        _SubF.active => s.status == SubStatus.active,
+        _SubF.nearEnd => s.status == SubStatus.nearEnd,
+        _SubF.expired => s.status == SubStatus.expired,
       };
+
+  bool _modeOk(SmartRow r, _Mode m) {
+    final v = r.verdict;
+    final s = r.sub;
+    return switch (m) {
+      _Mode.all => true,
+      _Mode.priority => v.inPriority,
+      _Mode.subscriptions => s.status != SubStatus.active || v.needsReminder,
+      _Mode.finance => s.debt > 0 || v.promiseDue,
+      _Mode.network => v.offline || v.weakSignal || s.suspended,
+    };
+  }
+
+  SmartGroup? _group(String? id) {
+    if (id == null) return null;
+    for (final g in SmartGroups.builtIn) {
+      if (g.id == id) return g;
+    }
+    for (final g in SmartGroups.customFrom(_state.settings['smartGroups'])) {
+      if (g.id == id) return g;
+    }
+    return null;
+  }
+
+  Comparator<SmartRow> _comparator(_Sort sort) {
+    int tie(SmartRow a, SmartRow b) {
+      final n = a.sub.name.compareTo(b.sub.name);
+      return n != 0 ? n : a.sub.id.compareTo(b.sub.id);
+    }
+
+    int by(int c, SmartRow a, SmartRow b) => c != 0 ? c : tie(a, b);
+    final effective = sort != _Sort.auto
+        ? sort
+        : switch (_mode) {
+            _Mode.all => _Sort.name,
+            _Mode.priority => _Sort.smart,
+            _Mode.subscriptions => _Sort.days,
+            _Mode.finance => _Sort.debt,
+            _Mode.network => _Sort.smart,
+          };
+    return switch (effective) {
+      _Sort.smart => (a, b) =>
+          by(b.verdict.score.compareTo(a.verdict.score), a, b),
+      _Sort.days => (a, b) =>
+          by(a.sub.daysLeft.compareTo(b.sub.daysLeft), a, b),
+      _Sort.start => (a, b) => by(b.sub.start.compareTo(a.sub.start), a, b),
+      _Sort.debt => (a, b) => by(b.sub.debt.compareTo(a.sub.debt), a, b),
+      _Sort.price => (a, b) => by(b.sub.price.compareTo(a.sub.price), a, b),
+      _Sort.phone => (a, b) => by(a.sub.phone.compareTo(b.sub.phone), a, b),
+      _Sort.expired => (a, b) {
+          final ea = a.sub.status == SubStatus.expired ? 0 : 1;
+          final eb = b.sub.status == SubStatus.expired ? 0 : 1;
+          return by(
+              ea != eb ? ea.compareTo(eb) : b.sub.daysLeft.compareTo(a.sub.daysLeft),
+              a,
+              b);
+        },
+      _Sort.nearEnd => (a, b) {
+          final ea = a.sub.status == SubStatus.nearEnd ? 0 : 1;
+          final eb = b.sub.status == SubStatus.nearEnd ? 0 : 1;
+          return by(
+              ea != eb ? ea.compareTo(eb) : a.sub.daysLeft.compareTo(b.sub.daysLeft),
+              a,
+              b);
+        },
+      _ => (a, b) => tie(a, b),
+    };
+  }
 
   /// القائمة المفلترة والمرتبة + أعداد الإحصائيات، تُحسب مرة واحدة لكل تغيير.
-  /// أعداد الأقراص تحسب مع فلتر الاشتراك الحالي، وأعداد البطاقات مع فلتر الاتصال
-  /// الحالي، فيطابق كل رقم عدد الصفوف التي تظهر عند الضغط عليه.
+  /// عدّاد كل فلتر يُحسب مع تطبيق الفلاتر الأخرى، فيطابق عدد الصفوف الذي يظهر عند الضغط عليه.
   _View _view(AppState state) {
-    final key = '${state.revision}|${DateTime.now().day}|${_search.text}|'
-        '${_conn.index}|${_sub.index}|${_panel.index}|${_period.index}|'
-        '${_sort.index}|${widget.debtsOnly}';
+    final t = DateTime.now();
+    final key = '${state.revision}|${t.day}|${_search.text}|${_conn.index}|'
+        '${_sub.index}|$_debtOnly|${_mode.index}|${_period.index}|'
+        '${_sort.index}|$_groupId';
     if (key == _viewKey) return _viewCache;
-    final all = _allSubs(state);
-    final smart = _SmartQuery.parse(_search.text);
-    final query = smart.text;
-    final fatQ = RegExp(r'^(?:fat|فات)\s*0*(\d+)$').firstMatch(query.trim());
-    final items = <Subscriber>[];
+    final index = SmartIndex.of(state, now: t);
+    final q = SmartQuery.parse(_search.text);
+    final fatQ = RegExp(r'^(?:fat|فات)\s*0*(\d+)$')
+        .firstMatch(_search.text.trim().toLowerCase());
+    final group = _group(_groupId);
+    final items = <SmartRow>[];
     final connN = List<int>.filled(_Conn.values.length, 0);
-    final subN = List<int>.filled(_Sub.values.length, 0);
-    for (final item in all) {
-      if (widget.debtsOnly && item.debt <= 0) continue;
-      if (_panel == _Panel.portal && item.raw['_localOnly'] == true) continue;
+    final subN = List<int>.filled(_SubF.values.length, 0);
+    final modeN = List<int>.filled(_Mode.values.length, 0);
+    var debtN = 0;
+    for (final r in index.rows) {
+      final s = r.sub;
       if (fatQ != null) {
-        if (!state.fatMatches(item.portalId, fatQ.group(1)!)) continue;
-      } else if (query.isNotEmpty &&
-          !'${item.name} ${item.phone} ${item.username} ${state.fatFor(item.portalId)}'
-              .toLowerCase()
-              .contains(query)) {
-        continue;
+        if (!state.fatMatches(s.portalId, fatQ.group(1)!)) continue;
+      } else {
+        if (!q.accepts(s, r.verdict)) continue;
+        if (!q.textMatches(r.haystack, r.phoneDigits)) continue;
       }
-      if (!smart.accepts(item)) continue;
-      final left = item.daysLeft;
+      if (group != null && !group.test(s, r.verdict, r.favorite)) continue;
+      final left = s.daysLeft;
+      final live = s.status != SubStatus.expired;
       final inPeriod = switch (_period) {
         _Period.all => true,
-        _Period.today => left <= 1 && item.status != SubStatus.expired,
-        _Period.twoDays => left == 2 && item.status != SubStatus.expired,
-        _Period.week => left <= 7 && item.status != SubStatus.expired,
-        _Period.month => left <= 30 && item.status != SubStatus.expired,
+        _Period.today => left <= 1 && live,
+        _Period.twoDays => left == 2 && live,
+        _Period.week => left <= 7 && live,
+        _Period.month => left <= 30 && live,
       };
       if (!inPeriod) continue;
-      final cOk = _connOk(item, _conn);
-      final sOk = _subOk(item, _sub);
-      if (sOk) {
+      final cOk = _connOk(r, _conn);
+      final sOk = _subOk(s, _sub);
+      final dOk = !_debtOnly || s.debt > 0;
+      final mOk = _modeOk(r, _mode);
+      if (sOk && dOk && mOk) {
         for (final c in _Conn.values) {
-          if (_connOk(item, c)) connN[c.index]++;
+          if (_connOk(r, c)) connN[c.index]++;
         }
       }
-      if (cOk) {
-        for (final v in _Sub.values) {
-          if (_subOk(item, v)) subN[v.index]++;
+      if (cOk && dOk && mOk) {
+        for (final v in _SubF.values) {
+          if (_subOk(s, v)) subN[v.index]++;
         }
       }
-      if (cOk && sOk) items.add(item);
+      if (cOk && sOk && mOk && s.debt > 0) debtN++;
+      if (cOk && sOk && dOk) {
+        for (final m in _Mode.values) {
+          if (_modeOk(r, m)) modeN[m.index]++;
+        }
+      }
+      if (cOk && sOk && dOk && mOk) items.add(r);
     }
-    switch (_sort) {
-      case _Sort.name:
-        items.sort((a, b) => a.name.compareTo(b.name));
-      case _Sort.days:
-        items.sort((a, b) => a.daysLeft.compareTo(b.daysLeft));
-      case _Sort.start:
-        items.sort((a, b) => b.start.compareTo(a.start));
-      case _Sort.debt:
-        items.sort((a, b) => b.debt.compareTo(a.debt));
-      case _Sort.price:
-        items.sort((a, b) => b.price.compareTo(a.price));
-      case _Sort.phone:
-        items.sort((a, b) => a.phone.compareTo(b.phone));
-      case _Sort.expired:
-        items.sort((a, b) {
-          final ea = a.status == SubStatus.expired ? 0 : 1;
-          final eb = b.status == SubStatus.expired ? 0 : 1;
-          return ea != eb ? ea.compareTo(eb) : b.daysLeft.compareTo(a.daysLeft);
-        });
-      case _Sort.nearEnd:
-        items.sort((a, b) {
-          final ea = a.status == SubStatus.nearEnd ? 0 : 1;
-          final eb = b.status == SubStatus.nearEnd ? 0 : 1;
-          return ea != eb ? ea.compareTo(eb) : a.daysLeft.compareTo(b.daysLeft);
-        });
-    }
+    items.sort(_comparator(_sort));
     _viewKey = key;
     return _viewCache = _View(
       items: items,
       connCount: connN,
       subCount: subN,
+      modeCount: modeN,
+      debtCount: debtN,
+      query: q,
     );
   }
 
-  Color _color(SubStatus status) => switch (status) {
-        SubStatus.active => AppTheme.active,
-        SubStatus.nearEnd => AppTheme.nearEnd,
-        SubStatus.expired => AppTheme.expired,
-      };
-
-  bool _isOnline(Subscriber s) => s.connected && !s.suspended;
-  bool _isOffline(Subscriber s) =>
-      s.panelId != null && !_isOnline(s) && s.status != SubStatus.expired;
+  // ------------------------------------------------------------------ بناء
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -281,12 +323,12 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           final items = view.items;
           final inset = MediaQuery.paddingOf(context);
           final indexOf = <String, int>{
-            for (var i = 0; i < items.length; i++) items[i].id: i,
+            for (var i = 0; i < items.length; i++) items[i].sub.id: i,
           };
           final Widget body;
           if (state.loading && items.isEmpty) {
             body = SliverList.list(children: [
-              for (var i = 0; i < 6; i++) const Shimmer(height: 68),
+              for (var i = 0; i < 6; i++) const Shimmer(height: 78),
             ]);
           } else if (state.error != null && items.isEmpty) {
             body = SliverToBoxAdapter(
@@ -303,48 +345,44 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 return null;
               },
               itemBuilder: (context, i) => KeyedSubtree(
-                key: ValueKey<String>(items[i].id),
-                child: _card(context, items[i]),
+                key: ValueKey<String>(items[i].sub.id),
+                child: RepaintBoundary(child: _card(context, items[i])),
               ),
             );
           }
-          return RefreshIndicator(
-            onRefresh: state.refresh,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: CustomScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(14, inset.top + 6, 14, 0),
-                      sliver: SliverToBoxAdapter(
-                          child: _header(state, view)),
-                    ),
-                    SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      sliver: body,
-                    ),
-                    // الشريط السفلي عائم: مساحة كاملة تحت آخر مشترك
-                    SliverToBoxAdapter(
-                        child: SizedBox(height: inset.bottom + 124)),
-                  ],
+          return Stack(children: [
+            RefreshIndicator(
+              onRefresh: state.refresh,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: CustomScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(14, inset.top + 6, 14, 0),
+                        sliver: SliverToBoxAdapter(child: _header(state, view)),
+                      ),
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        sliver: body,
+                      ),
+                      // الشريط السفلي عائم: مساحة كاملة تحت آخر مشترك
+                      SliverToBoxAdapter(
+                          child: SizedBox(
+                              height: inset.bottom + (_selecting ? 190 : 124))),
+                    ],
+                  ),
                 ),
               ),
             ),
-          );
+            if (_selecting) _selectionBar(view, inset.bottom),
+          ]);
         },
       );
 
-  String get _subLabel => switch (_sub) {
-        _Sub.all => 'الحالة',
-        _Sub.active => 'ساري',
-        _Sub.nearEnd => 'قريب الانتهاء',
-        _Sub.expired => 'منتهي',
-        _Sub.debtors => 'مدينون',
-      };
-
   String get _sortLabel => switch (_sort) {
+        _Sort.auto => 'حسب الوضع',
         _Sort.name => 'الاسم',
         _Sort.days => 'الأيام المتبقية',
         _Sort.start => 'تاريخ البدء',
@@ -353,29 +391,42 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         _Sort.phone => 'الهاتف',
         _Sort.expired => 'المنتهية أولاً',
         _Sort.nearEnd => 'قرب الانتهاء',
+        _Sort.smart => 'الأولوية الذكية',
       };
+
+  bool get _filtersActive =>
+      _conn != _Conn.all ||
+      _sub != _SubF.all ||
+      _debtOnly ||
+      _period != _Period.all ||
+      _groupId != null ||
+      _search.text.trim().isNotEmpty;
+
+  String _ago(DateTime? t) {
+    if (t == null) return 'لم تتم مزامنة بعد';
+    final m = DateTime.now().difference(t).inMinutes;
+    if (m < 1) return 'آخر مزامنة: الآن';
+    if (m < 60) return 'آخر مزامنة: قبل $m دقيقة';
+    final h = m ~/ 60;
+    if (h < 24) return 'آخر مزامنة: قبل $h ساعة';
+    return 'آخر مزامنة: قبل ${h ~/ 24} يوم';
+  }
 
   Widget _header(AppState state, _View view) {
     final cs = Theme.of(context).colorScheme;
     final hasDrawer = Scaffold.maybeOf(context)?.hasDrawer ?? false;
     final shown = view.items.length;
     final total = view.connCount[_Conn.all.index];
-    final unfiltered = _conn == _Conn.all &&
-        _sub == _Sub.all &&
-        _search.text.trim().isEmpty &&
-        _panel == _Panel.all;
     final title = widget.debtsOnly ? 'المدينون' : 'المشتركون';
-    final count = unfiltered
-        ? (widget.debtsOnly ? '$shown مدين' : 'إدارة $shown مشترك')
-        : '$shown نتيجة';
-    final sub = [
-      count,
-      'الترتيب: $_sortLabel',
-      if (_panel == _Panel.portal) 'المشروع الوطني فقط',
-    ].join(' · ');
-    Widget square(IconData icon, String tip, VoidCallback? onTap) => SizedBox(
-          width: 44,
-          height: 44,
+    final count = _filtersActive
+        ? '$shown نتيجة'
+        : (widget.debtsOnly ? '$shown مدين' : 'إدارة $shown مشترك');
+    final subtitle = '$count · المشروع الوطني';
+    Widget square(IconData icon, String tip, VoidCallback? onTap,
+            {bool dot = false}) =>
+        SizedBox(
+          width: 42,
+          height: 42,
           child: onTap == null
               ? null
               : Material(
@@ -384,13 +435,27 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                     borderRadius: BorderRadius.circular(14),
                     side: BorderSide(color: cs.outlineVariant),
                   ),
-                  child: IconButton(
-                    tooltip: tip,
-                    onPressed: onTap,
-                    icon: Icon(icon, size: 22),
-                  ),
+                  child: Stack(alignment: Alignment.center, children: [
+                    IconButton(
+                      tooltip: tip,
+                      onPressed: onTap,
+                      icon: Icon(icon, size: 21),
+                    ),
+                    if (dot)
+                      PositionedDirectional(
+                        top: 8,
+                        end: 9,
+                        child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                                color: cs.primary, shape: BoxShape.circle)),
+                      ),
+                  ]),
                 ),
         );
+    final syncing = state.loading;
+    final failed = state.lastSyncFailed && !syncing;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         square(Icons.menu_rounded, 'القائمة',
@@ -400,18 +465,69 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               Text(title,
                   style: const TextStyle(
-                      fontSize: 22, fontWeight: FontWeight.w900)),
+                      fontSize: 21, fontWeight: FontWeight.w900)),
               const SizedBox(width: 8),
-              Icon(Icons.groups_rounded, color: cs.primary, size: 24),
+              Icon(Icons.groups_rounded, color: cs.primary, size: 23),
             ]),
-            Text(sub,
-                style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+            Text(subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
           ]),
         ),
-        square(Icons.tune_rounded, 'ترتيب وخيارات', _chooseSort),
+        square(Icons.search_rounded, 'بحث', () {
+          _searchFocus.requestFocus();
+        }),
+        const SizedBox(width: 6),
+        square(Icons.tune_rounded, 'فلاتر متقدمة', _advancedFilters,
+            dot: _period != _Period.all || _groupId != null),
+        const SizedBox(width: 6),
+        square(Icons.swap_vert_rounded, 'ترتيب', _chooseSort,
+            dot: _sort != _Sort.auto),
       ]),
-      const SizedBox(height: 12),
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          if (syncing)
+            const SizedBox(
+                width: 11,
+                height: 11,
+                child: CircularProgressIndicator(strokeWidth: 1.6))
+          else
+            Icon(failed ? Icons.sync_problem_rounded : Icons.sync_rounded,
+                size: 13,
+                color: failed ? cs.error : cs.onSurfaceVariant),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+                syncing
+                    ? 'جارٍ المزامنة…'
+                    : failed
+                        ? 'تعذّرت آخر مزامنة — اسحب للتحديث'
+                        : _ago(state.lastRefreshAt),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 11.5,
+                    color: failed ? cs.error : cs.onSurfaceVariant)),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 10),
       _searchRow(),
+      if (view.query.hasStructured) ...[
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 4, children: [
+          for (final c in view.query.chips)
+            Chip(
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              avatar: Icon(Icons.auto_awesome_rounded,
+                  size: 14, color: cs.primary),
+              label: Text(c, style: const TextStyle(fontSize: 11.5)),
+            ),
+        ]),
+      ],
       if (state.fatLoading) ...[
         const SizedBox(height: 8),
         LinearProgressIndicator(
@@ -421,42 +537,130 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             style: const TextStyle(fontSize: 12)),
       ],
       const SizedBox(height: 10),
-      // حالة الاتصال
+      _modeBar(view),
+      const SizedBox(height: 8),
       Row(children: [
         _connPill('الكل', total, _Conn.all, null),
         const SizedBox(width: 6),
         _connPill('متصل', view.connCount[_Conn.online.index], _Conn.online,
-            AppTheme.active),
+            StatusKind.active),
         const SizedBox(width: 6),
         _connPill('غير متصل', view.connCount[_Conn.offline.index],
-            _Conn.offline, cs.onSurfaceVariant),
-        const SizedBox(width: 6),
-        _statusMenu(),
+            _Conn.offline, StatusKind.suspended),
       ]),
-      const SizedBox(height: 10),
-      // حالة الاشتراك والديون
+      const SizedBox(height: 8),
       Row(children: [
-        _statTile('ساري', view.subCount[_Sub.active.index],
-            Icons.verified_outlined, AppTheme.active, _Sub.active),
-        _statTile('قريب الانتهاء', view.subCount[_Sub.nearEnd.index],
-            Icons.schedule_rounded, AppTheme.nearEnd, _Sub.nearEnd),
-        _statTile('منتهي', view.subCount[_Sub.expired.index],
-            Icons.event_busy_rounded, AppTheme.expired, _Sub.expired),
-        _statTile('مدينون', view.subCount[_Sub.debtors.index],
-            Icons.payments_outlined, AppTheme.expired, _Sub.debtors),
+        _statTile('ساري', view.subCount[_SubF.active.index], StatusKind.active,
+            () => setState(() => _sub = _sub == _SubF.active ? _SubF.all : _SubF.active),
+            _sub == _SubF.active),
+        _statTile(
+            'قرب الانتهاء',
+            view.subCount[_SubF.nearEnd.index],
+            StatusKind.nearEnd,
+            () => setState(() =>
+                _sub = _sub == _SubF.nearEnd ? _SubF.all : _SubF.nearEnd),
+            _sub == _SubF.nearEnd),
+        _statTile(
+            'منتهي',
+            view.subCount[_SubF.expired.index],
+            StatusKind.expired,
+            () => setState(() =>
+                _sub = _sub == _SubF.expired ? _SubF.all : _SubF.expired),
+            _sub == _SubF.expired),
+        _statTile('مدينون', view.debtCount, StatusKind.debt,
+            () => setState(() => _debtOnly = !_debtOnly), _debtOnly),
       ]),
+      const SizedBox(height: 8),
+      _groupsBar(),
       if (state.pendingExternal.isNotEmpty) ...[
         const SizedBox(height: 8),
         _externalBanner(state),
       ],
-      const SizedBox(height: 12),
+      const SizedBox(height: 10),
     ]);
   }
 
-  Widget _connPill(String label, int count, _Conn value, Color? dot) {
+  Widget _modeBar(_View view) {
+    final cs = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: 36,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          for (final m in _Mode.values)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 6),
+              child: ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                selected: _mode == m,
+                showCheckmark: false,
+                label: Text(
+                    m == _Mode.all
+                        ? _modeNames[m]!
+                        : '${_modeNames[m]} ${view.modeCount[m.index]}',
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: _mode == m ? cs.onPrimary : cs.onSurface)),
+                selectedColor: cs.primary,
+                backgroundColor: cs.surface,
+                side: BorderSide(
+                    color: _mode == m ? cs.primary : cs.outlineVariant),
+                onSelected: (_) {
+                  setState(() => _mode = m);
+                  _savePrefs();
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _groupsBar() {
+    final cs = Theme.of(context).colorScheme;
+    final custom = SmartGroups.customFrom(_state.settings['smartGroups']);
+    Widget chip(SmartGroup g) => Padding(
+          padding: const EdgeInsetsDirectional.only(end: 6),
+          child: GestureDetector(
+            onLongPress: g.builtIn ? null : () => _deleteGroup(g),
+            child: FilterChip(
+              visualDensity: VisualDensity.compact,
+              selected: _groupId == g.id,
+              showCheckmark: false,
+              avatar: g.builtIn
+                  ? null
+                  : Icon(Icons.bookmark_rounded, size: 15, color: cs.primary),
+              label: Text(g.name, style: const TextStyle(fontSize: 12)),
+              onSelected: (v) => setState(() => _groupId = v ? g.id : null),
+            ),
+          ),
+        );
+    return SizedBox(
+      height: 34,
+      child: ListView(scrollDirection: Axis.horizontal, children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(end: 6),
+          child: ActionChip(
+            visualDensity: VisualDensity.compact,
+            avatar: Icon(Icons.add_rounded, size: 16, color: cs.primary),
+            label: const Text('حفظ كمجموعة', style: TextStyle(fontSize: 12)),
+            onPressed: _saveGroup,
+          ),
+        ),
+        for (final g in custom) chip(g),
+        for (final g in SmartGroups.builtIn) chip(g),
+      ]),
+    );
+  }
+
+  Widget _connPill(String label, int count, _Conn value, StatusKind? kind) {
     final cs = Theme.of(context).colorScheme;
     final selected = _conn == value;
     final fg = selected ? cs.onPrimary : cs.onSurface;
+    final dot = kind == null
+        ? null
+        : AppTheme.legible(StatusPalette.of(cs, kind).bar, cs.surface);
     return Expanded(
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
@@ -494,46 +698,51 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     );
   }
 
-  /// قائمة «الحالة»: نفس فلتر بطاقات الاشتراك (مرآة لها، لا فلتر ثانٍ).
-  Widget _statusMenu() {
+  /// بطاقة إحصاء قابلة للضغط. الضغط مرة ثانية يلغي الفلتر.
+  Widget _statTile(String label, int count, StatusKind kind,
+      VoidCallback onTap, bool selected) {
     final cs = Theme.of(context).colorScheme;
-    final on = _sub != _Sub.all;
-    return PopupMenuButton<_Sub>(
-      tooltip: 'حالة الاشتراك',
-      color: cs.surface,
-      onSelected: (v) => setState(() => _sub = v),
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: _Sub.all, child: Text('كل الحالات')),
-        PopupMenuItem(value: _Sub.active, child: Text('ساري')),
-        PopupMenuItem(value: _Sub.nearEnd, child: Text('قريب الانتهاء')),
-        PopupMenuItem(value: _Sub.expired, child: Text('منتهي')),
-        PopupMenuItem(value: _Sub.debtors, child: Text('مدينون')),
-      ],
-      child: Container(
-        height: 38,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: on ? cs.primary.withOpacity(.12) : cs.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-              color: on ? cs.primary : cs.outlineVariant, width: 1),
+    final tone = StatusPalette.of(cs, kind, boost: selected ? 1.7 : 1);
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 3),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: tone.bg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+                color: selected ? tone.bar : cs.outlineVariant.withOpacity(.5),
+                width: selected ? 1.6 : 1),
+          ),
+          child: Column(children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Text('$count',
+                  style: TextStyle(
+                      color: tone.fg,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900)),
+              const SizedBox(width: 4),
+              Icon(tone.icon, size: 16, color: tone.fg),
+            ]),
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(label,
+                  maxLines: 1,
+                  style: TextStyle(fontSize: 11, color: tone.fg)),
+            ),
+          ]),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(_subLabel,
-              style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: on ? cs.primary : cs.onSurface)),
-          Icon(Icons.keyboard_arrow_down_rounded,
-              size: 18, color: on ? cs.primary : cs.onSurfaceVariant),
-        ]),
       ),
     );
   }
 
   Widget _externalBanner(AppState state) {
     final cs = Theme.of(context).colorScheme;
-    const c = AppTheme.nearEnd;
+    final tone = StatusPalette.of(cs, StatusKind.nearEnd, boost: 1.4);
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () => Navigator.of(context).push(
@@ -543,29 +752,30 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          color: c.withOpacity(.12),
+          color: tone.bg,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: c.withOpacity(.6)),
+          border: Border.all(color: tone.bar.withOpacity(.6)),
         ),
         child: Row(children: [
-          Icon(Icons.cell_tower_rounded,
-              color: AppTheme.legible(c, cs.surface), size: 22),
+          Icon(Icons.cell_tower_rounded, color: tone.fg, size: 22),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${state.pendingExternal.length} تفعيل خارجي بانتظار المراجعة',
+                  Text(
+                      '${state.pendingExternal.length} تفعيل خارجي بانتظار المراجعة',
                       style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w800,
-                          color: cs.onSurface)),
+                          color: tone.fg)),
                   Text('تجديد تمّ من موقع اللوحة — راجِعه وأضِف الدين',
-                      style:
-                          TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          color: tone.fg.withOpacity(.85))),
                 ]),
           ),
-          Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
+          Icon(Icons.chevron_left_rounded, color: tone.fg),
         ]),
       ),
     );
@@ -579,16 +789,17 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         );
     return TextField(
       controller: _search,
+      focusNode: _searchFocus,
       onChanged: (v) {
         if (RegExp(r'^\s*(fat|فات)', caseSensitive: false).hasMatch(v)) {
           _state.loadFats();
         }
-        setState(() {});
+        _debounceSearch();
       },
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
-        hintText: 'ابحث بالاسم، اليوزر، الهاتف أو FAT …',
-        hintStyle: TextStyle(fontSize: 13.5, color: cs.onSurfaceVariant),
+        hintText: 'ابحث بالاسم، الهاتف، FAT، IP، MAC… أو اكتب: المدينين غير المتصلين',
+        hintStyle: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
         filled: true,
         fillColor: cs.surface,
         isDense: true,
@@ -612,45 +823,29 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     );
   }
 
-  /// بطاقة إحصاء قابلة للضغط (حالة الاشتراك/الدين). الضغط مرة ثانية يلغي الفلتر.
-  Widget _statTile(
-      String label, int count, IconData icon, Color color, _Sub value) {
-    final cs = Theme.of(context).colorScheme;
-    final selected = _sub == value;
-    final c = AppTheme.legible(color, cs.surface);
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => setState(() => _sub = selected ? _Sub.all : value),
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 3),
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          decoration: BoxDecoration(
-            color: color.withOpacity(selected ? .16 : .08),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-                color: color.withOpacity(selected ? .9 : .4), width: 1),
-          ),
-          child: Column(children: [
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text('$count',
-                  style: TextStyle(
-                      color: c, fontSize: 19, fontWeight: FontWeight.w900)),
-              const SizedBox(width: 4),
-              Icon(icon, size: 16, color: c),
-            ]),
-            const SizedBox(height: 2),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(label,
-                  maxLines: 1,
-                  style: TextStyle(fontSize: 11, color: cs.onSurface)),
-            ),
-          ]),
-        ),
-      ),
-    );
+  DateTime _lastKey = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// تأخير قصير: لا نعيد حساب القائمة عند كل حرف أثناء الكتابة السريعة.
+  void _debounceSearch() {
+    final stamp = DateTime.now();
+    _lastKey = stamp;
+    Future<void>.delayed(const Duration(milliseconds: 180), () {
+      if (mounted && identical(_lastKey, stamp)) setState(() {});
+    });
   }
+
+  Widget _empty(IconData icon, String text) => Padding(
+        padding: const EdgeInsets.only(top: 90),
+        child: Column(
+          children: [
+            Icon(icon, size: 54, color: Theme.of(context).colorScheme.outline),
+            const SizedBox(height: 12),
+            Text(text, textAlign: TextAlign.center),
+          ],
+        ),
+      );
+
+  // ----------------------------------------------------------------- الإجراءات
 
   Future<void> _ensurePhone(Subscriber item) async {
     if (item.phone.replaceAll(RegExp(r'[^0-9]'), '').length >= 8) return;
@@ -663,6 +858,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     if (got.isNotEmpty) item.phone = got;
   }
 
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
   Future<void> _whatsapp(Subscriber item) async {
     await _ensurePhone(item);
     if (!mounted) return;
@@ -670,26 +870,24 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     if (p.startsWith('00')) p = p.substring(2);
     if (p.startsWith('0')) p = '964${p.substring(1)}';
     if (p.length < 8) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('رقم الهاتف غير محفوظ لهذا المشترك')));
+      _toast('رقم الهاتف غير محفوظ لهذا المشترك');
       return;
     }
     await launchUrl(Uri.parse('https://wa.me/$p'),
         mode: LaunchMode.externalApplication);
   }
 
-  /// يفتح واتساب برسالة جاهزة من القالب (الإرسال يدوي)
-  Future<void> _sendTemplate(Subscriber item, String key) async {
+  /// يفتح واتساب برسالة جاهزة من القالب (الإرسال يدوي دائماً). يرجع true إذا فُتح.
+  Future<bool> _sendTemplate(Subscriber item, String key) async {
     await _ensurePhone(item);
-    if (!mounted) return;
+    if (!mounted) return false;
     var p = item.phone.replaceAll(RegExp(r'[^0-9]'), '');
     if (p.startsWith('00')) p = p.substring(2);
     if (p.startsWith('0')) p = '964${p.substring(1)}';
     if (p.length == 10 && p.startsWith('7')) p = '964$p';
     if (p.length < 8) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('رقم الهاتف غير محفوظ لهذا المشترك')));
-      return;
+      _toast('رقم الهاتف غير محفوظ لهذا المشترك');
+      return false;
     }
     String d(DateTime x) => DateFormat('yyyy/MM/dd', 'en').format(x);
     final days = item.daysLeft;
@@ -699,9 +897,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       phone: item.phone,
       startDate: d(item.start),
       endDate: d(item.end),
-      remaining: days < 0 || item.status == SubStatus.expired
-          ? 'منتهي'
-          : '$days يوم',
+      remaining:
+          days < 0 || item.status == SubStatus.expired ? 'منتهي' : '$days يوم',
       days: days,
       debt: item.debt,
       subscriptionAmount: item.price,
@@ -712,10 +909,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       mode: LaunchMode.externalApplication,
     );
     if (ok) await ReminderLog.record(item.id);
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')));
-    }
+    if (!ok) _toast('تعذر فتح واتساب على هذا الجهاز');
+    return ok;
   }
 
   Future<void> _call(Subscriber item) async {
@@ -723,311 +918,340 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     if (!mounted) return;
     final p = item.phone.replaceAll(RegExp(r'[^0-9+]'), '');
     if (p.length < 8) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('رقم الهاتف غير محفوظ لهذا المشترك')));
+      _toast('رقم الهاتف غير محفوظ لهذا المشترك');
       return;
     }
     final ok = await launchUrl(Uri(scheme: 'tel', path: p));
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر فتح الاتصال على هذا الجهاز')));
-    }
+    if (!ok) _toast('تعذر فتح الاتصال على هذا الجهاز');
   }
 
   void _openDetail(Subscriber item,
-      {bool renew = false, bool pay = false}) {
+      {bool renew = false, bool pay = false, bool suspendToggle = false}) {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => SubscriberDetailScreen(
         sub: item,
         onNavigate: widget.onNavigate,
         autoRenew: renew,
         autoPayment: pay || widget.payMode,
+        autoSuspendToggle: suspendToggle,
       ),
     ));
   }
 
-  Widget _card(BuildContext context, Subscriber item) {
+  String _reminderTemplate(SmartRow r) {
+    final expired = r.sub.status == SubStatus.expired;
+    return r.sub.debt > 0 && !expired
+        ? MessageTemplates.debtReminder
+        : MessageTemplates.expiryReminder;
+  }
+
+  /// ينفّذ الإجراء الذكي المقترح (كل مسار يمرّ بنوافذ التأكيد الحالية، لا تنفيذ تلقائي).
+  void _runSmartAction(SmartRow r) {
+    switch (r.verdict.action) {
+      case SmartActionKind.renew:
+        _openDetail(r.sub, renew: true);
+      case SmartActionKind.pay:
+      case SmartActionKind.followPromise:
+        _openDetail(r.sub, pay: true);
+      case SmartActionKind.remind:
+      case SmartActionKind.followRenewal:
+        _sendTemplate(r.sub, _reminderTemplate(r));
+      case SmartActionKind.resume:
+        _openDetail(r.sub, suspendToggle: true);
+      case SmartActionKind.checkSignal:
+      case SmartActionKind.checkConnection:
+      case SmartActionKind.details:
+        _openDetail(r.sub);
+    }
+  }
+
+  IconData _actionIcon(SmartActionKind k) => switch (k) {
+        SmartActionKind.renew => Icons.autorenew_rounded,
+        SmartActionKind.remind => Icons.notifications_active_outlined,
+        SmartActionKind.followRenewal => Icons.update_rounded,
+        SmartActionKind.pay => Icons.south_rounded,
+        SmartActionKind.followPromise => Icons.event_available_rounded,
+        SmartActionKind.checkSignal => Icons.network_check_rounded,
+        SmartActionKind.checkConnection => Icons.wifi_find_rounded,
+        SmartActionKind.resume => Icons.play_circle_outline_rounded,
+        SmartActionKind.details => Icons.chevron_left_rounded,
+      };
+
+  void _toggleFavorite(SmartRow r) {
+    final favs = SmartIndex.favoritesOf(_state);
+    if (!favs.remove(r.sub.id)) favs.add(r.sub.id);
+    _state.setSetting('favoriteSubscribers', favs.toList()..sort());
+  }
+
+  // ------------------------------------------------------------------- البطاقة
+
+  String _daysText(Subscriber s) {
+    if (s.status == SubStatus.expired) return 'منتهي';
+    if (s.daysLeft <= 0) return 'اليوم';
+    return '${s.daysLeft} يوم';
+  }
+
+  Widget _card(BuildContext context, SmartRow r) {
     final cs = Theme.of(context).colorScheme;
     final settings = _state.settings;
     final showDebt = settings['showDebtOnCards'] != false;
     final showDate = settings['showDateTime'] != false;
     final showBadge = settings['showDebtReminderBadge'] != false;
-    final expired = item.status == SubStatus.expired;
-    final local = item.panelId == null;
-    // الشاشات الضيقة: نخفي الأفاتار ليبقى مكان كافٍ للاسم والمبلغ
+    final s = r.sub;
+    final v = r.verdict;
+    final tone = StatusPalette.of(cs, v.primary);
     final narrow = MediaQuery.sizeOf(context).width < 390;
-    // ألوان النصوص تُضبط لتبقى مقروءة فوق سطح البطاقة بكل الثيمات
-    Color tone(Color c) => AppTheme.legible(c, cs.surface);
-    final dotColor = item.suspended
-        ? AppTheme.nearEnd
-        : item.connected
-            ? AppTheme.active
-            : cs.onSurfaceVariant;
-    final connColor = tone(dotColor);
-    final statusColor = tone(_color(item.status));
-    final connText = local
-        ? 'محلي'
-        : item.suspended
-            ? 'معلّق'
-            : item.connected
-                ? 'متصل'
-                : 'غير متصل';
-    final days = item.daysLeft;
-    final daysText = expired
-        ? 'منتهي'
-        : days <= 0
-            ? 'اليوم'
-            : '$days يوم';
-    final fat = _state.fatFor(item.portalId);
-    final pendingExt = item.portalId.isNotEmpty &&
-        _state.pendingExternal.any(
-            (e) => '${(e['self'] as Map?)?['id'] ?? ''}' == item.portalId);
-    final hasDebt = item.debt > 0;
-    final debtColor = tone(AppTheme.expired);
-    final okColor = tone(AppTheme.active);
-    return Dismissible(
-      key: ValueKey('sw_${item.id}'),
-      direction: DismissDirection.horizontal,
-      background: _swipeBg(cs.primary, cs.onPrimary, Icons.refresh_rounded,
-          'جدّد', AlignmentDirectional.centerStart),
-      secondaryBackground: _swipeBg(AppTheme.active, Colors.white,
-          Icons.chat_rounded, 'تذكير واتساب', AlignmentDirectional.centerEnd),
-      confirmDismiss: (dir) async {
-        // السحب لا يحذف الصف: يفتح الإجراء فقط
-        if (dir == DismissDirection.startToEnd) {
-          _openDetail(item, renew: true);
-        } else {
-          _sendTemplate(
-              item,
-              hasDebt && !expired
-                  ? MessageTemplates.debtReminder
-                  : MessageTemplates.expiryReminder);
-        }
-        return false;
-      },
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Material(
-          color: cs.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: cs.outlineVariant),
+    final checked = _selected.contains(s.id);
+    Color on(Color c) => AppTheme.legible(c, tone.bg);
+    final muted = on(cs.onSurfaceVariant);
+    final conn = StatusPalette.connection(cs, online: r.online);
+    final connColor = on(r.online ? conn.fg : cs.onSurfaceVariant);
+    final connText = s.suspended
+        ? 'مقطوع'
+        : r.online
+            ? 'متصل'
+            : 'غير متصل';
+    final hasDebt = s.debt > 0;
+    final debtTone = StatusPalette.of(cs, StatusKind.debt);
+    final debtColor = on(debtTone.fg);
+    final fat = _state.fatFor(s.portalId);
+    final fmt = NumberFormat('#,###', 'en');
+
+    Widget chip(IconData icon, String text, Color color,
+            {VoidCallback? onTap}) =>
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 3),
+            Flexible(
+              child: Text(text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: color)),
+            ),
+          ]),
+        );
+
+    final metas = <Widget>[
+      chip(r.online ? Icons.wifi_rounded : Icons.wifi_off_rounded, connText,
+          connColor),
+      if (showDebt)
+        if (hasDebt)
+          chip(Icons.account_balance_wallet_rounded,
+              'دين ${fmt.format(s.debt)} د.ع', debtColor,
+              onTap: showBadge
+                  ? () => _sendTemplate(s, MessageTemplates.debtReminder)
+                  : null)
+        else if (_detailed)
+          chip(Icons.check_circle_outline_rounded, 'لا يوجد دين',
+              on(StatusPalette.of(cs, StatusKind.active).fg)),
+      if (fat.isNotEmpty) chip(Icons.hub_outlined, fat, muted),
+      if (v.needsReminder)
+        chip(Icons.notifications_active_outlined, 'يحتاج تذكيراً',
+            on(StatusPalette.of(cs, StatusKind.nearEnd).fg))
+      else if (_detailed && r.lastReminder != null)
+        chip(Icons.done_all_rounded, ReminderLog.label(s.id), muted),
+      if (v.technicalNote != null)
+        chip(Icons.network_check_rounded, v.technicalNote!,
+            on(StatusPalette.of(cs, StatusKind.technical).fg)),
+    ];
+
+    final secondary = <Widget>[
+      for (final k in v.secondary)
+        Tooltip(
+          message: StatusPalette.labelOf(k),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 4),
+            child: Icon(StatusPalette.iconOf(k),
+                size: 15, color: on(StatusPalette.of(cs, k).fg)),
           ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => _openDetail(item),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 0, 8),
+        ),
+    ];
+
+    final head = Row(children: [
+      if (_selecting)
+        Padding(
+          padding: const EdgeInsetsDirectional.only(end: 8),
+          child: Icon(
+              checked
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+              color: checked ? cs.primary : muted,
+              size: 24),
+        )
+      else if (!narrow)
+        Container(
+          width: 36,
+          height: 36,
+          margin: const EdgeInsetsDirectional.only(end: 10),
+          decoration: BoxDecoration(
+              color: tone.fg.withOpacity(.14), shape: BoxShape.circle),
+          child: Icon(tone.icon, size: 20, color: on(tone.fg)),
+        ),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Flexible(
+              child: Text(s.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: cs.onSurface)),
+            ),
+            if (r.favorite)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 4),
+                child: Icon(Icons.star_rounded, size: 16, color: on(tone.fg)),
+              ),
+            ...secondary,
+          ]),
+          const SizedBox(height: 2),
+          Text('${StatusPalette.labelOf(v.primary)} · ${v.statusLine}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: on(tone.fg))),
+        ]),
+      ),
+      const SizedBox(width: 6),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: tone.fg.withOpacity(.12),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: tone.bar.withOpacity(.55)),
+        ),
+        child: Text(_daysText(s),
+            style: TextStyle(
+                fontSize: 12.5, fontWeight: FontWeight.w800, color: on(tone.fg))),
+      ),
+      if (!_selecting)
+        IconButton(
+          tooltip: 'إجراءات',
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 34, minHeight: 40),
+          icon: Icon(Icons.more_vert_rounded, size: 20, color: cs.onSurface),
+          onPressed: () => _actionsSheet(r),
+        ),
+    ]);
+
+    final body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          head,
+          const SizedBox(height: 6),
+          Wrap(spacing: 12, runSpacing: 3, children: metas),
+          if (_detailed) ...[
+            if (showDate)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text(
+                    'ينتهي ${DateFormat('yyyy/MM/dd HH:mm', 'en').format(s.end.toLocal())}',
+                    style: TextStyle(fontSize: 11, color: muted)),
+              ),
+            if (r.promiseDay != null && hasDebt)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                    'وعد التسديد: ${DateFormat('yyyy/MM/dd', 'en').format(r.promiseDay!)}',
+                    style: TextStyle(fontSize: 11, color: muted)),
+              ),
+          ],
+          if (_detailed || v.primary != StatusKind.active)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
               child: Row(children: [
-                if (!narrow) ...[
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                        color: cs.primary.withOpacity(.14),
-                        shape: BoxShape.circle),
-                    child: Icon(Icons.person_rounded,
-                        size: 22, color: cs.primary),
-                  ),
-                  const SizedBox(width: 10),
-                ],
                 Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(item.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: cs.onSurface)),
-                        const SizedBox(height: 2),
-                        Row(children: [
-                          Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                  color: dotColor, shape: BoxShape.circle)),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            flex: 2,
-                            child: Text(connText,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: connColor)),
-                          ),
-                          if (fat.isNotEmpty) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                                width: 1,
-                                height: 11,
-                                color: cs.outlineVariant),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              flex: 3,
-                              child: Text(fat,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: cs.onSurfaceVariant)),
-                            ),
-                          ],
-                        ]),
-                        if (showDate || pendingExt)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Wrap(spacing: 6, children: [
-                              if (showDate)
-                                Text(
-                                    DateFormat('yyyy/MM/dd', 'en')
-                                        .format(item.start.toLocal()),
-                                    style: TextStyle(
-                                        fontSize: 10.5,
-                                        color: cs.onSurfaceVariant)),
-                              if (pendingExt) ...[
-                                GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () => Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                        builder: (_) =>
-                                            const ExternalActivationsScreen()),
-                                  ),
-                                  child: Text('تفعيل خارجي ›',
-                                      style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: tone(AppTheme.nearEnd))),
-                                ),
-                              ],
-                            ]),
-                          ),
-                      ]),
+                  child: Text(v.reason,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: muted)),
                 ),
-                const SizedBox(width: 6),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: _color(item.status).withOpacity(.1),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                        color: _color(item.status).withOpacity(.7)),
-                  ),
-                  child: Text(daysText,
-                      style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: statusColor)),
-                ),
-                if (showDebt) ...[
-                  const SizedBox(width: 8),
-                  Flexible(
-                    flex: 0,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 112),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: hasDebt
-                            ? Row(mainAxisSize: MainAxisSize.min, children: [
-                                if (showBadge)
-                                  GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => _sendTemplate(
-                                        item, MessageTemplates.debtReminder),
-                                    child: Icon(Icons.paid_outlined,
-                                        size: 17, color: debtColor),
-                                  ),
-                                if (showBadge) const SizedBox(width: 4),
-                                Text(
-                                    'دين ${NumberFormat('#,###', 'en').format(item.debt)} د.ع',
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                        color: debtColor)),
-                              ])
-                            : Row(mainAxisSize: MainAxisSize.min, children: [
-                                Icon(Icons.check_circle_outline_rounded,
-                                    size: 16, color: okColor),
-                                const SizedBox(width: 4),
-                                Text('لا يوجد دين',
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: okColor)),
-                              ]),
-                      ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  height: 32,
+                  child: FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      visualDensity: VisualDensity.compact,
+                      backgroundColor: tone.fg.withOpacity(.16),
+                      foregroundColor: on(tone.fg),
                     ),
+                    onPressed: () => _runSmartAction(r),
+                    icon: Icon(_actionIcon(v.action), size: 16),
+                    label: Text(v.actionLabel,
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800)),
                   ),
-                ],
-                const SizedBox(width: 2),
-                Container(width: 1, height: 28, color: cs.outlineVariant),
-                PopupMenuButton<String>(
-                  tooltip: 'إجراءات',
-                  padding: EdgeInsets.zero,
-                  icon: Icon(Icons.more_vert_rounded,
-                      size: 20, color: cs.onSurface),
-                  color: cs.surface,
-                  onSelected: (v) {
-                    switch (v) {
-                      case 'renew':
-                        _openDetail(item, renew: true);
-                      case 'pay':
-                        _openDetail(item, pay: true);
-                      case 'call':
-                        _call(item);
-                      case 'wa':
-                        _whatsapp(item);
-                      case 'remind':
-                        _sendTemplate(
-                            item,
-                            hasDebt && !expired
-                                ? MessageTemplates.debtReminder
-                                : MessageTemplates.expiryReminder);
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                        value: 'renew',
-                        child: ListTile(
-                            dense: true,
-                            leading: Icon(Icons.autorenew_rounded),
-                            title: Text('تجديد'))),
-                    PopupMenuItem(
-                        value: 'pay',
-                        child: ListTile(
-                            dense: true,
-                            leading: Icon(Icons.south_rounded),
-                            title: Text('تسديد'))),
-                    PopupMenuItem(
-                        value: 'call',
-                        child: ListTile(
-                            dense: true,
-                            leading: Icon(Icons.call_rounded),
-                            title: Text('اتصال'))),
-                    PopupMenuItem(
-                        value: 'wa',
-                        child: ListTile(
-                            dense: true,
-                            leading: Icon(Icons.chat_rounded),
-                            title: Text('واتساب'))),
-                    PopupMenuItem(
-                        value: 'remind',
-                        child: ListTile(
-                            dense: true,
-                            leading: Icon(Icons.notifications_active_outlined),
-                            title: Text('تذكير واتساب'))),
-                  ],
                 ),
               ]),
             ),
-          ),
+        ]);
+
+    final card = Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: tone.bg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+              color: checked ? cs.primary : cs.outlineVariant.withOpacity(.6),
+              width: checked ? 1.6 : 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            if (_selecting) {
+              setState(() {
+                if (!_selected.remove(s.id)) _selected.add(s.id);
+              });
+            } else {
+              _openDetail(s);
+            }
+          },
+          onLongPress: _selecting ? null : () => _actionsSheet(r),
+          child: Stack(children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(14, 9, 4, 9),
+              child: body,
+            ),
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: 0,
+              child: Container(width: 4, color: tone.bar),
+            ),
+          ]),
         ),
       ),
+    );
+    if (_selecting) return card;
+    return Dismissible(
+      key: ValueKey<String>('dismiss-${s.id}'),
+      confirmDismiss: (dir) async {
+        if (dir == DismissDirection.startToEnd) {
+          _openDetail(s, renew: true);
+        } else {
+          _sendTemplate(s, _reminderTemplate(r));
+        }
+        return false;
+      },
+      background: _swipeBg(cs.primary, cs.onPrimary, Icons.autorenew_rounded,
+          'تجديد', AlignmentDirectional.centerStart),
+      secondaryBackground: _swipeBg(const Color(0xFF1E9E6A), Colors.white,
+          Icons.chat_rounded, 'تذكير واتساب', AlignmentDirectional.centerEnd),
+      child: card,
     );
   }
 
@@ -1049,38 +1273,161 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     );
   }
 
+  // ------------------------------------------------------ قائمة الإجراءات (Sheet)
+
+  Future<void> _actionsSheet(SmartRow r) async {
+    final s = r.sub;
+    final v = r.verdict;
+    final changes = SmartIndex.changesFor(s.id);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final cs = Theme.of(sheetContext).colorScheme;
+        final tone = StatusPalette.of(cs, v.primary);
+        void act(VoidCallback f) {
+          Navigator.pop(sheetContext);
+          f();
+        }
+
+        Widget tile(IconData icon, String label, VoidCallback onTap,
+                {bool primary = false}) =>
+            SizedBox(
+              width: 98,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => act(onTap),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: primary ? tone.bg : cs.surfaceContainerHighest.withOpacity(.5),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                        color: primary ? tone.bar : Colors.transparent),
+                  ),
+                  child: Column(children: [
+                    Icon(icon,
+                        size: 22, color: primary ? tone.fg : cs.primary),
+                    const SizedBox(height: 4),
+                    Text(label,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        style: const TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+              ),
+            );
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(children: [
+                    Icon(tone.icon, color: tone.fg),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(s.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 17, fontWeight: FontWeight.w900)),
+                    ),
+                    IconButton(
+                      tooltip: r.favorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة',
+                      onPressed: () => act(() => _toggleFavorite(r)),
+                      icon: Icon(
+                          r.favorite
+                              ? Icons.star_rounded
+                              : Icons.star_border_rounded,
+                          color: tone.fg),
+                    ),
+                  ]),
+                  Text('${v.statusLine} · ${v.reason}',
+                      style: TextStyle(
+                          fontSize: 12.5, color: cs.onSurfaceVariant)),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    tile(_actionIcon(v.action), 'مقترح: ${v.actionLabel}',
+                        () => _runSmartAction(r),
+                        primary: true),
+                    tile(Icons.autorenew_rounded, 'التجديد',
+                        () => _openDetail(s, renew: true)),
+                    tile(Icons.south_rounded, 'التسديد',
+                        () => _openDetail(s, pay: true)),
+                    tile(Icons.call_rounded, 'اتصال', () => _call(s)),
+                    tile(Icons.chat_rounded, 'واتساب', () => _whatsapp(s)),
+                    tile(Icons.notifications_active_outlined, 'تذكير',
+                        () => _sendTemplate(s, _reminderTemplate(r))),
+                    tile(Icons.receipt_long_rounded, 'كشف الحساب',
+                        () => Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => ReceiptScreen(sub: s)))),
+                    tile(Icons.person_search_rounded, 'التفاصيل',
+                        () => _openDetail(s)),
+                    // قطع واستئناف: خيار واحد فعّال حسب الحالة الفعلية
+                    if (s.suspended)
+                      tile(Icons.play_circle_outline_rounded, 'استئناف الخدمة',
+                          () => _openDetail(s, suspendToggle: true))
+                    else
+                      tile(Icons.pause_circle_outline_rounded, 'قطع الخدمة',
+                          () => _openDetail(s, suspendToggle: true)),
+                  ]),
+                  const SizedBox(height: 12),
+                  Text(
+                      changes.isEmpty
+                          ? 'لا تغييرات ظاهرة منذ آخر مزامنة'
+                          : 'تغيّر منذ آخر مزامنة:',
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: cs.onSurfaceVariant)),
+                  for (final c in changes)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Row(children: [
+                        Icon(Icons.history_rounded,
+                            size: 14, color: cs.onSurfaceVariant),
+                        const SizedBox(width: 6),
+                        Expanded(
+                            child: Text(c, style: const TextStyle(fontSize: 12))),
+                      ]),
+                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                      'قطع الخدمة واستئنافها يمرّان بنافذة التأكيد والتحقق من الخادم نفسها في صفحة التفاصيل.',
+                      style: TextStyle(
+                          fontSize: 10.5, color: cs.onSurfaceVariant)),
+                ]),
+          ),
+        );
+      },
+    );
+  }
+
+  // ---------------------------------------------- ترتيب، فلاتر متقدمة، مجموعات
+
   Future<void> _chooseSort() async {
     final chosen = await showModalBottomSheet<_Sort>(
       context: context,
       showDragHandle: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setS) => SafeArea(
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
             const Padding(
-              padding: EdgeInsets.fromLTRB(20, 4, 20, 10),
-              child: Text(
-                'ترتيب المشتركين',
-                textAlign: TextAlign.right,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-              ),
+              padding: EdgeInsets.fromLTRB(20, 4, 20, 6),
+              child: Text('ترتيب المشتركين',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             ),
-            SwitchListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 22),
-              secondary: const Icon(Icons.public_rounded),
-              title: const Text('المشروع الوطني فقط',
-                  textAlign: TextAlign.right),
-              subtitle: const Text('إخفاء المشتركين المحليين بلا اشتراك بوابة',
-                  textAlign: TextAlign.right),
-              value: _panel == _Panel.portal,
-              onChanged: (v) {
-                setState(() => _panel = v ? _Panel.portal : _Panel.all);
-                setS(() {});
-              },
-            ),
-            const Divider(height: 1),
             for (final option in const [
+              (_Sort.auto, 'حسب الوضع الحالي', Icons.auto_awesome_rounded),
+              (_Sort.smart, 'الأولوية الذكية', Icons.bolt_rounded),
               (_Sort.name, 'الاسم (أ-ي)', Icons.sort_by_alpha_rounded),
               (_Sort.days, 'الأيام المتبقية', Icons.timer_outlined),
               (_Sort.start, 'تاريخ البدء', Icons.calendar_month_outlined),
@@ -1103,7 +1450,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 title: Text(option.$2, textAlign: TextAlign.right),
                 trailing: _sort == option.$1
                     ? Icon(Icons.check_circle_rounded,
-                        size: 30,
+                        size: 28,
                         color: Theme.of(sheetContext).colorScheme.primary)
                     : null,
                 onTap: () => Navigator.pop(sheetContext, option.$1),
@@ -1111,92 +1458,471 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           ],
         ),
       ),
-      ),
     );
     if (chosen != null && mounted) setState(() => _sort = chosen);
   }
 
-  Widget _empty(IconData icon, String text) => Padding(
-        padding: const EdgeInsets.only(top: 90),
-        child: Column(
-          children: [
-            Icon(icon, size: 54, color: Theme.of(context).colorScheme.outline),
-            const SizedBox(height: 12),
-            Text(text, textAlign: TextAlign.center),
-          ],
+  Future<void> _advancedFilters() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setS) {
+          final cs = Theme.of(sheetContext).colorScheme;
+          void change(VoidCallback f) {
+            setState(f);
+            setS(() {});
+          }
+
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('فلاتر متقدمة',
+                        style:
+                            TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 12),
+                    Text('مدة الاشتراك المتبقية',
+                        style: TextStyle(color: cs.onSurfaceVariant)),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 8, children: [
+                      for (final p in const [
+                        (_Period.all, 'الكل'),
+                        (_Period.today, 'اليوم/غداً'),
+                        (_Period.twoDays, 'بعد يومين'),
+                        (_Period.week, 'خلال أسبوع'),
+                        (_Period.month, 'خلال شهر'),
+                      ])
+                        ChoiceChip(
+                          label: Text(p.$2),
+                          selected: _period == p.$1,
+                          onSelected: (_) => change(() => _period = p.$1),
+                        ),
+                    ]),
+                    const SizedBox(height: 14),
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(
+                            value: false,
+                            label: Text('بطاقة مختصرة'),
+                            icon: Icon(Icons.view_agenda_outlined)),
+                        ButtonSegment(
+                            value: true,
+                            label: Text('بطاقة تفصيلية'),
+                            icon: Icon(Icons.view_list_rounded)),
+                      ],
+                      selected: {_detailed},
+                      onSelectionChanged: (v) {
+                        change(() => _detailed = v.first);
+                        _savePrefs();
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.rule_rounded),
+                      title: const Text('قواعد الذكاء والأولوية'),
+                      subtitle: const Text(
+                          'ما يدخل وضع الأولوية، ترتيب الألوان، فاصل التذكير'),
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        _rulesSheet();
+                      },
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.checklist_rtl_rounded),
+                      title: const Text('تحديد متعدد للتذكير'),
+                      subtitle: const Text('اختر عدة مشتركين وأرسل تذكيراتهم'),
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        setState(() {
+                          _selecting = true;
+                          _selected.clear();
+                        });
+                      },
+                    ),
+                    if (_filtersActive)
+                      TextButton.icon(
+                        onPressed: () {
+                          change(() {
+                            _conn = _Conn.all;
+                            _sub = _SubF.all;
+                            _debtOnly = widget.debtsOnly;
+                            _period = _Period.all;
+                            _groupId = null;
+                            _search.clear();
+                          });
+                        },
+                        icon: const Icon(Icons.filter_alt_off_rounded),
+                        label: const Text('مسح كل الفلاتر'),
+                      ),
+                  ]),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _rulesSheet() async {
+    var rules = SmartIndex.rulesOf(_state);
+    Future<void> save(SmartRules r) async {
+      rules = r;
+      await _state.setSetting('smartRules', r.toJson());
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setS) {
+          Future<void> apply(SmartRules r) async {
+            await save(r);
+            setS(() {});
+          }
+
+          const kindNames = {
+            StatusKind.expired: 'منتهي',
+            StatusKind.nearEnd: 'قرب الانتهاء',
+            StatusKind.debt: 'مدين',
+            StatusKind.technical: 'تنبيه فني / غير متصل',
+            StatusKind.suspended: 'مقطوع إدارياً',
+          };
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('قواعد الذكاء والأولوية',
+                        style:
+                            TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    const Text('من يدخل وضع «الأولوية»:'),
+                    for (final e in kindNames.entries)
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(e.value),
+                        value: rules.priorityKinds.contains(e.key),
+                        onChanged: (v) {
+                          final set = {...rules.priorityKinds};
+                          if (v == true) {
+                            set.add(e.key);
+                          } else {
+                            set.remove(e.key);
+                          }
+                          if (set.isNotEmpty) {
+                            apply(rules.copyWith(priorityKinds: set));
+                          }
+                        },
+                      ),
+                    const SizedBox(height: 6),
+                    Text('أقل دين يُدخل المشترك: ${NumberFormat('#,###', 'en').format(rules.priorityMinDebt)} د.ع'),
+                    Wrap(spacing: 8, children: [
+                      for (final d in const [1.0, 25000.0, 50000.0, 100000.0])
+                        ChoiceChip(
+                          label: Text(NumberFormat('#,###', 'en').format(d)),
+                          selected: rules.priorityMinDebt == d,
+                          onSelected: (_) =>
+                              apply(rules.copyWith(priorityMinDebt: d)),
+                        ),
+                    ]),
+                    const SizedBox(height: 10),
+                    Text('أيام الانتظار بين تذكيرين: ${rules.reminderGapDays}'),
+                    Slider(
+                      min: 1,
+                      max: 14,
+                      divisions: 13,
+                      value: rules.reminderGapDays.toDouble(),
+                      label: '${rules.reminderGapDays}',
+                      onChanged: (v) =>
+                          apply(rules.copyWith(reminderGapDays: v.round())),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text('أولوية لون الحالة عند تعدد الحالات (اسحب لإعادة الترتيب):'),
+                    SizedBox(
+                      height: 6 * 48.0,
+                      child: ReorderableListView(
+                        physics: const NeverScrollableScrollPhysics(),
+                        buildDefaultDragHandles: true,
+                        onReorder: (a, b) {
+                          final list = [...rules.kindOrder];
+                          if (b > a) b--;
+                          list.insert(b, list.removeAt(a));
+                          apply(rules.copyWith(kindOrder: list));
+                        },
+                        children: [
+                          for (final k in rules.kindOrder)
+                            ListTile(
+                              key: ValueKey<StatusKind>(k),
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(StatusPalette.iconOf(k),
+                                  color: StatusPalette.of(
+                                          Theme.of(sheetContext).colorScheme, k)
+                                      .fg),
+                              title: Text(StatusPalette.labelOf(k)),
+                            ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => apply(SmartRules.defaults),
+                      child: const Text('استعادة الافتراضي'),
+                    ),
+                    Text(
+                        'ملاحظة: التنبيه الفني يعتمد على آخر قراءة ضوئية جُلبت فعلياً من المشروع الوطني (عند فتح تفاصيل المشترك)، ولا تُخترع قراءات.',
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(sheetContext)
+                                .colorScheme
+                                .onSurfaceVariant)),
+                  ]),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  String _describeFilters() {
+    final parts = <String>[
+      if (_conn == _Conn.online) 'متصلين',
+      if (_conn == _Conn.offline) 'غير متصلين',
+      if (_sub == _SubF.active) 'ساري',
+      if (_sub == _SubF.nearEnd) 'قرب الانتهاء',
+      if (_sub == _SubF.expired) 'منتهين',
+      if (_debtOnly) 'مدينين',
+      if (_search.text.trim().isNotEmpty) _search.text.trim(),
+    ];
+    return parts.join(' ');
+  }
+
+  Future<void> _saveGroup() async {
+    final q = _describeFilters();
+    if (q.isEmpty) {
+      _toast('اختر فلتراً أو اكتب بحثاً أولاً ثم احفظه كمجموعة');
+      return;
+    }
+    final ctl = TextEditingController(text: q);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('حفظ كمجموعة ذكية'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('الشرط: $q', style: const TextStyle(fontSize: 12.5)),
+          const SizedBox(height: 10),
+          TextField(
+              controller: ctl,
+              decoration: const InputDecoration(labelText: 'اسم المجموعة')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, ctl.text.trim()),
+              child: const Text('حفظ')),
+        ],
+      ),
+    );
+    ctl.dispose();
+    if (name == null || name.isEmpty) return;
+    final list = [
+      for (final e in (_state.settings['smartGroups'] is List
+          ? _state.settings['smartGroups'] as List
+          : const []))
+        if (e is Map) Map<String, dynamic>.from(e)
+    ]..add({
+        'id': 'g${DateTime.now().millisecondsSinceEpoch}',
+        'name': name,
+        'q': q,
+      });
+    await _state.setSetting('smartGroups', list);
+    _toast('حُفظت المجموعة «$name» وتتحدّث تلقائياً');
+  }
+
+  Future<void> _deleteGroup(SmartGroup g) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('حذف المجموعة «${g.name}»؟'),
+        content: const Text('تُحذف المجموعة فقط، ولا يتأثر أي مشترك.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final raw = _state.settings['smartGroups'];
+    final list = [
+      for (final e in (raw is List ? raw : const []))
+        if (e is Map && '${e['id']}' != g.id) Map<String, dynamic>.from(e)
+    ];
+    if (_groupId == g.id) setState(() => _groupId = null);
+    await _state.setSetting('smartGroups', list);
+  }
+
+  // ------------------------------------------------------- تذكير جماعي
+
+  Widget _selectionBar(_View view, double bottomInset) {
+    final cs = Theme.of(context).colorScheme;
+    final needing = [for (final r in view.items) if (r.verdict.needsReminder) r];
+    return PositionedDirectional(
+      start: 12,
+      end: 12,
+      bottom: bottomInset + 82,
+      child: Material(
+        elevation: 2,
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(children: [
+            Expanded(
+              child: Wrap(spacing: 6, runSpacing: 4, children: [
+                Text('محدد: ${_selected.length}',
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w800)),
+                TextButton(
+                    style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(10, 24),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                    onPressed: () => setState(() {
+                          _selected
+                            ..clear()
+                            ..addAll([for (final r in needing) r.sub.id]);
+                        }),
+                    child: Text('يحتاجون تذكيراً (${needing.length})',
+                        style: const TextStyle(fontSize: 12))),
+              ]),
+            ),
+            IconButton(
+              tooltip: 'إلغاء التحديد',
+              onPressed: () => setState(() {
+                _selecting = false;
+                _selected.clear();
+              }),
+              icon: const Icon(Icons.close_rounded),
+            ),
+            FilledButton.icon(
+              onPressed: _selected.isEmpty ? null : () => _bulkReminders(view),
+              icon: const Icon(Icons.notifications_active_outlined, size: 18),
+              label: const Text('تذكير'),
+            ),
+          ]),
         ),
-      );
+      ),
+    );
+  }
+
+  Future<void> _bulkReminders(_View view) async {
+    final picked = [
+      for (final r in view.items)
+        if (_selected.contains(r.sub.id)) r
+    ];
+    final done = <String>{};
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setS) {
+          final cs = Theme.of(sheetContext).colorScheme;
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(sheetContext).height * .75),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text('تذكير ${picked.length} مشترك',
+                        style: const TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                  child: Text(
+                      'يُفتح واتساب برسالة جاهزة لكل مشترك، والإرسال يدوي منك. من أُرسل له يُسجَّل «تم تذكيره» فلا يتكرر تلقائياً.',
+                      style: TextStyle(
+                          fontSize: 12, color: cs.onSurfaceVariant)),
+                ),
+                Flexible(
+                  child: ListView(shrinkWrap: true, children: [
+                    for (final r in picked)
+                      ListTile(
+                        dense: true,
+                        leading: Icon(
+                            done.contains(r.sub.id)
+                                ? Icons.check_circle_rounded
+                                : (r.verdict.needsReminder
+                                    ? Icons.notifications_active_outlined
+                                    : Icons.history_rounded),
+                            color: done.contains(r.sub.id)
+                                ? const Color(0xFF1E9E6A)
+                                : null),
+                        title: Text(r.sub.name,
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(r.verdict.needsReminder
+                            ? r.verdict.reason
+                            : ReminderLog.label(r.sub.id)),
+                        trailing: TextButton(
+                          onPressed: done.contains(r.sub.id)
+                              ? null
+                              : () async {
+                                  final ok = await _sendTemplate(
+                                      r.sub, _reminderTemplate(r));
+                                  if (ok) setS(() => done.add(r.sub.id));
+                                },
+                          child: Text(done.contains(r.sub.id) ? 'تم' : 'فتح واتساب'),
+                        ),
+                      ),
+                  ]),
+                ),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 /// نتيجة الفلترة المخزّنة: الصفوف المعروضة + أعداد الإحصائيات.
 class _View {
-  final List<Subscriber> items;
+  final List<SmartRow> items;
   final List<int> connCount; // بترتيب _Conn
-  final List<int> subCount; // بترتيب _Sub
+  final List<int> subCount; // بترتيب _SubF
+  final List<int> modeCount; // بترتيب _Mode
+  final int debtCount;
+  final SmartQuery query;
   const _View({
     required this.items,
     required this.connCount,
     required this.subCount,
+    required this.modeCount,
+    required this.debtCount,
+    required this.query,
   });
   static const empty = _View(
-      items: [], connCount: [0, 0, 0], subCount: [0, 0, 0, 0, 0]);
-}
-
-class _SmartQuery {
-  final String text;
-  final double? minDebt;
-  final bool debtOnly;
-  final int? maxDays;
-  final bool expiredOnly;
-  const _SmartQuery(this.text, this.minDebt, this.debtOnly, this.maxDays,
-      this.expiredOnly);
-
-  static _SmartQuery parse(String raw) {
-    var t = raw.trim().toLowerCase();
-    const ar = '٠١٢٣٤٥٦٧٨٩';
-    for (var i = 0; i < 10; i++) {
-      t = t.replaceAll(ar[i], '$i');
-    }
-    double? minDebt;
-    var debtOnly = false;
-    int? maxDays;
-    var expired = false;
-    final m = RegExp(r'(?:فوق|اكثر من|أكثر من|اكبر من|أكبر من)\s*(\d+)\s*(الف|ألف|الاف|آلاف)?')
-        .firstMatch(t);
-    if (m != null && RegExp(r'دين|ديون|مدين|مديون').hasMatch(t)) {
-      var v = double.parse(m.group(1)!);
-      if (m.group(2) != null) v *= 1000;
-      minDebt = v;
-      t = t.replaceFirst(m.group(0)!, ' ');
-    }
-    if (RegExp(r'ديون|دين|مدين|مديون').hasMatch(t)) {
-      debtOnly = true;
-      t = t.replaceAll(RegExp(r'ديون|دين|مديونين|مديون|مدينين|مدين'), ' ');
-    }
-    if (RegExp(r'هذا الاسبوع|هذا الأسبوع|ينتهون|ينتهي').hasMatch(t)) {
-      maxDays = 7;
-      t = t.replaceAll(
-          RegExp(r'هذا الاسبوع|هذا الأسبوع|ينتهون|ينتهي'), ' ');
-    }
-    if (RegExp(r'هذا الشهر').hasMatch(t)) {
-      maxDays = 30;
-      t = t.replaceAll('هذا الشهر', ' ');
-    }
-    if (RegExp(r'منتهين|منتهي|منتهية').hasMatch(t)) {
-      expired = true;
-      t = t.replaceAll(RegExp(r'منتهين|منتهية|منتهي'), ' ');
-    }
-    return _SmartQuery(t.trim(), minDebt, debtOnly, maxDays, expired);
-  }
-
-  bool accepts(Subscriber s) {
-    if (debtOnly && s.debt <= 0) return false;
-    if (minDebt != null && s.debt <= minDebt!) return false;
-    if (expiredOnly && s.status != SubStatus.expired) return false;
-    if (maxDays != null &&
-        (s.status == SubStatus.expired || s.daysLeft > maxDays!)) {
-      return false;
-    }
-    return true;
-  }
+      items: [],
+      connCount: [0, 0, 0],
+      subCount: [0, 0, 0, 0],
+      modeCount: [0, 0, 0, 0, 0],
+      debtCount: 0,
+      query: SmartQuery());
 }
