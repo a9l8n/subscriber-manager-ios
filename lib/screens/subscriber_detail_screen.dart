@@ -2,6 +2,7 @@ import '../services/debt_ops.dart';
 import '../widgets/debt_retry.dart';
 import '../core/money.dart';
 import '../widgets/glass_nav.dart';
+import '../widgets/optical_radar.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:ui' as ui;
@@ -1298,22 +1299,20 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                         : Colors.red,
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _metric(
-                    'قدرة الاستقبال',
-                    _rxPower == null
-                        ? '—'
-                        : '${_rxPower!.toStringAsFixed(2)} dBm · ${_rxPower! >= -25 ? 'ممتازة' : 'ضعيفة'}',
-                    _rxPower == null
-                        ? Colors.teal
-                        : _rxPower! >= -25
-                            ? Colors.green
-                            : Colors.red,
-                  ),
-                ),
               ],
             ),
+            const SizedBox(height: 10),
+            Center(child: OpticalRadar(rxDbm: _rxPower)),
+            if (_rxPower == null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('ما وصلت قراءة فعلية من البوابة بعد',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ),
+            const SizedBox(height: 6),
             _row('FAT', _value(_device?['fat'])),
             _row('FDT', _value(_device?['fdt'])),
             _row('الشركة المصنعة', _value(_device?['ontVendor'])),
