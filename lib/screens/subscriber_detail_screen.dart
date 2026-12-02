@@ -3,6 +3,7 @@ import '../widgets/debt_retry.dart';
 import '../core/money.dart';
 import '../widgets/glass_nav.dart';
 import '../widgets/optical_radar.dart';
+import '../widgets/service_control.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:ui' as ui;
@@ -1235,6 +1236,12 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 }),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          ServiceControl(
+            suspended: sub.suspended || AppState.i.subscriptionSuspended(_pk),
+            busy: _actionLoading,
+            onToggle: _toggleSuspension,
           ),
           const SizedBox(height: 12),
           Container(
