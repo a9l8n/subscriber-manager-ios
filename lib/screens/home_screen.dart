@@ -818,9 +818,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   Icon(Icons.search_rounded,
                       size: 20, color: cs.onSurfaceVariant),
                   const SizedBox(width: 8),
-                  Text('ابحث عن مشترك أو رقم…',
-                      style:
-                          TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                  Expanded(
+                    child: Text('ابحث عن مشترك أو رقم…',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 13, color: cs.onSurfaceVariant)),
+                  ),
                 ]),
               ),
             ),
@@ -1109,7 +1113,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return PressScale(
         onTap: d.$3,
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
           decoration: BoxDecoration(
             color: primary ? cs.primary : cs.surface,
             borderRadius: BorderRadius.circular(16),
@@ -1123,8 +1127,9 @@ class _HomeScreenState extends State<HomeScreen> {
             Text(d.$2,
                 textAlign: TextAlign.center,
                 maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w800,
                     color: primary ? cs.onPrimary : cs.onSurface)),
           ]),
@@ -1138,7 +1143,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final perRow = c.maxWidth >= 520 ? 6 : 3;
         final w = (c.maxWidth - (perRow - 1) * 8) / perRow;
         return Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final k in shown) SizedBox(width: w, height: 72, child: tile(k)),
+          for (final k in shown) SizedBox(width: w, height: 84, child: tile(k)),
         ]);
       }),
     );
@@ -1166,11 +1171,17 @@ class _HomeScreenState extends State<HomeScreen> {
           Row(children: [
             Icon(Icons.groups_rounded, color: fg, size: 20),
             const SizedBox(width: 6),
-            Text('إجمالي المشتركين',
-                style: TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w700, color: fg)),
+            Flexible(
+              child: Text('إجمالي المشتركين',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w700, color: fg)),
+            ),
+            const SizedBox(width: 8),
             const Spacer(),
-            ValueListenableBuilder<int?>(
+            Flexible(
+              child: ValueListenableBuilder<int?>(
               valueListenable: _ping,
               builder: (_, ms, __) {
                 final ok = ms != null;
@@ -1180,14 +1191,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   Icon(ok ? Icons.wifi_rounded : Icons.wifi_off_rounded,
                       size: 14, color: AppTheme.legible(tone.fg, bg)),
                   const SizedBox(width: 4),
-                  Text(ok ? 'الشبكة ${ms}ms' : 'لا يوجد اتصال',
-                      style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.legible(tone.fg, bg))),
+                  Flexible(
+                    child: Text(ok ? 'الشبكة ${ms}ms' : 'لا يوجد اتصال',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.legible(tone.fg, bg))),
+                  ),
                 ]);
               },
-            ),
+            )),
           ]),
           const SizedBox(height: 4),
           Row(

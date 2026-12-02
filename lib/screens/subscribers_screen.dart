@@ -450,9 +450,13 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         Expanded(
           child: Column(children: [
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text(title,
-                  style: const TextStyle(
-                      fontSize: 21, fontWeight: FontWeight.w900)),
+              Flexible(
+                child: Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 21, fontWeight: FontWeight.w900)),
+              ),
               const SizedBox(width: 8),
               Icon(Icons.groups_rounded, color: cs.primary, size: 23),
             ]),
@@ -705,15 +709,18 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 width: selected ? 1.6 : 1),
           ),
           child: Column(children: [
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text('$count',
-                  style: TextStyle(
-                      color: tone.fg,
-                      fontSize: 19,
-                      fontWeight: FontWeight.w900)),
-              const SizedBox(width: 4),
-              Icon(tone.icon, size: 16, color: tone.fg),
-            ]),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text('$count',
+                    style: TextStyle(
+                        color: tone.fg,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w900)),
+                const SizedBox(width: 4),
+                Icon(tone.icon, size: 16, color: tone.fg),
+              ]),
+            ),
             const SizedBox(height: 2),
             FittedBox(
               fit: BoxFit.scaleDown,

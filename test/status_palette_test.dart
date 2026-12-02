@@ -14,9 +14,9 @@ Map<String, ColorScheme> _buildSchemes() {
   return <String, ColorScheme>{
     for (final p in AppTheme.palettes)
       for (final a in <int?>[null, ...AppTheme.accents])
-        'dark ${p.id} ${a ?? 'auto'}': AppTheme.darkFor(p.id, a).colorScheme,
+        'dark ${p.id} ${a ?? 'auto'}': AppTheme.darkScheme(p.id, a),
     for (final a in <int?>[null, ...AppTheme.accents])
-      'light ${a ?? 'auto'}': AppTheme.lightFor(a).colorScheme,
+      'light ${a ?? 'auto'}': AppTheme.lightScheme(a),
   };
 }
 
@@ -36,7 +36,7 @@ void main() {
   });
 
   test('لكل حالة أيقونة ونص (اللون وحده لا يدل على الحالة)', () {
-    final cs = AppTheme.darkFor('midnight', null).colorScheme;
+    final cs = AppTheme.darkScheme('midnight', null);
     final seen = <IconData>{};
     for (final k in StatusKind.values) {
       final t = StatusPalette.of(cs, k);
@@ -47,9 +47,9 @@ void main() {
   });
 
   test('خلفيات الحالات متمايزة عن بعضها داخل الثيم الواحد', () {
-    final cs = AppTheme.darkFor('graphite', null).colorScheme;
+    final cs = AppTheme.darkScheme('graphite', null);
     final bgs = {
-      for (final k in StatusKind.values) StatusPalette.of(cs, k).bg.value
+      for (final k in StatusKind.values) StatusPalette.of(cs, k).bg.toARGB32()
     };
     expect(bgs.length, StatusKind.values.length);
   });

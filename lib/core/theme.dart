@@ -74,10 +74,18 @@ class AppTheme {
           ? Colors.white
           : const Color(0xFF10172A);
 
-  static ThemeData darkFor(Object? id, Object? accent) {
+  /// مخطط الألوان فقط (بلا خطوط) — يستعمله الاختبار دون جلب خطوط من الشبكة.
+  static ColorScheme darkScheme(Object? id, Object? accent) =>
+      darkFor(id, accent, schemeOnly: true).colorScheme;
+  static ColorScheme lightScheme(Object? accent) =>
+      lightFor(accent, schemeOnly: true).colorScheme;
+
+  static ThemeData darkFor(Object? id, Object? accent,
+      {bool schemeOnly = false}) {
     final p = paletteById(id);
     final a = _fit(_accent(accent) ?? p.primary, p.surface, lighten: true);
     return _build(
+      schemeOnly: schemeOnly,
       brightness: Brightness.dark,
       primary: a,
       onPrimary: _on(a),
@@ -88,7 +96,7 @@ class AppTheme {
     );
   }
 
-  static ThemeData lightFor(Object? accent) {
+  static ThemeData lightFor(Object? accent, {bool schemeOnly = false}) {
     final base = _accent(accent) ?? const Color(0xFF2F6BE8);
     const white = Color(0xFFFFFFFF);
     final a = _fit(base, white, lighten: false, min: 4.5);
@@ -96,6 +104,7 @@ class AppTheme {
     final bg = Color.alphaBlend(a.withOpacity(.045), const Color(0xFFF7F8FB));
     final outline = Color.alphaBlend(a.withOpacity(.12), const Color(0xFFE4E7EE));
     return _build(
+      schemeOnly: schemeOnly,
       brightness: Brightness.light,
       primary: a,
       onPrimary: _on(a),
@@ -135,6 +144,7 @@ class AppTheme {
   );
 
   static ThemeData _build({
+    bool schemeOnly = false,
     required Brightness brightness,
     required Color primary,
     required Color onPrimary,
@@ -193,6 +203,7 @@ class AppTheme {
         ),
       ),
     );
+    if (schemeOnly) return themed;
     return themed.copyWith(
       textTheme: GoogleFonts.cairoTextTheme(themed.textTheme),
       primaryTextTheme: GoogleFonts.cairoTextTheme(themed.primaryTextTheme),

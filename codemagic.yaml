@@ -9,6 +9,8 @@ workflows:
     scripts:
       - name: Fill any missing iOS files (does not overwrite existing)
         script: flutter create --platforms=ios --org com.subscribermanager --project-name wakeel_app .
+      - name: Remove flutter-create template test (not ours; references MyApp)
+        script: rm -f test/widget_test.dart
       - name: Use CocoaPods instead of Swift Package Manager
         script: flutter config --no-enable-swift-package-manager
       - name: Get packages
