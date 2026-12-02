@@ -20,6 +20,9 @@ class _Lab {
   final List<Map<String, String>> headers = [];
   final List<String> queries = [];
   DateTime _free = DateTime.now();
+  int active = 0; // طلبات قيد المعالجة بالخادم الآن
+  int upBytes = 0; // بايتات مستلمة فعلاً بالخادم (/up)
+  int downBytes = 0; // بايتات مكتوبة فعلاً بالخادم (/down)
 
   _Lab({this.mbps = 40, this.delayMs = 0, this.failRatio = 0});
 
@@ -30,6 +33,8 @@ class _Lab {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final rnd = math.Random(1);
     server.listen((req) async {
+      active++;
+      try {
       headers.add({
         'cache-control': req.headers.value('cache-control') ?? '',
         'accept-encoding': req.headers.value('accept-encoding') ?? '',
@@ -59,6 +64,7 @@ class _Lab {
             await _pace(k);
             req.response.add(k == piece ? buf : buf.sublist(0, k));
             await req.response.flush();
+            downBytes += k;
             left -= k;
           }
           await req.response.close();
@@ -66,6 +72,7 @@ class _Lab {
       } else if (req.uri.path == '/up') {
         try {
           await for (final c in req) {
+            upBytes += c.length;
             await _pace(c.length);
           }
           req.response.statusCode = 200;
@@ -74,6 +81,9 @@ class _Lab {
       } else {
         req.response.statusCode = 404;
         await req.response.close();
+      }
+      } finally {
+        active--;
       }
     });
   }
@@ -128,7 +138,8 @@ void main() {
         final err = (r!.mbps - target).abs() / target;
         // ignore: avoid_print
         print('up target=$target measured=${r.mbps.toStringAsFixed(2)} '
-            'err=${(err * 100).toStringAsFixed(1)}%');
+            'err=${(err * 100).toStringAsFixed(1)}% serverGot=${lab.upBytes} clientSentDone=${r.bytes} '
+            'streams=${r.streams} activeAtEnd=${lab.active}');
         expect(err, lessThan(0.15));
       }, timeout: const Timeout(Duration(seconds: 40)), tags: ['perf']);
     }
@@ -139,12 +150,15 @@ void main() {
       addTearDown(lab.stop);
       final v = <double>[];
       for (var i = 0; i < 5; i++) {
+        final staleAtStart = lab.active; // اتصالات قديمة لم تُغلق بالخادم قبل بدء هذا القياس
+        final wrote0 = lab.downBytes;
         final r = await DiagEngine.download(
             lab.asServer(), spec, CancelToken(), (_, __) {});
         v.add(r!.mbps);
         // ignore: avoid_print
         print('repeat run#$i mbps=${r.mbps.toStringAsFixed(1)} streams=${r.streams} '
-            'failures=${r.failures} lab.requests=${lab.queries.length}');
+            'failures=${r.failures} lab.requests=${lab.queries.length} staleAtStart=$staleAtStart '
+            'serverWrote=${lab.downBytes - wrote0} clientGot=${r.bytes} lab.activeAtEnd=${lab.active}');
       }
       final mean = v.reduce((a, b) => a + b) / v.length;
       final sd = math.sqrt(
