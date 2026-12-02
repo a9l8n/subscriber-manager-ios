@@ -50,7 +50,7 @@ class _Lab {
         final n = int.parse(req.uri.queryParameters['bytes'] ?? '1000');
         req.response.headers.contentLength = n;
         var left = n;
-        const piece = 16384;
+        final piece = this.piece;
         final buf = List<int>.filled(piece, 7);
         // عند إغلاق العميل للاتصال (انتهاء قياس سابق) نتوقف فوراً؛ وإلا تبقى
         // كتّاب قدامى يحجزون الخط المشترك ويسرقون سرعة القياس التالي.
@@ -89,14 +89,19 @@ class _Lab {
   }
 
   /// يحجز زمن إرسال/استقبال [bytes] على الخط المشترك (يحاكي سرعة الخط).
+  /// البايتات تُعدّ «وصلت» عند نهاية خانتها الزمنية لا بدايتها (خط فيزيائي): وإلا يُحسب
+  /// آخر مقطع من كل طلب قبل أوانه فتظهر سرعة أعلى من الخط على السرعات البطيئة.
   Future<void> _pace(int bytes) async {
     final now = DateTime.now();
     final start = _free.isAfter(now) ? _free : now;
     final dur = Duration(microseconds: (bytes * 8 / mbps).round());
     _free = start.add(dur);
-    final wait = start.difference(now);
+    final wait = _free.difference(now);
     if (wait > Duration.zero) await Future<void>.delayed(wait);
   }
+
+  /// حجم المقطع يتناسب مع سرعة الخط (≈5ms): مؤقّتات الحدث بدقة ~1ms فلا تكفي 16KB للسرعات العالية.
+  int get piece => (mbps * 125000 * 0.005).round().clamp(16384, 2000000);
 
   DiagServer asServer({String name = 'lab'}) => DiagServer(
         name,
@@ -113,7 +118,7 @@ void main() {
   const spec = ModeSpec(DiagMode.quick, 'test', 6, 6, 6, 3, 6, false);
 
   group('دقة السرعة مقابل خط معروف', () {
-    for (final target in [8.0, 40.0, 120.0]) {
+    for (final target in [5.0, 8.0, 10.0, 20.0, 40.0, 60.0, 100.0, 120.0, 300.0, 500.0, 1000.0]) {
       test('تحميل $target Mbps ضمن ±10%', () async {
         final lab = _Lab(mbps: target);
         await lab.start();
@@ -170,6 +175,128 @@ void main() {
       print('repeat mean=${mean.toStringAsFixed(2)} cv=${(sd / mean * 100).toStringAsFixed(2)}%');
       expect(sd / mean, lessThan(0.05));
     }, timeout: const Timeout(Duration(seconds: 120)), tags: ['perf']);
+  });
+
+  group('جلسات القياس والاتصالات المتبقية', () {
+    const quickSpec = ModeSpec(DiagMode.quick, 'test', 6, 4, 4, 2, 4, false);
+
+    test('بعد كل جلسة لا يبقى أي اتصال حيّ بالعميل ولا بالخادم', () async {
+      final lab = _Lab(mbps: 20);
+      await lab.start();
+      addTearDown(lab.stop);
+      for (var i = 0; i < 3; i++) {
+        final r = await DiagEngine.download(
+            lab.asServer(), quickSpec, CancelToken(), (_, __) {});
+        expect(r, isNotNull);
+        expect(r!.warnings, isNot(contains('stale_connections')));
+        expect(DiagEngine.liveConnections, 0, reason: 'بعد التحميل #$i');
+        final u = await DiagEngine.upload(
+            lab.asServer(), quickSpec, CancelToken(), (_, __) {});
+        expect(u, isNotNull);
+        expect(DiagEngine.liveConnections, 0, reason: 'بعد الرفع #$i');
+      }
+    }, timeout: const Timeout(Duration(seconds: 90)));
+
+    test('الخادم لا يحتفظ بطلبات قديمة بعد إغلاق العميل', () async {
+      final lab = _Lab(mbps: 20);
+      await lab.start();
+      addTearDown(lab.stop);
+      await DiagEngine.download(lab.asServer(), quickSpec, CancelToken(), (_, __) {});
+      await DiagEngine.upload(lab.asServer(), quickSpec, CancelToken(), (_, __) {});
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(lab.active, 0, reason: 'طلبات قديمة ما زالت عند الخادم');
+    }, timeout: const Timeout(Duration(seconds: 60)), tags: ['perf']);
+
+    test('الإلغاء يغلق كل الاتصالات والموارد', () async {
+      final lab = _Lab(mbps: 20);
+      await lab.start();
+      addTearDown(lab.stop);
+      final t = CancelToken();
+      Timer(const Duration(milliseconds: 1200), t.cancel);
+      final r = await DiagEngine.download(lab.asServer(), quickSpec, t, (_, __) {});
+      expect(r, isNull);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(DiagEngine.liveConnections, 0);
+    }, timeout: const Timeout(Duration(seconds: 30)));
+
+    test('الإلغاء أثناء الرفع يغلق كل الاتصالات', () async {
+      final lab = _Lab(mbps: 20);
+      await lab.start();
+      addTearDown(lab.stop);
+      final t = CancelToken();
+      Timer(const Duration(milliseconds: 1200), t.cancel);
+      final r = await DiagEngine.upload(lab.asServer(), quickSpec, t, (_, __) {});
+      expect(r, isNull);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(DiagEngine.liveConnections, 0);
+    }, timeout: const Timeout(Duration(seconds: 30)));
+
+    test('جلستان متزامنتان تُنفَّذان تباعاً لا معاً (لا تقاسم للخط)', () async {
+      final lab = _Lab(mbps: 20);
+      await lab.start();
+      addTearDown(lab.stop);
+      var maxLive = 0;
+      void watch(double _, int __) {
+        if (DiagEngine.liveConnections > maxLive) maxLive = DiagEngine.liveConnections;
+      }
+
+      final a = DiagEngine.download(lab.asServer(), quickSpec, CancelToken(), watch);
+      final b = DiagEngine.download(lab.asServer(), quickSpec, CancelToken(), watch);
+      final r = await Future.wait([a, b]);
+      expect(r[0], isNotNull);
+      expect(r[1], isNotNull);
+      expect(maxLive, lessThanOrEqualTo(quickSpec.maxStreams),
+          reason: 'لو تداخلتا لتجاوز العدد حدّ جلسة واحدة');
+      expect(DiagEngine.liveConnections, 0);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+  });
+
+  group('الخادم البديل', () {
+    const quickSpec = ModeSpec(DiagMode.quick, 'test', 6, 4, 4, 2, 4, false);
+
+    test('تحميل: الخادم المختار يفشل فينتقل للبديل', () async {
+      final bad = _Lab(mbps: 20, failRatio: 1);
+      final good = _Lab(mbps: 20);
+      await bad.start();
+      await good.start();
+      addTearDown(bad.stop);
+      addTearDown(good.stop);
+      final sBad = ServerStat(bad.asServer(name: 'bad'), 10, 1, 5, 5, null, true);
+      final sGood = ServerStat(good.asServer(name: 'good'), 30, 1, 5, 5, null, true);
+      final pick = ServerPick(sBad, sBad.server, null, [sBad, sGood]);
+      final r = await DiagEngine.downloadWithFailover(
+          pick, quickSpec, CancelToken(), (_, __) {});
+      expect(r, isNotNull);
+      expect(r!.server, 'good');
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('رفع: ينتقل لخادم رفع بديل', () async {
+      final bad = _Lab(mbps: 20, failRatio: 1);
+      final good = _Lab(mbps: 20);
+      await bad.start();
+      await good.start();
+      addTearDown(bad.stop);
+      addTearDown(good.stop);
+      final sBad = ServerStat(bad.asServer(name: 'bad'), 10, 1, 5, 5, null, true);
+      final sGood = ServerStat(good.asServer(name: 'good'), 30, 1, 5, 5, null, true);
+      final pick = ServerPick(sBad, sBad.server, null, [sBad, sGood]);
+      final r = await DiagEngine.uploadWithFailover(
+          pick, quickSpec, CancelToken(), (_, __) {});
+      expect(r, isNotNull);
+      expect(r!.server, 'good');
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('كل الخوادم تفشل → null (لا نتيجة مختلقة)', () async {
+      final bad = _Lab(mbps: 20, failRatio: 1);
+      await bad.start();
+      addTearDown(bad.stop);
+      final sBad = ServerStat(bad.asServer(name: 'bad'), 10, 1, 5, 5, null, true);
+      final pick = ServerPick(sBad, sBad.server, null, [sBad]);
+      final r = await DiagEngine.downloadWithFailover(
+          pick, quickSpec, CancelToken(), (_, __) {});
+      expect(r, isNull);
+      expect(DiagEngine.liveConnections, 0);
+    }, timeout: const Timeout(Duration(seconds: 60)));
   });
 
   group('منع الكاش والضغط', () {

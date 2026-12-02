@@ -245,7 +245,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       Uri probeUri() => srv.downUri(1000);
       Map<String, String> probeHdr() => srv.downHeaders(1000);
       _probe = LoadProbe(uri: probeUri, headers: probeHdr)..start();
-      final dl = await DiagEngine.download(srv, spec, token, (v, n) {
+      final dl = await DiagEngine.downloadWithFailover(pick, spec, token, (v, n) {
         _liveSpeed = _liveSpeed == 0 ? v : _liveSpeed * 0.55 + v * 0.45;
         _samples.add(v);
         _tick.value++;
@@ -284,7 +284,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       TransferResult? ul;
       if (pick.up != null) {
         _probe = LoadProbe(uri: probeUri, headers: probeHdr)..start();
-        ul = await DiagEngine.upload(pick.up!, spec, token, (v, n) {
+        ul = await DiagEngine.uploadWithFailover(pick, spec, token, (v, n) {
           _liveSpeed = _liveSpeed == 0 ? v : _liveSpeed * 0.55 + v * 0.45;
           _samples.add(v);
           _tick.value++;

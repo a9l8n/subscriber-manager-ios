@@ -327,13 +327,86 @@ class DiagEngine {
     return LatencyResult.from(ok, failed);
   }
 
+  // ───────────────────────── جلسات القياس: قفل وفحص المتبقي ─────────────────────────
+
+  static Future<void> _tail = Future<void>.value();
+
+  /// عدد اتصالات القياس (workers) الحيّة الآن عبر كل الجلسات. يجب أن يكون 0 بين جلستين.
+  static int _live = 0;
+  static int get liveConnections => _live;
+
+  /// جلسة قياس واحدة فقط بكل لحظة: طلب ثانٍ ينتظر انتهاء الأولى وإغلاق كل اتصالاتها،
+  /// فلا يتقاسمان الخط ولا تتداخل بايتات جلسة بجلسة.
+  static Future<T> _exclusive<T>(Future<T> Function() body) {
+    final prev = _tail;
+    final c = Completer<void>();
+    _tail = c.future;
+    return prev.then((_) => body()).whenComplete(c.complete);
+  }
+
+  /// ينتظر (حتى 1.5 ث) توقف اتصالات الجلسة السابقة؛ يرجع عدد ما بقي حيّاً (0 = نظيف).
+  static Future<int> _drain() async {
+    final sw = Stopwatch()..start();
+    while (_live > 0 && sw.elapsedMilliseconds < 1500) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    return _live;
+  }
+
+  /// تحميل مع الانتقال لخادم بديل إن فشل الخادم المختار (لم يُنتج قياساً صالحاً).
+  /// الترتيب: الخادم المختار ثم الأفضل التالي من نتائج الاختيار (حتى [maxTries]).
+  static Future<TransferResult?> downloadWithFailover(ServerPick pick,
+      ModeSpec m, CancelToken t, void Function(double mbps, int streams) onTick,
+      {int maxTries = 3}) async {
+    final order = <DiagServer>[
+      pick.down.server,
+      for (final x in (pick.stats.where((x) => x.medianMs != null).toList()
+        ..sort((a, b) => a.score.compareTo(b.score))))
+        if (x.server != pick.down.server) x.server,
+    ];
+    TransferResult? r;
+    for (final s in order.take(maxTries)) {
+      r = await download(s, m, t, onTick);
+      if (t.cancelled || r != null) return r;
+    }
+    return r;
+  }
+
+  /// رفع مع خادم بديل (الخوادم التي ثبت دعمها للرفع فقط).
+  static Future<TransferResult?> uploadWithFailover(ServerPick pick, ModeSpec m,
+      CancelToken t, void Function(double mbps, int streams) onTick,
+      {int maxTries = 2}) async {
+    final first = pick.up;
+    if (first == null) return null;
+    final order = <DiagServer>[
+      first,
+      for (final x in (pick.stats.where((x) => x.canUpload).toList()
+        ..sort((a, b) => a.score.compareTo(b.score))))
+        if (x.server != first) x.server,
+    ];
+    TransferResult? r;
+    for (final s in order.take(maxTries)) {
+      r = await upload(s, m, t, onTick);
+      if (t.cancelled || r != null) return r;
+    }
+    return r;
+  }
+
   // ───────────────────────── نقل البيانات المتكيّف ─────────────────────────
 
   /// تحميل بعدة اتصالات متوازية تزداد تلقائياً ما دامت السرعة ترتفع.
   /// السرعة = (البايتات المستلمة فعلاً بعد الإحماء) ÷ (الزمن الفعلي بين أول وآخر بايت بعد الإحماء).
   static Future<TransferResult?> download(DiagServer s, ModeSpec m,
+          CancelToken t, void Function(double mbps, int streams) onTick,
+          {int? secs}) =>
+      _exclusive(() => _downloadImpl(s, m, t, onTick, secs: secs));
+
+  static Future<TransferResult?> _downloadImpl(DiagServer s, ModeSpec m,
       CancelToken t, void Function(double mbps, int streams) onTick,
       {int? secs}) async {
+    if (t.cancelled) return null;
+    final stale = await _drain();
+    if (t.cancelled) return null;
     final client = http.Client();
     t.onCancel(client.close);
     final total = (secs ?? m.dlSecs) * 1000;
@@ -347,6 +420,7 @@ class DiagEngine {
     var failures = 0;
     var ended = false;
     var compressed = false;
+    var truncated = 0;
     final live = <Future<void>>[];
     final series = <double>[];
     var lastBytes = 0;
@@ -356,6 +430,15 @@ class DiagEngine {
     double prevWin = 0;
 
     Future<void> worker() async {
+      _live++;
+      try {
+        await workerBody();
+      } finally {
+        _live--;
+      }
+    }
+
+    Future<void> workerBody() async {
       streams++;
       final chunk = s.chunk;
       while (!ended && !t.cancelled) {
@@ -369,8 +452,14 @@ class DiagEngine {
           }
           final ce = (resp.headers['content-encoding'] ?? '').toLowerCase();
           if (ce.isNotEmpty && ce != 'identity') compressed = true;
+          var got = 0;
+          var broke = false;
           await for (final c in resp.stream) {
-            if (ended || t.cancelled) break;
+            if (ended || t.cancelled) {
+              broke = true;
+              break;
+            }
+            got += c.length;
             bytes += c.length;
             final us = sw.elapsedMicroseconds;
             lastByteUs = us;
@@ -379,6 +468,9 @@ class DiagEngine {
               bytesAtWarm = bytes;
             }
           }
+          // الخادم أغلق الرد قبل اكتمال الطول المعلن: لا نعدّه قياساً سليماً.
+          final cl = resp.contentLength;
+          if (!broke && cl != null && cl > 0 && got < cl) truncated++;
         } catch (_) {
           if (ended || t.cancelled) return;
           failures++;
@@ -440,16 +532,27 @@ class DiagEngine {
       measuredMs: spanUs ~/ 1000,
       failures: failures,
       server: s.name,
-      warnings: [if (compressed) 'compressed'],
+      warnings: [
+        if (compressed) 'compressed',
+        if (truncated > 0) 'truncated',
+        if (stale > 0) 'stale_connections',
+      ],
     );
   }
 
   /// رفع بعدة اتصالات بحمولة عشوائية غير قابلة للضغط؛ حجم الدفعة يكبر إذا كانت سريعة.
   /// السرعة تُحسب من الدفعات المكتملة فقط وبين أول وآخر اكتمال بعد الإحماء.
   static Future<TransferResult?> upload(DiagServer s, ModeSpec m,
+          CancelToken t, void Function(double mbps, int streams) onTick) =>
+      _exclusive(() => _uploadImpl(s, m, t, onTick));
+
+  static Future<TransferResult?> _uploadImpl(DiagServer s, ModeSpec m,
       CancelToken t, void Function(double mbps, int streams) onTick) async {
     final url = s.upUrl;
     if (url == null) return null;
+    if (t.cancelled) return null;
+    final stale = await _drain();
+    if (t.cancelled) return null;
     final client = http.Client();
     t.onCancel(client.close);
     final total = m.ulSecs * 1000;
@@ -474,6 +577,15 @@ class DiagEngine {
     final data = _payload();
 
     Future<void> worker() async {
+      _live++;
+      try {
+        await workerBody();
+      } finally {
+        _live--;
+      }
+    }
+
+    Future<void> workerBody() async {
       streams++;
       while (!ended && !t.cancelled) {
         final mySize = size;
@@ -576,7 +688,11 @@ class DiagEngine {
       measuredMs: spanUs ~/ 1000,
       failures: failures,
       server: s.name,
-      warnings: const [],
+      // نقاط الاكتمال القليلة (<6) تعني أن الانحدار لم يُستعمل: القياس أقل موثوقية.
+      warnings: [
+        if (marks.length < 6) 'few_samples',
+        if (stale > 0) 'stale_connections',
+      ],
     );
   }
 
@@ -942,6 +1058,19 @@ class Confidence {
     if (dl?.warnings.contains('compressed') == true) {
       integ -= 12;
       n.add('الخادم ضغط الرد رغم طلب عدمه؛ قد تكون السرعة مبالغاً فيها.');
+    }
+    if (dl?.warnings.contains('truncated') == true) {
+      integ -= 6;
+      n.add('الخادم قطع بعض ردود التحميل قبل اكتمالها؛ دقة التحميل أقل.');
+    }
+    if ((dl?.warnings.contains('stale_connections') ?? false) ||
+        (ul?.warnings.contains('stale_connections') ?? false)) {
+      integ -= 6;
+      n.add('بقيت اتصالات من قياس سابق وقت البدء؛ قد تتأثر النتيجة.');
+    }
+    if (ul?.warnings.contains('few_samples') == true) {
+      integ -= 4;
+      n.add('عدد دفعات الرفع المكتملة قليل؛ قياس الرفع تقريبي.');
     }
     if (lat != null && lat.failPct > 20) {
       integ -= 6;

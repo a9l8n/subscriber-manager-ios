@@ -66,7 +66,8 @@ if [ $FAIL -eq 0 ]; then
     else echo "FAIL  tests_integration (critical, rc=$rc)" | tee -a "$SUMMARY"; FAIL=1; fi
   fi
   # اختبارات حساسة لسرعة البيئة: تُشغَّل وتُسجَّل، لكنها غير حرجة (لا توقف النشر بسبب مشغّل بطيء)
-  stage tests_perf 0 flutter test --tags perf --reporter expanded --file-reporter "json:$REPORT_DIR/tests_perf.json"
+  # --concurrency=1: ملفات perf تُشغَّل واحداً بعد الآخر؛ بالتوازي يتقاسم المحرك والخادم التجريبي المعالج مع اختبارات أخرى فتتغير السرعة المقيسة.
+  stage tests_perf 0 flutter test --tags perf --concurrency=1 --reporter expanded --file-reporter "json:$REPORT_DIR/tests_perf.json"
   cp "$REPORT_DIR/pubspec.yaml.orig" pubspec.yaml; cp "$REPORT_DIR/pubspec.lock.orig" pubspec.lock 2>/dev/null || true
   flutter pub get > /dev/null 2>&1 || true
 fi
