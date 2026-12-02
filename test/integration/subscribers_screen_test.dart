@@ -155,7 +155,7 @@ void main() {
 
   String tileCount(WidgetTester tester, String label) {
     final tile = find
-        .ancestor(of: find.text(label), matching: find.byType(InkWell))
+        .ancestor(of: find.text(label).first, matching: find.byType(InkWell))
         .first;
     final t = find.descendant(of: tile, matching: find.byType(Text)).first;
     return tester.widget<Text>(t).data!;
@@ -200,12 +200,12 @@ void main() {
 
     // جمع الفلاتر دون تعارض: مدينون + منتهي = 1
     expect(tileCount(tester, 'منتهي'), '1');
-    await tester.tap(find.text('منتهي'));
+    await tester.tap(find.text('منتهي').first);
     await tester.pump();
     expect(find.byType(Dismissible), findsNWidgets(1));
     expect(find.text('سيف علي كريم'), findsWidgets);
     // إلغاء الفلاتر
-    await tester.tap(find.text('منتهي'));
+    await tester.tap(find.text('منتهي').first);
     await tester.tap(find.text('مدينون'));
     await tester.pump();
     expect(find.byType(Dismissible), findsNWidgets(4));
@@ -239,7 +239,7 @@ void main() {
     await tester.pump();
     expect(find.byType(Dismissible), findsNWidgets(3));
     expect(find.text('أحمد جاسم'), findsNothing);
-    await tester.tap(find.text('الكل'));
+    await tester.tap(find.text('الكل').first);
     await tester.pump();
     expect(find.byType(Dismissible), findsNWidgets(4));
   });
