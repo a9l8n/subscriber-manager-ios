@@ -124,10 +124,10 @@ void main() {
       final minCap = r.caps.map((c) => c.max).reduce((a, b) => a < b ? a : b);
       expect(r.score, r.rawScore! < minCap ? r.rawScore : minCap);
     });
-    test('قياس تحت الحمل مفقود: لا ممتاز (سقف 89)', () {
+    test('قياس تحت الحمل مفقود: لا ممتاز (سقف 84 تحت حد الممتاز 85)', () {
       final r = DiagAnalyzer.analyze(
           _in(dl: 90, plan: 100, loadedDown: null, loadedUp: null));
-      expect(r.score!, lessThanOrEqualTo(89));
+      expect(r.score!, lessThanOrEqualTo(84));
       expect(r.grade, isNot('ممتاز'));
       expect(r.reasons.join(' '), contains('ما اتقاس'));
     });

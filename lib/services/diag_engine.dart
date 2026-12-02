@@ -1571,7 +1571,7 @@ class DiagAnalyzer {
         c.add(ScoreCap(85, 'ازدحام متوسط تحت الحمل: +${wd}ms.'));
       }
     } else if (d.dl != null) {
-      c.add(const ScoreCap(89, 'التأخير تحت الحمل ما اتقاس، فما يصير التقييم ممتاز.'));
+      c.add(const ScoreCap(84, 'التأخير تحت الحمل ما اتقاس، فما يصير التقييم ممتاز.'));
     }
     if ((d.jitter ?? 0) > 40) c.add(ScoreCap(75, 'تذبذب مرتفع (${d.jitter}ms).'));
     if ((d.ping ?? 0) > 150) c.add(ScoreCap(70, 'استجابة بطيئة (${d.ping}ms).'));
