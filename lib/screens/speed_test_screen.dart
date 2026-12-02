@@ -29,7 +29,7 @@ class SpeedTestScreen extends StatefulWidget {
 }
 
 class _SpeedTestScreenState extends State<SpeedTestScreen>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with WidgetsBindingObserver {
   _Phase _phase = _Phase.idle;
   double? _download;
   double? _upload;
@@ -70,11 +70,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   bool _onuLoading = false;
   String? _onuErr;
 
-  late final AnimationController _anim = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  )..repeat();
-
   bool get _running =>
       _phase == _Phase.ping ||
       _phase == _Phase.sites ||
@@ -94,7 +89,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     _probe?.stop();
     _watch?.end();
     _tick.dispose();
-    _anim.dispose();
     super.dispose();
   }
 
@@ -795,13 +789,23 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   // ───────── الواجهة ─────────
   @override
   Widget build(BuildContext context) {
-    return Container(
+    // السبب الجذري للخطوط الصفراء: الشاشة تُفتح كصفحة مستقلة بلا Scaffold/Material، فلا يوجد
+    // DefaultTextStyle فيرسم Flutter الافتراضي (تسطير أصفر مزدوج). Material هنا يوفّره.
+    // والسبب الجذري للتداخل مع Dynamic Island: SafeArea كانت top:false بلا AppBar.
+    final canPop = Navigator.of(context).canPop();
+    return Material(
       color: _bg,
       child: SafeArea(
-        top: false,
         child: ListView(
           padding: EdgeInsets.fromLTRB(14, 8, 14, 128),
           children: [
+            if (canPop)
+              Row(children: [
+                const BackButton(),
+                Text('فحص الإنترنت',
+                    style: TextStyle(
+                        color: _ink, fontSize: 16, fontWeight: FontWeight.w800)),
+              ]),
             ValueListenableBuilder<int>(
                 valueListenable: _tick, builder: (_, __, ___) => _gauge()),
             _stages(),
@@ -832,10 +836,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         decoration: BoxDecoration(
           color: color ?? _surf,
           borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-                color: Color(0x0F0F172A), blurRadius: 14, offset: Offset(0, 4))
-          ],
+          border: Border.all(color: _line),
         ),
         child: child,
       );
@@ -868,7 +869,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final text = _phase == _Phase.sites
         ? '…'
         : (_phase == _Phase.idle ? '0' : value.toStringAsFixed(value >= 100 ? 0 : 1));
-    return SizedBox(
+    // التدريج والرقم LTR دائماً (0 → الأعلى من اليسار لليمين) داخل واجهة RTL.
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: SizedBox(
       height: 270,
       child: Stack(alignment: Alignment.center, children: [
         Positioned.fill(
@@ -880,11 +884,14 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           ),
         ),
         Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(label,
-              style: TextStyle(
-                  color: _phaseColor,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800)),
+          Directionality(
+            textDirection: TextDirection.rtl,
+            child: Text(label,
+                style: TextStyle(
+                    color: _phaseColor,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800)),
+          ),
           SizedBox(height: 4),
           Row(
               mainAxisSize: MainAxisSize.min,
@@ -912,7 +919,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           ),
         ]),
       ]),
-    );
+    ));
   }
 
   Widget _stage(String title, IconData icon, _Phase p, String? value) {
@@ -1903,9 +1910,9 @@ class _ArcPainter extends CustomPainter {
     final c = Offset(size.width / 2, size.height / 2);
     final r = math.min(size.width, size.height) / 2 - 14;
     final rect = Rect.fromCircle(center: c, radius: r);
-    // يبدأ العداد من اليمين (أسفل اليمين) ويدور عكس عقارب الساعة.
-    const start = math.pi / 4;
-    const sweep = -3 * math.pi / 2;
+    // التدريج LTR: الصفر أسفل اليسار والقيمة تكبر مع عقارب الساعة عبر الأعلى إلى أسفل اليمين.
+    const start = 3 * math.pi / 4;
+    const sweep = 3 * math.pi / 2;
     canvas.drawArc(
         rect,
         start,
