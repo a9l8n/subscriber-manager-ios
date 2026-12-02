@@ -1,3 +1,4 @@
+import '../../core/arabic_count.dart';
 import '../../core/optical_signal.dart';
 import '../../models/subscriber.dart';
 
@@ -223,20 +224,20 @@ class SmartEngine {
 
   static DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
 
-  /// «ينتهي بعد 2 يوم و5 ساعات» / «انتهى منذ 3 أيام» / «ينتهي اليوم».
+  /// «بعد يومين و5 ساعات» / «خلص قبل 3 أيام» / «يخلص اليوم».
   static String remainingText(int daysLeft, double hoursLeft) {
     if (daysLeft < 0 || hoursLeft < 0) {
       final d = daysLeft < 0 ? -daysLeft : 0;
-      if (d == 0) return 'انتهى اليوم';
-      return d == 1 ? 'انتهى منذ يوم' : 'انتهى منذ $d أيام';
+      if (d == 0) return 'خلص اليوم';
+      return 'خلص قبل ${d == 1 ? 'يوم' : ArabicCount.days(d)}';
     }
     if (daysLeft == 0) {
       final h = hoursLeft.floor();
-      return h <= 0 ? 'ينتهي خلال ساعة' : 'ينتهي اليوم (بعد $h ساعة)';
+      return h <= 0 ? 'يخلص خلال ساعة' : 'يخلص اليوم (بعد ${ArabicCount.hours(h)})';
     }
     final h = (hoursLeft - daysLeft * 24).round().clamp(0, 23);
-    final days = daysLeft == 1 ? 'يوم' : '$daysLeft أيام';
-    return h > 0 ? 'بعد $days و$h ساعة' : 'بعد $days';
+    final days = ArabicCount.days(daysLeft);
+    return h > 0 ? 'بعد $days و${ArabicCount.hours(h)}' : 'بعد $days';
   }
 
   static SmartVerdict evaluate(SmartInput s,
@@ -309,7 +310,7 @@ class SmartEngine {
       reason = 'حلّ موعد وعد التسديد';
     } else if (hasDebt) {
       action = SmartActionKind.pay;
-      label = 'تسجيل تسديد';
+      label = 'سجل تسديد';
       reason = 'عليه دين مستحق';
     } else if (weakSignal) {
       action = SmartActionKind.checkSignal;

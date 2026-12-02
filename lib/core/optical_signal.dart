@@ -1,3 +1,5 @@
+import 'arabic_count.dart';
+
 /// تصنيف الإشارة الضوئية (RX بوحدة dBm) — مصدر واحد للتفاصيل والإحصائيات والرادار والتشخيص والإشعارات.
 /// الحدود حسب فئة الجهاز الضوئية (B+ / C+) عند معرفتها؛ بدونها تُعتمد B+ كتقييم مبدئي غير مؤكد.
 enum OpticalLevel { unknown, overload, excellent, good, weak, bad }
@@ -139,20 +141,8 @@ class OpticalSignal {
   static String ago(DateTime at, {DateTime? now}) {
     final d = (now ?? DateTime.now()).difference(at);
     if (d.inMinutes < 1) return 'هسه';
-    if (d.inMinutes < 60) {
-      return 'قبل ${_unit(d.inMinutes, 'دقيقة', 'دقيقتين', 'دقايق', 'دقيقة')}';
-    }
-    if (d.inHours < 24) {
-      return 'قبل ${_unit(d.inHours, 'ساعة', 'ساعتين', 'ساعات', 'ساعة')}';
-    }
-    return 'قبل ${_unit(d.inDays, 'يوم', 'يومين', 'أيام', 'يوم')}';
-  }
-
-  /// 1 مفرد، 2 مثنى، 3–10 جمع، 11+ مفرد (قاعدة العدد العربية).
-  static String _unit(int n, String one, String two, String few, String many) {
-    if (n == 1) return one;
-    if (n == 2) return two;
-    if (n >= 3 && n <= 10) return '$n $few';
-    return '$n $many';
+    if (d.inMinutes < 60) return 'قبل ${ArabicCount.minutes(d.inMinutes)}';
+    if (d.inHours < 24) return 'قبل ${ArabicCount.hours(d.inHours)}';
+    return 'قبل ${ArabicCount.days(d.inDays)}';
   }
 }

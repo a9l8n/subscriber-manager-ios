@@ -773,7 +773,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       if (_sites.isNotEmpty)
         blocked.isEmpty
             ? 'المواقع: كلها تعمل'
-            : 'مواقع لا تعمل: ${blocked.join('، ')}',
+            : 'فشل فحص الوصول لـ: ${blocked.join('، ')} (مو بالضرورة حجب)',
       if (_diag != null)
         _diag!.score == null
             ? 'قياسات غير كافية لتقييم صحة الشبكة'
@@ -1171,7 +1171,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           if (pick != null)
             _kv('خادم الرفع', pick.up?.name ?? 'ماكو سيرفر رفع شغّال'),
           if (pick != null && pick.down.locality == 'international')
-            _kv('خادم محلي', 'ما لكينا سيرفر محلي مؤكد'),
+            _kv('خادم محلي', 'ما لكينا خادم محلي مؤكد'),
           if (_intlR != null)
             _kv('سرعة دولية (${_intlR!.server})',
                 '${_intlR!.mbps.toStringAsFixed(1)} Mbps'),
@@ -1470,7 +1470,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         _card(
           child: Column(children: [
             Wrap(spacing: 6, runSpacing: 6, children: [
-              _chip('تفتح ${_sites.where((x) => !x.blocked).length} من ${_sites.length}',
+              _chip('وصول ناجح ${_sites.where((x) => !x.blocked).length} من ${_sites.length}',
                   _sites.every((x) => !x.blocked) ? _green : _amber),
               for (final x in _sites.where((x) => x.blocked))
                 _chip('${x.name}: ما يوصل', _red),
@@ -1517,7 +1517,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                                     color: _ink,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800)),
-                            Text(x.blocked ? 'ما يفتح' : '${x.ms} ms',
+                            Text(x.blocked ? 'فشل فحص الوصول' : '${x.ms} ms',
                                 style: TextStyle(
                                     color: x.blocked
                                         ? _red

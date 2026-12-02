@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../core/arabic_count.dart';
 import '../services/app_state.dart';
 import '../services/ftth_api.dart';
 import '../core/status_palette.dart';
@@ -378,7 +379,7 @@ class _HomeScreenState extends State<HomeScreen> {
             () => _openSubscribers(debtsOnly: true)),
       if (overdue.isNotEmpty)
         row(Icons.hourglass_bottom_rounded, const Color(0xFFD64545),
-            overdue.length, 'مرّ على دينهم $od أيام ولا سدّدوا',
+            overdue.length, 'مرّ على دينهم ${ArabicCount.days(od)} ولا سدّدوا',
             'اضغط لتعليقهم أو استثناء اللي تريده',
             () => _push(_FullRecentScreen(
                   title: 'مرّ على دينهم $od أيام',
@@ -675,7 +676,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _customizeActions() {
     const names = {
       'renew': 'تجديد اشتراك',
-      'pay': 'تسجيل تسديد',
+      'pay': 'سجل تسديد',
       'remind': 'إرسال تذكير',
       'check': 'فحص الخدمة',
       'reports': 'التقارير',
@@ -1062,7 +1063,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       'pay': (
         Icons.south_rounded,
-        'تسجيل تسديد',
+        'سجل تسديد',
         () => _push(const DebtorsScreen(mode: DebtorsMode.payment)),
         true
       ),

@@ -26,6 +26,7 @@ import '../services/message_templates.dart';
 import '../services/reminder_log.dart';
 import '../services/ftth_api.dart';
 import '../widgets/add_debt_dialog.dart';
+import '../widgets/reminder_sheet.dart';
 import '../widgets/direct_renew_dialog.dart';
 import '../widgets/fx.dart';
 import 'finance_detail_screen.dart';
@@ -1067,11 +1068,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       _toast('ماكو رقم هاتف لهذا المشترك');
       return;
     }
-    final key = sub.debt > 0 && !_isExpired
-        ? MessageTemplates.debtReminder
-        : MessageTemplates.expiryReminder;
-    await _openWhatsAppMessage(_tpl(key));
-    await ReminderLog.record(sub.id);
+    // التسجيل يتم داخل النافذة بعد تأكيد المستخدم للإرسال فقط
+    await showReminderSheet(context, sub: sub);
     if (mounted) setState(() {});
   }
 
@@ -1405,7 +1403,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         'تاريخ الانتهاء: ${_waDate(sub.periodEnd)}',
         'المتبقي: ${_waRemaining()}',
         'الدين: ${sub.debt > 0 ? _money(sub.debt) : 'ماكو دين'}',
-        'اليوزر: ${sub.username.isEmpty ? 'غير متوفر' : sub.username}',
+        'اليوزر: ${sub.username.isEmpty ? 'ما متوفر' : sub.username}',
       ].join('\n'));
 
   void _showHistory() {

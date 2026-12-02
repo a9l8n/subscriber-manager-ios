@@ -293,9 +293,13 @@ void main() {
   });
 
   test('نص المدة المتبقية بالأيام والساعات', () {
-    expect(SmartEngine.remainingText(2, 2 * 24 + 5), 'بعد 2 أيام و5 ساعة');
-    expect(SmartEngine.remainingText(-3, -72), 'انتهى منذ 3 أيام');
-    expect(SmartEngine.remainingText(0, 6), 'ينتهي اليوم (بعد 6 ساعة)');
+    expect(SmartEngine.remainingText(2, 2 * 24 + 5), 'بعد يومين و5 ساعات');
+    expect(SmartEngine.remainingText(-3, -72), 'خلص قبل 3 أيام');
+    expect(SmartEngine.remainingText(-145, -145 * 24), 'خلص قبل 145 يوم');
+    expect(SmartEngine.remainingText(-1, -24), 'خلص قبل يوم');
+    expect(SmartEngine.remainingText(0, 6), 'يخلص اليوم (بعد 6 ساعات)');
+    expect(SmartEngine.remainingText(0, 2), 'يخلص اليوم (بعد ساعتين)');
     expect(SmartEngine.remainingText(1, 24), 'بعد يوم');
+    expect(SmartEngine.remainingText(12, 12 * 24 + 11), 'بعد 12 يوم و11 ساعة');
   });
 }

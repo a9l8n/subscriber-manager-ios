@@ -6,6 +6,7 @@ import '../core/status_palette.dart';
 import '../core/theme.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
+import '../widgets/reminder_sheet.dart';
 import '../widgets/rx_sync_strip.dart';
 import '../services/message_templates.dart';
 import '../services/reminder_log.dart';
@@ -915,40 +916,15 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         mode: LaunchMode.externalApplication);
   }
 
-  /// يفتح واتساب برسالة جاهزة من القالب (الإرسال يدوي دائماً). يرجع true إذا فُتح.
+  /// «دز تذكير»: نافذة التذكير (قالب، تعديل، واتساب، ثم تأكيد الإرسال). لا تسجيل بمجرد فتح واتساب.
   Future<bool> _sendTemplate(Subscriber item, String key) async {
-    await _ensurePhone(item);
-    if (!mounted) return false;
-    var p = item.phone.replaceAll(RegExp(r'[^0-9]'), '');
-    if (p.startsWith('00')) p = p.substring(2);
-    if (p.startsWith('0')) p = '964${p.substring(1)}';
-    if (p.length == 10 && p.startsWith('7')) p = '964$p';
-    if (p.length < 8) {
-      _toast('رقم الهاتف غير محفوظ لهذا المشترك');
-      return false;
+    final sent = await showReminderSheet(context,
+        sub: item, templateKey: key, ensurePhone: () => _ensurePhone(item));
+    if (sent && mounted) {
+      _toast('تم تسجيل التذكير');
+      setState(() {});
     }
-    String d(DateTime x) => DateFormat('yyyy/MM/dd', 'en').format(x);
-    final days = item.daysLeft;
-    final text = MessageTemplates.render(
-      key,
-      name: item.name,
-      phone: item.phone,
-      startDate: d(item.start),
-      endDate: d(item.end),
-      remaining:
-          days < 0 || item.status == SubStatus.expired ? 'منتهي' : '$days يوم',
-      days: days,
-      debt: item.debt,
-      subscriptionAmount: item.price,
-      amount: item.debt,
-    );
-    final ok = await launchUrl(
-      Uri.https('wa.me', '/$p', {'text': text}),
-      mode: LaunchMode.externalApplication,
-    );
-    if (ok) await ReminderLog.record(item.id);
-    if (!ok) _toast('ما نجح فتح واتساب على هذا الجهاز');
-    return ok;
+    return sent;
   }
 
   Future<void> _call(Subscriber item) async {
@@ -1056,24 +1032,37 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final fmt = NumberFormat('#,###', 'en');
 
     Widget chip(IconData icon, String text, Color color,
-            {VoidCallback? onTap}) =>
-        GestureDetector(
+        {VoidCallback? onTap}) {
+      final row = Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 3),
+        Flexible(
+          child: Text(text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 11.5, fontWeight: FontWeight.w700, color: color)),
+        ),
+      ]);
+      if (onTap == null) return row;
+      // إجراء قابل للضغط: يظهر كزر (حدّ وحشوة) لا كنص معلومة
+      return Semantics(
+        button: true,
+        label: text,
+        child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 14, color: color),
-            const SizedBox(width: 3),
-            Flexible(
-              child: Text(text,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: color)),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: color.withOpacity(.55)),
             ),
-          ]),
-        );
+            child: row,
+          ),
+        ),
+      );
+    }
 
     final metas = <Widget>[
       chip(r.online ? Icons.wifi_rounded : Icons.wifi_off_rounded, connText,
@@ -1090,8 +1079,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               on(StatusPalette.of(cs, StatusKind.active).fg)),
       if (fat.isNotEmpty) chip(Icons.hub_outlined, fat, muted),
       if (v.needsReminder)
-        chip(Icons.notifications_active_outlined, 'يحتاج تذكيراً',
-            on(StatusPalette.of(cs, StatusKind.nearEnd).fg))
+        chip(Icons.notifications_active_outlined, 'دز تذكير',
+            on(StatusPalette.of(cs, StatusKind.nearEnd).fg),
+            onTap: () => _sendTemplate(s, _reminderTemplate(r)))
       else if (_detailed && r.lastReminder != null)
         chip(Icons.done_all_rounded, ReminderLog.label(s.id), muted),
       if (v.technicalNote != null)

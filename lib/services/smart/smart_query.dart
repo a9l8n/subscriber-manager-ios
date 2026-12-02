@@ -1,3 +1,4 @@
+import '../../core/arabic_count.dart';
 import 'arabic_text.dart';
 import 'smart_engine.dart';
 import '../../models/subscriber.dart';
@@ -54,11 +55,11 @@ class SmartQuery {
         if (sub == QSub.expired) 'منتهي',
         if (debtOnly && minDebt == null) 'مدينون',
         if (minDebt != null) 'دين > ${minDebt!.round()}',
-        if (exactDays == 0) 'ينتهي اليوم',
-        if (exactDays == 1) 'ينتهي غداً',
-        if (withinDays != null) 'خلال ${withinDays!} يوم',
+        if (exactDays == 0) 'اليوم يخلص',
+        if (exactDays == 1) 'باچر يخلص',
+        if (withinDays != null) 'خلال ${ArabicCount.days(withinDays!)}',
         if (weakSignal) 'إشارة ضعيفة',
-        if (needsReminder) 'يحتاج تذكيراً',
+        if (needsReminder) 'يحتاج تذكير',
         if (suspendedOnly) 'مقطوع إدارياً',
       ];
 

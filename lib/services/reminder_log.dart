@@ -1,4 +1,5 @@
 import 'app_state.dart';
+import 'reminder_flow.dart';
 
 /// آخر تذكير واتساب أُرسل لكل مشترك (يُحفظ في الإعدادات ويدخل بالنسخ الاحتياطي).
 class ReminderLog {
@@ -15,14 +16,7 @@ class ReminderLog {
 
   static DateTime? lastAt(String id) => DateTime.tryParse('${_map[id] ?? ''}');
 
-  /// نص جاهز: «آخر تذكير: اليوم / قبل N يوم» أو «لم يُذكَّر بعد»
-  static String label(String id) {
-    final at = lastAt(id);
-    if (at == null) return 'لم يُذكَّر بعد';
-    final now = DateTime.now();
-    final days = DateTime(now.year, now.month, now.day)
-        .difference(DateTime(at.year, at.month, at.day))
-        .inDays;
-    return days <= 0 ? 'آخر تذكير: اليوم' : 'آخر تذكير: قبل $days يوم';
-  }
+  /// نص جاهز: «تم التذكير اليوم 3:20 م» / «آخر تذكير: قبل N يوم» / «لم يُذكَّر بعد»
+  static String label(String id) =>
+      ReminderFlow.statusLabel(lastAt(id), DateTime.now());
 }
