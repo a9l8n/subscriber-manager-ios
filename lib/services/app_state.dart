@@ -1882,9 +1882,14 @@ eventKey: 'review',
   RxSyncQueue get rxSync => _rxQueue ??= RxSyncQueue(
         fetch: _rxFetch,
         // لا مزامنة أثناء فحص السرعة (تؤثر على دقته) ولا أثناء عمليات التجديد
+        // وللمزامنة الرئيسية/المالية أولوية: RX يتوقف طوال التحديث الأساسي أيضاً
         shouldPause: () =>
-            SyncCoordinator.i.diagHeld || FtthApi.changesActive > 0,
+            SyncCoordinator.i.diagHeld ||
+            FtthApi.changesActive > 0 ||
+            loading,
       );
+
+  Timer? _rxResume;
 
   int _rxSinceSave = 0;
 
@@ -1934,6 +1939,8 @@ eventKey: 'review',
       if (e.status == 429 || e.status == 503) {
         return RxFetchOutcome.rateLimited(e.retryAfter);
       }
+      // انتهاء الجلسة/رفض المصادقة: لا فائدة من متابعة الطلبات
+      if (e.status == 401 || e.status == 403) return RxFetchOutcome.authFailed;
       return RxFetchOutcome.failed;
     } catch (_) {
       return RxFetchOutcome.failed;
@@ -1961,6 +1968,7 @@ eventKey: 'review',
     if (visible != null) rxVisible = visible;
     final q = rxSync;
     if (q.running || subs.isEmpty) return q.progress.value;
+    SignalCache.prune({for (final r in subs) '${r['username'] ?? ''}'.trim()});
     final now = DateTime.now();
     final cands = <RxCandidate>[];
     for (final row in subs) {
@@ -1976,8 +1984,16 @@ eventKey: 'review',
         now: now,
         lastTried: (u) => _rxTried[u.trim().toLowerCase()]);
     if (targets.isEmpty) return q.progress.value;
-    final res = await q.run(targets);
+    // ميزانية زمنية متكيفة: أقصر لما الخادم يضغط (penalty عالي) وأقصر لعدد مشتركين قليل
+    final base = subs.length > 400 ? 90 : 60;
+    final budget = Duration(seconds: q.penalty >= 4 ? base ~/ 2 : base);
+    final res = await q.run(targets, budget: budget);
     _rxFlushNow();
+    _rxResume?.cancel();
+    if (res.budgetStopped) {
+      // نكمل لاحقاً من نفس المكان (المُحاوَلون محفوظون بـ _rxTried فلا يتكرر أحد ولا يُجوَّع أحد)
+      _rxResume = Timer(const Duration(seconds: 20), () => unawaited(syncRx()));
+    }
     await _saveRxProgress();
     notifyListeners();
     return res;

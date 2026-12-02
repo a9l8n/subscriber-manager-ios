@@ -415,6 +415,18 @@ class SignalCache {
     }
   }
 
+  /// يحذف قراءات/أرشيف مستخدمين لم يعودوا موجودين بالنظام (يحدّ حجم السجل).
+  /// لا يمسّ أي مستخدم موجود، فلا تُحذف آخر قراءة صالحة لمشترك حالي.
+  static int prune(Set<String> existing) {
+    final keep = {for (final u in existing) _key(u)};
+    final gone = _byUser.keys.where((k) => !keep.contains(k)).toList();
+    for (final k in gone) {
+      _byUser.remove(k);
+    }
+    _archive.removeWhere((k, _) => !keep.contains(k));
+    return gone.length;
+  }
+
   static bool get isEmpty => _byUser.isEmpty;
   static int get length => _byUser.length;
 

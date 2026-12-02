@@ -131,8 +131,10 @@ class RxSyncProgress {
   final int done; // طلبات انتهت (ناجحة أو فاشلة)
   final int failed;
   final bool aborted; // توقفت بسبب إخفاقات متتالية (انقطاع/ضغط)
+  final bool authStopped; // توقفت لانتهاء الجلسة/فشل المصادقة
+  final bool budgetStopped; // انتهت الميزانية الزمنية للجولة؛ تُستأنف لاحقاً من نفس المكان
   const RxSyncProgress(this.phase, this.total, this.done, this.failed,
-      {this.aborted = false});
+      {this.aborted = false, this.authStopped = false, this.budgetStopped = false});
 
   static const idle = RxSyncProgress(RxSyncPhase.idle, 0, 0, 0);
 
@@ -154,7 +156,11 @@ class RxSyncProgress {
         RxSyncPhase.running => 'دا نحدّث الباور — $done من $total',
         RxSyncPhase.paused => 'تحديث الباور واگف مؤقتاً — $done من $total',
         RxSyncPhase.done => 'اكتمل تحديث الباور',
-        RxSyncPhase.partial => aborted
+        RxSyncPhase.partial => authStopped
+            ? 'تحديث جزئي للباور — $ok من $total، انتهت الجلسة'
+            : budgetStopped
+                ? 'دا نحدّث الباور بالتدريج — $ok من $total، نكمل بعد شوية'
+                : aborted
             ? 'تحديث جزئي للباور — $ok من $total، توقف بسبب الاتصال'
             : 'تحديث جزئي للباور — $ok من $total، فشل $failed',
       };
@@ -165,9 +171,13 @@ class RxFetchOutcome {
   final bool ok;
   final bool limited;
   final Duration? retryAfter;
-  const RxFetchOutcome._(this.ok, this.limited, this.retryAfter);
+
+  /// فشل مصادقة/انتهاء جلسة: تتوقف الجولة فوراً (لا فائدة من متابعة الطلبات).
+  final bool fatal;
+  const RxFetchOutcome._(this.ok, this.limited, this.retryAfter, [this.fatal = false]);
   static const success = RxFetchOutcome._(true, false, null);
   static const failed = RxFetchOutcome._(false, false, null);
+  static const authFailed = RxFetchOutcome._(false, false, null, true);
   static RxFetchOutcome rateLimited([Duration? retryAfter]) =>
       RxFetchOutcome._(false, true, retryAfter);
 }
@@ -211,6 +221,19 @@ class RxSyncQueue {
   /// متوسط زمن الاستجابة (ms) ومعامل العقوبة (1 = طبيعي).
   double latencyMs = 0;
   double penalty = 1;
+  int _inflight = 0;
+
+  int get inflight => _inflight;
+
+  /// ينتظر حتى لا يبقى طلب جارٍ (قبل فحص السرعة مثلاً). يرجع true إذا هدأ الطابور قبل المهلة.
+  Future<bool> quiesce({Duration timeout = const Duration(seconds: 3)}) async {
+    final end = _now().add(timeout);
+    while (_inflight > 0) {
+      if (!_now().isBefore(end)) return false;
+      await _sleep(const Duration(milliseconds: 50));
+    }
+    return true;
+  }
 
   /// الفاصل الحالي المحسوب بين طلبين (للمراقبة والاختبار).
   Duration get currentGap {
@@ -225,8 +248,8 @@ class RxSyncQueue {
   void cancel() => _cancel = true;
 
   /// جولة واحدة؛ استدعاء ثانٍ أثناء الجولة يعيد نفس الجولة (لا تداخل).
-  Future<RxSyncProgress> run(List<RxTarget> targets) =>
-      _current ??= _run(targets).whenComplete(() => _current = null);
+  Future<RxSyncProgress> run(List<RxTarget> targets, {Duration? budget}) =>
+      _current ??= _run(targets, budget).whenComplete(() => _current = null);
 
   Duration _reserve(int consecutiveFailures) {
     var gap = currentGap;
@@ -261,8 +284,10 @@ class RxSyncQueue {
     }
   }
 
-  Future<RxSyncProgress> _run(List<RxTarget> targets) async {
+  Future<RxSyncProgress> _run(List<RxTarget> targets, Duration? budget) async {
     _cancel = false;
+    final startedAt = _now();
+    var authStopped = false, budgetStopped = false;
     final total = targets.length;
     if (total == 0) {
       progress.value = const RxSyncProgress(RxSyncPhase.done, 0, 0, 0);
@@ -271,7 +296,10 @@ class RxSyncQueue {
     var next = 0, done = 0, failed = 0, consecutive = 0;
     var aborted = false;
     RxSyncProgress snap(RxSyncPhase p) =>
-        RxSyncProgress(p, total, done, failed, aborted: aborted);
+        RxSyncProgress(p, total, done, failed,
+            aborted: aborted,
+            authStopped: authStopped,
+            budgetStopped: budgetStopped);
     progress.value = snap(RxSyncPhase.running);
 
     Future<bool> waitIfPaused() async {
@@ -289,23 +317,41 @@ class RxSyncQueue {
 
     Future<void> worker() async {
       while (true) {
-        if (_cancel || aborted) return;
+        if (_cancel || aborted || authStopped || budgetStopped) return;
         if (!await waitIfPaused()) return;
         if (next >= total) return;
+        // ميزانية زمنية: عند انتهائها نتوقف ونكمل لاحقاً من نفس المكان (التقدم محفوظ خارجياً)
+        if (budget != null && _now().difference(startedAt) >= budget) {
+          budgetStopped = true;
+          return;
+        }
         final t = targets[next++];
         final wait = _reserve(consecutive);
         if (wait > Duration.zero) await _sleep(wait);
-        if (_cancel || aborted) return;
+        // لا يتجاوز أي طلب فترة انتظار فرضها الخادم (Retry-After) حتى لو وصلت أثناء نومه
+        while (_blockedUntil.isAfter(_now()) && !_cancel) {
+          await _sleep(_blockedUntil.difference(_now()));
+        }
+        if (_cancel || aborted || authStopped) return;
         if (!await waitIfPaused()) return;
         var out = RxFetchOutcome.failed;
         final started = _now();
+        _inflight++;
         try {
           out = await fetch(t);
         } catch (_) {
           out = RxFetchOutcome.failed;
+        } finally {
+          _inflight--;
         }
         _learn(out, _now().difference(started));
         done++;
+        if (out.fatal) {
+          authStopped = true;
+          failed++;
+          progress.value = snap(RxSyncPhase.running);
+          return;
+        }
         if (out.ok) {
           consecutive = 0;
         } else {
@@ -324,7 +370,7 @@ class RxSyncQueue {
     final RxSyncPhase end;
     if (_cancel) {
       end = RxSyncPhase.cancelled;
-    } else if (aborted || failed > 0 || done < total) {
+    } else if (aborted || authStopped || budgetStopped || failed > 0 || done < total) {
       end = RxSyncPhase.partial;
     } else {
       end = RxSyncPhase.done;

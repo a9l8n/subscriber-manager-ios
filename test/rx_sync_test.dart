@@ -530,6 +530,100 @@ void main() {
     });
   });
 
+  group('سلامة الطابور: ميزانية/مصادقة/Retry-After/هدوء/تنظيف', () {
+    List<RxTarget> targets(int n) =>
+        [for (var i = 0; i < n; i++) RxTarget('u$i', 3)];
+
+    test('الميزانية الزمنية: يتوقف جزئياً دون إكمال الكل، وما حُوول لا يتكرر', () async {
+      var t = _t0;
+      final seen = <String>[];
+      final q = RxSyncQueue(
+        fetch: (x) async {
+          seen.add(x.username);
+          t = t.add(const Duration(seconds: 2));
+          return RxFetchOutcome.success;
+        },
+        maxParallel: 1,
+        sleep: (d) async => t = t.add(d),
+        clock: () => t,
+      );
+      final r = await q.run(targets(100), budget: const Duration(seconds: 20));
+      expect(r.budgetStopped, isTrue);
+      expect(r.phase, RxSyncPhase.partial);
+      expect(r.done, lessThan(100));
+      expect(seen.toSet().length, seen.length, reason: 'لا تكرار');
+    });
+
+    test('فشل مصادقة: تتوقف الجولة فوراً ولا تُرسل بقية الطلبات', () async {
+      var n = 0;
+      final q = RxSyncQueue(
+        fetch: (x) async {
+          n++;
+          return n == 3 ? RxFetchOutcome.authFailed : RxFetchOutcome.success;
+        },
+        maxParallel: 1,
+        sleep: (d) async {},
+        clock: () => _t0,
+      );
+      final r = await q.run(targets(50));
+      expect(r.authStopped, isTrue);
+      expect(n, 3);
+      expect(r.phase, RxSyncPhase.partial);
+    });
+
+    test('Retry-After يصل أثناء نوم طلب آخر: لا يبدأ طلب قبل انتهائه', () async {
+      var t = _t0;
+      var n = 0;
+      final starts = <DateTime>[];
+      final q = RxSyncQueue(
+        fetch: (x) async {
+          starts.add(t);
+          n++;
+          return n == 1
+              ? RxFetchOutcome.rateLimited(const Duration(seconds: 40))
+              : RxFetchOutcome.success;
+        },
+        maxParallel: 3,
+        sleep: (d) async => t = t.add(d),
+        clock: () => t,
+      );
+      await q.run(targets(6));
+      final first = starts.first;
+      for (final s in starts.skip(1)) {
+        expect(s.difference(first) >= const Duration(seconds: 40) ||
+            s == first, isTrue);
+      }
+    });
+
+    test('quiesce ينتظر انتهاء الطلب الجاري', () async {
+      final gate = Completer<void>();
+      final q = RxSyncQueue(
+        fetch: (x) async {
+          await gate.future;
+          return RxFetchOutcome.success;
+        },
+        maxParallel: 1,
+      );
+      final run = q.run(targets(1));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(q.inflight, 1);
+      gate.complete();
+      expect(await q.quiesce(timeout: const Duration(seconds: 2)), isTrue);
+      await run;
+      expect(q.inflight, 0);
+    });
+
+    test('prune: يحذف المحذوفين ويُبقي آخر قراءة صالحة للموجودين', () {
+      SignalCache.clearForTest();
+      SignalCache.record('keep', 'Up', -22, at: _t0, source: 'sync');
+      SignalCache.record('gone', 'Up', -25, at: _t0, source: 'sync');
+      final n = SignalCache.prune({'keep'});
+      expect(n, 1);
+      expect(SignalCache.of('keep')!.rxDbm, -22);
+      expect(SignalCache.of('gone'), isNull);
+    });
+  });
+
   group('مؤشر التقدم', () {
     test('يعكس المحاوَل والناجح والفاشل والمتبقي (لا مجرد انتهاء دفعة)', () {
       const p = RxSyncProgress(RxSyncPhase.running, 154, 85, 5);

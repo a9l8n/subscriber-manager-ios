@@ -177,6 +177,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final token = CancelToken();
     _token = token;
     SyncCoordinator.i.holdForDiagnostics();
+    // نتأكد أن أي طلب RX جارٍ انتهى قبل بدء القياس
+    await AppState.i.rxSync.quiesce();
+    if (!mounted) return;
     final watch = LinkWatch((from, to) {
       // تغيّر نوع الاتصال أثناء الفحص يُبطل النتيجة: نوقف ونُعلم المستخدم
       if (token.cancelled) return;
