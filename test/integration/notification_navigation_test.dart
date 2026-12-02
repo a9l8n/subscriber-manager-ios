@@ -225,8 +225,12 @@ void main() {
     await t.pumpAndSettle();
 
     expect(_centerOffset(t), before, reason: 'نفس موضع التمرير بعد الرجوع');
-    final chip = t.widget<ChoiceChip>(
-        find.widgetWithText(ChoiceChip, NotifType.finance.label));
+    // شريط الفلاتر أعلى القائمة وبعيد عن الجزء الظاهر (ListView كسول)، فنمرّر لأعلى لنراه
+    // بعد أن تأكدنا من بقاء موضع التمرير.
+    final chipFinder = find.widgetWithText(ChoiceChip, NotifType.finance.label);
+    await t.dragUntilVisible(
+        chipFinder, _centerScrollable, const Offset(0, 300));
+    final chip = t.widget<ChoiceChip>(chipFinder);
     expect(chip.selected, isTrue, reason: 'الفلتر محفوظ بعد الرجوع');
     expect(find.text('إشعار انقطاع'), findsNothing);
   });
@@ -293,6 +297,14 @@ void main() {
     final c = _freshCenter();
     // مشترك وقائمة مجمّعة: صفحات حقيقية. تذكرة وعملية: صفحاتهما الحقيقية تحتاج الشبكة،
     // فتُستبدل هنا بصفحة بسيطة ذات AppBar (مثلها) لاختبار المكدس والرجوع فقط.
+    // الهدف يجب أن يكون «موجوداً» محلياً وإلا يُعرض «ما عاد متوفر» ولا تُدفع صفحة (وهذا سلوك صحيح):
+    // نزرع تذكرة وعملية معروفتين ليصل الضغط للصفحة البديلة.
+    (AppState.i.localState['settings'] as Map<String, dynamic>)['ticketSnapshot'] = {
+      'T1': {'s': 'open'}
+    };
+    AppState.i.localState['transactions'] = [
+      {'id': 'op1'}
+    ];
     final sub = c.record(
         link: const NotifLink(NotifKind.subscriber, 'p1'),
         title: 'مشترك',
