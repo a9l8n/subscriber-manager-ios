@@ -50,7 +50,9 @@ class _Lab {
         // عند إغلاق العميل للاتصال (انتهاء قياس سابق) نتوقف فوراً؛ وإلا تبقى
         // كتّاب قدامى يحجزون الخط المشترك ويسرقون سرعة القياس التالي.
         var gone = false;
-        req.response.done.then((_) {}, onError: (_) => gone = true);
+        req.response.done.then((_) {}, onError: (Object _) {
+          gone = true;
+        });
         try {
           while (left > 0 && !gone) {
             final k = math.min(piece, left);

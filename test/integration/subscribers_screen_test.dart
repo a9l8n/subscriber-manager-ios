@@ -174,7 +174,9 @@ void main() {
           expect(tester.takeException(), isNull,
               reason: '$size detailed=$detailed');
           expect(find.byType(Dismissible), findsWidgets);
-          expect(find.text('علي'), findsWidgets);
+          // القائمة كسولة: الصف الأول مبني دائماً، والثاني فقط إن اتسعت الشاشة له
+          expect(find.textContaining('محمد عبد الرحمن'), findsWidgets);
+          if (size.height >= 900) expect(find.text('علي'), findsWidgets);
         }
       }
     }
