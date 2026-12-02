@@ -105,38 +105,16 @@ class FinRange {
         BaghdadTime.startOfMonth(w), BaghdadTime.startOfNextMonth(w));
   }
 
-  /// يوم بداية دورة الحساب (تفعيلات المشتركين تبدأ 14 وتُقفل 9 من الشهر التالي). يُضبط من إعدادات التطبيق.
-  static int cycleStartDay = 14;
-
-  /// مفتاح الدورة (yyyy-MM لشهر بدايتها) التي يقع فيها [wall].
-  static String cycleKeyOf(DateTime wall, {int? startDay}) {
-    final d = startDay ?? cycleStartDay;
-    final start = wall.day >= d
-        ? DateTime.utc(wall.year, wall.month, 1)
-        : DateTime.utc(wall.year, wall.month - 1, 1);
-    return BaghdadTime.monthKey(start);
-  }
-
-  /// دورة بمفتاح yyyy-MM لشهر بدايتها: [يوم البداية، نفس اليوم من الشهر التالي).
-  /// أيام 10–13 تنتمي للدورة التي تنتهي (فتُقفل حسابياً يوم 9 لكن العمليات المتأخرة لا تضيع).
-  static FinRange cycleOf(String key, {int? startDay}) {
-    final d = startDay ?? cycleStartDay;
-    final p = key.split('-');
-    final y = int.parse(p[0]);
-    final m = int.parse(p[1]);
-    return FinRange(DateTime.utc(y, m, d), DateTime.utc(y, m + 1, d));
-  }
-
   /// دورات مقفولة فعلياً (من إقفال الحساب): كل دورة [from, to) و to = لحظة الإقفال. تُضبط من AppState.
   static List<FinRange> closedCycles = const [];
 
   /// كل الدورات مرتبة: المقفولة ثم المفتوحة الحالية. الدورة تنتهي لحظة إقفال الحساب وتبدأ الجديدة منها.
-  /// قبل أول إقفال: بداية الدورة المفتوحة تُؤخذ من قاعدة يوم البداية (14).
+  /// لا تاريخ ثابت: قبل أول إقفال تمتد الدورة المفتوحة من بداية السجل كله، وبعده تبدأ من آخر إقفال.
+  static final DateTime originWall = DateTime.utc(1970);
+
   static List<FinRange> allCycles([DateTime? now]) {
     final closed = [...closedCycles]..sort((a, b) => a.from.compareTo(b.from));
-    final openFrom = closed.isNotEmpty
-        ? closed.last.to
-        : cycleOf(cycleKeyOf(BaghdadTime.nowWall(now))).from;
+    final openFrom = closed.isNotEmpty ? closed.last.to : originWall;
     return [...closed, FinRange(openFrom, DateTime.utc(9999))];
   }
 
@@ -154,6 +132,9 @@ class FinRange {
   }
 
   static bool isOpenCycle(FinRange r) => r.to.year >= 9999;
+
+  /// الدورة الأولى تبدأ من بداية السجل (لا إقفال قبلها).
+  static bool startsAtOrigin(FinRange r) => r.from.year <= 1970;
 
   /// شهر معيّن بصيغة yyyy-MM.
   static FinRange monthOf(String month) {

@@ -9,7 +9,8 @@ String _m(num v) => '${NumberFormat('#,###', 'en').format(v)} د.ع';
 
 String _dm(Object? iso) {
   final t = DateTime.tryParse('$iso');
-  return t == null ? '' : '${t.day}/${t.month}';
+  if (t == null) return '';
+  return t.year <= 1970 ? 'البداية' : '${t.day}/${t.month}';
 }
 
 double _n(Object? v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
@@ -30,7 +31,9 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text('إقفال الحساب · الدورة من ${open.from.day}/${open.from.month}'),
+      title: Text(FinRange.startsAtOrigin(open)
+          ? 'إقفال الحساب · الدورة الأولى (من بداية السجل)'
+          : 'إقفال الحساب · الدورة من ${open.from.day}/${open.from.month}'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

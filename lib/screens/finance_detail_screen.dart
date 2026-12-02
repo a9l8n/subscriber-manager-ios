@@ -100,7 +100,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
   static final DateFormat _df = DateFormat('yyyy/MM/dd  h:mm a', 'en');
 
   String _cycleLabel(FinRange r) {
-    String f(DateTime t) => '${t.day}/${t.month}';
+    String f(DateTime t) => FinRange.startsAtOrigin(FinRange(t, t)) ? 'البداية' : '${t.day}/${t.month}';
     return FinRange.isOpenCycle(r)
         ? '${f(r.from)} ← الآن (مفتوحة)'
         : '${f(r.from)} ← ${f(r.to)} (مقفولة)';
