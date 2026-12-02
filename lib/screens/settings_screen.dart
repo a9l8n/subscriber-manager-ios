@@ -1189,10 +1189,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   settings['notifyDailyDebt'] == true,
                 ),
               ]),
-              _sec('إقفال الشهر والأرشيف', Icons.event_available_rounded, [
+              _sec('إقفال الحساب والأرشيف', Icons.event_available_rounded, [
                 ListTile(
                   leading: const Icon(Icons.lock_clock_rounded),
-                  title: const Text('إقفال الشهر'),
+                  title: const Text('إقفال الحساب (نهاية الدورة)'),
                   subtitle: const Text(
                       'يحفظ ملخص الشهر وحساب المالك، ويبقى المدينون بالأرشيف'),
                   onTap: () => showCloseMonthDialog(context),

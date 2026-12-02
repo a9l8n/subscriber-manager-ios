@@ -127,9 +127,33 @@ class FinRange {
     return FinRange(DateTime.utc(y, m, d), DateTime.utc(y, m + 1, d));
   }
 
-  /// الدورة الحالية بتوقيت بغداد.
-  static FinRange cycle([DateTime? now]) =>
-      cycleOf(cycleKeyOf(BaghdadTime.nowWall(now)));
+  /// دورات مقفولة فعلياً (من إقفال الحساب): كل دورة [from, to) و to = لحظة الإقفال. تُضبط من AppState.
+  static List<FinRange> closedCycles = const [];
+
+  /// كل الدورات مرتبة: المقفولة ثم المفتوحة الحالية. الدورة تنتهي لحظة إقفال الحساب وتبدأ الجديدة منها.
+  /// قبل أول إقفال: بداية الدورة المفتوحة تُؤخذ من قاعدة يوم البداية (14).
+  static List<FinRange> allCycles([DateTime? now]) {
+    final closed = [...closedCycles]..sort((a, b) => a.from.compareTo(b.from));
+    final openFrom = closed.isNotEmpty
+        ? closed.last.to
+        : cycleOf(cycleKeyOf(BaghdadTime.nowWall(now))).from;
+    return [...closed, FinRange(openFrom, DateTime.utc(9999))];
+  }
+
+  /// الدورة المفتوحة الحالية.
+  static FinRange cycle([DateTime? now]) => allCycles(now).last;
+
+  /// مفتاح الدورة = بدايتها ISO.
+  static String cycleId(FinRange r) => r.from.toIso8601String();
+
+  static FinRange? cycleById(String id) {
+    for (final c in allCycles()) {
+      if (cycleId(c) == id) return c;
+    }
+    return null;
+  }
+
+  static bool isOpenCycle(FinRange r) => r.to.year >= 9999;
 
   /// شهر معيّن بصيغة yyyy-MM.
   static FinRange monthOf(String month) {

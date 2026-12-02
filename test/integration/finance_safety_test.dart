@@ -251,6 +251,29 @@ void main() {
     });
   });
 
+  group('إقفال الحساب ينهي الدورة', () {
+    test('ما قبل الإقفال بالمقفولة، وما بعده بالجديدة، بلا ضياع ولا تكرار', () async {
+      final db = await _seed(_base());
+      final s = await _open(db);
+      await s.addPayment('S2', 1000);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await s.closeCycle(ownerDue: 0, ownerPaid: 0);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await s.addPayment('S2', 500);
+      final e = s.finance;
+      final all = FinRange.allCycles();
+      expect(all.length, 2);
+      expect(e.summarize(all.first).payments, 1000);
+      expect(e.summarize(all.last).payments, 500);
+      expect(s.closedPeriods.single['cycleFrom'], isNotNull);
+      // إعادة فتح التطبيق: الحدود تُستعاد من الإقفال المحفوظ
+      final again = await _open(db);
+      again.finance;
+      expect(FinRange.allCycles().length, 2);
+      expect(again.finance.summarize(FinRange.allCycles().last).payments, 500);
+    });
+  });
+
   group('الرصيد الدائن كما هو', () {
     test('تسديد أكبر من دين البوابة: لا يصير الرصيد سالباً (السلوك الحالي)', () async {
       final s = await _open(await _seed(_base()));

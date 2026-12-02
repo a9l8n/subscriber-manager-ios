@@ -2543,10 +2543,14 @@ List<double> revenueByDay(int days) => AppState.i.finance.collectedByDay(days);
   final cur = e.summarize(cyc).collected;
   // الدورة السابقة حتى نفس عدد الأيام المنقضية من الدورة الحالية
   final elapsed = BaghdadTime.startOfDay(now).difference(cyc.from).inDays + 1;
-  final prev = FinRange.cycleOf(FinRange.cycleKeyOf(cyc.from.subtract(const Duration(days: 1))));
-  var prevEnd = prev.from.add(Duration(days: elapsed));
-  if (prevEnd.isAfter(prev.to)) prevEnd = prev.to;
-  final last = e.summarize(FinRange(prev.from, prevEnd)).collected;
+  final all = FinRange.allCycles();
+  double last = 0;
+  if (all.length > 1) {
+    final prev = all[all.length - 2];
+    var prevEnd = prev.from.add(Duration(days: elapsed));
+    if (prevEnd.isAfter(prev.to)) prevEnd = prev.to;
+    last = e.summarize(FinRange(prev.from, prevEnd)).collected;
+  }
   return (current: cur, last: last);
 }
 

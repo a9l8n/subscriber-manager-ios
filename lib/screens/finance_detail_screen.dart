@@ -94,22 +94,25 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
       ? FinKind.values.where((k) => k != FinKind.other).toSet()
       : {...widget.kinds!};
   String _q = '';
-  late String _month = FinRange.cycleKeyOf(BaghdadTime.nowWall());
-
-  String _cycleLabel(String key) {
-    final r = FinRange.cycleOf(key);
-    String f(DateTime t) => '${t.day}/${t.month}';
-    return '${f(r.from)} ← ${f(r.to.subtract(const Duration(days: 1)))}';
-  }
-
-  String _shiftMonth(String key, int d) {
-    final p = key.split('-');
-    final dt = DateTime.utc(int.parse(p[0]), int.parse(p[1]) + d, 1);
-    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
-  }
+  String? _cycleSel; // بداية الدورة المختارة (ISO)؛ null = الحالية المفتوحة
 
   static final NumberFormat _nf = NumberFormat('#,##0', 'en');
   static final DateFormat _df = DateFormat('yyyy/MM/dd  h:mm a', 'en');
+
+  String _cycleLabel(FinRange r) {
+    String f(DateTime t) => '${t.day}/${t.month}';
+    return FinRange.isOpenCycle(r)
+        ? '${f(r.from)} ← الآن (مفتوحة)'
+        : '${f(r.from)} ← ${f(r.to)} (مقفولة)';
+  }
+
+  void _stepCycle(int d) {
+    final all = FinRange.allCycles();
+    final cur = FinRange.cycleById(_cycleSel ?? '') ?? all.last;
+    final i = all.indexWhere((c) => FinRange.cycleId(c) == FinRange.cycleId(cur));
+    final n = (i + d).clamp(0, all.length - 1);
+    setState(() => _cycleSel = FinRange.cycleId(all[n]));
+  }
 
   void _toggle(FinKind k) => setState(() {
         if (_kinds.contains(k)) {
@@ -129,7 +132,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
           icon: const Icon(Icons.fact_check_outlined),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => FinanceAuditScreen(
-                  initialMonth: _period == FinPeriod.pick ? _month : null))),
+                  initialCycle: _period == FinPeriod.pick ? _cycleSel : null))),
         ),
       ]),
       body: ListenableBuilder(
@@ -137,7 +140,9 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
         builder: (context, _) {
           final e = AppState.i.finance;
           final range =
-              _period == FinPeriod.pick ? FinRange.cycleOf(_month) : finRangeOf(_period);
+              _period == FinPeriod.pick
+                  ? (FinRange.cycleById(_cycleSel ?? '') ?? FinRange.cycle())
+                  : finRangeOf(_period);
           final keys = widget.subjects ??
               (widget.subject == null ? null : {widget.subject!});
           List<FinTx> rows;
@@ -198,32 +203,16 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
                   IconButton(
                       tooltip: 'الدورة السابقة',
                       icon: const Icon(Icons.chevron_right_rounded),
-                      onPressed: () =>
-                          setState(() => _month = _shiftMonth(_month, -1))),
-                  TextButton(
-                    onPressed: () async {
-                      final p = _month.split('-');
-                      final d = await showDatePicker(
-                        context: context,
-                        initialDate: DateTime(int.parse(p[0]), int.parse(p[1]), 1),
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime(2100),
-                        helpText: 'اختر أي يوم من الدورة المطلوبة',
-                      );
-                      if (d != null) {
-                        setState(() => _month = FinRange.cycleKeyOf(
-                            DateTime.utc(d.year, d.month, d.day)));
-                      }
-                    },
-                    child: Text(_cycleLabel(_month),
-                        style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w900)),
-                  ),
+                      onPressed: () => _stepCycle(-1)),
+                  Text(
+                      _cycleLabel(FinRange.cycleById(_cycleSel ?? '') ??
+                          FinRange.cycle()),
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w900)),
                   IconButton(
                       tooltip: 'الدورة التالية',
                       icon: const Icon(Icons.chevron_left_rounded),
-                      onPressed: () =>
-                          setState(() => _month = _shiftMonth(_month, 1))),
+                      onPressed: () => _stepCycle(1)),
                 ]),
               ),
             SizedBox(

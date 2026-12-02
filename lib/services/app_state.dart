@@ -3058,6 +3058,13 @@ class AppState extends ChangeNotifier {
   FinanceEngine get finance {
     final cd = settings['billingCycleStartDay'];
     FinRange.cycleStartDay = cd is num ? cd.toInt().clamp(1, 28) : 14;
+    FinRange.closedCycles = [
+      for (final p in closedPeriods)
+        if (DateTime.tryParse('${p['cycleFrom'] ?? ''}') != null &&
+            DateTime.tryParse('${p['cycleTo'] ?? ''}') != null)
+          FinRange(DateTime.parse('${p['cycleFrom']}').toUtc(),
+              DateTime.parse('${p['cycleTo']}').toUtc())
+    ];
     final tx = localState['transactions'];
     final st = localState['settings'];
     final hist = st is Map ? st['ftthHistory'] : null;
@@ -3144,8 +3151,12 @@ class AppState extends ChangeNotifier {
     final closedDiffs = <Map<String, dynamic>>[];
     for (final p in closedPeriods) {
       final pm = '${p['month'] ?? ''}';
-      if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(pm)) continue;
-      final u = e.summarize(FinRange.monthOf(pm));
+      final cf = DateTime.tryParse('${p['cycleFrom'] ?? ''}');
+      final ct = DateTime.tryParse('${p['cycleTo'] ?? ''}');
+      final isCycle = cf != null && ct != null;
+      if (!isCycle && !RegExp(r'^\d{4}-\d{2}$').hasMatch(pm)) continue;
+      final u = e.summarize(
+          isCycle ? FinRange(cf!.toUtc(), ct!.toUtc()) : FinRange.monthOf(pm));
       final sc = _num(p['collected']), se = _num(p['expenses']);
       if ((sc - u.collected).abs() > 0.5 || (se - u.expenses).abs() > 0.5) {
         closedDiffs.add({
@@ -3473,6 +3484,52 @@ class AppState extends ChangeNotifier {
       'collected': unified.collected,
       'expenses': unified.expenses,
     };
+  }
+
+  /// ملخص دورة (نفس منطق monthSummary لكن على فترة من المحرك الموحّد).
+  Map<String, dynamic> cycleSummary(FinRange r) {
+    final u = finance.summarize(r);
+    final acts = finance.query(
+        range: r, kinds: const {FinKind.cashActivation, FinKind.debtActivation});
+    return {
+      'activations': acts.length,
+      'activationsAmount': acts.fold<double>(0, (n, t) => n + t.amount),
+      'collected': u.collected,
+      'expenses': u.expenses,
+    };
+  }
+
+  /// إقفال الحساب: تنتهي الدورة المفتوحة لحظة الإقفال، وتبدأ الجديدة منها.
+  Future<void> closeCycle({
+    required double ownerDue,
+    required double ownerPaid,
+    String note = '',
+  }) async {
+    finance; // يضبط FinRange.closedCycles من السجلات الحالية
+    final open = FinRange.cycle();
+    final to = BaghdadTime.nowWall();
+    if (!to.isAfter(open.from)) {
+      throw StateError('لا يمكن إقفال دورة لم تبدأ بعد');
+    }
+    final range = FinRange(open.from, to);
+    final periods = _list(localState['closedPeriods']);
+    final debtors = currentDebtors();
+    periods.add({
+      'id': 'cycle-${open.from.toIso8601String()}',
+      'month': BaghdadTime.monthKey(open.from),
+      'cycleFrom': open.from.toIso8601String(),
+      'cycleTo': to.toIso8601String(),
+      'closedAt': DateTime.now().toUtc().toIso8601String(),
+      ...cycleSummary(range),
+      'ownerDue': ownerDue,
+      'ownerPaid': ownerPaid,
+      'note': note.trim(),
+      'debtors': debtors,
+      'debtTotal': debtors.fold<double>(0, (n, d) => n + (d['debt'] as double)),
+    });
+    localState['closedPeriods'] = periods;
+    await _persist();
+    notifyListeners();
   }
 
   Future<void> closeMonth({

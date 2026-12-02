@@ -8,8 +8,8 @@ import '../services/finance/finance_time.dart';
 /// تدقيق مالي محلي على بيانات الجهاز الفعلية. لا يرفع شيئاً ولا يعدّل أي رصيد أو عملية.
 /// يقارن مجموع القبض الخام (مسح مستقل للمخزنين) بمجموع المحرك، ويشرح كل فرق بعملية مستبعدة وسببها.
 class FinanceAuditScreen extends StatefulWidget {
-  const FinanceAuditScreen({super.key, this.initialMonth});
-  final String? initialMonth;
+  const FinanceAuditScreen({super.key, this.initialCycle});
+  final String? initialCycle;
   @override
   State<FinanceAuditScreen> createState() => _FinanceAuditScreenState();
 }
@@ -33,20 +33,23 @@ const _reasonLabel = {
 };
 
 class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
-  late String _month =
-      widget.initialMonth ?? FinRange.cycleKeyOf(BaghdadTime.nowWall());
+  late String? _sel = widget.initialCycle;
   static final _nf = NumberFormat('#,##0', 'en');
   static final _df = DateFormat('yyyy/MM/dd HH:mm', 'en');
 
   String _label(FinRange r) {
     String f(DateTime t) => '${t.day}/${t.month}/${t.year}';
-    return '${f(r.from)} ← ${f(r.to.subtract(const Duration(days: 1)))}';
+    return FinRange.isOpenCycle(r)
+        ? '${f(r.from)} ← الآن (مفتوحة)'
+        : '${f(r.from)} ← ${f(r.to)} (مقفولة)';
   }
 
-  String _shift(int d) {
-    final p = _month.split('-');
-    final dt = DateTime.utc(int.parse(p[0]), int.parse(p[1]) + d, 1);
-    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
+  void _step(int d) {
+    final all = FinRange.allCycles();
+    final cur = FinRange.cycleById(_sel ?? '') ?? all.last;
+    final i = all.indexWhere((c) => FinRange.cycleId(c) == FinRange.cycleId(cur));
+    final n = (i + d).clamp(0, all.length - 1);
+    setState(() => _sel = FinRange.cycleId(all[n]));
   }
 
   // مسح خام مستقل عن المحرك: كل سجل نوعه تسديد/تجديد نقدي بأي مخزن، بلا إزالة تكرار أو محذوف.
@@ -85,7 +88,7 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
         builder: (context, _) {
           final s = AppState.i;
           final e = s.finance;
-          final range = FinRange.cycleOf(_month);
+          final range = FinRange.cycleById(_sel ?? '') ?? FinRange.cycle();
           final sum = e.summarize(range);
           final raw = _scan(s);
           bool inMonth(_RawRow r) =>
@@ -127,14 +130,14 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               IconButton(
                   icon: const Icon(Icons.chevron_right_rounded),
-                  onPressed: () => setState(() => _month = _shift(-1))),
+                  onPressed: () => _step(-1)),
               Text(_label(range),
                   style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
               IconButton(
                   icon: const Icon(Icons.chevron_left_rounded),
-                  onPressed: () => setState(() => _month = _shift(1))),
+                  onPressed: () => _step(1)),
             ]),
-            const Text('دورة الحساب: من يوم البداية 00:00 إلى نفس اليوم من الشهر التالي بتوقيت بغداد (UTC+3).',
+            const Text('الدورة تنتهي لحظة إقفال الحساب وتبدأ الجديدة منها (بتوقيت بغداد UTC+3).',
                 style: TextStyle(fontSize: 12)),
             const SizedBox(height: 10),
             Card(

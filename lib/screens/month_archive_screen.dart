@@ -3,40 +3,43 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../services/app_state.dart';
+import '../services/finance/finance_time.dart';
 
 String _m(num v) => '${NumberFormat('#,###', 'en').format(v)} د.ع';
+
+String _dm(Object? iso) {
+  final t = DateTime.tryParse('$iso');
+  return t == null ? '' : '${t.day}/${t.month}';
+}
 
 double _n(Object? v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
 /// نافذة إقفال الشهر: ملخص + حساب المالك (قابل للتعديل) ثم تأكيد
 Future<void> showCloseMonthDialog(BuildContext context) async {
   final state = AppState.i;
-  final now = DateTime.now();
-  final month = AppState.monthKey(now);
-  final summary = state.monthSummary(month);
+  state.finance; // يضبط حدود الدورات من الإقفالات السابقة
+  final open = FinRange.cycle();
+  final summary = state.cycleSummary(FinRange(open.from, BaghdadTime.nowWall()));
   final debtors = state.currentDebtors();
   final debtTotal = debtors.fold<double>(0, (n, d) => n + _n(d['debt']));
   final due = TextEditingController(
       text: _n(summary['activationsAmount']).round().toString());
   final paid = TextEditingController(text: '0');
   final note = TextEditingController();
-  final already = state.closedPeriods.any((p) => '${p['month']}' == month);
 
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text('إقفال شهر $month'),
+      title: Text('إقفال الحساب · الدورة من ${open.from.day}/${open.from.month}'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (already)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 8),
-                child: Text('هذا الشهر مقفول سابقاً، وسيتم استبدال سجله.',
-                    style: TextStyle(color: Color(0xFFD93A3A))),
-              ),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text('عند الإقفال تنتهي هذه الدورة وتبدأ الجديدة من هذه اللحظة.'),
+            ),
             Text('التفعيلات: ${summary['activations']}'),
             Text('إجمالي التفعيلات: ${_m(_n(summary['activationsAmount']))}'),
             Text('المقبوض (تسديدات): ${_m(_n(summary['collected']))}'),
@@ -71,20 +74,19 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
             child: const Text('إلغاء')),
         FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('إقفال الشهر')),
+            child: const Text('إقفال الحساب')),
       ],
     ),
   );
   if (ok != true) return;
-  await state.closeMonth(
-    month: month,
+  await state.closeCycle(
     ownerDue: (parseMoney(due.text) ?? 0),
     ownerPaid: (parseMoney(paid.text) ?? 0),
     note: note.text,
   );
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('تم إقفال شهر $month وحفظه بالأرشيف')),
+      const SnackBar(content: Text('تم إقفال الحساب وبدأت دورة جديدة')),
     );
   }
 }
@@ -107,7 +109,7 @@ class MonthArchiveScreen extends StatelessWidget {
                       for (final p in periods)
                         Card(
                           child: ListTile(
-                            title: Text('شهر ${p['month']}',
+                            title: Text(p['cycleFrom'] != null ? 'دورة ${_dm(p['cycleFrom'])} ← ${_dm(p['cycleTo'])}' : 'شهر ${p['month']}',
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w800)),
                             subtitle: Text(
