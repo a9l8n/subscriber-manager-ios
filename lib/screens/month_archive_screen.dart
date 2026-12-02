@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 
 import '../services/app_state.dart';
 import '../services/finance/finance_time.dart';
+import 'finance_detail_screen.dart';
 
 String _m(num v) => '${NumberFormat('#,###', 'en').format(v)} د.ع';
 
@@ -15,82 +16,106 @@ String _dm(Object? iso) {
 
 double _n(Object? v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
-/// نافذة إقفال الشهر: ملخص + حساب المالك (قابل للتعديل) ثم تأكيد
+/// نافذة إقفال الحساب: بداية الدورة والملخص الكامل ثم تأكيد صريح. لا يُعدَّل أي رصيد ولا تُحذف عملية.
 Future<void> showCloseMonthDialog(BuildContext context) async {
   final state = AppState.i;
   state.finance; // يضبط حدود الدورات من الإقفالات السابقة
   final open = FinRange.cycle();
-  final summary = state.cycleSummary(FinRange(open.from, BaghdadTime.nowWall()));
+  final now = BaghdadTime.nowWall();
+  final summary = state.cycleSummary(FinRange(open.from, now));
   final debtors = state.currentDebtors();
   final debtTotal = debtors.fold<double>(0, (n, d) => n + _n(d['debt']));
   final due = TextEditingController(
       text: _n(summary['activationsAmount']).round().toString());
   final paid = TextEditingController(text: '0');
   final note = TextEditingController();
+  final startText = FinRange.startsAtOrigin(open)
+      ? 'من بداية السجل (أول دورة)'
+      : DateFormat('yyyy/MM/dd  h:mm a', 'en').format(open.from);
+  var busy = false;
 
   final ok = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(FinRange.startsAtOrigin(open)
-          ? 'إقفال الحساب · الدورة الأولى (من بداية السجل)'
-          : 'إقفال الحساب · الدورة من ${open.from.day}/${open.from.month}'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(bottom: 8),
-              child: Text('عند الإقفال تنتهي هذه الدورة وتبدأ الجديدة من هذه اللحظة.'),
-            ),
-            Text('التفعيلات: ${summary['activations']}'),
-            Text('إجمالي التفعيلات: ${_m(_n(summary['activationsAmount']))}'),
-            Text('المقبوض (تسديدات): ${_m(_n(summary['collected']))}'),
-            Text('المصاريف: ${_m(_n(summary['expenses']))}'),
-            Text('مدينون سيبقون بالأرشيف: ${debtors.length} '
-                '(${_m(debtTotal)})'),
-            const SizedBox(height: 12),
-            TextField(
-              controller: due,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                  labelText: 'المستحق للمالك (عدّله إن اختلف)'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: paid,
-              keyboardType: TextInputType.number,
-              decoration:
-                  const InputDecoration(labelText: 'المدفوع للمالك فعلاً'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: note,
-              decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
-            ),
-          ],
+    barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) => AlertDialog(
+        title: const Text('إقفال الحساب'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('بداية الدورة: $startText',
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text('وقت الإقفال: ${DateFormat('yyyy/MM/dd  h:mm a', 'en').format(now)}'),
+              const Divider(),
+              Text('التفعيلات: ${summary['activations']}'),
+              Text('إجمالي التفعيلات: ${_m(_n(summary['activationsAmount']))}'),
+              Text('المقبوض: ${_m(_n(summary['collected']))}'),
+              Text('المصاريف: ${_m(_n(summary['expenses']))}'),
+              Text('صافي التدفق النقدي: ${_m(_n(summary['netCashFlow']))}',
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text('الديون الحالية: ${debtors.length} مدين (${_m(debtTotal)})'),
+              const SizedBox(height: 6),
+              const Text(
+                  'الإقفال لا يغيّر أي دين ولا يحذف أي عملية. تنتهي هذه الدورة وتبدأ الجديدة من هذه اللحظة، ولا يمكن التراجع عنه.',
+                  style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 10),
+              TextField(
+                controller: due,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                    labelText: 'المستحق للمالك (عدّله إن اختلف)'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: paid,
+                keyboardType: TextInputType.number,
+                decoration:
+                    const InputDecoration(labelText: 'المدفوع للمالك فعلاً'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: note,
+                decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
+              ),
+            ],
+          ),
         ),
+        actions: [
+          TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء')),
+          FilledButton(
+              // يُعطَّل فور أول ضغطة حتى لا يتكرر الإقفال
+              onPressed: busy
+                  ? null
+                  : () {
+                      setS(() => busy = true);
+                      Navigator.pop(ctx, true);
+                    },
+              child: const Text('تأكيد الإقفال')),
+        ],
       ),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء')),
-        FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('إقفال الحساب')),
-      ],
     ),
   );
   if (ok != true) return;
-  await state.closeCycle(
-    ownerDue: (parseMoney(due.text) ?? 0),
-    ownerPaid: (parseMoney(paid.text) ?? 0),
-    note: note.text,
-  );
-  if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تم إقفال الحساب وبدأت دورة جديدة')),
+  try {
+    await state.closeCycle(
+      ownerDue: (parseMoney(due.text) ?? 0),
+      ownerPaid: (parseMoney(paid.text) ?? 0),
+      note: note.text,
     );
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم إقفال الحساب وبدأت دورة جديدة')),
+      );
+    }
+  } on StateError catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 }
 
@@ -115,8 +140,12 @@ class MonthArchiveScreen extends StatelessWidget {
                             title: Text(p['cycleFrom'] != null ? 'دورة ${_dm(p['cycleFrom'])} ← ${_dm(p['cycleTo'])}' : 'شهر ${p['month']}',
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w800)),
-                            subtitle: Text(
-                                'تفعيلات ${p['activations']} · مدينون ${(p['debtors'] as List?)?.length ?? 0}'),
+                            subtitle: Builder(builder: (_) {
+                              final lateN = AppState.i.lateArrivals(p).length;
+                              return Text(
+                                  'تفعيلات ${p['activations']} · مدينون ${(p['debtors'] as List?)?.length ?? 0}'
+                                  '${lateN > 0 ? ' · ⚠ $lateN عملية متأخرة للمراجعة' : ''}');
+                            }),
                             trailing: const Icon(Icons.chevron_left_rounded),
                             onTap: () => Navigator.push(
                               context,
@@ -208,6 +237,29 @@ class _MonthDetail extends StatelessWidget {
                   ),
                 ),
               ),
+              if (p['cycleFrom'] != null) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.list_alt_rounded),
+                  label: const Text('عرض عمليات هذه الدورة'),
+                  onPressed: () => FinanceDetailScreen.open(context,
+                      title: 'عمليات الدورة',
+                      cycleId: '${p['cycleFrom']}'),
+                ),
+                Builder(builder: (_) {
+                  final lateList = AppState.i.lateArrivals(p);
+                  if (lateList.isEmpty) return const SizedBox.shrink();
+                  final sum = lateList.fold<double>(0, (a, t) => a + t.amount);
+                  return Card(
+                    color: const Color(0xFFFFF4E0),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                          '⚠ وصلت ${lateList.length} عملية بعد الإقفال (مجموع المبالغ ${_m(sum)}) ووقتها داخل هذه الدورة. أرقام الدورة أعلاه لقطة الإقفال ولم تتغير؛ راجع العمليات المتأخرة من «عرض عمليات هذه الدورة».'),
+                    ),
+                  );
+                }),
+              ],
               const SizedBox(height: 8),
               Text(
                 'المدينون (${debtors.length}) · المتبقي عليهم الآن ${_m(remainingTotal)}',

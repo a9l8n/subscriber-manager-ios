@@ -3494,7 +3494,35 @@ class AppState extends ChangeNotifier {
       'activationsAmount': acts.fold<double>(0, (n, t) => n + t.amount),
       'collected': u.collected,
       'expenses': u.expenses,
+      'rebateReceived': u.rebateReceived,
+      'netCashFlow': u.netCashFlow,
     };
+  }
+
+  bool _closing = false;
+
+  /// عمليات وصلت (مزامنة/استيراد) بعد إقفال الدورة ووقتها داخل الدورة المقفولة ولم تكن بلقطة الإقفال.
+  /// الدورة المقفولة نفسها لا تُعدَّل: هذه تحتاج مراجعة يدوية.
+  List<FinTx> lateArrivals(Map<String, dynamic> period) {
+    final from = DateTime.tryParse('${period['cycleFrom'] ?? ''}');
+    final to = DateTime.tryParse('${period['cycleTo'] ?? ''}');
+    final snap = period['uids'];
+    if (from == null || to == null || snap is! List) return const [];
+    final known = {for (final x in snap) '$x'};
+    return finance
+        .query(range: FinRange(from.toUtc(), to.toUtc()))
+        .where((t) => !known.contains(t.uid))
+        .toList();
+  }
+
+  /// معرّفات عمليات دورة مقفولة وقت إقفالها (null إن لم تكن مقفولة بلقطة).
+  Set<String>? closedUids(String cycleId) {
+    for (final p in closedPeriods) {
+      if ('${p['cycleFrom'] ?? ''}' == cycleId && p['uids'] is List) {
+        return {for (final x in p['uids'] as List) '$x'};
+      }
+    }
+    return null;
   }
 
   /// إقفال الحساب: تنتهي الدورة المفتوحة لحظة الإقفال، وتبدأ الجديدة منها.
@@ -3503,31 +3531,45 @@ class AppState extends ChangeNotifier {
     required double ownerPaid,
     String note = '',
   }) async {
-    finance; // يضبط FinRange.closedCycles من السجلات الحالية
-    final open = FinRange.cycle();
-    final to = BaghdadTime.nowWall();
-    if (!to.isAfter(open.from)) {
-      throw StateError('لا يمكن إقفال دورة لم تبدأ بعد');
+    // منع التكرار (ضغطتان / استدعاءان متزامنان): واحد فقط يمر.
+    if (_closing) throw StateError('الإقفال قيد التنفيذ');
+    _closing = true;
+    try {
+      finance; // يضبط FinRange.closedCycles من السجلات الحالية
+      final open = FinRange.cycle();
+      final to = BaghdadTime.nowWall();
+      if (!to.isAfter(open.from)) {
+        throw StateError('لا يمكن إقفال دورة لم تبدأ بعد');
+      }
+      final range = FinRange(open.from, to);
+      final inCycle = finance.query(range: range);
+      if (inCycle.isEmpty) {
+        throw StateError('لا توجد عمليات منذ آخر إقفال: لا حاجة لإقفال جديد');
+      }
+      final periods = _list(localState['closedPeriods']);
+      final debtors = currentDebtors();
+      periods.add({
+        'id': 'cycle-${open.from.toIso8601String()}',
+        'month': BaghdadTime.monthKey(open.from),
+        'cycleFrom': open.from.toIso8601String(),
+        'cycleTo': to.toIso8601String(),
+        'closedAt': DateTime.now().toUtc().toIso8601String(),
+        ...cycleSummary(range),
+        'uids': [for (final t in inCycle) t.uid], // لقطة العمليات وقت الإقفال
+        'ownerDue': ownerDue,
+        'ownerPaid': ownerPaid,
+        'note': note.trim(),
+        'debtors': debtors,
+        'debtTotal':
+            debtors.fold<double>(0, (n, d) => n + (d['debt'] as double)),
+      });
+      // الإقفال يضيف سجل الدورة فقط: لا تعديل أرصدة ولا حذف عمليات.
+      localState['closedPeriods'] = periods;
+      await _persist();
+      notifyListeners();
+    } finally {
+      _closing = false;
     }
-    final range = FinRange(open.from, to);
-    final periods = _list(localState['closedPeriods']);
-    final debtors = currentDebtors();
-    periods.add({
-      'id': 'cycle-${open.from.toIso8601String()}',
-      'month': BaghdadTime.monthKey(open.from),
-      'cycleFrom': open.from.toIso8601String(),
-      'cycleTo': to.toIso8601String(),
-      'closedAt': DateTime.now().toUtc().toIso8601String(),
-      ...cycleSummary(range),
-      'ownerDue': ownerDue,
-      'ownerPaid': ownerPaid,
-      'note': note.trim(),
-      'debtors': debtors,
-      'debtTotal': debtors.fold<double>(0, (n, d) => n + (d['debt'] as double)),
-    });
-    localState['closedPeriods'] = periods;
-    await _persist();
-    notifyListeners();
   }
 
   Future<void> closeMonth({

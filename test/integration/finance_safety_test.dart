@@ -274,6 +274,111 @@ void main() {
     });
   });
 
+  group('إقفال الحساب: سلامة وحماية', () {
+    Future<AppState> opened() async {
+      final s = await _open(await _seed(_base()));
+      await s.addPayment('S2', 1000);
+      await s.addPayment('S1', 2000, username: 'ahmed');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      return s;
+    }
+
+    test('لا يغيّر الديون ولا يحذف عمليات ولا يمس الشهري', () async {
+      final s = await opened();
+      final debt = s.totalDebt;
+      final txN = s.transactions.length;
+      final histN = (s.settings['ftthHistory'] as List).length;
+      final monthBefore = s.finance.summarize(month).collected;
+      final c1 = Map<String, dynamic>.from(_cust(s, 'c1'));
+      await s.closeCycle(ownerDue: 0, ownerPaid: 0);
+      expect(s.totalDebt, debt);
+      expect(s.debtFor('S2'), 2000);
+      expect(s.transactions.length, txN);
+      expect((s.settings['ftthHistory'] as List).length, histN);
+      expect(_cust(s, 'c1')['openingDebt'], c1['openingDebt']);
+      expect(_cust(s, 'c1')['debt'], c1['debt']);
+      expect(s.finance.summarize(month).collected, monthBefore,
+          reason: 'التقرير الشهري مستقل عن الدورة');
+      final p = s.closedPeriods.single;
+      expect(p['collected'], monthBefore);
+      expect((p['uids'] as List).length, txN + histN);
+      expect(p['netCashFlow'], isNotNull);
+    });
+
+    test('ضغطتان/استدعاءان متزامنان: إقفال واحد فقط', () async {
+      final s = await opened();
+      final r = await Future.wait([
+        s.closeCycle(ownerDue: 0, ownerPaid: 0).then((_) => 'ok', onError: (_) => 'err'),
+        s.closeCycle(ownerDue: 0, ownerPaid: 0).then((_) => 'ok', onError: (_) => 'err'),
+      ]);
+      expect(r.where((x) => x == 'ok').length, 1);
+      expect(s.closedPeriods.length, 1);
+    });
+
+    test('إقفال ثانٍ فوراً بلا عمليات جديدة مرفوض', () async {
+      final s = await opened();
+      await s.closeCycle(ownerDue: 0, ownerPaid: 0);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(() => s.closeCycle(ownerDue: 0, ownerPaid: 0), throwsStateError);
+      expect(s.closedPeriods.length, 1);
+    });
+
+    test('عمليات متزامنة مع الإقفال: كل عملية بدورة واحدة بالضبط', () async {
+      final s = await opened();
+      await Future.wait([
+        for (var i = 1; i <= 10; i++) s.addPayment('S2', i * 10.0),
+        s.closeCycle(ownerDue: 0, ownerPaid: 0),
+        for (var i = 11; i <= 20; i++) s.addPayment('S2', i * 10.0),
+      ]);
+      final e = s.finance;
+      final all = FinRange.allCycles();
+      expect(all.length, 2);
+      final a = e.summarize(all.first).payments;
+      final b = e.summarize(all.last).payments;
+      final expected = 1000 + 2000 + 10.0 * (20 * 21 / 2);
+      expect(a + b, expected, reason: 'لا فقدان ولا احتساب مزدوج');
+      final ids = [
+        for (final c in all) ...e.query(range: c, kinds: finCollectedKinds).map((t) => t.uid)
+      ];
+      expect(ids.toSet().length, ids.length);
+    });
+
+    test('عملية قديمة تصل بالمزامنة بعد الإقفال: تُعلَّم للمراجعة والدورة المقفولة لا تتغير', () async {
+      final s = await opened();
+      await s.closeCycle(ownerDue: 0, ownerPaid: 0);
+      final p0 = Map<String, dynamic>.from(s.closedPeriods.single);
+      final collected0 = p0['collected'];
+      final incoming = _base();
+      incoming['transactions'] = [
+        {
+          'id': 'late1',
+          'opId': 'op_late_1',
+          'type': 'income',
+          'amount': 35000,
+          'createdAt': DateTime.now()
+              .toUtc()
+              .subtract(const Duration(days: 1))
+              .toIso8601String(),
+          'customerId': 'c1',
+          'customerName': 'أحمد',
+        }
+      ];
+      await s.importBackup(incoming, merge: true);
+      final p1 = s.closedPeriods.single;
+      expect(p1['collected'], collected0, reason: 'لقطة الإقفال لا تتغير بصمت');
+      expect((p1['uids'] as List).contains('op_late_1'), isFalse);
+      final late = s.lateArrivals(p1);
+      expect(late.map((t) => t.uid), contains('op_late_1'));
+      expect(late.length, 1);
+      expect(s.closedUids(p1['cycleFrom'] as String)!.contains('op_late_1'), isFalse);
+      // لا تظهر بالدورة المفتوحة الجديدة
+      expect(
+          s.finance.query(range: FinRange.cycle(), kinds: finCollectedKinds)
+              .any((t) => t.uid == 'op_late_1'),
+          isFalse);
+    });
+  });
+
   group('الرصيد الدائن كما هو', () {
     test('تسديد أكبر من دين البوابة: لا يصير الرصيد سالباً (السلوك الحالي)', () async {
       final s = await _open(await _seed(_base()));

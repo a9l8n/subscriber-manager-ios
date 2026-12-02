@@ -62,26 +62,30 @@ class FinanceDetailScreen extends StatefulWidget {
     this.kinds,
     this.subject,
     this.subjects,
+    this.cycleId,
   });
   final String title;
   final FinPeriod period;
   final Set<FinKind>? kinds;
   final String? subject;
   final Set<String>? subjects; // أكثر من مفتاح لنفس المشترك (بوابة + عميل محلي)
+  final String? cycleId; // يفتح على دورة محددة (مقفولة أو مفتوحة)
 
   static void open(BuildContext context,
       {required String title,
       FinPeriod period = FinPeriod.month,
       Set<FinKind>? kinds,
       String? subject,
-      Set<String>? subjects}) {
+      Set<String>? subjects,
+      String? cycleId}) {
     Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => FinanceDetailScreen(
             title: title,
             period: period,
             kinds: kinds,
             subject: subject,
-            subjects: subjects)));
+            subjects: subjects,
+            cycleId: cycleId)));
   }
 
   @override
@@ -89,12 +93,13 @@ class FinanceDetailScreen extends StatefulWidget {
 }
 
 class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
-  late FinPeriod _period = widget.period;
+  late FinPeriod _period =
+      widget.cycleId != null ? FinPeriod.pick : widget.period;
   late Set<FinKind> _kinds = widget.kinds == null
       ? FinKind.values.where((k) => k != FinKind.other).toSet()
       : {...widget.kinds!};
   String _q = '';
-  String? _cycleSel; // بداية الدورة المختارة (ISO)؛ null = الحالية المفتوحة
+  late String? _cycleSel = widget.cycleId; // بداية الدورة المختارة (ISO)؛ null = الحالية المفتوحة
 
   static final NumberFormat _nf = NumberFormat('#,##0', 'en');
   static final DateFormat _df = DateFormat('yyyy/MM/dd  h:mm a', 'en');
@@ -165,6 +170,18 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
               return y.compareTo(x);
             });
           }
+          // عمليات وصلت بعد إقفال هذه الدورة (غير موجودة بلقطتها): تُعلَّم للمراجعة
+          final viewCycle = _period == FinPeriod.pick
+              ? (FinRange.cycleById(_cycleSel ?? '') ?? FinRange.cycle())
+              : null;
+          final snapUids = (viewCycle != null && !FinRange.isOpenCycle(viewCycle))
+              ? AppState.i.closedUids(FinRange.cycleId(viewCycle))
+              : null;
+          final lateSet = <String>{
+            if (snapUids != null)
+              for (final t in rows)
+                if (!snapUids.contains(t.uid)) t.uid
+          };
           final q = _q.trim();
           if (q.isNotEmpty) {
             rows = [
@@ -268,7 +285,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
                   : ListView.separated(
                       itemCount: rows.length,
                       separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (_, i) => _row(rows[i], cs),
+                      itemBuilder: (_, i) => _row(rows[i], cs, lateIds: lateSet),
                     ),
             ),
           ]);
@@ -277,7 +294,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
     );
   }
 
-  Widget _row(FinTx t, ColorScheme cs) {
+  Widget _row(FinTx t, ColorScheme cs, {Set<String> lateIds = const {}}) {
     final good = finIncomeKinds.contains(t.kind) || t.kind == FinKind.rebate;
     final bad = t.kind == FinKind.expense || t.kind == FinKind.charge;
     final color = good
@@ -295,7 +312,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
       dense: true,
       title: Text(who, maxLines: 2),
       subtitle: Text(
-          '${finKindLabel(t.kind)} · $when · ${t.source == FinSource.portal ? 'سجل البوابة' : 'محلي'}${t.note.isEmpty ? '' : '\n${t.note}'}',
+          '${lateIds.contains(t.uid) ? '⚠ وصلت بعد الإقفال — تحتاج مراجعة · ' : ''}${finKindLabel(t.kind)} · $when · ${t.source == FinSource.portal ? 'سجل البوابة' : 'محلي'}${t.note.isEmpty ? '' : '\n${t.note}'}',
           maxLines: 3),
       trailing: Text('${_nf.format(t.amount)} د.ع',
           style: TextStyle(fontWeight: FontWeight.w800, color: color)),
