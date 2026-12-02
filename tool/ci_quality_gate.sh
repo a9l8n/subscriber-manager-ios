@@ -20,8 +20,8 @@ stage() { # stage <name> <critical:1|0> <cmd...>
     grep -E "^ *(error|warning) •" "$REPORT_DIR/$name.log" | cut -c1-400 | head -120
   fi
   if [ $rc -ne 0 ]; then
-    echo "--- [$name] errors/warnings (كامل) ---"
-    grep -E "^ *(error|warning) •" "$REPORT_DIR/$name.log" | cut -c1-400 | head -80
+    echo "--- [$name] تفاصيل فشل الاختبارات ---"
+    grep -n -A18 "EXCEPTION CAUGHT\|^[0-9:]* *+[0-9]* *-[0-9]*: .*\[E\]" "$REPORT_DIR/$name.log" | cut -c1-260 | head -150
   fi
   if [ $rc -eq 0 ]; then
     echo "PASS  $name" | tee -a "$SUMMARY"
