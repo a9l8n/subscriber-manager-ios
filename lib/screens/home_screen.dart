@@ -944,8 +944,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                       Flexible(
                         child: Text(label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            maxLines: 2,
                             style: TextStyle(
                                 fontSize: 11, color: cs.onSurfaceVariant)),
                       ),
@@ -1282,10 +1281,12 @@ class _HomeScreenState extends State<HomeScreen> {
                             fontSize: 22,
                             fontWeight: FontWeight.w900,
                             color: t.fg)),
-                    Text(label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11.5, color: t.fg)),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(label,
+                          maxLines: 1,
+                          style: TextStyle(fontSize: 11.5, color: t.fg)),
+                    ),
                   ]),
             ),
           ]),
@@ -1339,10 +1340,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w900)),
             ),
-            Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(label,
+                  maxLines: 1,
+                  style:
+                      TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
+            ),
           ]),
         );
     return _card(
@@ -1536,7 +1540,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(name.isEmpty ? 'غير معروف' : name,
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 fontSize: 13.5, fontWeight: FontWeight.w800)),

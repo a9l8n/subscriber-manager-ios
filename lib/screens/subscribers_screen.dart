@@ -1021,7 +1021,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             const SizedBox(width: 3),
             Flexible(
               child: Text(text,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontSize: 11.5,
@@ -1112,7 +1112,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             ),
           const SizedBox(height: 2),
           Text('${StatusPalette.labelOf(v.primary)} · ${v.statusLine}',
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                   fontSize: 11.5,
@@ -1172,7 +1172,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               child: Row(children: [
                 Expanded(
                   child: Text(v.reason,
-                      maxLines: 2,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11, color: muted)),
                 ),

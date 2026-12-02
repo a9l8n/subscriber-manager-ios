@@ -11,6 +11,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../widgets/fx.dart';
 import '../widgets/glass_nav.dart';
+import '../widgets/nav_hub.dart';
+import '../services/smart/smart_index.dart';
+import 'financial_center_screen.dart';
+import 'ops_log_screen.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/message_templates.dart';
@@ -3730,9 +3734,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   static const _titles = [
     'الرئيسية',
     'المشتركون',
-    'فحص النت',
-    'المدينون',
-    'الإعدادات',
+    'المالية',
+    'الشبكة',
+    'المزيد',
   ];
 
   @override
@@ -3816,6 +3820,122 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     return order;
   }
 
+  void _open(Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
+  /// المالية: أرقام موجزة + الوصول لكل الشاشات المالية (الديون، الواصل، الأرباح...).
+  Widget _financeHub() => ListenableBuilder(
+        listenable: AppState.i,
+        builder: (context, _) {
+          final st = AppState.i;
+          final c = SmartIndex.of(st).counts();
+          final money = NumberFormat('#,##0', 'en');
+          final bal = st.balance;
+          return NavHubPage(
+            stats: [
+              HubStat('إجمالي الديون', '${money.format(c.debtTotal)} د.ع',
+                  Icons.account_balance_wallet_outlined,
+                  color: const Color(0xFFE9A200)),
+              HubStat('المدينون', '${c.debtors}', Icons.people_alt_outlined),
+              if (bal != null)
+                HubStat('رصيد المحفظة', '${money.format(bal)} د.ع',
+                    Icons.savings_outlined,
+                    color: const Color(0xFF22A06B)),
+            ],
+            tiles: [
+              HubTile(
+                  icon: Icons.south_rounded,
+                  title: 'تسجيل واصل',
+                  subtitle: 'دفعة من مشترك مدين',
+                  primary: true,
+                  onTap: () => _open(
+                      const DebtorsScreen(mode: DebtorsMode.payment))),
+              HubTile(
+                  icon: Icons.receipt_long_rounded,
+                  title: 'المدينون',
+                  subtitle: 'قائمة الديون والتذكير',
+                  badge: c.debtors,
+                  onTap: () => _open(
+                      const DebtorsScreen(mode: DebtorsMode.reminder))),
+              HubTile(
+                  icon: Icons.attach_money_rounded,
+                  title: 'الأرباح',
+                  subtitle: 'إحصائيات الدخل والأرباح',
+                  onTap: () => _open(const ProfitStatsScreen())),
+              HubTile(
+                  icon: Icons.account_balance_wallet_outlined,
+                  title: 'المصروفات',
+                  subtitle: 'سجل المصروفات والحركات',
+                  onTap: () => _open(const ExpenseLedgerScreen())),
+              HubTile(
+                  icon: Icons.fact_check_outlined,
+                  title: 'مركز العمليات المالية',
+                  subtitle: 'مراجعة العمليات والمطابقة',
+                  onTap: () => _open(const FinancialCenterScreen())),
+              HubTile(
+                  icon: Icons.history_rounded,
+                  title: 'سجل العمليات',
+                  subtitle: 'كل ما تم تسجيله محلياً',
+                  onTap: () => _open(const OpsLogScreen())),
+              HubTile(
+                  icon: Icons.person_outline_rounded,
+                  title: 'حسابي',
+                  subtitle: 'الدين الكلي وعدد التفعيلات',
+                  onTap: () => _open(const AccountStatsScreen())),
+            ],
+          );
+        },
+      );
+
+  /// الشبكة: فحص السرعة والفاتات وربط الحساب والمشتركون غير المتصلين.
+  Widget _networkHub() => ListenableBuilder(
+        listenable: AppState.i,
+        builder: (context, _) {
+          final c = SmartIndex.of(AppState.i).counts();
+          return NavHubPage(
+            stats: [
+              HubStat('متصل', '${c.online}', Icons.wifi_rounded,
+                  color: const Color(0xFF22A06B)),
+              HubStat('غير متصل', '${c.offline}', Icons.wifi_off_rounded,
+                  color: const Color(0xFFCB4F46)),
+              HubStat('إشارة ضعيفة', '${c.weakSignal}',
+                  Icons.signal_cellular_alt_1_bar_rounded,
+                  color: const Color(0xFFE9A200)),
+            ],
+            tiles: [
+              HubTile(
+                  icon: Icons.speed_rounded,
+                  title: 'فحص السرعة',
+                  subtitle: 'قياس التحميل والرفع والاستجابة',
+                  primary: true,
+                  onTap: () => _open(const SpeedTestScreen())),
+              HubTile(
+                  icon: Icons.wifi_off_rounded,
+                  title: 'غير المتصلين',
+                  subtitle: 'مشتركون بلا اتصال الآن',
+                  badge: c.offline,
+                  onTap: () =>
+                      _showSubscribersTab(filter: 'offline', sort: 'name')),
+              HubTile(
+                  icon: Icons.cell_tower_rounded,
+                  title: 'الفاتات',
+                  subtitle: 'خريطة الفاتات والأحمال',
+                  onTap: () => _open(const FatMapScreen())),
+              HubTile(
+                  icon: Icons.link_rounded,
+                  title: 'ربط حساب المشروع الوطني',
+                  subtitle: 'ربط البوابة وتجديد الدخول',
+                  onTap: () => _open(const LinkPanelScreen())),
+              HubTile(
+                  icon: Icons.build_circle_outlined,
+                  title: 'الصيانة',
+                  subtitle: 'طلبات الصيانة والتذاكر',
+                  onTap: () => _open(const TicketsScreen())),
+            ],
+          );
+        },
+      );
+
   Widget _pageFor(int index) => switch (index) {
         0 => HomeScreen(
             onOpenSubscribers: (debtsOnly, filter, sort) =>
@@ -3829,13 +3949,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             initialSort: _subscriberSort,
             onNavigate: _selectTab,
           ),
-        2 => const SpeedTestScreen(),
-        3 => SubscribersScreen(
-            key: const ValueKey('debtors-tab'),
-            debtsOnly: true,
-            initialSort: 'debt',
-            onNavigate: _selectTab,
-          ),
+        2 => _financeHub(),
+        3 => _networkHub(),
         _ => SettingsScreen(
             onLocalLogout: LocalAuthService.instance.signOut,
             tools: _settingsTools(context)),
@@ -3847,8 +3962,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     return Scaffold(
       extendBody: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      // الرئيسية والمشتركون والمدينون لها عنوانها وزر القائمة داخل الصفحة
-      appBar: (_index == 0 || _index == 1 || _index == 3) ? null : AppBar(
+      // الرئيسية والمشتركون لها عنوانها وزر القائمة داخل الصفحة
+      appBar: (_index == 0 || _index == 1) ? null : AppBar(
         title: AnimatedSwitcher(
           duration: const Duration(milliseconds: 180),
           child: Text(_titles[_index], key: ValueKey('t-$_index')),

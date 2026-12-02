@@ -47,8 +47,12 @@ class _Lab {
         var left = n;
         const piece = 16384;
         final buf = List<int>.filled(piece, 7);
+        // عند إغلاق العميل للاتصال (انتهاء قياس سابق) نتوقف فوراً؛ وإلا تبقى
+        // كتّاب قدامى يحجزون الخط المشترك ويسرقون سرعة القياس التالي.
+        var gone = false;
+        req.response.done.then((_) {}, onError: (_) => gone = true);
         try {
-          while (left > 0) {
+          while (left > 0 && !gone) {
             final k = math.min(piece, left);
             await _pace(k);
             req.response.add(k == piece ? buf : buf.sublist(0, k));

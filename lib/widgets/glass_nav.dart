@@ -39,14 +39,12 @@ class GlassNavBar extends StatelessWidget {
     const items = <(IconData, IconData, String)>[
       (Icons.home_outlined, Icons.home_rounded, 'الرئيسية'),
       (Icons.people_outline_rounded, Icons.people_rounded, 'المشتركون'),
-      (Icons.speed_rounded, Icons.speed_rounded, 'فحص النت'),
-      (Icons.receipt_long_outlined, Icons.receipt_long_rounded, 'المدينون'),
-      (Icons.settings_outlined, Icons.settings_rounded, 'الإعدادات'),
+      (Icons.account_balance_wallet_outlined,
+          Icons.account_balance_wallet_rounded, 'المالية'),
+      (Icons.network_check_rounded, Icons.network_check_rounded, 'الشبكة'),
+      (Icons.grid_view_outlined, Icons.grid_view_rounded, 'المزيد'),
     ];
-    final entries = <int>[
-      for (final i in order)
-        if (i != 4) i
-    ];
+    final entries = <int>[...order];
     if (onAdd != null) entries.insert(entries.length >= 2 ? 2 : entries.length, -1);
     final cs = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -96,8 +94,8 @@ class GlassNavBar extends StatelessWidget {
                           child: GestureDetector(
                             onTap: onAdd,
                             child: Container(
-                              width: 52,
-                              height: 52,
+                              width: 46,
+                              height: 46,
                               decoration: BoxDecoration(
                                 color: accent,
                                 shape: BoxShape.circle,
@@ -110,7 +108,7 @@ class GlassNavBar extends StatelessWidget {
                                 ],
                               ),
                               child: Icon(Icons.add_rounded,
-                                  color: cs.onPrimary, size: 30),
+                                  color: cs.onPrimary, size: 27),
                             ),
                           ),
                         ),
@@ -147,16 +145,19 @@ class GlassNavBar extends StatelessWidget {
                                 color: selected == index ? accent : idle,
                               ),
                               const SizedBox(height: 3),
-                              Text(
-                                items[index].$3,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: selected == index
-                                      ? FontWeight.w800
-                                      : FontWeight.w600,
-                                  color: selected == index ? accent : idle,
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  items[index].$3,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: selected == index
+                                        ? FontWeight.w800
+                                        : FontWeight.w600,
+                                    color: selected == index ? accent : idle,
+                                  ),
                                 ),
                               ),
                             ],

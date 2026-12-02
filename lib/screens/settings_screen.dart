@@ -879,7 +879,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: Text(
-                    'الرئيسية والمشتركون ثابتان. يمكنك ترتيب سرعة النت وفحص البنك والإعدادات من الأزرار التالية.',
+                    'الرئيسية والمشتركون ثابتان. يمكنك ترتيب المالية والشبكة والمزيد من الأزرار التالية.',
                     textAlign: TextAlign.right,
                   ),
                 ),
@@ -900,16 +900,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const labels = [
                       'الرئيسية',
                       'المشتركون',
-                      'فحص النت',
-                      'المدينون',
-                      'الإعدادات',
+                      'المالية',
+                      'الشبكة',
+                      'المزيد',
                     ];
                     const icons = [
                       Icons.home_outlined,
                       Icons.people_outline_rounded,
-                      Icons.speed_rounded,
-                      Icons.receipt_long_outlined,
-                      Icons.settings_outlined,
+                      Icons.account_balance_wallet_outlined,
+                      Icons.network_check_rounded,
+                      Icons.grid_view_outlined,
                     ];
                     final itemIndex = order[position];
                     return ListTile(
