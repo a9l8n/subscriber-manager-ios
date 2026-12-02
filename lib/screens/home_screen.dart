@@ -13,6 +13,7 @@ import 'link_panel_screen.dart';
 import 'speed_test_screen.dart';
 import '../widgets/fx.dart';
 import '../widgets/tasks_header.dart';
+import '../widgets/task_card.dart';
 import 'sync_progress_screen.dart';
 import 'external_activations_screen.dart';
 import 'financial_center_screen.dart';
@@ -311,48 +312,18 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _attentionSection() {
     final cs = Theme.of(context).colorScheme;
     final b = _brief ?? homeBriefing();
-    Widget row(IconData icon, Color tint, String title, String sub,
-            VoidCallback onTap, {Widget? trailing, bool pulse = false}) =>
+    Widget row(IconData icon, Color tint, int? count, String title, String sub,
+            VoidCallback onTap, {Widget? extra, bool pulse = false}) =>
         PressScale(
           onTap: onTap,
-          child: Container(
-          margin: const EdgeInsets.only(bottom: 6),
-          decoration: BoxDecoration(
-            color: cs.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
-          ),
-          child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(children: [
-                Stack(clipBehavior: Clip.none, children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                        color: tint.withOpacity(.14),
-                        borderRadius: BorderRadius.circular(11)),
-                    child: Icon(icon, color: tint, size: 21),
-                  ),
-                  if (pulse)
-                    const Positioned(top: -3, left: -3, child: PulseDot()),
-                ]),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(title,
-                        style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w800)),
-                    if (sub.isNotEmpty)
-                      Text(sub,
-                          style: TextStyle(
-                              fontSize: 12, color: cs.onSurfaceVariant)),
-                  ]),
-                ),
-                trailing ??
-                    Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
-              ]),
-            ),
+          child: TaskCard(
+            icon: icon,
+            tint: tint,
+            count: count,
+            title: title,
+            sub: sub,
+            badge: pulse ? const PulseDot() : null,
+            extra: extra,
           ),
         );
     final now = DateTime.now();
@@ -376,39 +347,39 @@ class _HomeScreenState extends State<HomeScreen> {
     Color tint(StatusKind k) => StatusPalette.of(cs, k).fg;
     final rows = <Widget>[
       if (sc.expired > 0)
-        row(Icons.autorenew_rounded, tint(StatusKind.expired),
-            '${sc.expired} اشتراك منتهٍ', 'يحتاج تجديداً',
+        row(Icons.autorenew_rounded, tint(StatusKind.expired), sc.expired,
+            'اشتراكات منتهية', 'تحتاج تجديد',
             () => _openSubscribers(filter: 'expired', sort: 'expired')),
       if (sc.needReminder > 0)
         row(Icons.notifications_active_outlined, tint(StatusKind.nearEnd),
-            '${sc.needReminder} مشترك يحتاج تذكيراً',
+            sc.needReminder, 'مشتركين يحتاجون تذكير',
             'حدّد وأرسل التذكيرات من القائمة',
             () => _openSubscribers(filter: 'remind')),
       if (sc.weakSignal > 0)
         row(Icons.network_check_rounded, tint(StatusKind.technical),
-            '${sc.weakSignal} بإشارة ضوئية ضعيفة',
-            'حسب آخر قراءة فعلية جُلبت من المشروع الوطني',
+            sc.weakSignal, 'إشارة ضوئية ضعيفة',
+            'حسب آخر قراءة فعلية من المشروع الوطني',
             () => _openSubscribers(filter: 'weak')),
       if (sc.offline > 0)
-        row(Icons.wifi_off_rounded, tint(StatusKind.suspended),
-            '${sc.offline} مشترك غير متصل', 'اشتراكهم ساري',
+        row(Icons.wifi_off_rounded, tint(StatusKind.suspended), sc.offline,
+            'مشتركين غير متصلين', 'اشتراكهم ساري',
             () => _openSubscribers(filter: 'offline')),
       if (b.soon > 0)
-        row(Icons.schedule_rounded, const Color(0xFFE9A200),
-            '${b.soon} اشتراكات تنتهي اليوم أو غداً', 'أرسل التذكير من واتساب',
+        row(Icons.schedule_rounded, const Color(0xFFE9A200), b.soon,
+            'تنتهي اليوم أو باچر', 'أرسل التذكير من واتساب',
             () => _push(const ReminderSectionsScreen()), pulse: true),
       if (b.expiredDebt > 0)
-        row(Icons.event_busy_rounded, const Color(0xFFD64545),
-            '${b.expiredDebt} منتهي وعليه دين', 'يحتاج تجديد أو تسديد',
+        row(Icons.event_busy_rounded, const Color(0xFFD64545), b.expiredDebt,
+            'منتهي وعليه دين', 'يحتاج تجديد أو تسديد',
             () => _push(const ReminderSectionsScreen()), pulse: true),
       if (promisesDue > 0)
-        row(Icons.event_available_rounded, _blue,
-            '$promisesDue وعد تسديد حان موعده', 'ذكّرهم أو سجّل واصلهم',
+        row(Icons.event_available_rounded, _blue, promisesDue,
+            'وعد تسديد حان موعده', 'ذكّرهم أو سجّل واصلهم',
             () => _openSubscribers(debtsOnly: true)),
       if (overdue.isNotEmpty)
         row(Icons.hourglass_bottom_rounded, const Color(0xFFD64545),
-            '${overdue.length} مرّ على دينهم $od أيام ولم يسدّدوا',
-            'اضغط لتعليقهم أو استثناء من تريد',
+            overdue.length, 'مرّ على دينهم $od أيام ولا سدّدوا',
+            'اضغط لتعليقهم أو استثناء اللي تريده',
             () => _push(_FullRecentScreen(
                   title: 'مرّ على دينهم $od أيام',
                   color: const Color(0xFFE5736B),
@@ -416,7 +387,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   rows: overdue,
                 )),
             pulse: true,
-            trailing: InkWell(
+            extra: InkWell(
               borderRadius: BorderRadius.circular(8),
               onTap: () => AppState.i.setSetting(
                   'debtOverdueDays', od == 7 ? 10 : (od == 10 ? 15 : 7)),
@@ -435,22 +406,22 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             )),
       if (pend > 0)
-        row(Icons.public_rounded, _blue, '$pend تفعيل خارجي بانتظار المراجعة',
+        row(Icons.public_rounded, _blue, pend, 'تفعيل خارجي ينتظر مراجعتك',
             '', () => _push(const ExternalActivationsScreen())),
       if (_waitingTickets > 0)
         row(Icons.confirmation_number_outlined, const Color(0xFFE9A200),
-            '$_waitingTickets تذكرة بانتظار ردك', 'افتح الصيانة للرد',
+            _waitingTickets, 'تذاكر تنتظر ردك', 'افتح الصيانة وردّ',
             () => _push(const TicketsScreen())),
       if (reviewOps > 0)
-        row(Icons.sync_problem_rounded, const Color(0xFFD64545),
-            '$reviewOps عملية مالية تحتاج مراجعة', 'افتح المركز المالي',
+        row(Icons.sync_problem_rounded, const Color(0xFFD64545), reviewOps,
+            'عمليات مالية تحتاج مراجعة', 'افتح المركز المالي',
             () => _push(const FinancialCenterScreen()), pulse: true)
       else if (activeOps > 0)
-        row(Icons.hourglass_top_rounded, const Color(0xFFE9A200),
-            '$activeOps عملية مالية قيد التنفيذ', 'افتح المركز المالي',
+        row(Icons.hourglass_top_rounded, const Color(0xFFE9A200), activeOps,
+            'عمليات مالية قيد التنفيذ', 'افتح المركز المالي',
             () => _push(const FinancialCenterScreen())),
       if (rebateDue)
-        row(Icons.savings_rounded, const Color(0xFF1E9E6A),
+        row(Icons.savings_rounded, const Color(0xFF1E9E6A), null,
             'نزل راجع الشركة؟ سجّله', 'وقارنه بعدد المفعّلين',
             () => _push(const ReportScreen())),
     ];
