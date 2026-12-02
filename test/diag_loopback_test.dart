@@ -148,6 +148,8 @@ void main() {
           v.map((x) => (x - mean) * (x - mean)).reduce((a, b) => a + b) /
               v.length);
       // ignore: avoid_print
+      print('repeat values=${v.map((x) => x.toStringAsFixed(1)).toList()}');
+      // ignore: avoid_print
       print('repeat mean=${mean.toStringAsFixed(2)} cv=${(sd / mean * 100).toStringAsFixed(2)}%');
       expect(sd / mean, lessThan(0.05));
     }, timeout: const Timeout(Duration(seconds: 120)), tags: ['perf']);

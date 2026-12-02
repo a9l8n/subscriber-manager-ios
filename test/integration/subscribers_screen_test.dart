@@ -10,7 +10,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/core/theme.dart';
 import 'package:wakeel_app/screens/subscribers_screen.dart';
@@ -153,6 +152,20 @@ void main() {
     await tester.pump();
   }
 
+  /// يعيد القائمة للأعلى ثم يمرّر لأسفل حتى يظهر [target] (يفشل إن لم يوجد أصلاً).
+  Future<void> reveal(WidgetTester tester, Finder target) async {
+    // أقرب Scrollable لبطاقات المشتركين (وليس شريط الفلاتر الأفقي)
+    final scrollable = find
+        .ancestor(
+            of: find.byType(Dismissible).first, matching: find.byType(Scrollable))
+        .first;
+    final pos = tester.state<ScrollableState>(scrollable).position;
+    pos.jumpTo(pos.minScrollExtent);
+    await tester.pump();
+    await tester.scrollUntilVisible(target, 200,
+        scrollable: scrollable, maxScrolls: 80);
+  }
+
   String tileCount(WidgetTester tester, String label) {
     final tile = find
         .ancestor(of: find.text(label).first, matching: find.byType(InkWell))
@@ -174,9 +187,12 @@ void main() {
           expect(tester.takeException(), isNull,
               reason: '$size detailed=$detailed');
           expect(find.byType(Dismissible), findsWidgets);
-          // القائمة كسولة: الصف الأول مبني دائماً، والثاني فقط إن اتسعت الشاشة له
+          // القائمة كسولة (SliverList.builder): الصف قد يكون خارج مساحة العرض،
+          // فنمرّر فعلياً حتى يظهر ثم نتحقق من وجوده (لا تخفيف للتحقق).
+          await reveal(tester, find.textContaining('محمد عبد الرحمن'));
           expect(find.textContaining('محمد عبد الرحمن'), findsWidgets);
-          if (size.height >= 900) expect(find.text('علي'), findsWidgets);
+          await reveal(tester, find.text('علي'));
+          expect(find.text('علي'), findsWidgets);
         }
       }
     }

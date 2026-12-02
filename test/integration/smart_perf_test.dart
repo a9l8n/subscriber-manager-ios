@@ -5,6 +5,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,7 @@ import 'package:wakeel_app/services/smart/smart_index.dart';
 import 'package:wakeel_app/services/smart/smart_query.dart';
 
 int _n = 0;
+final List<String> _results = [];
 
 Future<String> _seed() async {
   final name = 'perf_${DateTime.now().microsecondsSinceEpoch}_${_n++}.db';
@@ -70,6 +72,19 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
+  // ملخص موحّد لكل الأحجام (155..5000) في آخر السجل + ملف ضمن quality_reports.
+  tearDownAll(() {
+    final body = _results.join('\n');
+    // ignore: avoid_print
+    print('SMARTPERF-SUMMARY BEGIN\n$body\nSMARTPERF-SUMMARY END');
+    try {
+      final base = Platform.environment['REPORT_DIR'] ??
+          '${Platform.environment['CM_BUILD_DIR'] ?? Directory.current.path}/quality_reports';
+      Directory(base).createSync(recursive: true);
+      File('$base/smartperf.txt').writeAsStringSync('$body\n');
+    } catch (_) {}
+  });
+
   Future<AppState> open(WidgetTester tester, int n) async {
     late AppState s;
     await tester.runAsync(() async {
@@ -98,6 +113,12 @@ void main() {
         SmartIndex.of(s);
       }
       final cachedUs = sw.elapsedMicroseconds / 100;
+
+      // إعادة بناء بعد تغيّر الحالة (نفس الصفوف): تستفيد من كاش التطبيع
+      await tester.runAsync(() => s.setSetting('perfTick', n));
+      sw.reset();
+      SmartIndex.of(s);
+      final rebuildMs = sw.elapsedMicroseconds / 1000;
 
       sw.reset();
       final counts = idx.counts();
@@ -139,14 +160,17 @@ void main() {
       final builtAfter = find.byType(Dismissible).evaluate().length;
       expect(tester.takeException(), isNull);
 
-      // ignore: avoid_print
-      print('SMARTPERF n=$n index_build_ms=${buildMs.toStringAsFixed(1)} '
+      final line = 'SMARTPERF n=$n index_build_ms=${buildMs.toStringAsFixed(1)} '
+          'index_rebuild_warm_ms=${rebuildMs.toStringAsFixed(1)} '
           'index_cached_us=${cachedUs.toStringAsFixed(1)} '
           'counts_ms=${countsMs.toStringAsFixed(2)} '
           'search_ms=${searchMs.toStringAsFixed(2)} '
           'first_frame_ms=${firstFrameMs.toStringAsFixed(1)} '
           'cards_built=$built/$builtAfter '
-          'scroll_ms_per_step=${scrollMsPerStep.toStringAsFixed(1)}');
+          'scroll_ms_per_step=${scrollMsPerStep.toStringAsFixed(1)}';
+      _results.add(line);
+      // ignore: avoid_print
+      print(line);
 
       // القائمة كسولة: لا تبني كل المشتركين
       expect(built, lessThan(60));

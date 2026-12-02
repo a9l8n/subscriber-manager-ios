@@ -22,7 +22,13 @@ class SmartRow {
   bool get offline => verdict.offline;
 }
 
+class _Hay {
+  final String text, hay;
+  const _Hay(this.text, this.hay);
+}
+
 class SmartIndex {
+  static final Expando<_Hay> _hayCache = Expando<_Hay>('smartHay');
   final List<SmartRow> rows;
   final SmartRules rules;
   final String key;
@@ -148,8 +154,18 @@ class SmartIndex {
       );
       final verdict = SmartEngine.evaluate(input, rules: rules);
       final fat = state.fatLabel(s.portalId);
-      final hay = ArabicText.normalize(
-          '${s.name} ${s.username} ${s.phone} ${s.deviceName} ${s.ip} $fat ${_extra(s.raw)}');
+      final text =
+          '${s.name} ${s.username} ${s.phone} ${s.deviceName} ${s.ip} $fat ${_extra(s.raw)}';
+      // التطبيع (مرور على كل حرف) هو الجزء الأغلى؛ نعيد استعمال نتيجته لنفس الصف
+      // طالما النص الخام لم يتغيّر حرفياً، فلا يتأثر صواب البيانات.
+      final cachedHay = _hayCache[raw];
+      final String hay;
+      if (cachedHay != null && cachedHay.text == text) {
+        hay = cachedHay.hay;
+      } else {
+        hay = ArabicText.normalize(text);
+        _hayCache[raw] = _Hay(text, hay);
+      }
       rows.add(SmartRow(s, verdict, favs.contains(s.id), hay,
           ArabicText.digitsOnly(s.phone), reminder, promise, sig?.rxDbm));
     }
