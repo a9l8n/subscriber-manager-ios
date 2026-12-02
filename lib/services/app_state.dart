@@ -2549,6 +2549,7 @@ class AppState extends ChangeNotifier {
     final idMap = <String, String>{};
     // حقول الرصيد: رصيد الجهاز الحالي هو المرجع دائماً، ولا يُصفَّر أو يُستبدل بقيم القادم.
     const balanceKeys = ['openingDebt', 'ledgerAdjust', 'ledgerV', 'debt'];
+    final divergedBalances = <Map<String, dynamic>>[];
     final incomingList = _list(incoming['customers']);
     final currentList = _list(current['customers']);
     final currentIds = {for (final c in currentList) identityHashCode(c)};
@@ -2561,6 +2562,15 @@ class AppState extends ChangeNotifier {
         final merged = <String, dynamic>{...customer, ...previous};
         if (currentIds.contains(identityHashCode(customer))) {
           for (final k in balanceKeys) {
+            // قيمة القادم تختلف عن الحالي: لا تُطبَّق بصمت ولا تُتجاهل بصمت، تُسجَّل للمراجعة.
+            if (previous.containsKey(k) && '${previous[k]}' != '${customer[k]}') {
+              divergedBalances.add({
+                'customerId': '${customer['id'] ?? ''}',
+                'field': k,
+                'kept': customer[k],
+                'incoming': previous[k]
+              });
+            }
             if (customer.containsKey(k)) {
               merged[k] = customer[k];
             } else {
@@ -2655,6 +2665,7 @@ class AppState extends ChangeNotifier {
       for (final c in histRes.conflicts) {'kind': 'ftthHistory', ...c},
       for (final c in closed.conflicts) {'kind': 'closedPeriod', ...c},
       for (final c in balanceChanges) {'kind': 'balanceChange', ...c},
+      for (final c in divergedBalances) {'kind': 'balanceDiverged', ...c},
     ];
     if (newConflicts.isNotEmpty) {
       final at = DateTime.now().toUtc().toIso8601String();

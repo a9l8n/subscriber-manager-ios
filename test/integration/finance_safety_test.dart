@@ -9,7 +9,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/services/app_state.dart';
-import 'package:wakeel_app/services/finance/finance_engine.dart';
 import 'package:wakeel_app/services/finance/finance_time.dart';
 import 'package:wakeel_app/services/ftth_api.dart';
 
@@ -96,6 +95,8 @@ void main() {
 
     test('نسخة قادمة بلا حقول رصيد: لا تُمحى حقول الجهاز الحالي', () async {
       final s = await _open(await _seed(_base()));
+      final before = _cust(s, 'c1'); // بعد ترحيل الدفتر عند التحميل
+      final debtBefore = s.debtForCustomer(before);
       final incoming = _base();
       final c = (incoming['customers'] as List).first as Map<String, dynamic>;
       c
@@ -104,9 +105,22 @@ void main() {
         ..remove('debt');
       await s.importBackup(incoming, merge: true);
       final after = _cust(s, 'c1');
-      expect(after['openingDebt'], 7000);
-      expect(after['ledgerAdjust'], 1000);
-      expect(after['debt'], 5000);
+      for (final k in ['openingDebt', 'ledgerAdjust', 'ledgerV', 'debt']) {
+        expect(after[k], before[k], reason: k);
+      }
+      expect(s.debtForCustomer(after), debtBefore);
+    });
+
+    test('قيمة رصيد مختلفة من جهاز آخر: لا تُطبَّق بصمت، وتُسجَّل للمراجعة', () async {
+      final s = await _open(await _seed(_base()));
+      final before = _cust(s, 'c1');
+      final incoming = _base();
+      ((incoming['customers'] as List).first as Map)['openingDebt'] = 1234;
+      await s.importBackup(incoming, merge: true);
+      expect(_cust(s, 'c1')['openingDebt'], before['openingDebt']);
+      final cf = (s.settings['financeMergeConflicts'] as List? ?? [])
+          .where((c) => (c as Map)['kind'] == 'balanceDiverged');
+      expect(cf, isNotEmpty);
     });
 
     test('ديون بوابة منفردة بالقادم تُضاف؛ وديون الحالي لا تتبدل', () async {
