@@ -21,7 +21,7 @@ import '../services/message_templates.dart';
 import '../services/desktop_drive_auth.dart';
 
 /// رقم النسخة المعروض (يُحدَّث مع pubspec.yaml: version).
-const _appVersion = '3.15.1';
+const _appVersion = '3.15.2';
 
 enum _ImportAction { merge, replace }
 
