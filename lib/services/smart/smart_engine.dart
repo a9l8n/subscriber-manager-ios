@@ -314,7 +314,7 @@ class SmartEngine {
       reason = 'عليه دين مستحق';
     } else if (weakSignal) {
       action = SmartActionKind.checkSignal;
-      label = 'فحص الخدمة';
+      label = 'فحص الإشارة';
       reason = badSignal
           ? 'إشارة الألياف أقل من حد الحساسية'
           : 'إشارة الألياف قريبة من حد الحساسية';
