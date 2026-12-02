@@ -420,7 +420,22 @@ class FinanceEngine {
         txs.where((t) => t.kind == k).fold<double>(0, (a, t) => a + t.amount);
     Iterable<Map<String, dynamic>> pick(String code) =>
         issues.where((i) => i.code == code).map((i) => i.toJson());
+    // تفعيل بدين بلا «إضافة دين» مقترنة (نفس المشترك والمبلغ خلال 5 دقائق): قد يعني دين لم يُسجَّل.
+    final unpaired = <Map<String, dynamic>>[];
+    for (final d in txs) {
+      if (d.kind != FinKind.debtActivation || d.wall == null) continue;
+      if (d.subject.isEmpty || d.amount <= 0) continue;
+      final hit = (_subjects[d.subject] ?? const <FinTx>[]).any((c) =>
+          c.kind == FinKind.charge &&
+          c.wall != null &&
+          (c.amount - d.amount).abs() < 0.0001 &&
+          c.wall!.difference(d.wall!).abs() <= const Duration(minutes: 5));
+      if (!hit && unpaired.length < 200) {
+        unpaired.add({'uid': d.uid, 'subject': d.subject, 'amount': d.amount});
+      }
+    }
     return {
+      'unpairedDebtActivations': unpaired,
       'localCount': localCount,
       'portalCount': portalCount,
       'countedCount': txs.length,

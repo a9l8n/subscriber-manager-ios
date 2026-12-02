@@ -1,0 +1,265 @@
+// تكامل المحاسبة الموحّدة: AppState حقيقي + SQLite. عمليات فعلية → المحرك → تطابق مع سجل العمليات.
+@Tags(['integration'])
+library;
+
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:wakeel_app/services/app_state.dart';
+import 'package:wakeel_app/services/finance/finance_engine.dart';
+import 'package:wakeel_app/services/finance/finance_time.dart';
+import 'package:wakeel_app/services/ftth_api.dart';
+
+int _n = 0;
+
+FtthApi _api() =>
+    FtthApi(client: MockClient((r) async => http.Response('{}', 404)));
+
+Future<String> _seed(Map<String, dynamic> state) async {
+  final name = 'fin_${DateTime.now().microsecondsSinceEpoch}_${_n++}.db';
+  final path = '${await getDatabasesPath()}/$name';
+  final db = await openDatabase(path, version: 1);
+  await db.execute(
+      'CREATE TABLE IF NOT EXISTS app_state (id TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at TEXT NOT NULL)');
+  await db.insert('app_state', {
+    'id': 'app',
+    'json': jsonEncode(state),
+    'updated_at': DateTime.now().toUtc().toIso8601String(),
+  });
+  await db.close();
+  return name;
+}
+
+Map<String, dynamic> _base() => {
+      'customers': [
+        {
+          'id': 'c1',
+          'name': 'أحمد',
+          'username': 'ahmed',
+          'portalSubscriptionId': 'S1',
+          'openingDebt': 0,
+          'debt': 5000,
+        }
+      ],
+      'transactions': [],
+      'closedPeriods': [],
+      'settings': <String, dynamic>{
+        'ftthDebts': {'S2': 3000},
+      },
+    };
+
+Future<AppState> _open(String db) async {
+  final s = AppState.forTest(api: _api(), dbName: db);
+  s.notifier = (id, t, b, {String payload = ''}) async {};
+  await s.loadLocal();
+  return s;
+}
+
+double _sum(Iterable<FinTx> l) => l.fold<double>(0, (a, t) => a + t.amount);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+
+  final month = FinRange.month();
+
+  test('تسديد مشترك بوابة (بلا عميل محلي) يدخل المقبوض؛ كان يُهمل قبل التوحيد', () async {
+    final s = await _open(await _seed(_base()));
+    await s.addPayment('S2', 1000, note: 'p');
+    expect(s.transactions.where((t) => t['type'] == 'income'), isEmpty,
+        reason: 'مخزن البوابة لا مخزن الحركات المحلي');
+    expect(s.finance.summarize(month).payments, 1000);
+    expect(s.debtFor('S2'), 2000, reason: 'الأرصدة لم تتغير سلوكياً');
+  });
+
+  test('مجموع المقبوض = مجموع حركات سجل العمليات المكوّنة له (تسديد + تجديد نقدي)', () async {
+    final s = await _open(await _seed(_base()));
+    await s.addPayment('S2', 1000);
+    await s.addPayment('S1', 2000, username: 'ahmed');
+    await s.recordActivation(
+        subscription: {
+          'self': {'id': 'S1'},
+          'username': 'ahmed',
+          'customer': {'displayValue': 'أحمد'},
+        },
+        onDebt: false,
+        amount: 20000);
+    await s.recordActivation(
+        subscription: {
+          'self': {'id': 'S1'},
+          'username': 'ahmed',
+          'customer': {'displayValue': 'أحمد'},
+        },
+        onDebt: true,
+        amount: 35000);
+    final e = s.finance;
+    final sum = e.summarize(month);
+    expect(sum.payments, 3000);
+    expect(sum.cashActivations, 20000);
+    expect(sum.collected, 23000);
+    expect(sum.debtActivationsCount, 1);
+    expect(_sum(e.query(range: month, kinds: finCollectedKinds)), sum.collected);
+    expect(sum.payers, 2, reason: 'S1 مرة واحدة رغم تسديد + تجديد نقدي');
+    final rep = s.financeReport();
+    final legacy = rep['legacyFormulas'] as Map;
+    expect(legacy['collectedMonth'], 2000, reason: 'القديم: محلي income فقط');
+    expect((rep['unifiedMonth'] as Map)['collected'], 23000);
+  });
+
+  test('كل عملية جديدة لها opId فريد حتى مع 20 عملية متزامنة', () async {
+    final s = await _open(await _seed(_base()));
+    await Future.wait([
+      for (var i = 1; i <= 20; i++)
+        s.addPayment(i.isEven ? 'S2' : 'S1', i * 100.0, username: i.isEven ? null : 'ahmed')
+    ]);
+    final e = s.finance;
+    expect(e.txs.where((t) => t.kind == FinKind.payment).length, 20);
+    final ids = e.txs.map((t) => '${t.raw['opId']}').toList();
+    expect(ids.every((x) => x.startsWith('op_')), isTrue);
+    expect(ids.toSet().length, ids.length);
+    expect(e.summarize(month).payments, 100.0 * (20 * 21 / 2));
+    expect(e.issues.where((i) => i.code == 'duplicate' || i.code == 'conflict'), isEmpty);
+  });
+
+  test('حذف عملية يثبّت المحذوف: الدمج من نسخة قديمة لا يعيدها ولا يكررها', () async {
+    final s = await _open(await _seed(_base()));
+    await s.addPayment('S2', 1000, note: 'a');
+    await s.addPayment('S2', 500, note: 'b');
+    final old = jsonDecode(jsonEncode(s.exportBackup())) as Map<String, dynamic>;
+    final victim = (s.settings['ftthHistory'] as List)
+        .cast<Map>()
+        .firstWhere((h) => h['description'] == 'a');
+    expect(await s.deleteOperation(portal: true, id: '${victim['id']}'), 1);
+    expect(s.finance.summarize(month).payments, 500);
+    await s.importBackup(old, merge: true);
+    await s.importBackup(old, merge: true); // مرتين: لا تكرار
+    expect(s.finance.summarize(month).payments, 500);
+    expect((s.settings['ftthHistory'] as List).length, 1);
+    expect((s.settings['deletedOpIds'] as List).contains('${victim['id']}'), isTrue);
+  });
+
+  test('الدمج يحفظ حركات سجل البوابة التي انفرد بها الجهاز الآخر', () async {
+    final s = await _open(await _seed(_base()));
+    await s.addPayment('S2', 1000);
+    final incoming = jsonDecode(jsonEncode(s.exportBackup())) as Map<String, dynamic>;
+    (incoming['settings'] as Map)['ftthHistory'] = [
+      {
+        'id': '1700000000000001',
+        'opId': 'op_remote_1',
+        'subId': 'S9',
+        'type': 'income',
+        'amount': 4000,
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'description': 'من الجهاز الآخر',
+      }
+    ];
+    incoming['transactions'] = [];
+    await s.importBackup(incoming, merge: true);
+    expect(s.finance.summarize(month).payments, 5000);
+    expect((s.settings['ftthHistory'] as List).length, 2);
+  });
+
+  test('الأشهر المقفلة لا تتغير بصمت عند الدمج؛ يُسجَّل التعارض', () async {
+    final s = await _open(await _seed(_base()));
+    await s.closeMonth(month: '2025-01', ownerDue: 0, ownerPaid: 0);
+    final keep = s.closedPeriods.first['collected'];
+    final incoming = jsonDecode(jsonEncode(s.exportBackup())) as Map<String, dynamic>;
+    ((incoming['closedPeriods'] as List).first as Map)['collected'] = 999999;
+    await s.importBackup(incoming, merge: true);
+    expect(s.closedPeriods.first['collected'], keep);
+    expect((s.settings['financeMergeConflicts'] as List).any((c) => (c as Map)['kind'] == 'closedPeriod'), isTrue);
+  });
+
+  test('استرجاع نسخة مالية يعيد المجاميع والأرصدة بعد عمليات لاحقة', () async {
+    final s = await _open(await _seed(_base()));
+    await s.addPayment('S2', 1000);
+    await s.addPayment('S1', 2000, username: 'ahmed');
+    final backup = jsonDecode(jsonEncode(s.buildFinanceBackup())) as Map<String, dynamic>;
+    final before = s.finance.summarize(month).collected;
+    final d1 = s.debtFor('S1', username: 'ahmed'), d2 = s.debtFor('S2');
+    await s.addPayment('S2', 9999);
+    await s.addDebtOp('S1', 700, opId: 'op-y');
+    expect(s.finance.summarize(month).collected, isNot(before));
+    final missing = await s.restoreFinanceBackup(jsonEncode(backup));
+    expect(missing, isEmpty);
+    expect(s.finance.summarize(month).collected, before);
+    expect(s.debtFor('S1', username: 'ahmed'), d1);
+    expect(s.debtFor('S2'), d2);
+  });
+
+  test('نسخة تالفة تُرفض ولا يتغير شيء', () async {
+    final s = await _open(await _seed(_base()));
+    await s.addPayment('S2', 1000);
+    final backup = jsonDecode(jsonEncode(s.buildFinanceBackup())) as Map<String, dynamic>;
+    ((backup['payload'] as Map)['settings'] as Map)['ftthHistory'] = [];
+    await expectLater(s.restoreFinanceBackup(jsonEncode(backup)), throwsFormatException);
+    expect(s.finance.summarize(month).payments, 1000);
+  });
+
+  test('نسخة مالية تلقائية تؤخذ مرة واحدة قبل أي تعديل ولا تحوي بطاقات', () async {
+    final db = await _seed(_base());
+    final a = await _open(db);
+    final j1 = await a.autoFinanceBackupJson();
+    expect(j1, isNotNull);
+    await a.addPayment('S2', 1000);
+    final b = await _open(db);
+    expect(await b.autoFinanceBackupJson(), j1, reason: 'لا تُستبدل');
+    final low = j1!.toLowerCase();
+    for (final k in ['cvv', 'cardnumber', 'password', 'token']) {
+      expect(low.contains(k), isFalse, reason: k);
+    }
+  });
+
+  test('تسديد بوقت قبل منتصف الليل ببغداد يُنسب لنفس اليوم لا لليوم التالي', () async {
+    final st = _base();
+    // 2026-03-31T20:30Z = 23:30 بغداد (31 آذار)؛ 21:30Z = 00:30 نيسان
+    st['transactions'] = [
+      {'id': '10', 'customerId': 'c1', 'type': 'income', 'amount': 100, 'createdAt': '2026-03-31T20:30:00Z', 'date': '2026-03-31'},
+      {'id': '11', 'customerId': 'c1', 'type': 'income', 'amount': 200, 'createdAt': '2026-03-31T21:30:00Z', 'date': '2026-03-31'},
+    ];
+    final s = await _open(await _seed(st));
+    expect(s.finance.summarize(FinRange.monthOf('2026-03')).payments, 100);
+    expect(s.finance.summarize(FinRange.monthOf('2026-04')).payments, 200);
+  });
+
+  test('حركات قديمة بلا معرّف متطابقة لا تُدمج ولا تضيع عند الحفظ', () async {
+    final st = _base();
+    final rec = {'customerId': 'c1', 'type': 'income', 'amount': 500, 'createdAt': '2026-02-03T08:00:00Z', 'date': '2026-02-03', 'description': ''};
+    st['transactions'] = [Map<String, dynamic>.from(rec), Map<String, dynamic>.from(rec)];
+    final db = await _seed(st);
+    final s = await _open(db);
+    await s.addPayment('S2', 1);
+    final again = await _open(db);
+    expect(again.transactions.where((t) => t['amount'] == 500).length, 2);
+  });
+
+  test('تقرير المطابقة: عدد المخزنين والمجاميع والديون', () async {
+    final s = await _open(await _seed(_base()));
+    await s.addPayment('S2', 1000);
+    await s.addPayment('S1', 2000, username: 'ahmed');
+    await s.addExpense(category: 'أخرى', amount: 300);
+    final r = s.financeReport();
+    final eng = r['engine'] as Map;
+    expect(eng['localCount'], 2);
+    expect(eng['portalCount'], 1);
+    expect((eng['totals'] as Map)['expenses'], 300);
+    expect((eng['debts'] as Map)['totalDebt'], s.totalDebt);
+    expect(eng.containsKey('duplicates'), isTrue);
+    expect(eng.containsKey('conflicts'), isTrue);
+    expect(eng.containsKey('unattributed'), isTrue);
+  });
+
+  test('الكاش: نفس المحرك يعاد حتى تتغير البيانات', () async {
+    final s = await _open(await _seed(_base()));
+    final a = s.finance;
+    expect(identical(a, s.finance), isTrue);
+    await s.addPayment('S2', 1);
+    expect(identical(a, s.finance), isFalse);
+  });
+}

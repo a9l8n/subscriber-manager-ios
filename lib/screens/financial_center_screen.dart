@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -165,6 +166,32 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                         'تم التجهيز'),
                   ),
                   OutlinedButton.icon(
+                    icon: const Icon(Icons.fact_check_outlined),
+                    label: const Text('تقرير المطابقة المالي'),
+                    onPressed: () => _run(
+                        () => _share(
+                            'finance_reconciliation.json',
+                            const JsonEncoder.withIndent('  ')
+                                .convert(s.financeReport()),
+                            'application/json'),
+                        'تم التجهيز'),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.verified_outlined),
+                    label: const Text('نسخة مالية موثّقة'),
+                    onPressed: () => _run(
+                        () => _share(
+                            'finance_backup_verified.json',
+                            jsonEncode(s.buildFinanceBackup()),
+                            'application/json'),
+                        'تم التجهيز'),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.settings_backup_restore_rounded),
+                    label: const Text('استرجاع نسخة مالية'),
+                    onPressed: _busy ? null : _restoreFromFile,
+                  ),
+                  OutlinedButton.icon(
                     icon: const Icon(Icons.history_rounded),
                     label: const Text('نسخة ما قبل الترحيل'),
                     onPressed: () => _run(() async {
@@ -189,6 +216,34 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
         );
       },
     );
+  }
+
+  Future<void> _restoreFromFile() async {
+    final picked = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+      dialogTitle: 'اختر نسخة مالية موثّقة',
+      withData: true,
+    );
+    if (picked == null || picked.files.isEmpty) return;
+    final bytes = picked.files.single.bytes;
+    if (bytes == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تعذّر قراءة الملف')));
+      }
+      return;
+    }
+    if (!await _confirm(
+        'سيتم استبدال الحركات المالية والأشهر المقفلة وحقول الأرصدة بما في النسخة، بعد حفظ لقطة كاملة من الوضع الحالي. هل تريد المتابعة؟')) {
+      return;
+    }
+    await _run(() async {
+      final missing = await s.restoreFinanceBackup(utf8.decode(bytes));
+      if (missing.isNotEmpty) {
+        throw 'تم الاسترجاع، لكن ${missing.length} عميل لم يعد موجوداً فلم تُسترجع أرصدته';
+      }
+    }, 'تم الاسترجاع');
   }
 
   Widget _head(String t) => Padding(
