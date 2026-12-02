@@ -12,6 +12,7 @@ import '../services/smart/smart_index.dart';
 import 'link_panel_screen.dart';
 import 'speed_test_screen.dart';
 import '../widgets/fx.dart';
+import '../widgets/tasks_header.dart';
 import 'sync_progress_screen.dart';
 import 'external_activations_screen.dart';
 import 'financial_center_screen.dart';
@@ -454,31 +455,19 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
     if (rows.isEmpty) {
       return _card(
-        child: Row(children: [
-          const Icon(Icons.check_circle_rounded,
-              color: Color(0xFF22A06B), size: 20),
-          const SizedBox(width: 8),
-          const Text('مركز المهام',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
-          const Spacer(),
-          Text('ماكو شي ينتظرك',
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TasksHeader(count: 0),
+          const SizedBox(height: 4),
+          Text('ماكو شي ينتظرك، كل شي تمام',
+              textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
         ]),
       );
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
-        child: Row(children: [
-          const Text('مركز المهام',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
-          const SizedBox(width: 6),
-          Text('${rows.length}',
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: cs.primary)),
-        ]),
+        padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
+        child: TasksHeader(count: rows.length),
       ),
       ...rows,
       const SizedBox(height: 2),
@@ -617,7 +606,7 @@ class _HomeScreenState extends State<HomeScreen> {
     'national': 'المشروع الوطني',
     'finance': 'الإدارة المالية',
     'actions': 'إجراءات سريعة',
-    'tasks': 'مركز المهام',
+    'tasks': 'شغلك اليوم',
     'stats': 'إحصائيات المشتركين',
     'collection': 'تحصيل الديون',
     'chart': 'رسم الدخل',
