@@ -5,6 +5,11 @@ import 'notification_plan.dart';
 import 'reconciliation.dart';
 import 'refresh_gate.dart';
 import 'debt_ops.dart';
+import 'finance/finance_backup.dart';
+import 'finance/finance_engine.dart';
+import 'finance/finance_ids.dart';
+import 'finance/finance_merge.dart';
+import 'finance/finance_time.dart';
 import '../models/subscriber.dart';
 import 'notification_service.dart';
 import 'dart:async';
@@ -248,6 +253,7 @@ class AppState extends ChangeNotifier {
     _loadPortalBase();
     _loadMergePolicy();
     await _backupBeforeMigration();
+    await _autoFinanceBackup();
     final ledgerMigrated = _migrateLedger(record: true);
     _loadIntents();
     fatCache = _stringMap(settings['ftthFatCache']);
@@ -330,6 +336,7 @@ class AppState extends ChangeNotifier {
 
   /// الحفظ متسلسل حتى لا يكتب حفظ أقدم فوق أحدث، والترميز يجري خارج خيط الواجهة.
   Future<void> _persist() {
+    _dataVersion++;
     final next = _persistTail.then((_) => _persistNow());
     _persistTail = next.catchError((_) {});
     return next;
@@ -1476,6 +1483,7 @@ class AppState extends ChangeNotifier {
     final records = _list(localState['transactions']);
     records.add({
       'id': now.microsecondsSinceEpoch.toString(),
+      'opId': FinanceIds.next(now),
       'customerId': '${local?['id'] ?? id}',
       'customerName':
           '${customer['displayValue'] ?? local?['name'] ?? username}',
@@ -1742,6 +1750,37 @@ class AppState extends ChangeNotifier {
     await setSetting('suspendedSubscriptionIds', ids.toList()..sort());
   }
 
+  /// معرّفات المحذوف المعتمد تُحفظ دائماً (بلا سقف 500 الخاص بنسخ deletedOps الكاملة)
+  /// حتى لا تعود الحركة المحذوفة من نسخة قديمة عند المزامنة/الاستيراد.
+  static void _addDeletedIds(
+      Map<String, dynamic> saved, Iterable<Map<String, dynamic>> removed) {
+    final ids = <String>{
+      for (final x in (saved['deletedOpIds'] is List ? saved['deletedOpIds'] as List : const []))
+        '$x'
+    };
+    for (final r in removed) {
+      final id = '${r['id'] ?? ''}'.trim();
+      final op = '${r['opId'] ?? ''}'.trim();
+      if (id.isNotEmpty) ids.add(id);
+      if (op.isNotEmpty) ids.add(op);
+    }
+    saved['deletedOpIds'] = ids.toList();
+  }
+
+  /// يؤرشف سجلاً محذوفاً (مصروف/راجع) بنفس آلية deletedOps ويثبّت معرّفه.
+  void _archiveDeleted(Map<String, dynamic> record, String source) {
+    final saved = settings;
+    final log = _list(saved['deletedOps'])
+      ..add({
+        ...record,
+        'source': source,
+        'deletedAt': DateTime.now().toUtc().toIso8601String()
+      });
+    saved['deletedOps'] = log.length > 500 ? log.sublist(log.length - 500) : log;
+    _addDeletedIds(saved, [record]);
+    localState['settings'] = saved;
+  }
+
   /// سجل حركات المشتركين المرتبطين بالبوابة فقط (لا يوجد لهم عميل محلي).
   List<Map<String, dynamic>> portalHistory(String id) => _list(
           settings['ftthHistory'])
@@ -1817,6 +1856,7 @@ class AppState extends ChangeNotifier {
           {...e, 'deletedAt': DateTime.now().toUtc().toIso8601String()}
       ]);
     saved['deletedOps'] = log.length > 500 ? log.sublist(log.length - 500) : log;
+    _addDeletedIds(saved, removed);
     localState['settings'] = saved;
     await _persist();
     notifyListeners();
@@ -1859,6 +1899,7 @@ class AppState extends ChangeNotifier {
     final list = _list(settings['ftthHistory']);
     final entry = <String, dynamic>{
       'id': now.microsecondsSinceEpoch.toString(),
+      'opId': FinanceIds.next(now),
       'subId': id,
       'type': type,
       'amount': amount,
@@ -1889,6 +1930,7 @@ class AppState extends ChangeNotifier {
     final records = _list(localState['transactions']);
     records.add({
       'id': now.microsecondsSinceEpoch.toString(),
+      'opId': FinanceIds.next(now),
       'customerId': '${customer['id'] ?? ''}',
       'username': '${customer['username'] ?? ''}',
       'type': type,
@@ -1937,6 +1979,7 @@ class AppState extends ChangeNotifier {
     final records = _list(localState['transactions']);
     records.add({
       'id': now.microsecondsSinceEpoch.toString(),
+      'opId': FinanceIds.next(now),
       'customerId': '',
       'type': 'expense',
       'category': category,
@@ -1963,11 +2006,20 @@ class AppState extends ChangeNotifier {
 
     final removed = records.removeAt(index);
     localState['transactions'] = records;
+    final prevOps = List<dynamic>.from(
+        settings['deletedOps'] is List ? settings['deletedOps'] as List : const []);
+    final prevIds = List<dynamic>.from(
+        settings['deletedOpIds'] is List ? settings['deletedOpIds'] as List : const []);
+    _archiveDeleted(removed, 'local');
     try {
       await _persist();
     } catch (_) {
       records.insert(index, removed);
       localState['transactions'] = records;
+      final back = settings;
+      back['deletedOps'] = prevOps;
+      back['deletedOpIds'] = prevIds;
+      localState['settings'] = back;
       rethrow;
     }
     notifyListeners();
@@ -2466,29 +2518,87 @@ class AppState extends ChangeNotifier {
       final newId = '${customersByKey[key]?['id'] ?? oldId}';
       if (oldId.isNotEmpty && newId.isNotEmpty) idMap[oldId] = newId;
     }
-    final tx = <String, Map<String, dynamic>>{};
-    for (final source in [
-      ..._list(incoming['transactions']),
-      ..._list(current['transactions']),
-    ]) {
+    Map<String, dynamic> remap(Map<String, dynamic> source) {
       final item = Map<String, dynamic>.from(source);
       final customerId = '${item['customerId'] ?? ''}';
       if (idMap.containsKey(customerId)) item['customerId'] = idMap[customerId];
-      tx[_txKey(item)] = item;
+      return item;
     }
-    final periods = <String, Map<String, dynamic>>{};
-    for (final period in [
-      ..._list(incoming['closedPeriods']),
-      ..._list(current['closedPeriods']),
+
+    final curS = _map(current['settings']);
+    final inS = _map(incoming['settings']);
+    List<dynamic> idList(Map<String, dynamic> st) =>
+        st['deletedOpIds'] is List ? st['deletedOpIds'] as List : const [];
+    // المحذوف المعتمد من الجانبين لا يُحيا ولا يتكرر.
+    final tomb = FinanceMerge.tombstones(
+        [..._list(curS['deletedOps']), ..._list(inS['deletedOps'])],
+        [...idList(curS), ...idList(inS)]);
+
+    final txRes = FinanceMerge.mergeLists(
+      [for (final t in _list(current['transactions'])) remap(t)],
+      [for (final t in _list(incoming['transactions'])) remap(t)],
+      tomb,
+    );
+    // سجل البوابة: كان يُستبدل كاملاً بقائمة الجهاز الحالي فتضيع حركات الجهاز الآخر.
+    final histRes = FinanceMerge.mergeLists(
+        _list(curS['ftthHistory']), _list(inS['ftthHistory']), tomb);
+    final closed = FinanceMerge.mergeClosed(
+        _list(current['closedPeriods']), _list(incoming['closedPeriods']));
+
+    final settings = {...inS, ...curS};
+    settings['ftthHistory'] = histRes.merged;
+    // قواعد الأرصدة: ما انفرد به القادم يُضاف (الحالي يغلب)، حتى لا يفقد اشتراك قاعدته.
+    for (final k in const [
+      'ftthDebtBase',
+      'ftthDebts',
+      'debtMergePolicy',
+      'debtOps'
     ]) {
-      periods['${period['id'] ?? jsonEncode(period)}'] = period;
+      final a = _map(curS[k]);
+      final b = _map(inS[k]);
+      if (a.isNotEmpty || b.isNotEmpty) settings[k] = {...b, ...a};
     }
+    // سجلات المحذوف: اتحاد (الأحدث أخيراً) + معرّفات دائمة بلا سقف.
+    final seenDel = <String>{};
+    final deletedOps = <Map<String, dynamic>>[];
+    for (final d in [..._list(inS['deletedOps']), ..._list(curS['deletedOps'])]) {
+      final k = '${d['opId'] ?? ''}|${d['id'] ?? ''}|${d['source'] ?? ''}';
+      if (seenDel.add(k)) deletedOps.add(d);
+    }
+    settings['deletedOps'] = deletedOps.length > 500
+        ? deletedOps.sublist(deletedOps.length - 500)
+        : deletedOps;
+    final delIds = <String>{
+      for (final x in [...idList(curS), ...idList(inS)]) '$x',
+      for (final d in deletedOps) ...[
+        if ('${d['id'] ?? ''}'.isNotEmpty) '${d['id']}',
+        if ('${d['opId'] ?? ''}'.isNotEmpty) '${d['opId']}',
+      ],
+    };
+    if (delIds.isNotEmpty) settings['deletedOpIds'] = delIds.toList();
+
+    // تعارضات الدمج تُسجَّل للمراجعة (لا تُطبَّق بصمت).
+    final newConflicts = <Map<String, dynamic>>[
+      for (final c in txRes.conflicts) {'kind': 'transactions', ...c},
+      for (final c in histRes.conflicts) {'kind': 'ftthHistory', ...c},
+      for (final c in closed.conflicts) {'kind': 'closedPeriod', ...c},
+    ];
+    if (newConflicts.isNotEmpty) {
+      final at = DateTime.now().toUtc().toIso8601String();
+      final all = [
+        ..._list(settings['financeMergeConflicts']),
+        for (final c in newConflicts) {'at': at, ...c}
+      ];
+      settings['financeMergeConflicts'] =
+          all.length > 200 ? all.sublist(all.length - 200) : all;
+    }
+
     return {
       'version': 1,
       'customers': customersByKey.values.toList(),
-      'transactions': tx.values.toList(),
-      'closedPeriods': periods.values.toList(),
-      'settings': {..._map(incoming['settings']), ..._map(current['settings'])},
+      'transactions': txRes.merged,
+      'closedPeriods': closed.periods,
+      'settings': settings,
     };
   }
 
@@ -2508,6 +2618,9 @@ class AppState extends ChangeNotifier {
     Map<String, dynamic> data,
   ) {
     final normalized = <String, Map<String, dynamic>>{};
+    // حركات بلا معرّف: التشابه (عميل/نوع/مبلغ/يوم/وصف) ليس دليل تكرار، فلا تُدمج؛
+    // نأخذ أكبر عدد ظهرت به كل بصمة داخل أي مجموعة (يمنع تضاعف النسخ القديمة بلا فقدان حركة حقيقية).
+    final noIdBest = <String, List<Map<String, dynamic>>>{};
     for (final key in [
       'transactions',
       'expenses',
@@ -2519,15 +2632,27 @@ class AppState extends ChangeNotifier {
       'balance_purchases',
       'operations',
     ]) {
+      final perCollection = <String, List<Map<String, dynamic>>>{};
       for (final record in _list(data[key])) {
         final item = _normalizeTransaction(
           record,
           expenseCollection: key != 'transactions' && key != 'operations',
         );
-        normalized[_txKey(item)] = item;
+        if ('${item['id'] ?? ''}'.trim().isEmpty && '${item['opId'] ?? ''}'.trim().isEmpty) {
+          perCollection.putIfAbsent(_txKey(item), () => []).add(item);
+        } else {
+          normalized[_txKey(item)] = item;
+        }
       }
+      perCollection.forEach((k, list) {
+        final best = noIdBest[k];
+        if (best == null || list.length > best.length) noIdBest[k] = list;
+      });
     }
-    return normalized.values.toList();
+    return [
+      ...normalized.values,
+      for (final list in noIdBest.values) ...list,
+    ];
   }
 
   static Map<String, dynamic> _normalizeTransaction(
@@ -2797,6 +2922,8 @@ class AppState extends ChangeNotifier {
   }
 
   static String _txKey(Map<String, dynamic> t) {
+    final op = '${t['opId'] ?? ''}'.trim();
+    if (op.isNotEmpty) return op;
     final id = t['id'];
     if (id != null && '$id'.isNotEmpty) return '$id';
     return [
@@ -2837,6 +2964,208 @@ class AppState extends ChangeNotifier {
   static String _norm(Object? value) => '$value'.trim().toLowerCase();
   static String _user(Map<String, dynamic> c) =>
       _norm(c['username'] ?? c['user'] ?? c['profile']);
+  // ───────── المحرك المالي الموحّد ─────────
+  int _dataVersion = 0;
+  FinanceEngine? _finEngine;
+  String _finKey = '';
+
+  /// مصدر واحد لكل الإحصائيات المالية. يُعاد بناؤه فقط عند تغيّر بيانات الحركات/العملاء
+  /// (نسخة بيانات تزداد عند كل حفظ) وليس عند كل إعادة رسم، والملخصات مخزّنة داخله حسب الفترة.
+  FinanceEngine get finance {
+    final tx = localState['transactions'];
+    final st = localState['settings'];
+    final hist = st is Map ? st['ftthHistory'] : null;
+    final cust = localState['customers'];
+    final key =
+        '$_dataVersion|${tx is List ? tx.length : 0}|${hist is List ? hist.length : 0}|${cust is List ? cust.length : 0}|${subs.length}';
+    final hit = _finEngine;
+    if (hit != null && key == _finKey) return hit;
+
+    final c2s = <String, String>{};
+    final names = <String, String>{};
+    final opening = <String, FinOpening>{};
+    if (cust is List) {
+      for (final raw in cust) {
+        if (raw is! Map) continue;
+        final c = Map<String, dynamic>.from(raw);
+        final id = '${c['id'] ?? ''}';
+        final pid = '${c['portalSubscriptionId'] ?? ''}'.trim();
+        final subject = pid.isNotEmpty ? pid : id;
+        c2s[id] = subject;
+        final n = '${c['name'] ?? ''}'.trim();
+        if (n.isNotEmpty) names[subject] = n;
+        final base = _num(c['openingDebt']) + _adjustOf(c);
+        final prev = opening[subject];
+        opening[subject] = FinOpening((prev?.base ?? 0) + base, prev?.cutoff ?? 0);
+      }
+    }
+    for (final row in subs) {
+      final id = '${_map(row['self'])['id'] ?? ''}';
+      if (id.isEmpty) continue;
+      final n = '${_map(row['customer'])['displayValue'] ?? row['username'] ?? ''}'.trim();
+      if (n.isNotEmpty) names.putIfAbsent(id, () => n);
+    }
+    _portalBase.forEach((id, b) {
+      final prev = opening[id];
+      opening[id] = FinOpening((prev?.base ?? 0) + _num(b['b']),
+          (b['c'] as num?)?.toInt() ?? 0);
+    });
+    List<dynamic> ids = settings['deletedOpIds'] is List
+        ? settings['deletedOpIds'] as List
+        : const [];
+    final built = FinanceEngine.build(
+      transactions: tx is List ? tx.whereType<Map>() : const <Map>[],
+      history: hist is List ? hist.whereType<Map>() : const <Map>[],
+      customerToSubject: c2s,
+      names: names,
+      tombstones: FinanceMerge.tombstones(_list(settings['deletedOps']), ids),
+      opening: opening,
+    );
+    _finKey = key;
+    return _finEngine = built;
+  }
+
+  /// ملخص مالي لفترة (بتوقيت بغداد).
+  FinSummary financeSummary(FinRange r) => finance.summarize(r);
+
+  /// الراجع المتوقع لشهر = السعر × عدد المفعّلين (لا يدخل أي مقبوض ولا ربح).
+  double rebateExpectedFor(String month) =>
+      rebatePerActivation * activatedSubscribers(month);
+
+  /// تقرير المطابقة المالي: المخزنان، المجاميع، الديون، الراجع، المكرر/المتعارض/غير المحدَّد،
+  /// مع أرقام الصيغة القديمة مقابل الموحّدة، وفروق الأشهر المقفلة (للمراجعة فقط، لا تُعدَّل).
+  Map<String, dynamic> financeReport() {
+    final e = finance;
+    final nowWall = BaghdadTime.nowWall();
+    final month = BaghdadTime.monthKey(nowWall);
+    final r = FinRange.monthOf(month);
+    final m = e.summarize(r);
+    final today = e.summarize(FinRange.today());
+    // الصيغة القديمة: تسديد (income) فقط من المخزن المحلي فقط.
+    var legacyMonth = 0.0, legacyToday = 0.0, legacyExpenses = 0.0;
+    for (final t in e.txs) {
+      if (t.source != FinSource.local || t.wall == null) continue;
+      if (t.kind == FinKind.payment) {
+        if (r.contains(t.wall!)) legacyMonth += t.amount;
+        if (FinRange.today().contains(t.wall!)) legacyToday += t.amount;
+      }
+      if (t.kind == FinKind.expense && r.contains(t.wall!)) {
+        legacyExpenses += t.amount;
+      }
+    }
+    final debtors = debtorsCount;
+    final closedDiffs = <Map<String, dynamic>>[];
+    for (final p in closedPeriods) {
+      final pm = '${p['month'] ?? ''}';
+      if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(pm)) continue;
+      final u = e.summarize(FinRange.monthOf(pm));
+      final sc = _num(p['collected']), se = _num(p['expenses']);
+      if ((sc - u.collected).abs() > 0.5 || (se - u.expenses).abs() > 0.5) {
+        closedDiffs.add({
+          'month': pm,
+          'stored': {'collected': sc, 'expenses': se},
+          'unified': {'collected': u.collected, 'expenses': u.expenses},
+          'note': 'المخزَّن لا يُعدَّل؛ للمراجعة والتسوية اليدوية فقط',
+        });
+      }
+    }
+    return {
+      'generatedAt': DateTime.now().toUtc().toIso8601String(),
+      'timezone': 'Asia/Baghdad (UTC+3)',
+      'month': month,
+      'engine': e.reconciliation(extra: {
+        'debts': {
+          'totalDebt': totalDebt,
+          'debtorsCount': debtors,
+          'subscribersTotal': total,
+          'noDebtCount': total - debtors,
+        },
+      }),
+      'unifiedMonth': {
+        'collected': m.collected,
+        'payments': m.payments,
+        'cashActivations': m.cashActivations,
+        'payers': m.payers,
+        'expenses': m.expenses,
+        'rebateReceived': m.rebateReceived,
+        'rebateExpected': rebateExpectedFor(month),
+        'priorDebtCollected': m.priorDebtCollected,
+        'netCashFlow': m.netCashFlow,
+        'netProfit': m.netProfit,
+        'collectedToday': today.collected,
+      },
+      'legacyFormulas': {
+        'note': 'الصيغة القديمة: تسديد فقط من المخزن المحلي فقط',
+        'collectedMonth': legacyMonth,
+        'collectedToday': legacyToday,
+        'expensesMonth': legacyExpenses,
+        'profitMonth': legacyMonth - legacyExpenses,
+        'differenceInCollectedMonth': m.collected - legacyMonth,
+      },
+      'closedPeriodDiffs': closedDiffs,
+      'mergeConflicts': _list(settings['financeMergeConflicts']).length,
+    };
+  }
+
+  // ───────── نسخة مالية آمنة واسترجاع ─────────
+  static const String _financeBackupRow = 'finance_backup_v1';
+
+  Map<String, dynamic> buildFinanceBackup() => FinanceBackup.build(localState);
+
+  /// نسخة تلقائية لمرة واحدة قبل أي تعديل بالنظام المالي الموحّد (بلا بطاقات/كلمات مرور).
+  Future<void> _autoFinanceBackup() async {
+    try {
+      final db = _db;
+      if (db == null) return;
+      final existing = await db.query('app_state',
+          where: 'id = ?', whereArgs: [_financeBackupRow], limit: 1);
+      if (existing.isNotEmpty) return;
+      await db.insert(
+        'app_state',
+        {
+          'id': _financeBackupRow,
+          'json': jsonEncode(buildFinanceBackup()),
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    } catch (_) {}
+  }
+
+  /// نص النسخة التلقائية الأولى (null إن لم توجد).
+  Future<String?> autoFinanceBackupJson() async {
+    try {
+      final r = await _db?.query('app_state',
+          where: 'id = ?', whereArgs: [_financeBackupRow], limit: 1);
+      if (r == null || r.isEmpty) return null;
+      return '${r.first['json']}';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// استرجاع الحالة المالية من نسخة. يتحقق من البصمة أولاً، ويحفظ لقطة كاملة قبل التطبيق.
+  /// يرجع أرقام العملاء الذين لم يعودوا موجودين (لا يُنشأون).
+  Future<List<String>> restoreFinanceBackup(String json) async {
+    final decoded = jsonDecode(json);
+    final err = FinanceBackup.verify(decoded);
+    if (err != null) throw FormatException(err);
+    if (!_ready) await loadLocal();
+    await _db!.insert('app_backup_history', {
+      'json': jsonEncode(localState),
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    final r = FinanceBackup.apply(localState, Map<String, dynamic>.from(decoded as Map));
+    localState = r.state;
+    debts = _numberMap(settings['ftthDebts']);
+    _loadDebtOps();
+    _loadPortalBase();
+    _loadMergePolicy();
+    await _persist();
+    notifyListeners();
+    return r.missingCustomers;
+  }
+
   // ───────── إقفال الشهر والأرشيف ─────────
   List<Map<String, dynamic>> get closedPeriods =>
       _list(localState['closedPeriods'])
@@ -2927,6 +3256,7 @@ class AppState extends ChangeNotifier {
     final records = _list(localState['transactions']);
     records.add({
       'id': now.microsecondsSinceEpoch.toString(),
+      'opId': FinanceIds.next(now),
       'customerId': '',
       'type': 'rebate',
       'rebateMonth': forMonth,
@@ -2941,7 +3271,13 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteRebate(String id) async {
-    final records = _list(localState['transactions'])
+    final all = _list(localState['transactions']);
+    for (final r in all) {
+      if ('${r['type']}' == 'rebate' && '${r['id']}' == id) {
+        _archiveDeleted(r, 'local');
+      }
+    }
+    final records = all
         .where((r) => !('${r['type']}' == 'rebate' && '${r['id']}' == id))
         .toList();
     localState['transactions'] = records;
@@ -3032,11 +3368,13 @@ class AppState extends ChangeNotifier {
     double sum(Iterable<Map<String, dynamic>> l) =>
         l.fold<double>(0, (n, t) => n + _num(t['amount']));
     final acts = tx.where(isAct).toList();
+    final unified = finance.summarize(FinRange.monthOf(month));
     return {
       'activations': acts.length,
       'activationsAmount': sum(acts),
-      'collected': sum(tx.where((t) => t['type'] == 'income')),
-      'expenses': sum(tx.where((t) => t['type'] == 'expense')),
+      // المقبوض والمصروف من المحرك الموحّد (المخزنان + تجديد نقدي + توقيت بغداد)
+      'collected': unified.collected,
+      'expenses': unified.expenses,
     };
   }
 

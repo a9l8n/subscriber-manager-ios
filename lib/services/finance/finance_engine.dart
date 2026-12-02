@@ -221,7 +221,7 @@ class FinanceEngine {
         note: '${t['description'] ?? t['note'] ?? ''}',
         rebateMonth: '${t['rebateMonth'] ?? ''}',
         category: '${t['category'] ?? ''}',
-        raw: Map<String, dynamic>.from(t),
+        raw: t is Map<String, dynamic> ? t : Map<String, dynamic>.from(t),
       );
 
       if (tombstones.contains(uid) ||
