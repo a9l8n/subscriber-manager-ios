@@ -185,7 +185,7 @@ void main() {
     expect(find.text('متصل'), findsOneWidget);
     expect(find.text('مقطوعة'), findsOneWidget);
     expect(find.text('FTTH BASIC'), findsOneWidget);
-    expect(find.text('MINI CONTROL'), findsOneWidget);
+    expect(find.text('التحكم بالخدمة'), findsOneWidget);
     for (final l in ['تذكير', 'مشاركة', 'واتساب', 'اتصال']) {
       expect(find.text(l), findsOneWidget);
     }

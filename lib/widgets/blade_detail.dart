@@ -199,7 +199,7 @@ class BladeStatusTrio extends StatelessWidget {
       Expanded(
           child: _Chip(
               code: 'القطع الإداري',
-              value: adminCut ? 'مقطوعة' : 'شغّالة',
+              value: adminCut ? 'مقطوعة' : 'غير مقطوعة',
               tone: cut,
               icon: adminCut
                   ? Icons.pause_circle_rounded

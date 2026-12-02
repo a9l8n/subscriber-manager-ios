@@ -1,4 +1,5 @@
 import '../services/debt_ops.dart';
+import '../services/device_info.dart';
 import '../widgets/debt_retry.dart';
 import '../core/money.dart';
 import '../core/optical_signal.dart';
@@ -196,6 +197,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       if (ont != null) AppState.i.rxApplied({sub.username});
       if (!mounted) return;
       _device = device;
+      AppState.i.rememberDeviceInfo(sub.portalId, device);
       if (ont != null) {
         _ontStatus = ont.status;
         _rxPower = ont.rxPower;
@@ -1122,7 +1124,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const SizedBox.shrink(),
+        title: const Text('تفاصيل المشترك',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
         actions: [
           if (_actionLoading)
             const Padding(
@@ -1187,14 +1190,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             Row(children: [
               BladeStat(
                   label: 'الدين',
-                  value: sub.debt > 0
-                      ? NumberFormat('#,##0', 'en').format(sub.debt)
-                      : '0',
-                  color: sub.debt > 0 ? cs.error : null),
+                  value: _iqd(sub.debt > 0 ? sub.debt : 0),
+                  // الدين بالبنفسجي (لا الأحمر): الأحمر محجوز للأعطال والتنبيهات
+                  color: sub.debt > 0 ? const Color(0xFF8B5CF6) : null),
               const SizedBox(width: 8),
               BladeStat(
                   label: 'مبلغ التجديد',
-                  value: NumberFormat('#,##0', 'en').format(sub.price)),
+                  value: _iqd(sub.price)),
               const SizedBox(width: 8),
               BladeStat(
                   label: expired ? 'منتهي' : 'المتبقي',
@@ -1206,7 +1208,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             Row(children: [
               Expanded(
                 flex: 5,
-                child: _bigBtn(expired ? 'تجديد' : 'تمديد', Icons.refresh,
+                child: _bigBtn(expired ? 'جدد الاشتراك' : 'مدّد الاشتراك', Icons.refresh,
                     cs.primary, _renewOrExtend,
                     filled: true),
               ),
@@ -1299,14 +1301,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                     const BladeLabel('TECH', note: 'المعلومات الفنية'),
                     const SizedBox(height: 8),
                     BladeTechGrid(cells: [
-                      BladeTechCell(label: 'FAT', value: _value(_device?['fat'])),
-                      BladeTechCell(label: 'FDT', value: _value(_device?['fdt'])),
-                      BladeTechCell(
-                          label: 'VENDOR',
-                          value: _value(_device?['ontVendor'])),
-                      BladeTechCell(
-                          label: 'SERIAL',
-                          value: _value(_device?['ontSerial'])),
+                      BladeTechCell(label: 'FAT', value: _val(_info.fat)),
+                      BladeTechCell(label: 'FDT', value: _val(_info.fdt)),
+                      BladeTechCell(label: 'VENDOR', value: _val(_info.vendor)),
+                      BladeTechCell(label: 'SERIAL', value: _val(_info.serial)),
                     ]),
                   ]),
             ),
@@ -1657,6 +1655,15 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     }
     return '—';
   }
+
+  /// مبلغ بالدينار العراقي بفواصل ووحدة صريحة.
+  String _iqd(num v) => '${NumberFormat('#,##0', 'en').format(v)} د.ع';
+
+  /// FAT/FDT/VENDOR/SERIAL: الجديد من الجهاز مدموج فوق آخر قيمة محفوظة (فشل الجلب لا يمسحها).
+  DeviceInfo get _info => DeviceInfo.fromJson(_device)
+      .mergedOver(AppState.i.deviceInfoFor(sub.portalId));
+
+  String _val(String s) => s.isEmpty ? '—' : s;
 
   String _value(Object? value) {
     if (value is Map) {

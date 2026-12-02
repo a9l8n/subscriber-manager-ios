@@ -15,6 +15,7 @@ import 'notif_detector.dart';
 import 'notification_center.dart';
 import 'smart/signal_cache.dart';
 import 'smart/rx_sync.dart';
+import 'device_info.dart';
 import 'smart/smart_index.dart';
 import 'sync_coordinator.dart';
 import '../core/optical_signal.dart';
@@ -1800,6 +1801,7 @@ eventKey: 'review',
                   : '${raw ?? ''}')
               .trim();
           fatCache[id] = fat.isEmpty ? '-' : fat;
+          rememberDeviceInfoQuiet(id, d);
           final dk = rxDeviceKey(d);
           if (dk.isNotEmpty) deviceKeyCache[id] = dk;
           var z = _findZone(d);
@@ -1819,6 +1821,9 @@ eventKey: 'review',
     saved['ftthFatCache'] = fatCache;
     saved['ftthZoneCache'] = zoneCache;
     saved['ftthDeviceKeys'] = deviceKeyCache;
+    saved['ftthDeviceInfo'] = {
+      for (final e in _deviceInfo.entries) e.key: e.value.toJson()
+    };
     localState['settings'] = saved;
     await _persist();
     notifyListeners();
@@ -1828,6 +1833,40 @@ eventKey: 'review',
 
   /// هوية جهاز كل اشتراك (من تفاصيل الجهاز) لربط القراءة بالجهاز الحالي.
   Map<String, String> deviceKeyCache = {};
+
+  /// آخر FAT/FDT/Vendor/Serial معروفة لكل اشتراك (تبقى عند فشل الجلب).
+  final Map<String, DeviceInfo> _deviceInfo = {};
+
+  DeviceInfo deviceInfoFor(String id) {
+    if (id.isEmpty) return DeviceInfo.empty;
+    if (_deviceInfo.isEmpty && settings['ftthDeviceInfo'] is Map) {
+      (settings['ftthDeviceInfo'] as Map).forEach((k, v) {
+        _deviceInfo['$k'] = DeviceInfo.fromStored(v);
+      });
+    }
+    return _deviceInfo[id] ?? DeviceInfo.empty;
+  }
+
+  /// أثناء الحلقة الجماعية: يحدّث الذاكرة فقط (الحفظ يتم مرة واحدة بنهاية loadFats).
+  void rememberDeviceInfoQuiet(String id, Map<String, dynamic> device) {
+    final fresh = DeviceInfo.fromJson(device);
+    if (id.isEmpty || fresh.isEmpty) return;
+    _deviceInfo[id] = fresh.mergedOver(deviceInfoFor(id));
+  }
+
+  void rememberDeviceInfo(String id, Map<String, dynamic> device) {
+    if (id.isEmpty) return;
+    final fresh = DeviceInfo.fromJson(device);
+    if (fresh.isEmpty) return;
+    final merged = fresh.mergedOver(deviceInfoFor(id));
+    _deviceInfo[id] = merged;
+    final saved = settings;
+    saved['ftthDeviceInfo'] = {
+      for (final e in _deviceInfo.entries) e.key: e.value.toJson()
+    };
+    localState['settings'] = saved;
+    unawaited(_persist());
+  }
   RxSyncQueue? _rxQueue;
 
   /// أسماء مستخدمي المشتركين الظاهرين الآن (تضبطها شاشة القائمة) لتُجلب قراءاتهم أولاً.

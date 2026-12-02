@@ -27,10 +27,10 @@ class ServiceControl extends StatelessWidget {
         border: Border.all(color: color.withOpacity(.45)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('MINI CONTROL',
+        Text('التحكم بالخدمة',
             style: TextStyle(
                 fontSize: 10.5,
-                letterSpacing: 1.4,
+                letterSpacing: 0,
                 fontWeight: FontWeight.w800,
                 color: cs.onSurfaceVariant)),
         const SizedBox(height: 4),

@@ -144,7 +144,7 @@ void main() {
       await pump(t, e.value, sizes['15']!, cases['قريب ينتهي + دين']!);
       _expectNoError(t);
       expect(find.text('FTTH BASIC'), findsOneWidget);
-      expect(find.text('MINI CONTROL'), findsOneWidget);
+      expect(find.text('التحكم بالخدمة'), findsOneWidget);
       expect(find.text('OPTICAL RADAR'), findsOneWidget);
     });
   }
