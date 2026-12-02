@@ -98,7 +98,12 @@ const homeActionKeys = <String>[
 class HomeScreen extends StatefulWidget {
   final void Function(bool debtsOnly, String filter, String sort)
       onOpenSubscribers;
-  const HomeScreen({super.key, required this.onOpenSubscribers});
+
+  /// false في الاختبارات: بلا قياس ping ولا طلبات شبكة خلفية.
+  @visibleForTesting
+  final bool liveChecks;
+  const HomeScreen(
+      {super.key, required this.onOpenSubscribers, this.liveChecks = true});
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -114,6 +119,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    if (!widget.liveChecks) return;
     Future.delayed(const Duration(seconds: 4), () {
       if (mounted) _loadWaitingTickets();
     });
@@ -154,18 +160,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Color get _blue => Theme.of(context).colorScheme.primary;
-  Color get _deep {
-    var h = HSLColor.fromColor(Theme.of(context).colorScheme.primary);
-    for (var i = 0; i < 40; i++) {
-      final c = h.toColor();
-      final l = c.computeLuminance();
-      if (1.05 / (l + .05) >= 4.5) break;
-      h = h.withLightness((h.lightness - .02).clamp(0.0, 1.0));
-    }
-    return h.toColor();
-  }
-
-
   String _updatedAgo(AppState state) {
     if (state.loading) return 'جارٍ التحديث…';
     final t = state.lastRefreshAt;
