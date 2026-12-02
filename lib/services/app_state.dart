@@ -205,6 +205,34 @@ class AppState extends ChangeNotifier {
         .toList();
   }
 
+  /// استرجاع من الصف 'app_prev' ثم من آخر نسخة بسجل النسخ؛ وإلا حالة فارغة (آخر حل).
+  Future<Map<String, dynamic>> _recoverFromPrev() async {
+    recoveredFromPrev = false;
+    try {
+      final prev = await _db!.query('app_state',
+          where: 'id = ?', whereArgs: ['app_prev'], limit: 1);
+      final candidates = <String>[
+        if (prev.isNotEmpty) '${prev.first['json']}',
+        ...(await _db!.query('app_backup_history',
+                orderBy: 'id DESC', limit: 5))
+            .map((r) => '${r['json']}'),
+      ];
+      for (final raw in candidates) {
+        try {
+          final d = jsonDecode(raw);
+          if (d is Map) {
+            final m = _normalize(Map<String, dynamic>.from(d));
+            recoveredFromPrev = true;
+            return m;
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return _emptyState();
+  }
+
+  bool recoveredFromPrev = false;
+
   Future<void> loadLocal() async {
     if (_ready) return;
     final directory = await getDatabasesPath();
@@ -240,7 +268,8 @@ class AppState extends ChangeNotifier {
               await compute(_differsJson, <Object?>[original, localState]);
         }
       } catch (_) {
-        localState = _emptyState();
+        // سجل 'app' تالف: نسترجع آخر نسخة سليمة بدل التصفير.
+        localState = await _recoverFromPrev();
       }
     }
     _snapshot = _stringMap(settings['ftthExpiresSnapshot']);
@@ -361,14 +390,26 @@ class AppState extends ChangeNotifier {
     localState['settings'] = savedSettings;
     localState = _normalize(localState);
     final encoded = await compute(_encodeJson, localState);
-    await _db!.insert(
-        'app_state',
-        {
-          'id': 'app',
-          'json': encoded,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace);
+    final stamp = DateTime.now().toUtc().toIso8601String();
+    // ذرّية: النسخة السابقة السليمة تُحفظ بنفس المعاملة قبل الكتابة، فانقطاع التطبيق لا يترك حالة تالفة بلا بديل.
+    await _db!.transaction((txn) async {
+      final old = await txn.query('app_state',
+          where: 'id = ?', whereArgs: ['app'], limit: 1);
+      if (old.isNotEmpty) {
+        await txn.insert(
+            'app_state',
+            {
+              'id': 'app_prev',
+              'json': '${old.first['json']}',
+              'updated_at': '${old.first['updated_at']}',
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      await txn.insert(
+          'app_state',
+          {'id': 'app', 'json': encoded, 'updated_at': stamp},
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    });
     final cloudSettings = settings;
     CloudBackupService.instance.scheduleAutoBackup(
       buildJson: () => compute(_encodeJson, exportBackup()),
@@ -2506,14 +2547,29 @@ class AppState extends ChangeNotifier {
   ) {
     final customersByKey = <String, Map<String, dynamic>>{};
     final idMap = <String, String>{};
-    for (final customer in [
-      ..._list(incoming['customers']),
-      ..._list(current['customers']),
-    ]) {
+    // حقول الرصيد: رصيد الجهاز الحالي هو المرجع دائماً، ولا يُصفَّر أو يُستبدل بقيم القادم.
+    const balanceKeys = ['openingDebt', 'ledgerAdjust', 'ledgerV', 'debt'];
+    final incomingList = _list(incoming['customers']);
+    final currentList = _list(current['customers']);
+    final currentIds = {for (final c in currentList) identityHashCode(c)};
+    for (final customer in [...incomingList, ...currentList]) {
       final key = _customerKey(customer);
       final previous = customersByKey[key];
-      customersByKey[key] =
-          previous == null ? Map.from(customer) : {...customer, ...previous};
+      if (previous == null) {
+        customersByKey[key] = Map.from(customer);
+      } else {
+        final merged = <String, dynamic>{...customer, ...previous};
+        if (currentIds.contains(identityHashCode(customer))) {
+          for (final k in balanceKeys) {
+            if (customer.containsKey(k)) {
+              merged[k] = customer[k];
+            } else {
+              merged.remove(k);
+            }
+          }
+        }
+        customersByKey[key] = merged;
+      }
       final oldId = '${customer['id'] ?? ''}';
       final newId = '${customersByKey[key]?['id'] ?? oldId}';
       if (oldId.isNotEmpty && newId.isNotEmpty) idMap[oldId] = newId;
@@ -2577,11 +2633,28 @@ class AppState extends ChangeNotifier {
     };
     if (delIds.isNotEmpty) settings['deletedOpIds'] = delIds.toList();
 
+    // فحص ما بعد الدمج: أي تغيّر برصيد مشترك موجود قبل الدمج يُسجَّل كتعارض (لا يُتجاهل).
+    final balanceChanges = <Map<String, dynamic>>[];
+    for (final c in currentList) {
+      final m = customersByKey[_customerKey(c)];
+      if (m == null) continue;
+      for (final k in balanceKeys) {
+        if ('${c[k]}' != '${m[k]}') {
+          balanceChanges.add({
+            'customerId': '${c['id'] ?? ''}',
+            'field': k,
+            'before': c[k],
+            'after': m[k]
+          });
+        }
+      }
+    }
     // تعارضات الدمج تُسجَّل للمراجعة (لا تُطبَّق بصمت).
     final newConflicts = <Map<String, dynamic>>[
       for (final c in txRes.conflicts) {'kind': 'transactions', ...c},
       for (final c in histRes.conflicts) {'kind': 'ftthHistory', ...c},
       for (final c in closed.conflicts) {'kind': 'closedPeriod', ...c},
+      for (final c in balanceChanges) {'kind': 'balanceChange', ...c},
     ];
     if (newConflicts.isNotEmpty) {
       final at = DateTime.now().toUtc().toIso8601String();
@@ -3020,6 +3093,7 @@ class AppState extends ChangeNotifier {
       names: names,
       tombstones: FinanceMerge.tombstones(_list(settings['deletedOps']), ids),
       opening: opening,
+      ambiguous: {for (final o in debtOverlaps) o.id},
     );
     _finKey = key;
     return _finEngine = built;
@@ -3091,7 +3165,17 @@ class AppState extends ChangeNotifier {
         'rebateExpected': rebateExpectedFor(month),
         'priorDebtCollected': m.priorDebtCollected,
         'netCashFlow': m.netCashFlow,
-        'netProfit': m.netProfit,
+        'netProfitAccrual': m.netProfitAccrual,
+        'accrualRevenue': m.accrualRevenue,
+        'newCharges': m.newCharges,
+        'adjustCharges': m.adjustCharges,
+        'waived': m.waived,
+        'adjustWaivers': m.adjustWaivers,
+        'rebateAccrued': m.rebateAccrued,
+        'unpairedDebtActivation': m.unpairedDebtActivation,
+        'unpairedDebtActivationCount': m.unpairedCount,
+        'unclassifiedPayments': m.unclassifiedPayments,
+        'unclassifiedPaymentsCount': m.unclassifiedCount,
         'collectedToday': today.collected,
       },
       'legacyFormulas': {
@@ -3099,7 +3183,7 @@ class AppState extends ChangeNotifier {
         'collectedMonth': legacyMonth,
         'collectedToday': legacyToday,
         'expensesMonth': legacyExpenses,
-        'profitMonth': legacyMonth - legacyExpenses,
+        'profitMonth': legacyMonth - legacyExpenses, // قديم: تسديد − مصروف (ليس ربحاً محاسبياً)
         'differenceInCollectedMonth': m.collected - legacyMonth,
       },
       'closedPeriodDiffs': closedDiffs,

@@ -128,8 +128,8 @@ void main() {
     });
   });
 
-  group('تسديد الدين السابق ليس ربحاً جديداً', () {
-    test('رصيد 60000 قبل الشهر، سدّد 100000 → 60000 دين سابق', () {
+  group('الربح المحاسبي مقابل التدفق النقدي', () {
+    test('تسديد دين سابق يرفع التدفق والمقبوض ولا يرفع الربح المحاسبي', () {
       final t = [
         tx('1', 'charge', 60000, '2026-01-10T08:00:00Z', cid: 'c1'),
         tx('2', 'income', 100000, '2026-02-10T08:00:00Z', cid: 'c1'),
@@ -138,24 +138,105 @@ void main() {
       final s = eng(t, []).summarize(FinRange.monthOf('2026-02'));
       expect(s.collected, 100000);
       expect(s.priorDebtCollected, 60000);
-      expect(s.netProfit, 100000 - 60000 - 10000);
       expect(s.netCashFlow, 100000 - 10000);
+      expect(s.netProfitAccrual, -10000, reason: 'لا إيراد جديد بفبراير');
     });
-    test('الافتتاحي يُحسب: 80000 افتتاحي، سدّد 50000 → كله دين سابق', () {
+    test('الافتتاحي يُحسب كدين سابق', () {
       final t = [tx('2', 'income', 50000, '2026-02-10T08:00:00Z', cid: 'c1')];
       final s = eng(t, [], opening: {'c1': const FinOpening(80000)})
           .summarize(FinRange.monthOf('2026-02'));
       expect(s.priorDebtCollected, 50000);
-      expect(s.netProfit, 0);
+      expect(s.netProfitAccrual, 0);
     });
-    test('دين نشأ بنفس الشهر وسُدّد: ربح الشهر', () {
+    test('دين نشأ وسُدّد بنفس الشهر: ربح الشهر يحتسبه مرة واحدة (عند النشوء)', () {
       final t = [
         tx('1', 'charge', 35000, '2026-02-02T08:00:00Z', cid: 'c1'),
         tx('2', 'income', 35000, '2026-02-03T08:00:00Z', cid: 'c1'),
       ];
       final s = eng(t, []).summarize(FinRange.monthOf('2026-02'));
       expect(s.priorDebtCollected, 0);
-      expect(s.netProfit, 35000);
+      expect(s.netProfitAccrual, 35000);
+    });
+    test('تجديد نقدي + دين جديد + راجع الشهر − مصروف − إعفاء', () {
+      final t = [
+        tx('1', 'activation_paid', 20000, '2026-02-02T08:00:00Z', cid: 'c1'),
+        tx('2', 'charge', 30000, '2026-02-03T08:00:00Z', cid: 'c2'),
+        tx('3', 'activation_debt', 30000, '2026-02-03T08:00:30Z', cid: 'c2'),
+        tx('4', 'waiver', 5000, '2026-02-04T08:00:00Z', cid: 'c2'),
+        tx('5', 'expense', 7000, '2026-02-05T08:00:00Z', cid: ''),
+        {'id': '6', 'type': 'rebate', 'amount': 14000, 'rebateMonth': '2026-02', 'createdAt': '2026-03-02T08:00:00Z', 'customerId': ''},
+      ];
+      final s = eng(t, []).summarize(FinRange.monthOf('2026-02'));
+      expect(s.rebateAccrued, 14000);
+      expect(s.netProfitAccrual, 20000 + 30000 - 5000 + 14000 - 7000);
+      expect(s.rebateReceived, 0, reason: 'استُلم بآذار لا فبراير (تدفق)');
+      expect(s.unpairedCount, 0, reason: 'مقترن بإضافة دين');
+    });
+    test('تعديل الدين اليدوي لا يُحتسب إيراداً ولا إعفاءً', () {
+      final t = [
+        tx('1', 'charge', 9000, '2026-02-02T08:00:00Z', cid: 'c1', note: 'تعديل الدين'),
+        tx('2', 'waiver', 4000, '2026-02-03T08:00:00Z', cid: 'c1', note: 'تعديل الدين'),
+        tx('3', 'charge', 1000, '2026-02-04T08:00:00Z', cid: 'c1'),
+      ];
+      final s = eng(t, []).summarize(FinRange.monthOf('2026-02'));
+      expect(s.adjustCharges, 9000);
+      expect(s.adjustWaivers, 4000);
+      expect(s.netProfitAccrual, 1000);
+    });
+    test('الراجع المستحق لا يُنسب ليوم/أسبوع', () {
+      final t = [
+        {'id': '6', 'type': 'rebate', 'amount': 14000, 'rebateMonth': '2026-02', 'createdAt': '2026-02-20T08:00:00Z', 'customerId': ''},
+      ];
+      final e = eng(t, []);
+      expect(e.summarize(FinRange.monthOf('2026-02')).rebateAccrued, 14000);
+      expect(e.summarize(FinRange(DateTime.utc(2026, 2, 20), DateTime.utc(2026, 2, 21))).rebateAccrued, 0);
+    });
+  });
+
+  group('تسديد غير قابل للتصنيف', () {
+    test('مشترك مجهول أو برصيدين متداخلين: يُعرض منفصلاً ولا يُخمَّن', () {
+      final t = [
+        tx('1', 'charge', 50000, '2026-01-10T08:00:00Z', cid: 'c1'),
+        tx('2', 'income', 20000, '2026-02-10T08:00:00Z', cid: 'c1'),
+        tx('3', 'income', 7000, '2026-02-11T08:00:00Z', cid: ''),
+      ];
+      final e = FinanceEngine.build(
+          transactions: t, history: const [], ambiguous: {'c1'});
+      final s = e.summarize(FinRange.monthOf('2026-02'));
+      expect(s.unclassifiedPayments, 27000);
+      expect(s.unclassifiedCount, 2);
+      expect(s.priorDebtCollected, 0);
+      expect(s.collectedOnCurrent, 0);
+      expect(s.collected, 27000, reason: 'المقبوض الفعلي لا يتأثر بالتصنيف');
+    });
+  });
+
+  group('تفعيل بدين بلا دين مقترن', () {
+    test('بلا إضافة دين: يُبلَّغ ويُعرض منفصلاً ولا يدخل الربح', () {
+      final t = [tx('1', 'activation_debt', 30000, '2026-02-03T08:00:00Z', cid: 'c2')];
+      final e = eng(t, []);
+      final s = e.summarize(FinRange.monthOf('2026-02'));
+      expect(s.unpairedCount, 1);
+      expect(s.unpairedDebtActivation, 30000);
+      expect(s.netProfitAccrual, 0);
+      expect(e.issues.any((i) => i.code == 'unpaired_debt_activation'), isTrue);
+    });
+    test('الإضافة تُستهلك مرة واحدة: تفعيلان وإضافة واحدة = تفعيل غير مقترن', () {
+      final t = [
+        tx('1', 'activation_debt', 30000, '2026-02-03T08:00:00Z', cid: 'c2'),
+        tx('2', 'activation_debt', 30000, '2026-02-03T08:01:00Z', cid: 'c2'),
+        tx('3', 'charge', 30000, '2026-02-03T08:00:10Z', cid: 'c2'),
+      ];
+      expect(eng(t, []).summarize(FinRange.monthOf('2026-02')).unpairedCount, 1);
+    });
+    test('إضافة بعيدة (> 5 دقائق) أو مبلغ مختلف لا تقترن', () {
+      final t = [
+        tx('1', 'activation_debt', 30000, '2026-02-03T08:00:00Z', cid: 'c2'),
+        tx('2', 'charge', 30000, '2026-02-03T08:10:00Z', cid: 'c2'),
+        tx('3', 'activation_debt', 40000, '2026-02-04T08:00:00Z', cid: 'c2'),
+        tx('4', 'charge', 39999, '2026-02-04T08:00:00Z', cid: 'c2'),
+      ];
+      expect(eng(t, []).summarize(FinRange.monthOf('2026-02')).unpairedCount, 2);
     });
   });
 

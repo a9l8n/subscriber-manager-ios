@@ -1905,7 +1905,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                               icon: const Icon(Icons.close))
                         ]),
                         const Text(
-                            '• اختر الفترة الزمنية لعرض الإحصائيات (توقيت بغداد).\n• الإيرادات = المقبوض الفعلي: تسديد + تجديد نقدي (من المخزنين).\n• التكاليف هي المصروفات المسجلة.\n• صافي الربح = (المقبوض − تسديد ديون سابقة) + الراجع المستلم − المصروفات.\n• اضغط أي مبلغ لترى الحركات التي تكوّنه.\n• أسعار الاشتراكات تُقرأ من إعدادات التطبيق.',
+                            '• اختر الفترة الزمنية لعرض الإحصائيات (توقيت بغداد).\n• الإيرادات = المقبوض الفعلي: تسديد + تجديد نقدي (من المخزنين).\n• التكاليف هي المصروفات المسجلة.\n• صافي الربح المحاسبي = تجديدات نقدية + ديون مُنشأة − إعفاءات + راجع الشهر − المصروفات (لا يتأثر بتسديد الديون السابقة).\n• صافي التدفق النقدي = المقبوض + الراجع المستلم − المصروفات.\n• اضغط أي مبلغ لترى الحركات التي تكوّنه.\n• أسعار الاشتراكات تُقرأ من إعدادات التطبيق.',
                             textAlign: TextAlign.right)
                       ]))),
         const SizedBox(height: 10),
@@ -1940,15 +1940,21 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                   ]),
                   const SizedBox(height: 12),
                   _profitMetric(
-                      'صافي الربح (دون تحصيل ديون سابقة)',
-                      fin.netProfit,
+                      'صافي الربح المحاسبي (استحقاق)',
+                      fin.netProfitAccrual,
                       const Color(0xFFE3A600),
                       Icons.account_balance_wallet_outlined,
                       wide: true),
                   const SizedBox(height: 10),
-                  _profitLine('تسديد ديون سابقة (ليس ربحاً جديداً)', fin.priorDebtCollected),
+                  _profitLine('صافي التدفق النقدي (ليس ربحاً)', fin.netCashFlow),
+                  _profitLine('منه: تسديد ديون سابقة (ليس إيراداً جديداً)', fin.priorDebtCollected),
+                  if (fin.unclassifiedCount > 0)
+                    _profitLine('مدفوعات غير قابلة للتصنيف (${fin.unclassifiedCount})',
+                        fin.unclassifiedPayments),
+                  if (fin.unpairedCount > 0)
+                    _profitLine('تفعيل بدين بلا دين مقترن (${fin.unpairedCount}) غير داخل بالربح',
+                        fin.unpairedDebtActivation),
                   _profitLine('راجع الشركة المستلم فعلاً', fin.rebateReceived),
-                  _profitLine('صافي التدفق النقدي', fin.netCashFlow),
                   if (_period == 'شهري')
                     _profitLine('راجع الشركة المتوقع (غير داخل بالمقبوض)',
                         state.rebateExpectedFor(BaghdadTime.monthKey(BaghdadTime.nowWall()))),

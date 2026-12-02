@@ -5,9 +5,13 @@
 // تعريفات (موثّقة وتُعرض كما هي في التقرير):
 //  • المقبوض الفعلي = تسديد (income) + تجديد نقدي (activation_paid).
 //  • الدافعون = مشتركون مميّزون عندهم مقبوض بالفترة (لا علاقة له بالرصيد الحالي).
-//  • صافي التدفق النقدي = المقبوض + الراجع المستلم فعلاً − المصروفات.
-//  • صافي الربح = (المقبوض − تسديد الديون السابقة) + الراجع المستلم − المصروفات.
-//    تسديد الدين السابق = المسدَّد حتى حدود رصيد المشترك قبل بداية الفترة؛ يُعرض منفصلاً ولا يُعدّ ربحاً جديداً.
+//  • صافي التدفق النقدي = المقبوض + الراجع المستلم فعلاً − المصروفات (ليس ربحاً محاسبياً).
+//  • صافي الربح المحاسبي (أساس الاستحقاق) = تجديدات نقدية + ديون مُنشأة (بعد استبعاد «تعديل الدين»)
+//    − إعفاءات (بعد استبعاد التعديلات) + الراجع المستحق لهذا الشهر (rebateMonth، لفترة شهر كامل فقط) − المصروفات.
+//    لا يتأثر بتسديد الديون السابقة إطلاقاً (تحصيل ذمم لا إيراد جديد).
+//  • تسديد الدين السابق = المسدَّد حتى حدود رصيد المشترك قبل بداية الفترة؛ تصنيف معلوماتي للمقبوض.
+//    مدفوعات غير قابلة للتصنيف (مشترك مجهول أو برصيدين متداخلين) تُعرض منفصلة ولا تُخمَّن.
+//  • تفعيل بدين بلا «إضافة دين» مقترنة (1:1، نفس المشترك والمبلغ خلال 5 دقائق) لا يدخل الربح ويُعرض منفصلاً.
 //  • الراجع المتوقع لا يدخل أي مقبوض: يُحسب خارج المحرك ويُعرض منفصلاً.
 import 'finance_time.dart';
 
@@ -105,8 +109,10 @@ class FinSummary {
   final FinRange range;
   final double payments, cashActivations, expenses, rebateReceived;
   final double waived, newCharges, priorDebtCollected;
+  final double adjustCharges, adjustWaivers, rebateAccrued;
+  final double unpairedDebtActivation, unclassifiedPayments;
   final int paymentsCount, cashActivationsCount, debtActivationsCount;
-  final int expensesCount, payers;
+  final int expensesCount, payers, unclassifiedCount, unpairedCount;
   const FinSummary({
     required this.range,
     required this.payments,
@@ -116,16 +122,37 @@ class FinSummary {
     required this.waived,
     required this.newCharges,
     required this.priorDebtCollected,
+    required this.adjustCharges,
+    required this.adjustWaivers,
+    required this.rebateAccrued,
+    required this.unpairedDebtActivation,
+    required this.unclassifiedPayments,
     required this.paymentsCount,
     required this.cashActivationsCount,
     required this.debtActivationsCount,
     required this.expensesCount,
     required this.payers,
+    required this.unclassifiedCount,
+    required this.unpairedCount,
   });
 
   double get collected => payments + cashActivations;
+
+  /// تدفق نقدي (ليس ربحاً محاسبياً).
   double get netCashFlow => collected + rebateReceived - expenses;
-  double get netProfit => (collected - priorDebtCollected) + rebateReceived - expenses;
+
+  /// الإيراد المحاسبي للفترة (استحقاق).
+  double get accrualRevenue =>
+      cashActivations +
+      (newCharges - adjustCharges) -
+      (waived - adjustWaivers) +
+      rebateAccrued;
+
+  /// صافي الربح المحاسبي. لا يشمل تفعيلات بدين غير مقترنة (انظر unpairedDebtActivation).
+  double get netProfitAccrual => accrualRevenue - expenses;
+
+  /// المقبوض الذي صُنِّف: سابق + حالي، وما لم يُصنَّف (unclassifiedPayments).
+  double get collectedOnCurrent => payments - priorDebtCollected - unclassifiedPayments;
 }
 
 /// أرصدة افتتاحية لحساب «تسديد الدين السابق» (اختياري).
@@ -141,11 +168,20 @@ class FinanceEngine {
   final List<FinIssue> issues;
   final int localCount, portalCount;
   final Map<String, FinOpening> opening;
+  final Set<String> ambiguous; // مشتركون برصيد بمخزنين معاً: لا يُصنَّف تسديدهم
+  final Set<String> unpairedActs; // uid تفعيلات بدين بلا إضافة دين مقترنة
   final Map<String, FinSummary> _cache = {};
   Map<String, List<FinTx>>? _bySubject;
 
   FinanceEngine._(this.txs, this.excluded, this.issues, this.localCount,
-      this.portalCount, this.opening);
+      this.portalCount, this.opening, this.ambiguous, this.unpairedActs);
+
+  static const adjustmentNote = 'تعديل الدين';
+
+  /// تعديل دين يدوي (من setDebt) لا يُعدّ إيراداً ولا إعفاءً محاسبياً.
+  static bool isAdjustment(FinTx t) =>
+      (t.kind == FinKind.charge || t.kind == FinKind.waiver) &&
+      t.note.contains(adjustmentNote);
 
   static bool _sameContent(FinTx a, FinTx b) =>
       a.kind == b.kind &&
@@ -173,6 +209,7 @@ class FinanceEngine {
     Map<String, String> names = const {},
     Set<String> tombstones = const {},
     Map<String, FinOpening> opening = const {},
+    Set<String> ambiguous = const {},
   }) {
     final counted = <FinTx>[];
     final excluded = <FinTx>[];
@@ -280,8 +317,46 @@ class FinanceEngine {
     for (final h in history) {
       take(h, FinSource.portal);
     }
-    return FinanceEngine._(
-        counted, excluded, issues, localCount, portalCount, opening);
+    // مطابقة 1:1: كل تفعيل بدين يستهلك إضافة دين واحدة (نفس المشترك والمبلغ ≤ 5 دقائق).
+    final unpaired = <String>{};
+    final chargesBySubject = <String, List<FinTx>>{};
+    for (final t in counted) {
+      if (t.kind == FinKind.charge && t.subject.isNotEmpty && t.wall != null) {
+        chargesBySubject.putIfAbsent(t.subject, () => []).add(t);
+      }
+    }
+    final used = <String>{};
+    final acts = [
+      for (final t in counted)
+        if (t.kind == FinKind.debtActivation && t.amount > 0) t
+    ]..sort((a, b) {
+        final x = a.wall, y = b.wall;
+        if (x == null || y == null) return x == null ? 1 : -1;
+        return x.compareTo(y);
+      });
+    for (final a in acts) {
+      FinTx? best;
+      Duration? bestGap;
+      if (a.subject.isNotEmpty && a.wall != null) {
+        for (final c in chargesBySubject[a.subject] ?? const <FinTx>[]) {
+          if (used.contains(c.uid) || (c.amount - a.amount).abs() > 0.0001) continue;
+          final gap = c.wall!.difference(a.wall!).abs();
+          if (gap <= const Duration(minutes: 5) && (bestGap == null || gap < bestGap)) {
+            best = c;
+            bestGap = gap;
+          }
+        }
+      }
+      if (best != null) {
+        used.add(best.uid);
+      } else {
+        unpaired.add(a.uid);
+        issues.add(FinIssue('unpaired_debt_activation', a.uid,
+            'تفعيل بدين ${a.amount} بلا إضافة دين مقترنة: لا يدخل الربح ويحتاج مراجعة'));
+      }
+    }
+    return FinanceEngine._(counted, excluded, issues, localCount, portalCount,
+        opening, ambiguous, unpaired);
   }
 
   Map<String, List<FinTx>> get _subjects {
@@ -337,7 +412,8 @@ class FinanceEngine {
     final hit = _cache[r.key];
     if (hit != null) return hit;
     var payments = 0.0, act = 0.0, exp = 0.0, reb = 0.0, wv = 0.0, ch = 0.0;
-    var pc = 0, ac = 0, dc = 0, ec = 0;
+    var adjCh = 0.0, adjWv = 0.0, unpairedAmt = 0.0, unclAmt = 0.0;
+    var pc = 0, ac = 0, dc = 0, ec = 0, unclN = 0, unpN = 0;
     final payers = <String>{};
     final paidBySubject = <String, double>{};
     for (final t in txs) {
@@ -348,7 +424,10 @@ class FinanceEngine {
           payments += t.amount;
           pc++;
           payers.add(t.subject.isEmpty ? 'tx:${t.uid}' : t.subject);
-          if (t.subject.isNotEmpty) {
+          if (t.subject.isEmpty || ambiguous.contains(t.subject)) {
+            unclAmt += t.amount;
+            unclN++;
+          } else {
             paidBySubject[t.subject] = (paidBySubject[t.subject] ?? 0) + t.amount;
           }
         case FinKind.cashActivation:
@@ -357,10 +436,16 @@ class FinanceEngine {
           payers.add(t.subject.isEmpty ? 'tx:${t.uid}' : t.subject);
         case FinKind.debtActivation:
           dc++;
+          if (unpairedActs.contains(t.uid)) {
+            unpairedAmt += t.amount;
+            unpN++;
+          }
         case FinKind.charge:
           ch += t.amount;
+          if (isAdjustment(t)) adjCh += t.amount;
         case FinKind.waiver:
           wv += t.amount;
+          if (isAdjustment(t)) adjWv += t.amount;
         case FinKind.expense:
           exp += t.amount;
           ec++;
@@ -375,8 +460,22 @@ class FinanceEngine {
       final bal = _balanceBefore(s, r.from);
       if (bal > 0) prior += paid < bal ? paid : bal;
     });
+    // الراجع المستحق: لفترة شهر تقويمي كامل فقط (لا يمكن نسبته ليوم/أسبوع).
+    var accrued = 0.0;
+    if (r.from.day == 1 &&
+        r.from.hour == 0 &&
+        r.to == DateTime.utc(r.from.year, r.from.month + 1, 1)) {
+      accrued = rebateForMonth(BaghdadTime.monthKey(r.from));
+    }
     return _cache[r.key] = FinSummary(
       range: r,
+      adjustCharges: adjCh,
+      adjustWaivers: adjWv,
+      rebateAccrued: accrued,
+      unpairedDebtActivation: unpairedAmt,
+      unclassifiedPayments: unclAmt,
+      unclassifiedCount: unclN,
+      unpairedCount: unpN,
       payments: payments,
       cashActivations: act,
       expenses: exp,
@@ -420,22 +519,15 @@ class FinanceEngine {
         txs.where((t) => t.kind == k).fold<double>(0, (a, t) => a + t.amount);
     Iterable<Map<String, dynamic>> pick(String code) =>
         issues.where((i) => i.code == code).map((i) => i.toJson());
-    // تفعيل بدين بلا «إضافة دين» مقترنة (نفس المشترك والمبلغ خلال 5 دقائق): قد يعني دين لم يُسجَّل.
-    final unpaired = <Map<String, dynamic>>[];
-    for (final d in txs) {
-      if (d.kind != FinKind.debtActivation || d.wall == null) continue;
-      if (d.subject.isEmpty || d.amount <= 0) continue;
-      final hit = (_subjects[d.subject] ?? const <FinTx>[]).any((c) =>
-          c.kind == FinKind.charge &&
-          c.wall != null &&
-          (c.amount - d.amount).abs() < 0.0001 &&
-          c.wall!.difference(d.wall!).abs() <= const Duration(minutes: 5));
-      if (!hit && unpaired.length < 200) {
-        unpaired.add({'uid': d.uid, 'subject': d.subject, 'amount': d.amount});
-      }
-    }
+    final unpaired = [
+      for (final i in issues)
+        if (i.code == 'unpaired_debt_activation') i.toJson()
+    ];
+    final adjustments = txs.where(isAdjustment).length;
     return {
       'unpairedDebtActivations': unpaired,
+      'debtAdjustmentsDetected': adjustments,
+      'ambiguousSubjects': ambiguous.toList(),
       'localCount': localCount,
       'portalCount': portalCount,
       'countedCount': txs.length,
