@@ -502,4 +502,29 @@ void main() {
           snap - 150);
     });
   });
+
+  group('حذف تسديد مكرر من سجل العمليات', () {
+    test('يحذف واحدة فقط، الدين يرجع مرة، ولا تعود بالمزامنة', () async {
+      final s = await _open(await _seed(_base()));
+      await s.addPayment('S1', 2000, username: 'ahmed');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await s.addPayment('S1', 2000, username: 'ahmed');
+      final pays = s.transactions.where((t) => t['type'] == 'income').toList();
+      expect(pays.length, 2);
+      final debtBefore = s.totalDebt;
+      final collected = s.finance.summarize(month).collected;
+      final gone = '${pays.first['id']}';
+      expect(await s.deleteOperation(portal: false, id: gone), 1);
+      expect(s.transactions.where((t) => t['type'] == 'income').length, 1);
+      expect(s.totalDebt, debtBefore + 2000);
+      expect(s.finance.summarize(month).collected, collected - 2000);
+      final stale = {
+        ...s.exportBackup(),
+      };
+      (stale['transactions'] as List?)?.add(Map<String, dynamic>.from(pays.first));
+      await s.importBackup(jsonDecode(jsonEncode(stale)) as Map<String, dynamic>, merge: true);
+      expect(s.transactions.where((t) => '${t['id']}' == gone), isEmpty,
+          reason: 'علامة الحذف تمنع رجوعها');
+    });
+  });
 }

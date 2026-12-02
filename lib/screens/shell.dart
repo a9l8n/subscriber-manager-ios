@@ -1522,6 +1522,63 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
     return '';
   }
 
+  /// التسديد فقط يُحذف بالسحب (بعد تأكيد صريح). الحذف عبر deleteOperation: علامة حذف معتمد
+  /// تنتقل بالمزامنة ونسخة بأرشيف داخلي، والدين يُحسب من السجل فيرجع تلقائياً.
+  Widget _deletableCard(Map<String, dynamic> entry) {
+    final card = _operationCard(entry);
+    final id = '${entry['id'] ?? ''}'.trim();
+    if ('${entry['type'] ?? ''}' != 'income' || id.isEmpty) return card;
+    return Dismissible(
+      key: ValueKey('op-$id'),
+      direction: DismissDirection.endToStart,
+      confirmDismiss: (_) => _confirmDeletePayment(entry),
+      background: const SizedBox.shrink(),
+      secondaryBackground: Container(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        margin: const EdgeInsets.fromLTRB(10, 2, 10, 7),
+        decoration: BoxDecoration(
+            color: const Color(0xFFE53935),
+            borderRadius: BorderRadius.circular(18)),
+        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+      ),
+      child: card,
+    );
+  }
+
+  Future<bool> _confirmDeletePayment(Map<String, dynamic> entry) async {
+    final amount = _localMoney(_localAmount(entry['amount']));
+    final date = _localTransactionDate(entry);
+    final when = date == null ? '' : DateFormat('yyyy/MM/dd  a hh:mm', 'en').format(date);
+    final who = _operationCustomer(entry);
+    final ok = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('حذف هذا التسديد؟'),
+            content: Text(
+                '${who.isEmpty ? '' : '$who\n'}$amount · $when\n\nسيرجع دين المشترك بمقدار $amount ويُنقص من المقبوض. تُحفظ نسخة بأرشيف داخلي وتنتقل علامة الحذف بالمزامنة.'),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(c, false),
+                  child: const Text('إلغاء')),
+              FilledButton(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFE53935)),
+                  onPressed: () => Navigator.pop(c, true),
+                  child: const Text('حذف')),
+            ],
+          ),
+        ) ??
+        false;
+    if (!ok) return false;
+    final n = await AppState.i
+        .deleteOperation(portal: false, id: '${entry['id']}');
+    if (!mounted) return false;
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(n == 0 ? 'ما انلگت الحركة' : 'انحذف التسديد')));
+    return false; // القائمة تُعاد من البيانات
+  }
+
   Widget _operationCard(Map<String, dynamic> entry) {
     final type = '${entry['type'] ?? ''}'.toLowerCase();
     final color = type == 'expense'
@@ -1671,7 +1728,7 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
                                 Text(group.key),
                               ],
                             ),
-                            children: group.value.map(_operationCard).toList(),
+                            children: group.value.map(_deletableCard).toList(),
                           ),
                         ),
                     ],
