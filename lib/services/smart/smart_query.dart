@@ -67,11 +67,11 @@ class SmartQuery {
   static final _online = RegExp(r'(?<![ء-ي])(ال)?متصل(ين|ون|ه)?(?![ء-ي])|online');
   static final _expired = RegExp(r'(?<![ء-ي])(ال)?منتهي(ن|ه|ين|ون)?(?![ء-ي])|expired');
   static final _near = RegExp(r'قريب(ين|ه)?\s+(من\s+)?(ال)?انتهاء|قرب\s+(ال)?انتهاء');
-  static final _ends = RegExp(r'(?<![ء-ي])(ت|ي|س)نتهي(ون)?(?![ء-ي])');
+  static final _ends = RegExp(r'(?<![ء-ي])(ت|ي|س)نته(ي|ون)(?![ء-ي])');
   static final _active = RegExp(r'(?<![ء-ي])(ال)?ساري(ه|ين|ون)?(?![ء-ي])');
   static final _debt = RegExp(r'(?<![ء-ي])(ال)?(مدين(ين|ون)?|مديون(ين)?|ديون|دين)(?![ء-ي])');
   static final _min = RegExp(
-      r'(?:اكثر\s+من|فوق|اكبر\s+من|اعلي\s+من|>)\s*(\d+(?:\.\d+)?)\s*(الف|الاف|k)?(?:\s*دينار)?');
+      r'ب?(?:اكثر\s+من|فوق|اكبر\s+من|اعلي\s+من|>)\s*(\d+(?:\.\d+)?)\s*(الف|الاف|k)?(?:\s*دينار)?');
   static final _tomorrow = RegExp(r'(?<![ء-ي])(غدا|بكره|باجر)(?![ء-ي])');
   static final _today = RegExp(r'(?<![ء-ي])(اليوم)(?![ء-ي])');
   static final _week = RegExp(r'(هذا|هاذا)\s+(ال)?اسبوع|خلال\s+(ال)?اسبوع');
