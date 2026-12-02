@@ -7,6 +7,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 import 'package:share_plus/share_plus.dart';
 
 import '../models/subscriber.dart';
+import '../services/speed_stats.dart';
 import '../services/app_state.dart';
 import '../services/diag_engine.dart';
 import '../services/ftth_api.dart';
@@ -1706,7 +1707,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final r = _rateSpeed(v);
     final fg = dark ? Colors.white : _ink;
     final sub = dark ? Colors.white70 : _muted;
-    final peak = series.isEmpty ? null : series.reduce(math.max);
+    final peak = SpeedStats.peakInstant(series);
+    final sustained = SpeedStats.sustainedPeak(series);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Container(
@@ -1744,7 +1746,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                 fontWeight: FontWeight.w700)),
       ]),
       if (peak != null)
-        Text('Peak ${peak.toStringAsFixed(2)} Mbps',
+        Text(
+            sustained == null
+                ? 'ذروة لحظية ${peak.toStringAsFixed(1)} Mbps'
+                : 'ذروة لحظية ${peak.toStringAsFixed(1)} · مستدامة ${sustained.toStringAsFixed(1)} Mbps',
             style: TextStyle(color: sub, fontSize: 10.5)),
       SizedBox(height: 6),
       SizedBox(
