@@ -1,0 +1,66 @@
+# فحص الجودة فقط للفرع network-diagnostics. لا يبني IPA ولا ينشر شيئاً.
+name: Quality Gate network-diagnostics (no IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [network-diagnostics]
+
+concurrency:
+  group: nd-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      CM_BUILD_DIR: ${{ github.workspace }}
+      SHOT_DIR: ${{ github.workspace }}/screenshots
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Fill any missing iOS files (does not overwrite existing)
+        run: |
+          flutter create --platforms=ios --org com.subscribermanager --project-name wakeel_app .
+          git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1 || rm -f test/widget_test.dart
+
+      - name: Use CocoaPods instead of Swift Package Manager
+        run: flutter config --no-enable-swift-package-manager
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Fetch Arabic font for screenshots (not shipped in the app)
+        continue-on-error: true
+        run: |
+          mkdir -p test/fonts
+          curl -fsSL -o test/fonts/Cairo.ttf "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" || \
+          curl -fsSL -o test/fonts/Cairo.ttf "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo[slnt,wght].ttf"
+          ls -la test/fonts
+
+      - name: Quality Gate (analyze + critical tests + integration + screenshots)
+        run: |
+          mkdir -p "$SHOT_DIR"
+          bash tool/ci_quality_gate.sh
+
+      - name: Upload quality reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality_reports
+          path: quality_reports/**
+          if-no-files-found: ignore
+
+      - name: Upload UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: screenshots/**
+          if-no-files-found: warn
