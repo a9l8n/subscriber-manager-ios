@@ -62,6 +62,8 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
         if (r is! Map) continue;
         final type = '${r['type']}';
         if (type != 'income' && type != 'activation_paid') continue;
+        // تسديدات أرشيف الدورات المغلقة ليست من مقبوضات الدورة: تُعرض منفصلة.
+        if ('${r['archiveCycleId'] ?? ''}'.trim().isNotEmpty) continue;
         DateTime? w;
         for (final k in dateKeys) {
           w = BaghdadTime.parse(r[k]);
@@ -154,6 +156,9 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
                 line('الفرق غير المفسَّر', _nf.format(gap),
                     c: gap.abs() < 0.5 ? const Color(0xFF1F9D61) : const Color(0xFFD64545),
                     bold: true),
+                if (sum.archivedDebtCount > 0)
+                  line('تسديدات ديون مؤرشفة (خارج المقبوضات، داخل التدفق النقدي)',
+                      '${_nf.format(sum.archivedDebtCollected)}  (${sum.archivedDebtCount})'),
                 line('عدد المشتركين الذين سددوا', '${sum.payers}'),
                 line('عدد عمليات القبض', '${listRows.length}'),
               ]),

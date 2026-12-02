@@ -180,12 +180,12 @@ class _MonthDetail extends StatelessWidget {
       builder: (context, _) {
         var remainingTotal = 0.0;
         final rows = <Widget>[];
+        final key = AppState.archiveKeyOf(p);
         for (final d in debtors) {
+          final id = '${d['id']}';
           final snap = _n(d['debt']);
-          final now = AppState.i
-              .remainingFor('${d['id']}')
-              .clamp(0, snap)
-              .toDouble();
+          final viaArchive = AppState.i.archivedPaid(key, id);
+          final now = AppState.i.archiveAllowed(p, id);
           remainingTotal += now;
           final settled = now <= 0;
           rows.add(ListTile(
@@ -195,19 +195,26 @@ class _MonthDetail extends StatelessWidget {
               color: settled ? const Color(0xFF1F9D63) : const Color(0xFFD93A3A),
             ),
             title: Text('${d['name']}'),
-            subtitle: Text(settled
-                ? 'سدّد كامل الدين (${_m(snap)})'
-                : 'وقت الإقفال ${_m(snap)}'),
-            trailing: Text(
-              settled ? 'مسدّد' : _m(now),
-              style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: settled
-                      ? const Color(0xFF1F9D63)
-                      : const Color(0xFFD93A3A)),
-            ),
+            subtitle: Text(
+                'وقت الإقفال ${_m(snap)}${viaArchive > 0 ? ' · سُدّد من الأرشيف ${_m(viaArchive)}' : ''}'),
+            trailing: settled
+                ? const Text('مسدّد',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w800, color: Color(0xFF1F9D63)))
+                : Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(_m(now),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, color: Color(0xFFD93A3A))),
+                    const SizedBox(width: 6),
+                    TextButton(
+                      onPressed: () => _payDialog(context, p, d, now),
+                      child: const Text('تسديد'),
+                    ),
+                  ]),
           ));
         }
+        final later = AppState.i.archivePayments(key);
+        final laterTotal = later.fold<double>(0, (a, t) => a + t.amount);
         return Scaffold(
           appBar: AppBar(title: Text('شهر ${p['month']}')),
           body: ListView(
@@ -266,10 +273,94 @@ class _MonthDetail extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
               ...rows,
+              if (later.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'تسديدات لاحقة من هذا الأرشيف (${later.length}) · ${_m(laterTotal)}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const Text(
+                    'منفصلة عن ملخص الإقفال أعلاه، ولا تدخل مقبوضات الدورة الجديدة؛ تظهر بالتدفق النقدي.',
+                    style: TextStyle(fontSize: 12)),
+                for (final t in later)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.payments_rounded, color: Color(0xFF1F9D63)),
+                    title: Text(t.name.isNotEmpty ? t.name : '${t.raw['archiveSubject']}'),
+                    subtitle: Text(t.wall == null
+                        ? 'بلا تاريخ'
+                        : '${t.wall!.year}-${t.wall!.month.toString().padLeft(2, '0')}-${t.wall!.day.toString().padLeft(2, '0')} ${t.wall!.hour.toString().padLeft(2, '0')}:${t.wall!.minute.toString().padLeft(2, '0')}'),
+                    trailing: Text(_m(t.amount),
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+              ],
             ],
           ),
         );
       },
+    );
+  }
+
+  Future<void> _payDialog(BuildContext context, Map<String, dynamic> p,
+      Map<String, dynamic> d, double allowed) async {
+    final ctrl = TextEditingController(text: allowed.round().toString());
+    var busy = false;
+    String? err;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('تسديد دين ${d['name']}'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('المتبقي: ${_m(allowed)}'),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'المبلغ (جزئي أو كامل)'),
+            ),
+            if (err != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(err!, style: const TextStyle(color: Color(0xFFD93A3A))),
+              ),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: busy ? null : () => Navigator.pop(ctx),
+                child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final v = double.tryParse(
+                          ctrl.text.replaceAll(',', '').trim());
+                      if (v == null || v <= 0) {
+                        setS(() => err = 'اكتب مبلغ صحيح');
+                        return;
+                      }
+                      setS(() {
+                        busy = true;
+                        err = null;
+                      });
+                      try {
+                        await AppState.i.payArchivedDebt(
+                            cycleKey: AppState.archiveKeyOf(p),
+                            debtorId: '${d['id']}',
+                            amount: v);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      } on StateError catch (e) {
+                        setS(() {
+                          busy = false;
+                          err = e.message;
+                        });
+                      }
+                    },
+              child: const Text('تأكيد التسديد'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

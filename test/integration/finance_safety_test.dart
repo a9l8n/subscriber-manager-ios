@@ -389,4 +389,117 @@ void main() {
           reason: 'المقبوض الفعلي يُحتسب كاملاً');
     });
   });
+
+  group('تسديد ديون من أرشيف دورة مغلقة', () {
+    Future<(AppState, String, String, double)> closed() async {
+      final s = await _open(await _seed(_base()));
+      await s.addPayment('S2', 1000);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await s.closeCycle(ownerDue: 0, ownerPaid: 0);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final p = s.closedPeriods.single;
+      final d = (p['debtors'] as List).first as Map;
+      return (s, AppState.archiveKeyOf(p), '${d['id']}', (d['debt'] as num).toDouble());
+    }
+
+    test('جزئي ثم كامل: الاسم يبقى، المسدّد والمتبقي يتحدثان، الرصيد يتغير مرة واحدة', () async {
+      final (s, key, id, snap) = await closed();
+      final realBefore = s.remainingFor(id);
+      expect(realBefore, snap);
+      final period = s.closedPeriods.single;
+      await s.payArchivedDebt(cycleKey: key, debtorId: id, amount: 300);
+      expect(s.archivedPaid(key, id), 300);
+      expect(s.archiveAllowed(period, id), snap - 300);
+      expect(s.remainingFor(id), realBefore - 300, reason: 'مرة واحدة فقط');
+      await s.payArchivedDebt(cycleKey: key, debtorId: id, amount: snap - 300);
+      expect(s.archiveAllowed(period, id), 0);
+      expect(s.remainingFor(id), 0);
+      final debtors = s.closedPeriods.single['debtors'] as List;
+      expect((debtors.first as Map)['name'], isNotEmpty, reason: 'الاسم محفوظ بعد التسديد الكامل');
+      expect(s.archivePayments(key).length, 2);
+      expect(s.archivePayments(key).every((t) => t.wall != null), isTrue);
+    });
+
+    test('ملخص الإقفال الأصلي لا يتغير، ولا تُعدّ متأخرة', () async {
+      final (s, key, id, snap) = await closed();
+      final before = jsonEncode(s.closedPeriods.single);
+      await s.payArchivedDebt(cycleKey: key, debtorId: id, amount: snap);
+      expect(jsonEncode(s.closedPeriods.single), before);
+      expect(s.lateArrivals(s.closedPeriods.single), isEmpty);
+    });
+
+    test('لا تدخل مقبوضات الدورة الجديدة بل التدفق النقدي منفصلة', () async {
+      final (s, key, id, _) = await closed();
+      final open = FinRange.cycle();
+      final base = s.finance.summarize(open);
+      await s.payArchivedDebt(cycleKey: key, debtorId: id, amount: 400);
+      final e = s.finance;
+      final m = e.summarize(FinRange.cycle());
+      expect(m.collected, base.collected);
+      expect(m.payers, base.payers);
+      expect(m.payments, base.payments);
+      expect(e.query(range: FinRange.cycle(), kinds: finCollectedKinds), isEmpty);
+      expect(m.archivedDebtCollected, 400);
+      expect(m.archivedDebtCount, 1);
+      expect(m.netCashFlow, base.netCashFlow + 400);
+      final closedRange = FinRange.allCycles().first;
+      expect(e.summarize(closedRange).archivedDebtCollected, 0);
+    });
+
+    test('رفض: مبلغ زائد/صفر/دورة أو مدين غير موجود، وبلا أثر', () async {
+      final (s, key, id, snap) = await closed();
+      final n = s.transactions.length;
+      expect(() => s.payArchivedDebt(cycleKey: key, debtorId: id, amount: snap + 1),
+          throwsStateError);
+      expect(() => s.payArchivedDebt(cycleKey: key, debtorId: id, amount: 0), throwsStateError);
+      expect(() => s.payArchivedDebt(cycleKey: 'x', debtorId: id, amount: 1), throwsStateError);
+      expect(() => s.payArchivedDebt(cycleKey: key, debtorId: 'nope', amount: 1),
+          throwsStateError);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      expect(s.transactions.length, n);
+      expect(s.remainingFor(id), snap);
+    });
+
+    test('ضغطتان متزامنتان: تسديد واحد فقط', () async {
+      final (s, key, id, snap) = await closed();
+      final r = await Future.wait([
+        s.payArchivedDebt(cycleKey: key, debtorId: id, amount: snap).then((_) => 'ok',
+            onError: (_) => 'err'),
+        s.payArchivedDebt(cycleKey: key, debtorId: id, amount: snap).then((_) => 'ok',
+            onError: (_) => 'err'),
+      ]);
+      expect(r.where((x) => x == 'ok').length, 1);
+      expect(s.archivedPaid(key, id), snap);
+      expect(s.remainingFor(id), 0);
+    });
+
+    test('المزامنة/الاستيراد المتكرر لا يكرر التسديد', () async {
+      final (s, key, id, _) = await closed();
+      await s.payArchivedDebt(cycleKey: key, debtorId: id, amount: 250);
+      final debt = s.remainingFor(id);
+      for (var i = 0; i < 2; i++) {
+        await s.importBackup(jsonDecode(jsonEncode(s.exportBackup())) as Map<String, dynamic>,
+            merge: true);
+      }
+      expect(s.archivedPaid(key, id), 250);
+      expect(s.remainingFor(id), debt);
+      expect(s.archivePayments(key).length, 1);
+    });
+
+    test('كل دورة مستقلة: تسديد دورة قديمة بعد إقفال دورة ثانية يبقى بدورته', () async {
+      final (s, key, id, snap) = await closed();
+      await s.payArchivedDebt(cycleKey: key, debtorId: id, amount: 100);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await s.closeCycle(ownerDue: 0, ownerPaid: 0);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(s.closedPeriods.length, 2);
+      await s.payArchivedDebt(cycleKey: key, debtorId: id, amount: 50);
+      expect(s.archivedPaid(key, id), 150);
+      final second = s.closedPeriods.firstWhere((p) => AppState.archiveKeyOf(p) != key);
+      expect(s.archivedPaid(AppState.archiveKeyOf(second), id), 0);
+      expect(second['archivedDebtCollected'], 100);
+      expect(s.archiveAllowed(s.closedPeriods.firstWhere((p) => AppState.archiveKeyOf(p) == key), id),
+          snap - 150);
+    });
+  });
 }

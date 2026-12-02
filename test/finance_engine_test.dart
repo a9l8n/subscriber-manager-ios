@@ -477,4 +477,27 @@ void main() {
       expect(cached, lessThan(50000));
     }, tags: ['perf']);
   });
+
+  group('تسديد دين مؤرشف', () {
+    test('خارج المقبوضات، داخل التدفق النقدي، ويُنقص الرصيد السابق', () {
+      final arch = hist('h2', 'income', 700, '2026-12-05T09:00:00Z')
+        ..['archiveCycleId'] = '2026-11-01T00:00:00.000Z'
+        ..['archiveSubject'] = 'p1';
+      final e = eng([], [
+        hist('h1', 'charge', 1000, '2026-11-10T09:00:00Z'),
+        hist('h0', 'income', 200, '2026-12-06T09:00:00Z'),
+        arch,
+      ]);
+      final s = e.summarize(FinRange(DateTime.utc(2026, 12, 1), DateTime.utc(2027, 1, 1)));
+      expect(s.collected, 200);
+      expect(s.payers, 1);
+      expect(s.archivedDebtCollected, 700);
+      expect(s.archivedDebtCount, 1);
+      expect(s.netCashFlow, 900);
+      expect(e.query(kinds: finCollectedKinds).length, 1);
+      expect(e.query(kinds: {FinKind.archivedDebt}).single.uid, 'id:h2');
+      // الرصيد قبل 2027: 1000 − 700 − 200
+      expect(s.priorDebtCollected, 200);
+    });
+  });
 }

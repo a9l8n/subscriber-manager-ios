@@ -1476,6 +1476,7 @@ class AppState extends ChangeNotifier {
     double amount, {
     String? username,
     String note = '',
+    Map<String, dynamic> extra = const {},
   }) async {
     if (amount <= 0) return;
     final local = _match({
@@ -1483,9 +1484,9 @@ class AppState extends ChangeNotifier {
       'username': username ?? '',
     });
     if (local == null) {
-      _logPortal(id, 'income', amount, note);
+      _logPortal(id, 'income', amount, note, extra);
     } else {
-      _addTransaction(local, 'income', amount, note);
+      _addTransaction(local, 'income', amount, note, extra);
     }
     await _persist();
     notifyListeners();
@@ -1934,7 +1935,8 @@ class AppState extends ChangeNotifier {
     return orphan.length;
   }
 
-  void _logPortal(String id, String type, double amount, String note) {
+  void _logPortal(String id, String type, double amount, String note,
+      [Map<String, dynamic> extra = const {}]) {
     final now = DateTime.now();
     _migrateLedger(); // يثبّت قاعدة الرصيد القديم قبل أول حركة جديدة
     final list = _list(settings['ftthHistory']);
@@ -1948,6 +1950,7 @@ class AppState extends ChangeNotifier {
       'date': _date(now),
       'createdAt': now.toUtc().toIso8601String(),
       'description': note,
+      ...extra,
     };
     list.add(entry);
     final saved = settings;
@@ -1963,8 +1966,9 @@ class AppState extends ChangeNotifier {
     Map<String, dynamic> customer,
     String type,
     double amount,
-    String note,
-  ) {
+    String note, [
+    Map<String, dynamic> extra = const {},
+  ]) {
     _debtAlertsSoon();
     _migrateLedger(); // يثبّت تسوية العميل القديمة قبل أول حركة جديدة
     final now = DateTime.now();
@@ -1979,6 +1983,7 @@ class AppState extends ChangeNotifier {
       'date': _date(now),
       'createdAt': now.toUtc().toIso8601String(),
       'description': note,
+      ...extra,
     });
     localState['transactions'] = records;
   }
@@ -3186,6 +3191,7 @@ class AppState extends ChangeNotifier {
         'rebateReceived': m.rebateReceived,
         'rebateExpected': rebateExpectedFor(month),
         'priorDebtCollected': m.priorDebtCollected,
+        'archivedDebtCollected': m.archivedDebtCollected,
         'netCashFlow': m.netCashFlow,
         'netProfitAccrual': m.netProfitAccrual,
         'accrualRevenue': m.accrualRevenue,
@@ -3495,6 +3501,7 @@ class AppState extends ChangeNotifier {
       'collected': u.collected,
       'expenses': u.expenses,
       'rebateReceived': u.rebateReceived,
+      'archivedDebtCollected': u.archivedDebtCollected,
       'netCashFlow': u.netCashFlow,
     };
   }
@@ -3596,6 +3603,90 @@ class AppState extends ChangeNotifier {
     localState['closedPeriods'] = periods;
     await _persist();
     notifyListeners();
+  }
+
+  // ───────── تسديد ديون من أرشيف دورة مغلقة ─────────
+  bool _archivePaying = false;
+
+  /// مفتاح الدورة المؤرشفة كما يُوسَم به تسديدها.
+  static String archiveKeyOf(Map<String, dynamic> p) {
+    final cf = '${p['cycleFrom'] ?? ''}';
+    return cf.isNotEmpty ? cf : '${p['id'] ?? p['month'] ?? ''}';
+  }
+
+  /// تسديدات الدورة المؤرشفة (الأقدم أولاً). لا تغيّر ملخص الإقفال المحفوظ.
+  List<FinTx> archivePayments(String cycleKey) {
+    final out = [
+      for (final t in finance.txs)
+        if (t.kind == FinKind.archivedDebt && '${t.raw['archiveCycleId']}' == cycleKey) t
+    ]..sort((a, b) {
+        final x = a.wall, y = b.wall;
+        if (x == null || y == null) return x == null ? 1 : -1;
+        return x.compareTo(y);
+      });
+    return out;
+  }
+
+  /// المسدّد من الأرشيف لمدين معيّن في دورة معيّنة.
+  double archivedPaid(String cycleKey, String debtorId) {
+    var sum = 0.0;
+    for (final t in archivePayments(cycleKey)) {
+      if ('${t.raw['archiveSubject']}' == debtorId) sum += t.amount;
+    }
+    return sum;
+  }
+
+  /// أقصى مبلغ يمكن تسديده الآن: المتبقي بالأرشيف وبالرصيد الحقيقي أيهما أقل (لا ينشئ رصيداً دائناً).
+  double archiveAllowed(Map<String, dynamic> period, String debtorId) {
+    final key = archiveKeyOf(period);
+    final d = _list(period['debtors']).where((x) => '${x['id']}' == debtorId);
+    if (d.isEmpty) return 0;
+    final left = _num(d.first['debt']) - archivedPaid(key, debtorId);
+    final real = remainingFor(debtorId);
+    final v = left < real ? left : real;
+    return v > 0 ? v : 0;
+  }
+
+  /// تسديد جزئي/كامل لدين مؤرشف. يُسجَّل مرة واحدة كحركة تسديد بوسم الدورة الأصلية،
+  /// فيتحدّث الرصيد الحقيقي مرة واحدة ولا يدخل مقبوضات الدورة المفتوحة.
+  Future<void> payArchivedDebt({
+    required String cycleKey,
+    required String debtorId,
+    required double amount,
+  }) async {
+    if (_archivePaying) throw StateError('تسديد قيد التنفيذ');
+    _archivePaying = true;
+    try {
+      final matches =
+          _list(localState['closedPeriods']).where((p) => archiveKeyOf(p) == cycleKey);
+      if (matches.isEmpty) throw StateError('الدورة المؤرشفة غير موجودة');
+      final period = matches.first;
+      final d = _list(period['debtors']).where((x) => '${x['id']}' == debtorId);
+      if (d.isEmpty) throw StateError('المشترك ليس ضمن مدينـي هذه الدورة');
+      if (amount <= 0) throw StateError('المبلغ يجب أن يكون أكبر من صفر');
+      final allowed = archiveAllowed(period, debtorId);
+      if (amount > allowed + 0.0001) {
+        throw StateError('المبلغ أكبر من المتبقي المسموح (${allowed.round()})');
+      }
+      String? username;
+      if (!debtorId.startsWith('local:')) {
+        final row = subs.where((s) => '${_map(s['self'])['id']}' == debtorId);
+        if (row.isNotEmpty) username = '${row.first['username'] ?? ''}';
+      }
+      await addPayment(
+        debtorId,
+        amount,
+        username: username,
+        note: 'تسديد دين من أرشيف دورة ${'${period['cycleFrom'] ?? period['month'] ?? ''}'.split('T').first}',
+        extra: {
+          'archiveCycleId': cycleKey,
+          'archiveSubject': debtorId,
+          'customerName': '${d.first['name'] ?? ''}',
+        },
+      );
+    } finally {
+      _archivePaying = false;
+    }
   }
 
   /// المتبقي الحالي لمدين مؤرشف (يتحدّث تلقائياً عند التسديد)

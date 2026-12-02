@@ -1948,6 +1948,9 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                   const SizedBox(height: 10),
                   _profitLine('صافي التدفق النقدي (ليس ربحاً)', fin.netCashFlow),
                   _profitLine('منه: تسديد ديون سابقة (ليس إيراداً جديداً)', fin.priorDebtCollected),
+                  if (fin.archivedDebtCount > 0)
+                    _profitLine('تسديد ديون دورات مؤرشفة (${fin.archivedDebtCount}) — منفصل عن المقبوضات',
+                        fin.archivedDebtCollected),
                   if (fin.unclassifiedCount > 0)
                     _profitLine('مدفوعات غير قابلة للتصنيف (${fin.unclassifiedCount})',
                         fin.unclassifiedPayments),

@@ -295,7 +295,9 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
   }
 
   Widget _row(FinTx t, ColorScheme cs, {Set<String> lateIds = const {}}) {
-    final good = finIncomeKinds.contains(t.kind) || t.kind == FinKind.rebate;
+    final good = finIncomeKinds.contains(t.kind) ||
+        t.kind == FinKind.rebate ||
+        t.kind == FinKind.archivedDebt;
     final bad = t.kind == FinKind.expense || t.kind == FinKind.charge;
     final color = good
         ? const Color(0xFF1F9D61)

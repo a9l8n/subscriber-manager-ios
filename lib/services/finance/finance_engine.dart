@@ -23,6 +23,10 @@ enum FinKind {
   waiver,
   expense,
   rebate,
+
+  /// تسديد دين من أرشيف دورة مغلقة: يُحدّث رصيد المشترك لكنه ليس من «مقبوضات» أي دورة،
+  /// ويظهر منفصلاً في التدفق النقدي.
+  archivedDebt,
   other
 }
 
@@ -47,6 +51,7 @@ String finKindLabel(FinKind k) => switch (k) {
       FinKind.waiver => 'إعفاء',
       FinKind.expense => 'مصروف',
       FinKind.rebate => 'راجع الشركة',
+      FinKind.archivedDebt => 'تسديد دين مؤرشف',
       FinKind.other => 'غير معروف',
     };
 
@@ -111,6 +116,8 @@ class FinSummary {
   final double waived, newCharges, priorDebtCollected;
   final double adjustCharges, adjustWaivers, rebateAccrued;
   final double unpairedDebtActivation, unclassifiedPayments;
+  final double archivedDebtCollected;
+  final int archivedDebtCount;
   final int paymentsCount, cashActivationsCount, debtActivationsCount;
   final int expensesCount, payers, unclassifiedCount, unpairedCount;
   const FinSummary({
@@ -127,6 +134,8 @@ class FinSummary {
     required this.rebateAccrued,
     required this.unpairedDebtActivation,
     required this.unclassifiedPayments,
+    this.archivedDebtCollected = 0,
+    this.archivedDebtCount = 0,
     required this.paymentsCount,
     required this.cashActivationsCount,
     required this.debtActivationsCount,
@@ -139,7 +148,7 @@ class FinSummary {
   double get collected => payments + cashActivations;
 
   /// تدفق نقدي (ليس ربحاً محاسبياً).
-  double get netCashFlow => collected + rebateReceived - expenses;
+  double get netCashFlow => collected + archivedDebtCollected + rebateReceived - expenses;
 
   /// الإيراد المحاسبي للفترة (استحقاق).
   double get accrualRevenue =>
@@ -226,7 +235,10 @@ class FinanceEngine {
       }
       final rawId = '${t['id'] ?? ''}'.trim();
       final opId = '${t['opId'] ?? ''}'.trim();
-      final kind = finKindOf(t['type']);
+      var kind = finKindOf(t['type']);
+      if (kind == FinKind.payment && '${t['archiveCycleId'] ?? ''}'.trim().isNotEmpty) {
+        kind = FinKind.archivedDebt;
+      }
       final cid = src == FinSource.local
           ? '${t['customerId'] ?? ''}'.trim()
           : '${t['subId'] ?? ''}'.trim();
@@ -284,6 +296,7 @@ class FinanceEngine {
         issues.add(FinIssue('no_date', uid, 'بلا تاريخ صالح: لا تدخل مجموع أي فترة'));
       }
       final needsSubject = kind == FinKind.payment ||
+          kind == FinKind.archivedDebt ||
           kind == FinKind.cashActivation ||
           kind == FinKind.debtActivation ||
           kind == FinKind.charge ||
@@ -399,7 +412,7 @@ class FinanceEngine {
       switch (t.kind) {
         case FinKind.charge:
           bal += t.amount;
-        case FinKind.payment || FinKind.waiver:
+        case FinKind.payment || FinKind.waiver || FinKind.archivedDebt:
           bal -= t.amount;
         default:
           break;
@@ -413,7 +426,8 @@ class FinanceEngine {
     if (hit != null) return hit;
     var payments = 0.0, act = 0.0, exp = 0.0, reb = 0.0, wv = 0.0, ch = 0.0;
     var adjCh = 0.0, adjWv = 0.0, unpairedAmt = 0.0, unclAmt = 0.0;
-    var pc = 0, ac = 0, dc = 0, ec = 0, unclN = 0, unpN = 0;
+    var pc = 0, ac = 0, dc = 0, ec = 0, unclN = 0, unpN = 0, arcN = 0;
+    var arcAmt = 0.0;
     final payers = <String>{};
     final paidBySubject = <String, double>{};
     for (final t in txs) {
@@ -430,6 +444,9 @@ class FinanceEngine {
           } else {
             paidBySubject[t.subject] = (paidBySubject[t.subject] ?? 0) + t.amount;
           }
+        case FinKind.archivedDebt:
+          arcAmt += t.amount;
+          arcN++;
         case FinKind.cashActivation:
           act += t.amount;
           ac++;
@@ -475,6 +492,8 @@ class FinanceEngine {
       unpairedDebtActivation: unpairedAmt,
       unclassifiedPayments: unclAmt,
       unclassifiedCount: unclN,
+      archivedDebtCollected: arcAmt,
+      archivedDebtCount: arcN,
       unpairedCount: unpN,
       payments: payments,
       cashActivations: act,
@@ -535,6 +554,7 @@ class FinanceEngine {
       'totals': {
         'payments': sum(FinKind.payment),
         'cashActivations': sum(FinKind.cashActivation),
+        'archivedDebtPayments': sum(FinKind.archivedDebt),
         'expenses': sum(FinKind.expense),
         'rebateReceived': sum(FinKind.rebate),
         'charges': sum(FinKind.charge),
