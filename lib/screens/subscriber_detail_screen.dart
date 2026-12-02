@@ -928,11 +928,18 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 Icon(icon, size: 20, color: filled ? (ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black87) : color),
                 if (label.isNotEmpty) ...[
                   const SizedBox(width: 6),
-                  Text(label,
-                      style: TextStyle(
-                          color: filled ? (ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black87) : color,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15)),
+                  // العنوان الأطول («مدّد الاشتراك») يتقلّص بدل أن يطفح على الشاشات الضيقة وخط ×1.4
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(label,
+                          maxLines: 1,
+                          style: TextStyle(
+                              color: filled ? (ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black87) : color,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15)),
+                    ),
+                  ),
                 ],
               ],
             ),
