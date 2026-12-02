@@ -204,8 +204,12 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text('الدخل · آخر $days يوم',
-              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+          Flexible(
+            child: Text('الدخل · آخر $days يوم',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+          ),
           const Spacer(),
           for (final d in const [7, 14, 30])
             Padding(
@@ -1471,14 +1475,19 @@ class _HomeScreenState extends State<HomeScreen> {
     return _card(
       child: Column(children: [
         Row(children: [
-          const Text('آخر النشاطات',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+          const Flexible(
+            child: Text('آخر النشاطات',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+          ),
           const Spacer(),
           InkWell(
             onTap: () => _push(const OpsLogScreen()),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
               child: Text('السجل الكامل ›',
+                  maxLines: 1,
                   style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
