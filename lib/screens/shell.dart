@@ -3829,7 +3829,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     'المشتركون',
     'المالية',
     'الشبكة',
-    'المزيد',
+    'الإعدادات', // صفحة تُفتح من القائمة العلوية، ليست تبويباً سفلياً
   ];
 
   @override
@@ -3898,20 +3898,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     });
   }
 
-  List<int> _navigationOrder() {
-    const fallback = [0, 1, 2, 3, 4];
-    final value = AppState.i.settings['bottomNavOrder'];
-    if (value is! List) return fallback;
-    final order = value.whereType<num>().map((item) => item.toInt()).toList();
-    if (order.length != 5 ||
-        order.toSet().length != 5 ||
-        order.any((item) => item < 0 || item > 4) ||
-        order[0] != 0 ||
-        order[1] != 1) {
-      return fallback;
-    }
-    return order;
-  }
+  List<int> _navigationOrder() => GlassNavBar.savedOrder();
 
   void _open(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));

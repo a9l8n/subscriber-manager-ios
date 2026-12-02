@@ -693,13 +693,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   List<int> _navOrder(Object? saved) {
-    const fallback = [0, 1, 2, 3, 4];
+    const fallback = [0, 1, 2, 3];
     if (saved is! List) return fallback;
-    final order = saved.whereType<num>().map((item) => item.toInt()).toList();
-    if (order.length != 5 ||
-        order.toSet().length != 5 ||
-        order.any((item) => item < 0 || item > 4) ||
-        order.take(2).join(',') != '0,1') {
+    // قيم قديمة بخمس عناصر: يُحذف الفهرس 4 (المزيد سابقاً) ويبقى الترتيب المحفوظ للباقي.
+    final order = saved
+        .whereType<num>()
+        .map((item) => item.toInt())
+        .where((item) => item != 4)
+        .toList();
+    if (order.length != 4 ||
+        order.toSet().length != 4 ||
+        order.any((item) => item < 0 || item > 3) ||
+        order[0] != 0 ||
+        order[1] != 1) {
       return fallback;
     }
     return order;
@@ -879,7 +885,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: Text(
-                    'الرئيسية والمشتركون ثابتان. يمكنك ترتيب المالية والشبكة والمزيد من الأزرار التالية.',
+                    'الرئيسية والمشتركون ثابتان. يمكنك ترتيب المالية والشبكة من الأزرار التالية. زر الإضافة بالوسط ثابت.',
                     textAlign: TextAlign.right,
                   ),
                 ),
@@ -902,14 +908,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       'المشتركون',
                       'المالية',
                       'الشبكة',
-                      'المزيد',
                     ];
                     const icons = [
                       Icons.home_outlined,
                       Icons.people_outline_rounded,
                       Icons.account_balance_wallet_outlined,
                       Icons.network_check_rounded,
-                      Icons.grid_view_outlined,
                     ];
                     final itemIndex = order[position];
                     return ListTile(
