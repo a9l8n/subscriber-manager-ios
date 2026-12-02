@@ -341,7 +341,7 @@ class SyncStats {
       'آخر مزامنة: $lastMs ms · المتوسط: $avg ms · الأطول: $maxMs ms',
       'طلبات الشبكة الكلية: ${FtthApi.requests} (داخل المزامنات: $requestsInSyncs)',
       '—',
-      'الذاكرة الآن: ${mb(rss)} MB · الذروة: ${mb(peakRss)} MB · عند البدء: ${mb(startRss)} MB',
+      'الذاكرة هسه: ${mb(rss)} MB · الذروة: ${mb(peakRss)} MB · عند البدء: ${mb(startRss)} MB',
     ].join('\n');
   }
 }

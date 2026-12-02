@@ -512,7 +512,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       final v = await showDialog<double?>(
         context: context,
         builder: (d) => AlertDialog(
-          title: const Text('سرعة الباقة غير متوفرة من الـAPI'),
+          title: const Text('سرعة الباقة ما جت من الـAPI'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             Text(
                 'لا يعطي الـAPI سرعة صريحة لباقة «${sub.planType}»، ولن أخمّنها من الاسم. أدخلها يدوياً (Mbps) أو تجاوز المقارنة.'

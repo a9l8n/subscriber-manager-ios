@@ -1243,7 +1243,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       }
                       if (!await auth.verifyBiometric()) {
                         messenger.showSnackBar(const SnackBar(
-                            content: Text('لم يتم تفعيل القفل: فشلت المصادقة')));
+                            content: Text('ما اشتغل القفل: فشلت المصادقة')));
                         return;
                       }
                     }

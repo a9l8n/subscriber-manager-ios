@@ -15,7 +15,7 @@ class IntentDecision {
 }
 
 const intentReasonExpiryAdvanced =
-    'تقدّم تاريخ انتهاء الاشتراك، لكن لا يوجد دليل رسمي على أنه من هذه العملية';
+    'تقدّم تاريخ انتهاء الاشتراك، لكن ماكو دليل رسمي على أنه من هذه العملية';
 const intentReasonTimeout = 'مضت 48 ساعة دون تأكيد نجاح العملية';
 const intentReasonIncomplete = 'بيانات العملية ناقصة';
 

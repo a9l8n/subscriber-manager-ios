@@ -144,7 +144,7 @@ class AppState extends ChangeNotifier {
     const link = NotifLink(NotifKind.issue, 'sync');
     if (ok) {
       if (_syncFailLogged) {
-        logActivity('رجعت المزامنة تشتغل', 'تم تحديث بيانات المشروع الوطني بنجاح.',
+        logActivity('رجعت المزامنة تشتغل', 'انحدّثت بيانات المشروع الوطني.',
             type: NotifType.sync,
             link: link,
             eventKey: 'ok:${DateTime.now().millisecondsSinceEpoch ~/ 60000}');
@@ -4016,7 +4016,7 @@ eventKey: expires,
       final range = FinRange(open.from, to);
       final inCycle = finance.query(range: range);
       if (inCycle.isEmpty) {
-        throw StateError('لا توجد عمليات منذ آخر إقفال: لا حاجة لإقفال جديد');
+        throw StateError('ماكو عمليات من آخر إقفال: ماكو حاجة لإقفال جديد');
       }
       final periods = _list(localState['closedPeriods']);
       final debtors = currentDebtors();

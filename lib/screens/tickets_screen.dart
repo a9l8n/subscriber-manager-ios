@@ -532,7 +532,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         }
         if (perm == LocationPermission.denied ||
             perm == LocationPermission.deniedForever) {
-          err = 'لم يتم السماح بالوصول للموقع';
+          err = 'ما انسمح بالوصول للموقع';
         } else {
           final p = await Geolocator.getCurrentPosition(
               locationSettings: const LocationSettings(
