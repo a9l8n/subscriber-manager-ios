@@ -48,8 +48,9 @@ Subscriber _sub({
     Subscriber(
       id: name,
       name: name,
-      start: _now.subtract(const Duration(days: 10)),
-      end: DateTime(_now.year, _now.month, _now.day + days, 10),
+      start: DateTime.now().subtract(const Duration(days: 10)),
+      end: DateTime(DateTime.now().year, DateTime.now().month,
+          DateTime.now().day + days, 10),
       debt: debt,
       connected: connected,
       suspended: suspended,
@@ -247,7 +248,7 @@ void main() {
       final rich = _sub(debt: 75000);
       final poor = _sub(debt: 20000);
       SmartVerdict ev(Subscriber s) =>
-          SmartEngine.evaluate(SmartInput.fromSubscriber(s, now: _now));
+          SmartEngine.evaluate(SmartInput.fromSubscriber(s, now: DateTime.now()));
       expect(q.accepts(rich, ev(rich)), isTrue);
       expect(q.accepts(poor, ev(poor)), isFalse);
       final off = _sub(connected: false);
@@ -266,7 +267,7 @@ void main() {
   group('Smart Groups', () {
     test('عضوية المجموعات المدمجة', () {
       final s = _sub(days: -2, debt: 1000);
-      final v = SmartEngine.evaluate(SmartInput.fromSubscriber(s, now: _now));
+      final v = SmartEngine.evaluate(SmartInput.fromSubscriber(s, now: DateTime.now()));
       bool inG(String id) =>
           SmartGroups.builtIn.firstWhere((g) => g.id == id).test(s, v, false);
       expect(inG('renew'), isTrue);
@@ -285,7 +286,7 @@ void main() {
       final big = _sub(debt: 90000);
       final small = _sub(debt: 100);
       SmartVerdict ev(Subscriber s) =>
-          SmartEngine.evaluate(SmartInput.fromSubscriber(s, now: _now));
+          SmartEngine.evaluate(SmartInput.fromSubscriber(s, now: DateTime.now()));
       expect(groups.first.test(big, ev(big), false), isTrue);
       expect(groups.first.test(small, ev(small), false), isFalse);
     });
