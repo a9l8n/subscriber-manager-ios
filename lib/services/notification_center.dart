@@ -2,6 +2,40 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+/// نوع الحدث (للإعدادات والفلترة والتجميع). غير نوع الهدف [NotifKind].
+enum NotifType {
+  ticket('تذاكر الصيانة', true),
+  fat('أعطال الفات', true),
+  finance('العمليات المالية', true),
+  external('التفعيل الخارجي', true),
+  expired('انتهاء الاشتراك', true),
+  nearEnd('قرب انتهاء الاشتراك', true),
+  suspended('إيقاف واستئناف المشتركين', true),
+  offline('انقطاع مشترك', false),
+  weakSignal('إشارة ضوئية ضعيفة', true),
+  promise('وعود التسديد', true),
+  overdue('ديون متأخرة', true);
+
+  const NotifType(this.label, this.defaultOn);
+  final String label;
+  final bool defaultOn;
+
+  static NotifType? byName(Object? n) {
+    for (final t in values) {
+      if (t.name == '$n') return t;
+    }
+    return null;
+  }
+
+  /// هل النوع مفعّل بالإعدادات (الافتراضي حسب النوع).
+  static bool enabled(Object? savedMap, NotifType t) {
+    if (savedMap is Map && savedMap[t.name] is bool) {
+      return savedMap[t.name] as bool;
+    }
+    return t.defaultOn;
+  }
+}
+
 /// نوع الهدف الذي يفتحه الإشعار (روابط عميقة داخلية).
 enum NotifKind { subscriber, operation, ticket, issue, group }
 
@@ -51,9 +85,11 @@ class NotifRecord {
     required this.body,
     required this.at,
     this.read = false,
+    this.type = NotifType.finance,
   });
 
   final String id;
+  NotifType type;
   NotifLink link;
   String title;
   String body;
@@ -67,6 +103,7 @@ class NotifRecord {
         'b': body,
         'at': at.toUtc().toIso8601String(),
         'rd': read,
+        'ty': type.name,
       };
 
   static NotifRecord? fromJson(Object? v) {
@@ -82,6 +119,7 @@ class NotifRecord {
       body: '${v['b'] ?? ''}',
       at: at.toLocal(),
       read: v['rd'] == true,
+      type: NotifType.byName(v['ty']) ?? NotifType.finance,
     );
   }
 }
@@ -187,6 +225,7 @@ class NotificationCenter extends ChangeNotifier {
     required String title,
     required String body,
     String eventKey = '',
+    NotifType type = NotifType.finance,
     DateTime? at,
   }) {
     final id = _idFor(link, title, eventKey);
@@ -197,11 +236,15 @@ class NotificationCenter extends ChangeNotifier {
         ..link = link
         ..title = title
         ..body = body
+        ..type = type
         ..at = now
         ..read = false;
       _items.sort((a, b) => b.at.compareTo(a.at));
     } else {
-      _items.insert(0, NotifRecord(id: id, link: link, title: title, body: body, at: now));
+      _items.insert(
+          0,
+          NotifRecord(
+              id: id, link: link, title: title, body: body, at: now, type: type));
       if (_items.length > maxItems) _items.removeRange(maxItems, _items.length);
     }
     _changed();
@@ -216,6 +259,10 @@ class NotificationCenter extends ChangeNotifier {
     }
     return 'n${h.toRadixString(16)}';
   }
+
+  /// هل هذا الحدث مسجّل مسبقاً (نفس الرابط والعنوان والمفتاح)؟ لمنع التكرار.
+  bool exists(NotifLink link, String title, String eventKey) =>
+      byId(_idFor(link, title, eventKey)) != null;
 
   void markRead(String id) {
     final r = byId(id);

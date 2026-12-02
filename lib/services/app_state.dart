@@ -11,7 +11,10 @@ import 'finance/finance_ids.dart';
 import 'finance/finance_merge.dart';
 import 'finance/finance_time.dart';
 import '../models/subscriber.dart';
+import 'notif_detector.dart';
 import 'notification_center.dart';
+import 'smart/signal_cache.dart';
+import '../core/optical_signal.dart';
 import 'notification_service.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -88,15 +91,121 @@ class AppState extends ChangeNotifier {
     String body, {
     required String sync,
     required NotifLink link,
+    required NotifType type,
     String eventKey = '',
+    bool dedupe = false,
   }) {
+    // نوع الإشعار مطفّى من الإعدادات: لا سجل ولا إشعار نظام
+    if (!NotifType.enabled(settings['notifTypes'], type)) return Future.value();
+    if (dedupe && notifications.exists(link, title, eventKey)) {
+      return Future.value();
+    }
     String? recId;
     try {
       recId = notifications
-          .record(link: link, title: title, body: body, eventKey: eventKey)
+          .record(
+              link: link,
+              title: title,
+              body: body,
+              eventKey: eventKey,
+              type: type)
           .id;
     } catch (_) {}
     return notifier(id, title, body, payload: NotifPayload.build(sync, recId));
+  }
+
+  /// يفعّل/يطفّي نوع إشعار من الإعدادات.
+  Future<void> setNotifType(NotifType t, bool on) {
+    final m = settings['notifTypes'];
+    final next = m is Map ? Map<String, dynamic>.from(m) : <String, dynamic>{};
+    next[t.name] = on;
+    return setSetting('notifTypes', next);
+  }
+
+  bool _detectingNotif = false;
+
+  /// محرك اكتشاف التغييرات: يقارن لقطة المزامنة السابقة بالحالية ويولّد إشعارات
+  /// حقيقية فقط. أول تحميل (بلا لقطة سابقة) يسجّل الأساس بلا أي إشعار.
+  Future<void> _detectNotifChanges() async {
+    if (!deferredChecksEnabled || _detectingNotif || subs.isEmpty) return;
+    _detectingNotif = true;
+    try {
+      final now = DateTime.now();
+      final cur = <SubSnap>[];
+      for (final row in subs) {
+        final id = '${_map(row['self'])['id'] ?? ''}';
+        if (id.isEmpty) continue;
+        final name =
+            '${_map(row['customer'])['displayValue'] ?? row['username'] ?? ''}';
+        final exp = DateTime.tryParse('${row['expires'] ?? ''}')?.toLocal();
+        final expired = exp != null && !exp.isAfter(now);
+        final nearEnd =
+            exp != null && !expired && exp.difference(now).inHours <= 72;
+        final susp = subscriptionSuspended(id);
+        final rx = SignalCache.of('${row['username'] ?? ''}')?.rxDbm;
+        final lvl = OpticalSignal.classify(rx);
+        cur.add(SubSnap(
+          id: id,
+          name: name,
+          active: row['status'] == 'Active',
+          expired: expired,
+          nearEnd: nearEnd,
+          suspended: susp,
+          online: row['hasActiveSession'] == true && !susp,
+          weak: lvl == OpticalLevel.weak || lvl == OpticalLevel.bad,
+          expiresIso: '${row['expires'] ?? ''}',
+        ));
+      }
+      final saved = _map(settings['notifSnapshot']);
+      final prev = saved.isEmpty
+          ? null
+          : {
+              for (final e in saved.entries)
+                if (SubSnap.fromJson(e.key, e.value) != null)
+                  e.key: SubSnap.fromJson(e.key, e.value)!
+            };
+      final promisesDue = <String, String>{};
+      debtPromises.forEach((k, v) {
+        if (v is! Map) return;
+        final d = DateTime.tryParse('${v['d']}');
+        if (d != null && !DateTime(d.year, d.month, d.day).isAfter(DateTime(now.year, now.month, now.day))) {
+          promisesDue[k] = '${v['n'] ?? ''}';
+        }
+      });
+      final overdue = NotificationPlan.overdueDueNow(
+        customers: customers,
+        transactions: transactions,
+        debtOf: debtForCustomer,
+        days: NotificationPlan.overdueDays(settings['debtOverdueDays']),
+        now: now,
+      );
+      final events = ChangeDetector.diff(
+          prev: prev,
+          cur: cur,
+          now: now,
+          promisesDue: promisesDue,
+          overdue: overdue);
+      for (final e in events) {
+        await _emit(
+          ('chg:${e.key}').hashCode & 0x7fffffff,
+          e.title,
+          e.body,
+          sync: 'sync:portal',
+          link: e.link,
+          type: e.type,
+          eventKey: e.key,
+          dedupe: true,
+        );
+      }
+      final snap = {for (final c in cur) c.id: c.toJson()};
+      // نحفظ فقط عند تغيّر اللقطة فعلاً (لا كتابة لقاعدة البيانات بكل مزامنة)
+      if (jsonEncode(snap) != jsonEncode(saved)) {
+        await setSetting('notifSnapshot', snap);
+      }
+    } catch (_) {
+    } finally {
+      _detectingNotif = false;
+    }
   }
 
   bool hasIntent(String id) => _intents.containsKey(id);
@@ -1424,7 +1533,8 @@ class AppState extends ChangeNotifier {
               '${who.isEmpty ? id : who} — ${_num(it['amount']).toStringAsFixed(0)} د.ع (مؤكَّد برقم العملية)',
               sync: 'sync:portal',
               link: NotifLink(NotifKind.operation, opId),
-              eventKey: 'auto',
+              type: NotifType.finance,
+eventKey: 'auto',
             ));
           } catch (_) {
             // يبقى للمحاولة القادمة (المعرّف ثابت فلا تكرار)
@@ -1440,7 +1550,8 @@ class AppState extends ChangeNotifier {
             '${who.isEmpty ? id : who} — افتح «مركز العمليات المالية» لتأكيد تسجيل الدين',
             sync: 'sync:portal',
             link: NotifLink(NotifKind.operation, opId),
-            eventKey: 'review',
+            type: NotifType.finance,
+eventKey: 'review',
           ));
         }
       }
@@ -2264,7 +2375,8 @@ class AppState extends ChangeNotifier {
             // إشعار مجمّع: يفتح قائمة المشتركين المعنيين فقط
             link: NotifLink(NotifKind.group, 'fat:$fat',
                 refs: newlyOffIds[fat] ?? const []),
-            eventKey: DateTime.now().toIso8601String().substring(0, 13),
+            type: NotifType.fat,
+eventKey: DateTime.now().toIso8601String().substring(0, 13),
           );
         } else if (offCount[fat]! < threshold) {
           _fatAlerted.remove(fat);
@@ -2332,7 +2444,8 @@ class AppState extends ChangeNotifier {
               '$title${who.isEmpty ? (by.isEmpty ? '' : ' · $by') : ' · $who'}',
               sync: 'sync:tickets',
               link: NotifLink(NotifKind.ticket, id),
-              eventKey: 'new',
+              type: NotifType.ticket,
+eventKey: 'new',
             );
             continue;
           }
@@ -2342,7 +2455,8 @@ class AppState extends ChangeNotifier {
             '$title${who.isEmpty ? '' : ' · $who'}',
             sync: 'sync:tickets',
             link: NotifLink(NotifKind.ticket, id),
-            eventKey: upd,
+            type: NotifType.ticket,
+eventKey: upd,
           );
         }
       }
@@ -2412,6 +2526,7 @@ class AppState extends ChangeNotifier {
         unawaited(_savePortalCache(rows, sig));
         unawaited(_deferredChecks());
       }
+      unawaited(_detectNotifChanges());
       if (pendingDebtIntentCount > 0) unawaited(resolveDebtIntents());
     } on FtthApiException catch (e) {
       lastSyncFailed = true;
@@ -2500,7 +2615,8 @@ class AppState extends ChangeNotifier {
           '$who — افتح «تفعيل خارجي» لتسجيله دين أو مقبوض',
           sync: 'sync:portal',
           link: NotifLink(NotifKind.subscriber, id),
-          eventKey: expires,
+          type: NotifType.external,
+eventKey: expires,
         ));
       }
     }

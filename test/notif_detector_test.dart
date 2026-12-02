@@ -1,0 +1,104 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:wakeel_app/services/notif_detector.dart';
+import 'package:wakeel_app/services/notification_center.dart';
+
+SubSnap s(String id,
+        {String name = '', bool expired = false, bool near = false, bool susp = false, bool online = true, bool weak = false, bool active = true, String exp = ''}) =>
+    SubSnap(id: id, name: name.isEmpty ? 'م$id' : name, expired: expired, nearEnd: near, suspended: susp, online: online, weak: weak, active: active, expiresIso: exp);
+
+Map<String, SubSnap> m(List<SubSnap> l) => {for (final e in l) e.id: e};
+final now = DateTime(2026, 12, 2, 12);
+
+void main() {
+  test('أول تحميل بلا لقطة سابقة: صفر إشعارات (لا إشعارات وهمية)', () {
+    final cur = [s('1', expired: true), s('2', near: true), s('3', weak: true, online: false)];
+    expect(ChangeDetector.diff(prev: null, cur: cur, now: now), isEmpty);
+    expect(ChangeDetector.diff(prev: {}, cur: cur, now: now), isEmpty);
+  });
+
+  test('نفس اللقطة مرتين: لا أحداث (لا تكرار)', () {
+    final l = [s('1', expired: true), s('2', susp: true)];
+    expect(ChangeDetector.diff(prev: m(l), cur: l, now: now), isEmpty);
+  });
+
+  test('انتقال الانتهاء ينتج حدثاً واحداً يفتح المشترك نفسه', () {
+    final prev = m([s('1', name: 'علي', near: true)]);
+    final cur = [s('1', name: 'علي', expired: true, exp: '2026-12-02T08:00:00Z')];
+    final e = ChangeDetector.diff(prev: prev, cur: cur, now: now);
+    expect(e, hasLength(1));
+    expect(e.single.type, NotifType.expired);
+    expect(e.single.link.kind, NotifKind.subscriber);
+    expect(e.single.link.ref, '1');
+    expect(e.single.title, contains('علي'));
+  });
+
+  test('قرب الانتهاء فقط عند الدخول للنافذة، وبعد الانتهاء ما يتكرر', () {
+    final e = ChangeDetector.diff(
+        prev: m([s('1')]), cur: [s('1', near: true)], now: now);
+    expect(e.single.type, NotifType.nearEnd);
+    // قريب ثم انتهى: حدث الانتهاء فقط
+    final e2 = ChangeDetector.diff(
+        prev: m([s('1', near: true)]), cur: [s('1', expired: true)], now: now);
+    expect(e2.map((x) => x.type), [NotifType.expired]);
+  });
+
+  test('تجميع الأحداث المتشابهة: عدة مشتركين بنفس الحدث = إشعار مجمّع بمعرّفاتهم', () {
+    final prev = m([s('1'), s('2'), s('3'), s('4')]);
+    final cur = [s('1', expired: true), s('2', expired: true), s('3', expired: true), s('4')];
+    final e = ChangeDetector.diff(prev: prev, cur: cur, now: now);
+    expect(e, hasLength(1));
+    expect(e.single.link.kind, NotifKind.group);
+    expect(e.single.link.refs, ['1', '2', '3']);
+    expect(e.single.title, startsWith('3 مشتركين'));
+  });
+
+  test('مشترك جديد لا يُعدّ تغييراً', () {
+    final e = ChangeDetector.diff(
+        prev: m([s('1')]), cur: [s('1'), s('9', expired: true)], now: now);
+    expect(e, isEmpty);
+  });
+
+  test('إيقاف/استئناف، انقطاع (غير الموقوف/المنتهي)، إشارة ضعيفة', () {
+    final prev = m([s('1'), s('2', susp: true), s('3'), s('4'), s('5')]);
+    final cur = [
+      s('1', susp: true),
+      s('2'),
+      s('3', online: false),
+      s('4', online: false, susp: true),
+      s('5', weak: true),
+    ];
+    final e = ChangeDetector.diff(prev: prev, cur: cur, now: now);
+    final by = {for (final x in e) '${x.type.name}:${x.link.ref}': x};
+    expect(by.keys, containsAll(['suspended:1', 'suspended:2', 'offline:3', 'weakSignal:5']));
+    expect(by.keys.any((k) => k == 'offline:4'), isFalse, reason: 'الموقوف ليس انقطاعاً');
+    expect(by.length, 4);
+  });
+
+  test('وعود التسديد والديون المتأخرة بعد وجود لقطة، ومفتاح ثابت بنفس اليوم', () {
+    final prev = m([s('1')]);
+    final a = ChangeDetector.diff(
+        prev: prev, cur: [s('1')], now: now, promisesDue: {'1': 'علي'}, overdue: {'7': 'سعد'});
+    expect(a.map((e) => e.type), [NotifType.promise, NotifType.overdue]);
+    final b = ChangeDetector.diff(
+        prev: prev, cur: [s('1')], now: now.add(const Duration(hours: 3)), promisesDue: {'1': 'علي'});
+    expect(b.single.key, a.first.key, reason: 'نفس اليوم = نفس المفتاح فلا يتكرر بالسجل');
+  });
+
+  test('إعدادات الأنواع: الافتراضي حسب النوع، والمحفوظ يغلب', () {
+    expect(NotifType.enabled(null, NotifType.offline), isFalse);
+    expect(NotifType.enabled(null, NotifType.expired), isTrue);
+    expect(NotifType.enabled({'offline': true, 'expired': false}, NotifType.offline), isTrue);
+    expect(NotifType.enabled({'expired': false}, NotifType.expired), isFalse);
+  });
+
+  test('منع التكرار بالسجل: exists بنفس الحدث', () {
+    final c = NotificationCenter();
+    const link = NotifLink(NotifKind.subscriber, '1');
+    expect(c.exists(link, 't', 'k'), isFalse);
+    c.record(link: link, title: 't', body: 'b', eventKey: 'k', type: NotifType.expired);
+    expect(c.exists(link, 't', 'k'), isTrue);
+    expect(c.items.single.type, NotifType.expired);
+    final restored = NotificationCenter()..load(c.toJson());
+    expect(restored.items.single.type, NotifType.expired);
+  });
+}
