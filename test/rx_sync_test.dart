@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wakeel_app/core/optical_signal.dart';
+import 'package:wakeel_app/services/ftth_api.dart';
 import 'package:wakeel_app/services/smart/rx_sync.dart';
 import 'package:wakeel_app/services/smart/signal_cache.dart';
 import 'package:wakeel_app/widgets/rx_sync_strip.dart';
@@ -71,14 +72,50 @@ void main() {
           RecordResult.ignoredOlder);
       expect(SignalCache.of('u')!.rxDbm, -20);
     });
-    test('تبديل الجهاز يلغي قراءات الجهاز السابق', () {
-      SignalCache.record('u', 'Up', -20, at: _at(0), deviceKey: 's:a');
-      SignalCache.record('u', 'Up', -21, at: _at(40), deviceKey: 's:a');
-      SignalCache.record('u', 'Up', -29, at: _at(50), deviceKey: 's:b');
+    test('غياب serial أو MAC من استجابة ناقصة ليس تبديل جهاز', () {
+      SignalCache.record('u', 'Up', -20,
+          at: _at(0), deviceKey: 's:abc|m:aa:bb');
+      expect(
+          SignalCache.record('u', 'Up', -21, at: _at(40), deviceKey: 'm:aa:bb'),
+          RecordResult.accepted);
+      expect(
+          SignalCache.record('u', 'Up', -21.5, at: _at(80), deviceKey: 's:abc'),
+          RecordResult.accepted);
+      expect(
+          SignalCache.record('u', 'Up', -22, at: _at(120), deviceKey: ''),
+          RecordResult.accepted);
       final c = SignalCache.of('u')!;
-      expect(c.rxDbm, -29);
-      expect(c.history.length, 1);
-      expect(c.deviceKey, 's:b');
+      expect(c.history.length, 4);
+      expect(c.deviceKey, 's:abc|m:aa:bb');
+      expect(SignalCache.archiveOf('u'), isEmpty);
+    });
+    test('معرّف مختلف مرة واحدة لا يكفي: القراءة لا تُدمج ولا تُمسح القديمة', () {
+      SignalCache.record('u', 'Up', -20, at: _at(0), deviceKey: 's:a|m:x');
+      final r = SignalCache.record('u', 'Up', -33,
+          at: _at(40), deviceKey: 's:b|m:y');
+      expect(r, RecordResult.pendingDevice);
+      expect(SignalCache.of('u')!.rxDbm, -20);
+      // عودة الجهاز القديم تُلغي الشك
+      SignalCache.record('u', 'Up', -20.5, at: _at(80), deviceKey: 's:a|m:x');
+      expect(SignalCache.of('u')!.pendingDeviceKey, '');
+    });
+    test('تبديل مؤكد بمشاهدتين: السجل السابق يُؤرشف منفصلاً ولا يُعرض للجديد', () {
+      SignalCache.record('u', 'Up', -20, at: _at(0), deviceKey: 's:a|m:x');
+      SignalCache.record('u', 'Up', -21, at: _at(40), deviceKey: 's:a|m:x');
+      SignalCache.record('u', 'Up', -29, at: _at(80), deviceKey: 's:b|m:y');
+      expect(SignalCache.record('u', 'Up', -29.2,
+          at: _at(120), deviceKey: 's:b|m:y'), RecordResult.accepted);
+      final c = SignalCache.of('u')!;
+      expect(c.deviceKey, 's:b|m:y');
+      expect(c.history.map((p) => p.rx), [-29.2]);
+      final arch = SignalCache.archiveOf('u');
+      expect(arch.length, 1);
+      expect(arch.single.deviceKey, 's:a|m:x');
+      expect(arch.single.history.map((p) => p.rx), [-20, -21]);
+      // الأرشيف يُحفظ ويُسترجع
+      SignalCache.load(SignalCache.export());
+      expect(SignalCache.archiveOf('u').single.history.length, 2);
+      expect(SignalCache.of('u')!.history.length, 1);
     });
     test('المصدر والمعرّف يُحفظان ويرجعان بعد التحميل', () {
       SignalCache.record('U', 'Up', -22,
@@ -169,6 +206,7 @@ void main() {
       }
       expect(SignalCache.of('u')!.trend, TrendState.degraded);
       SignalCache.record('u', 'Up', -22, at: _at(400), deviceKey: 's:new');
+      SignalCache.record('u', 'Up', -22.1, at: _at(440), deviceKey: 's:new');
       expect(SignalCache.of('u')!.trend, TrendState.stable);
     });
     test('الرسالة لا تدّعي مكان العطل', () {
@@ -212,7 +250,7 @@ void main() {
       expect(plan.first.username, 'b');
       expect(plan.first.tier, 1);
     });
-    test('البقية محدودة بجولة واحدة وتبدأ بالأقدم', () {
+    test('لا سقف يحرم البقية: كل المستحقين داخل الخطة', () {
       final map = {
         for (var i = 0; i < 100; i++)
           'u$i': rd(-20, Duration(hours: 7, minutes: i))
@@ -220,8 +258,33 @@ void main() {
       final plan = RxSyncPlanner.plan(
           [for (var i = 0; i < 100; i++) RxCandidate('u$i')],
           now: now, lookup: (u) => map[u]);
-      expect(plan.length, RxSyncPlanner.maxRestPerRun);
-      expect(plan.first.username, 'u99');
+      expect(plan.length, 100);
+      expect(plan.first.username, 'u99', reason: 'الأقدم قراءةً أولاً');
+    });
+    test('جدولة عادلة: المراتب الأدنى تظهر مبكراً ولا تنتظر نهاية كل الأعلى', () {
+      final cands = [
+        for (var i = 0; i < 40; i++) RxCandidate('v$i'),
+        for (var i = 0; i < 40; i++) RxCandidate('n$i'),
+        for (var i = 0; i < 20; i++) RxCandidate('r$i'),
+      ];
+      final map = {
+        for (var i = 0; i < 20; i++) 'r$i': rd(-20, const Duration(hours: 8)),
+        for (var i = 0; i < 40; i++) 'v$i': rd(-20, const Duration(hours: 2)),
+      };
+      final plan = RxSyncPlanner.plan(cands,
+          visible: {for (var i = 0; i < 40; i++) 'v$i'},
+          now: now,
+          lookup: (u) => map[u]);
+      final firstTwenty = plan.take(20).map((t) => t.tier).toSet();
+      expect(firstTwenty, containsAll([1, 3, 5]));
+      expect(plan.length, 100);
+    });
+    test('الأقدم محاولةً أولاً ضمن المرتبة (لا حرمان بعد قطع الجولة)', () {
+      final tried = {'a': now, 'b': now.subtract(const Duration(hours: 3))};
+      final plan = RxSyncPlanner.plan(
+          [RxCandidate('a'), RxCandidate('b'), RxCandidate('c')],
+          now: now, lookup: (_) => null, lastTried: (u) => tried[u]);
+      expect(plan.map((t) => t.username), ['c', 'b', 'a']);
     });
     for (final n in [155, 500, 1000, 5000]) {
       test('حجم $n مشترك (بيانات وهمية): كلهم بلا قراءة يدخلون بالترتيب', () {
@@ -242,7 +305,7 @@ void main() {
         [for (var i = 0; i < n; i++) RxTarget('u$i', 3)];
 
     ({RxSyncQueue q, List<Duration> sleeps, DateTime Function() now}) make(
-      Future<bool> Function(RxTarget) fetch, {
+      Future<RxFetchOutcome> Function(RxTarget) fetch, {
       int parallel = 3,
       bool Function()? pause,
       int abortAfter = 6,
@@ -271,7 +334,7 @@ void main() {
           if (inflight > maxIn) maxIn = inflight;
           await Future<void>.delayed(Duration.zero);
           inflight--;
-          return true;
+          return RxFetchOutcome.success;
         });
         final r = await m.q.run(targets(n));
         expect(r.phase, RxSyncPhase.done);
@@ -284,7 +347,7 @@ void main() {
     }
 
     test('تحديد المعدل: فاصل بين الطلبات', () async {
-      final m = make((t) async => true);
+      final m = make((t) async => RxFetchOutcome.success);
       await m.q.run(targets(10));
       final waited = m.sleeps.fold<Duration>(Duration.zero, (a, b) => a + b);
       expect(waited, greaterThanOrEqualTo(const Duration(milliseconds: 250 * 9)));
@@ -292,7 +355,7 @@ void main() {
 
     test('تراجع تدريجي عند الفشل ثم عودة للمعدل الطبيعي بعد النجاح', () async {
       var calls = 0;
-      final m = make((t) async => ++calls > 3, parallel: 1);
+      final m = make((t) async => ++calls > 3 ? RxFetchOutcome.success : RxFetchOutcome.failed, parallel: 1);
       await m.q.run(targets(8));
       expect(m.sleeps, contains(const Duration(seconds: 2)));
       expect(m.sleeps, contains(const Duration(seconds: 4)));
@@ -304,7 +367,7 @@ void main() {
       var calls = 0;
       final m = make((t) async {
         calls++;
-        return false;
+        return RxFetchOutcome.failed;
       }, parallel: 1);
       final r = await m.q.run(targets(50));
       expect(calls, 6);
@@ -315,7 +378,7 @@ void main() {
     });
 
     test('فشل بعض الطلبات: جزئي وليس مكتملاً', () async {
-      final m = make((t) async => t.username != 'u3');
+      final m = make((t) async => t.username != 'u3' ? RxFetchOutcome.success : RxFetchOutcome.failed);
       final r = await m.q.run(targets(10));
       expect(r.phase, RxSyncPhase.partial);
       expect(r.failed, 1);
@@ -325,11 +388,54 @@ void main() {
     test('استثناء من الجلب يُعدّ فشلاً ولا يكسر الجولة', () async {
       final m = make((t) async {
         if (t.username == 'u1') throw StateError('x');
-        return true;
+        return RxFetchOutcome.success;
       });
       final r = await m.q.run(targets(4));
       expect(r.done, 4);
       expect(r.failed, 1);
+    });
+
+    test('معدل تكيفي: الفاصل يتبع زمن الاستجابة ويتضاعف عند الأخطاء ويرجع بعد النجاح', () async {
+      var t = _t0;
+      var fail = false;
+      final q = RxSyncQueue(
+        fetch: (x) async {
+          t = t.add(const Duration(milliseconds: 500));
+          return fail ? RxFetchOutcome.failed : RxFetchOutcome.success;
+        },
+        maxParallel: 1,
+        sleep: (d) async => t = t.add(d),
+        clock: () => t,
+      );
+      await q.run(targets(5));
+      final base = q.currentGap;
+      expect(base, greaterThan(const Duration(milliseconds: 100)),
+          reason: 'خادم أبطأ = فاصل أكبر من الحد الأدنى');
+      fail = true;
+      await q.run(targets(3));
+      expect(q.currentGap, greaterThan(base));
+      fail = false;
+      await q.run(targets(20));
+      expect(q.currentGap, lessThan(base * 2));
+    });
+
+    test('تقييد المعدل: يحترم Retry-After قبل الطلب التالي', () async {
+      var t = _t0;
+      var n = 0;
+      final starts = <DateTime>[];
+      final q = RxSyncQueue(
+        fetch: (x) async {
+          starts.add(t);
+          return ++n == 1
+              ? RxFetchOutcome.rateLimited(const Duration(seconds: 20))
+              : RxFetchOutcome.success;
+        },
+        maxParallel: 1,
+        sleep: (d) async => t = t.add(d),
+        clock: () => t,
+      );
+      await q.run(targets(3));
+      expect(starts[1].difference(starts[0]), greaterThanOrEqualTo(const Duration(seconds: 20)));
     });
 
     test('الإلغاء يوقف الجولة ولا يدّعي اكتمالاً', () async {
@@ -340,7 +446,7 @@ void main() {
         calls++;
         if (calls == 2) q.cancel();
         await gate.future;
-        return true;
+        return RxFetchOutcome.success;
       }, parallel: 2);
       q = m.q;
       final f = q.run(targets(100));
@@ -353,7 +459,7 @@ void main() {
     });
 
     test('استئناف جولة جديدة بعد الإلغاء', () async {
-      final m = make((t) async => true);
+      final m = make((t) async => RxFetchOutcome.success);
       m.q.cancel();
       final r = await m.q.run(targets(5));
       expect(r.phase, RxSyncPhase.done);
@@ -363,7 +469,7 @@ void main() {
       var calls = 0;
       final m = make((t) async {
         calls++;
-        return true;
+        return RxFetchOutcome.success;
       });
       final a = m.q.run(targets(5));
       final b = m.q.run(targets(5));
@@ -382,7 +488,7 @@ void main() {
         fetch: (x) async {
           if (speedTest) violations++;
           fetched.add(1);
-          return true;
+          return RxFetchOutcome.success;
         },
         shouldPause: () => speedTest,
         sleep: (d) async {
@@ -412,7 +518,7 @@ void main() {
         clock = clock.add(const Duration(minutes: 1));
         final rx = await c[t.username]!.future;
         SignalCache.record('same', 'Up', rx, at: started[t.username]);
-        return true;
+        return RxFetchOutcome.success;
       }, parallel: 2);
       final f = m.q.run([const RxTarget('a', 3), const RxTarget('b', 3)]);
       await Future<void>.delayed(const Duration(milliseconds: 5));
@@ -425,6 +531,23 @@ void main() {
   });
 
   group('مؤشر التقدم', () {
+    test('يعكس المحاوَل والناجح والفاشل والمتبقي (لا مجرد انتهاء دفعة)', () {
+      const p = RxSyncProgress(RxSyncPhase.running, 154, 85, 5);
+      expect(p.done, 85);
+      expect(p.ok, 80);
+      expect(p.failed, 5);
+      expect(p.remaining, 69);
+    });
+    test('Retry-After: ثوانٍ وتاريخ وحد أقصى', () {
+      expect(FtthApi.parseRetryAfter('7'), const Duration(seconds: 7));
+      expect(FtthApi.parseRetryAfter('9999'), const Duration(minutes: 2));
+      expect(FtthApi.parseRetryAfter(null), isNull);
+      expect(FtthApi.parseRetryAfter('abc'), isNull);
+      expect(
+          FtthApi.parseRetryAfter('Wed, 02 Dec 2026 08:00:30 GMT',
+              now: DateTime.utc(2026, 12, 2, 8)),
+          const Duration(seconds: 30));
+    });
     Future<void> pump(WidgetTester tester, RxSyncQueue q) =>
         tester.pumpWidget(MaterialApp(
           home: Directionality(
@@ -433,7 +556,8 @@ void main() {
                   body: RxSyncStrip(
                       queue: q, hideAfter: const Duration(milliseconds: 100)))),
         ));
-    RxSyncQueue q0() => RxSyncQueue(fetch: (_) async => true);
+    RxSyncQueue q0() =>
+        RxSyncQueue(fetch: (_) async => RxFetchOutcome.success);
 
     testWidgets('يعرض التقدم ثم يختفي بعد الاكتمال', (tester) async {
       final q = q0();
@@ -463,7 +587,10 @@ void main() {
   });
 
   test('مفتاح الجهاز: serial ثم MAC، وفارغ عند عدم التوفر', () {
-    expect(rxDeviceKey({'ontSerial': 'ABC', 'macAddress': 'aa'}), 's:abc');
+    expect(rxDeviceKey({'ontSerial': 'ABC', 'macAddress': 'aa'}), 's:abc|m:aa');
+    expect(sameDevice('s:abc|m:aa', 'm:aa'), isTrue);
+    expect(sameDevice('s:abc', 'm:aa'), isNull);
+    expect(sameDevice('s:abc|m:aa', 's:zzz|m:bb'), isFalse);
     expect(rxDeviceKey({'macAddress': 'AA:BB'}), 'm:aa:bb');
     expect(rxDeviceKey({'ontSerial': {'displayValue': 'X1'}}), 's:x1');
     expect(rxDeviceKey({'ontSerial': '-'}), '');

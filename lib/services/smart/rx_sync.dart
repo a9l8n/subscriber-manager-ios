@@ -6,7 +6,8 @@ import 'package:flutter/foundation.dart';
 import '../../core/optical_signal.dart';
 import 'signal_cache.dart';
 
-/// هوية جهاز المشترك (serial ثم MAC) لربط القراءة بالجهاز؛ فارغ إن لم تتوفر.
+/// هوية جهاز المشترك: serial و/أو MAC معاً («s:abc|m:aa:bb»). غياب أحدهما من استجابة ناقصة
+/// لا يعني تغيّر الجهاز؛ المقارنة بـ[sameDevice] (signal_cache.dart).
 String rxDeviceKey(Map<String, dynamic>? device) {
   String v(Object? x) {
     final m = x is Map ? (x['displayValue'] ?? x['name'] ?? '') : (x ?? '');
@@ -15,9 +16,9 @@ String rxDeviceKey(Map<String, dynamic>? device) {
   }
 
   final serial = v(device?['ontSerial']);
-  if (serial.isNotEmpty) return 's:$serial';
   final mac = v(device?['macAddress']);
-  return mac.isEmpty ? '' : 'm:$mac';
+  return [if (serial.isNotEmpty) 's:$serial', if (mac.isNotEmpty) 'm:$mac']
+      .join('|');
 }
 
 /// مرشّح للمزامنة: مشترك واحد بمعرّفاته (لا قيم حساسة).
@@ -39,6 +40,8 @@ class RxTarget {
 }
 
 /// ترتيب أولوية المزامنة. جدول العمر منفصل عن عمر العرض: لا طلب كل ساعة لكل المشتركين.
+/// الجدولة عادلة: ضمن كل مرتبة الأقدم محاولةً أولاً، والمراتب تُمزج بأوزان (Weighted Round-Robin)
+/// فلا تُحرم المراتب الأدنى لو انقطعت الجولة قبل نهايتها.
 class RxSyncPlanner {
   const RxSyncPlanner._();
 
@@ -48,14 +51,15 @@ class RxSyncPlanner {
   /// «البقية» لا تُجلب إن كانت قراءتها أحدث من هذا.
   static const Duration restEvery = Duration(hours: 6);
 
-  /// أقصى عدد من «البقية» بجولة واحدة (التدرّج).
-  static const int maxRestPerRun = 40;
+  /// أوزان المزج لكل مرتبة بالدورة الواحدة (1..5).
+  static const List<int> weights = [8, 4, 2, 2, 1];
 
   static List<RxTarget> plan(
     List<RxCandidate> subs, {
     Set<String> visible = const {},
     DateTime? now,
     SignalReading? Function(String username) lookup = SignalCache.of,
+    DateTime? Function(String username)? lastTried,
   }) {
     final t = now ?? DateTime.now();
     final vis = {for (final v in visible) v.trim().toLowerCase()};
@@ -88,16 +92,33 @@ class RxSyncPlanner {
       tiers[tier - 1].add(RxTarget(c.username, tier,
           subId: c.subId, deviceKey: c.deviceKey));
     }
-    // البقية الأقدم قراءةً أولاً وبحد أقصى للجولة
-    tiers[4].sort((a, b) {
-      final ra = lookup(a.username)?.at, rb = lookup(b.username)?.at;
-      if (ra == null || rb == null) return 0;
-      return ra.compareTo(rb);
-    });
-    if (tiers[4].length > maxRestPerRun) {
-      tiers[4].removeRange(maxRestPerRun, tiers[4].length);
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+    for (final l in tiers) {
+      // الأقدم محاولةً أولاً، ثم الأقدم قراءةً (sort مستقر عبر الفهرس)
+      final idx = {for (var i = 0; i < l.length; i++) l[i]: i};
+      l.sort((a, b) {
+        final ta = lastTried?.call(a.username) ?? epoch;
+        final tb = lastTried?.call(b.username) ?? epoch;
+        final c = ta.compareTo(tb);
+        if (c != 0) return c;
+        final ra = lookup(a.username)?.at ?? epoch;
+        final rb = lookup(b.username)?.at ?? epoch;
+        final d = ra.compareTo(rb);
+        return d != 0 ? d : idx[a]!.compareTo(idx[b]!);
+      });
     }
-    return [for (final l in tiers) ...l];
+    final out = <RxTarget>[];
+    final pos = List<int>.filled(5, 0);
+    var left = tiers.fold<int>(0, (a, l) => a + l.length);
+    while (left > 0) {
+      for (var i = 0; i < 5; i++) {
+        for (var k = 0; k < weights[i] && pos[i] < tiers[i].length; k++) {
+          out.add(tiers[i][pos[i]++]);
+          left--;
+        }
+      }
+    }
+    return out;
   }
 }
 
@@ -116,6 +137,9 @@ class RxSyncProgress {
   static const idle = RxSyncProgress(RxSyncPhase.idle, 0, 0, 0);
 
   int get ok => done - failed;
+
+  /// المتبقون (لم تُحاوَل بعد). done = المحاوَل (ناجح + فاشل).
+  int get remaining => total - done;
 
   /// هل يظهر المؤشر؟ (لا شيء عند الخمول أو بعد الإلغاء)
   bool get visible =>
@@ -136,13 +160,26 @@ class RxSyncProgress {
       };
 }
 
-/// طابور جلب محدود التوازي مع تحديد معدل وتراجع تدريجي عند الفشل.
-/// لا API جماعي معروف للـONT؛ لذلك: توازي ≤ [maxParallel]، فاصل بين الطلبات، وتراجع أُسّي.
+/// نتيجة جلب واحد: نجاح، فشل، أو تقييد معدل (مع Retry-After إن وُجد).
+class RxFetchOutcome {
+  final bool ok;
+  final bool limited;
+  final Duration? retryAfter;
+  const RxFetchOutcome._(this.ok, this.limited, this.retryAfter);
+  static const success = RxFetchOutcome._(true, false, null);
+  static const failed = RxFetchOutcome._(false, false, null);
+  static RxFetchOutcome rateLimited([Duration? retryAfter]) =>
+      RxFetchOutcome._(false, true, retryAfter);
+}
+
+/// طابور جلب محدود التوازي بمعدل تكيفي: الفاصل يتبع زمن استجابة الخادم (EWMA)،
+/// ويتضاعف عند الأخطاء/تقييد المعدل ويرجع تدريجياً بعد النجاح، ويحترم Retry-After.
+/// لا API جماعي معروف للـONT؛ لذلك: توازي ≤ [maxParallel].
 class RxSyncQueue {
   RxSyncQueue({
     required this.fetch,
     this.maxParallel = 3,
-    this.minGap = const Duration(milliseconds: 250),
+    this.minGap = const Duration(milliseconds: 100),
     this.baseBackoff = const Duration(seconds: 2),
     this.maxBackoff = const Duration(seconds: 30),
     this.abortAfterFailures = 6,
@@ -153,8 +190,7 @@ class RxSyncQueue {
   })  : _sleep = sleep ?? Future<void>.delayed,
         _now = clock ?? DateTime.now;
 
-  /// يرجع true إن ردّ الجهاز فعلاً (حتى لو بلا RX)، وfalse عند فشل الطلب.
-  final Future<bool> Function(RxTarget) fetch;
+  final Future<RxFetchOutcome> Function(RxTarget) fetch;
   final int maxParallel;
   final Duration minGap, baseBackoff, maxBackoff, pausePoll;
   final int abortAfterFailures;
@@ -170,6 +206,19 @@ class RxSyncQueue {
   Future<RxSyncProgress>? _current;
   bool _cancel = false;
   DateTime _nextSlot = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _blockedUntil = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// متوسط زمن الاستجابة (ms) ومعامل العقوبة (1 = طبيعي).
+  double latencyMs = 0;
+  double penalty = 1;
+
+  /// الفاصل الحالي المحسوب بين طلبين (للمراقبة والاختبار).
+  Duration get currentGap {
+    final byLatency = latencyMs * 0.6 * penalty;
+    final ms = byLatency.clamp(
+        minGap.inMilliseconds.toDouble(), maxBackoff.inMilliseconds.toDouble());
+    return Duration(milliseconds: ms.round());
+  }
 
   bool get running => _current != null;
 
@@ -180,17 +229,36 @@ class RxSyncQueue {
       _current ??= _run(targets).whenComplete(() => _current = null);
 
   Duration _reserve(int consecutiveFailures) {
-    final gap = consecutiveFailures == 0
-        ? minGap
-        : Duration(
-            milliseconds: math.min(
-                maxBackoff.inMilliseconds,
-                baseBackoff.inMilliseconds *
-                    (1 << math.min(consecutiveFailures - 1, 10))));
+    var gap = currentGap;
+    if (consecutiveFailures > 0) {
+      final b = Duration(
+          milliseconds: math.min(
+              maxBackoff.inMilliseconds,
+              baseBackoff.inMilliseconds *
+                  (1 << math.min(consecutiveFailures - 1, 10))));
+      if (b > gap) gap = b;
+    }
     final n = _now();
-    final at = _nextSlot.isAfter(n) ? _nextSlot : n;
+    var at = _nextSlot.isAfter(n) ? _nextSlot : n;
+    if (_blockedUntil.isAfter(at)) at = _blockedUntil;
     _nextSlot = at.add(gap);
     return at.difference(n);
+  }
+
+  void _learn(RxFetchOutcome o, Duration took) {
+    if (o.ok) {
+      latencyMs = latencyMs == 0
+          ? took.inMilliseconds.toDouble()
+          : latencyMs * 0.7 + took.inMilliseconds * 0.3;
+      penalty = math.max(1, penalty * 0.8);
+    } else {
+      penalty = math.min(16, penalty * 2);
+      if (o.limited) {
+        final ra = o.retryAfter ?? currentGap * 4;
+        final until = _now().add(ra);
+        if (until.isAfter(_blockedUntil)) _blockedUntil = until;
+      }
+    }
   }
 
   Future<RxSyncProgress> _run(List<RxTarget> targets) async {
@@ -229,14 +297,16 @@ class RxSyncQueue {
         if (wait > Duration.zero) await _sleep(wait);
         if (_cancel || aborted) return;
         if (!await waitIfPaused()) return;
-        var ok = false;
+        var out = RxFetchOutcome.failed;
+        final started = _now();
         try {
-          ok = await fetch(t);
+          out = await fetch(t);
         } catch (_) {
-          ok = false;
+          out = RxFetchOutcome.failed;
         }
+        _learn(out, _now().difference(started));
         done++;
-        if (ok) {
+        if (out.ok) {
           consecutive = 0;
         } else {
           failed++;

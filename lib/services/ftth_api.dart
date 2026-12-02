@@ -14,7 +14,10 @@ import 'smart/signal_cache.dart';
 class FtthApiException implements Exception {
   final int? status;
   final String message;
-  FtthApiException(this.message, [this.status]);
+
+  /// من ترويسة Retry-After (إن وُجدت) لاحترام حدود المعدل.
+  final Duration? retryAfter;
+  FtthApiException(this.message, [this.status, this.retryAfter]);
   @override
   String toString() => 'FtthApiException($status): $message';
 }
@@ -135,9 +138,29 @@ class FtthApi {
       res = await send();
     }
     if (res.statusCode != 200) {
-      throw FtthApiException('خطأ من الخادم: $path', res.statusCode);
+      throw FtthApiException('خطأ من الخادم: $path', res.statusCode,
+          parseRetryAfter(res.headers['retry-after']));
     }
     return jsonDecode(utf8.decode(res.bodyBytes));
+  }
+
+  /// Retry-After: عدد ثوانٍ أو تاريخ HTTP. يُقيَّد بدقيقتين كحد أقصى.
+  static Duration? parseRetryAfter(String? v, {DateTime? now}) {
+    if (v == null || v.trim().isEmpty) return null;
+    final secs = int.tryParse(v.trim());
+    Duration? d;
+    if (secs != null) {
+      d = Duration(seconds: secs);
+    } else {
+      try {
+        final at = HttpDate.parse(v.trim());
+        d = at.difference((now ?? DateTime.now()).toUtc());
+      } catch (_) {
+        return null;
+      }
+    }
+    if (d.isNegative) return Duration.zero;
+    return d > const Duration(minutes: 2) ? const Duration(minutes: 2) : d;
   }
 
   Future<void> _postAction(String path) async {

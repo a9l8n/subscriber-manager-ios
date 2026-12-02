@@ -115,6 +115,8 @@ class SyncCoordinator with WidgetsBindingObserver {
       _schedule();
       // مزامنة واحدة إن كانت البيانات قديمة (يحترم TTL)
       unawaited(syncPortal());
+      // مزامنة الباور تستأنف تلقائياً من مكان التوقف (المكتمل لا يتكرر: التقدم محفوظ)
+      unawaited(AppState.i.syncRx());
     }
   }
 

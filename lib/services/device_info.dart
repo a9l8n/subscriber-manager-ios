@@ -1,8 +1,11 @@
 /// بيانات الجهاز الفنية للمشترك (FAT / FDT / الشركة المصنعة / السيريال) من استجابة `/device`.
 ///
-/// أسماء الحقول بالاستجابة قد تختلف (ontSerial / serialNumber …) أو تأتي كخريطة
-/// {id, displayValue}؛ لذلك يُطابَق الاسم بعد التطبيع وبحث متداخل محدود، بدل مفتاح ثابت واحد.
-/// القيمة المفقودة تبقى فارغة (لا تُخترع) ويمكن دمجها مع آخر قيمة محفوظة.
+/// مبدأ التحقق: لا بحث عشوائي بكلمات جزئية ولا اختلاط حقول.
+/// - تُقبل أسماء حقول محددة فقط (مطابقة تامة بعد التطبيع)، وفي المستوى الأعلى أو داخل حاويات الجهاز
+///   المعروفة (device / ont / onu) فقط، فلا تُؤخذ قيمة من بيانات مشترك أو كيان آخر.
+/// - القيمة قبل القبول تُفحَص بالنوع والمعنى (السيريال حروف/أرقام 6–32 وليس MAC ولا IP؛
+///   الشركة نص وليس رقماً/MAC؛ FAT/FDT نص قصير).
+/// - المرفوض يبقى فارغاً («—») ولا يُخترع؛ ويمكن دمجه مع آخر قيمة محفوظة صحيحة.
 class DeviceInfo {
   final String fat, fdt, vendor, serial;
   const DeviceInfo({this.fat = '', this.fdt = '', this.vendor = '', this.serial = ''});
@@ -11,48 +14,53 @@ class DeviceInfo {
 
   bool get isEmpty => fat.isEmpty && fdt.isEmpty && vendor.isEmpty && serial.isEmpty;
 
+  static const _containers = {'device', 'ont', 'onu'};
+
+  static const _fatKeys = ['fat', 'fatname'];
+  static const _fdtKeys = ['fdt', 'fdtname'];
+  static const _vendorKeys = ['ontvendor', 'vendor', 'manufacturer', 'ontmanufacturer'];
+  static const _serialKeys = ['ontserial', 'serial', 'serialnumber', 'ontserialnumber'];
+
   static String _norm(String k) => k.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
-  static String _text(Object? v, [int depth = 0]) {
-    if (v == null || depth > 3) return '';
+  /// قيمة نصية من نص أو خريطة {displayValue/name/value}. القوائم والخرائط المعقدة مرفوضة.
+  static String _text(Object? v) {
     if (v is Map) {
-      for (final k in const ['displayValue', 'display_value', 'name', 'value', 'id']) {
-        final t = _text(v[k], depth + 1);
-        if (t.isNotEmpty) return t;
+      for (final k in const ['displayValue', 'display_value', 'name', 'value']) {
+        final x = v[k];
+        if (x is String || x is num) return _text(x);
       }
       return '';
     }
-    if (v is List) {
-      return v.map((e) => _text(e, depth + 1)).where((e) => e.isNotEmpty).join('، ');
+    if (v is String || v is num) {
+      final t = '$v'.trim();
+      return (t.isEmpty || t == 'null' || t == '-' || t == '—') ? '' : t;
     }
-    final t = '$v'.trim();
-    return (t.isEmpty || t == 'null' || t == '-' || t == '—') ? '' : t;
+    return '';
   }
 
-  /// يبحث بأسماء مفضّلة أولاً (مطابقة تامة بعد التطبيع) ثم بأي مفتاح يحوي [contains].
-  static String _find(Object? m, List<String> exact, List<String> contains,
-      {List<String> exclude = const [], int depth = 0}) {
-    if (m is! Map || depth > 3) return '';
-    final entries = [for (final e in m.entries) (_norm('${e.key}'), e.value)];
-    for (final x in exact) {
-      for (final e in entries) {
-        if (e.$1 == x) {
-          final t = _text(e.$2);
-          if (t.isNotEmpty) return t;
+  static final _mac = RegExp(r'^([0-9a-f]{2}[:\-.]){5}[0-9a-f]{2}$', caseSensitive: false);
+  static final _ip = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$');
+
+  static bool _validSerial(String t) =>
+      RegExp(r'^[A-Za-z0-9]{6,32}$').hasMatch(t) && !_mac.hasMatch(t) && !_ip.hasMatch(t);
+  static bool _validVendor(String t) =>
+      t.length >= 2 && t.length <= 40 && !RegExp(r'^[\d\s.:\-]+$').hasMatch(t) && !_mac.hasMatch(t);
+  static bool _validPoint(String t) => t.length <= 40 && !_mac.hasMatch(t);
+
+  static String _pick(Map m, List<String> keys, bool Function(String) valid) {
+    for (final scope in <Map>[
+      m,
+      for (final e in m.entries)
+        if (e.value is Map && _containers.contains(_norm('${e.key}')))
+          e.value as Map,
+    ]) {
+      for (final want in keys) {
+        for (final e in scope.entries) {
+          if (_norm('${e.key}') != want) continue;
+          final t = _text(e.value);
+          if (t.isNotEmpty && valid(t)) return t;
         }
-      }
-    }
-    for (final e in entries) {
-      if (exclude.any(e.$1.contains)) continue;
-      if (contains.any(e.$1.contains)) {
-        final t = _text(e.$2);
-        if (t.isNotEmpty) return t;
-      }
-    }
-    for (final e in m.values) {
-      if (e is Map) {
-        final t = _find(e, exact, contains, exclude: exclude, depth: depth + 1);
-        if (t.isNotEmpty) return t;
       }
     }
     return '';
@@ -61,17 +69,10 @@ class DeviceInfo {
   factory DeviceInfo.fromJson(Map? m) {
     if (m == null) return empty;
     return DeviceInfo(
-      fat: _find(m, const ['fat', 'fatname', 'fatbox'], const ['fat'],
-          exclude: const ['fatal', 'default', 'fattr']),
-      fdt: _find(m, const ['fdt', 'fdtname'], const ['fdt']),
-      vendor: _find(
-          m,
-          const ['ontvendor', 'vendor', 'manufacturer', 'ontmanufacturer', 'vendorname', 'brand'],
-          const ['vendor', 'manufactur']),
-      serial: _find(
-          m,
-          const ['ontserial', 'serial', 'serialnumber', 'ontserialnumber', 'ontsn', 'sn'],
-          const ['serial']),
+      fat: _pick(m, _fatKeys, _validPoint),
+      fdt: _pick(m, _fdtKeys, _validPoint),
+      vendor: _pick(m, _vendorKeys, _validVendor),
+      serial: _pick(m, _serialKeys, _validSerial),
     );
   }
 

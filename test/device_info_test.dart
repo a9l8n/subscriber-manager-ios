@@ -13,24 +13,31 @@ void main() {
         ['FAT3', 'FDT-12', 'Huawei', '48575443ABCD']);
   });
 
-  test('أسماء بديلة وحقول متداخلة', () {
+  test('حاويات الجهاز المعروفة مقبولة، وغيرها (بيانات كيان آخر) مرفوضة', () {
     final d = DeviceInfo.fromJson({
       'ont': {
         'manufacturer': {'name': 'ZTE'},
         'serialNumber': 'ZTEG1234',
       },
-      'network': {'FDT': 'D7', 'fatName': 'F2'},
+      'customer': {'fat': 'NOT-MINE', 'serial': 'CUSTOMER99'},
+      'network': {'FDT': 'D7'},
     });
-    expect([d.fat, d.fdt, d.vendor, d.serial], ['F2', 'D7', 'ZTE', 'ZTEG1234']);
+    expect([d.fat, d.fdt, d.vendor, d.serial], ['', '', 'ZTE', 'ZTEG1234']);
   });
 
-  test('لا اختلاط بين الحقول: MAC ليس سيريال والقيم الفارغة تبقى فارغة', () {
+  test('تحقق النوع والمعنى: MAC/IP ليس سيريال، ورقم ليس شركة', () {
     final d = DeviceInfo.fromJson({
-      'macAddress': 'AA:BB:CC:DD:EE:FF',
-      'ontSerial': null,
-      'fat': '-',
-      'ontVendor': '',
+      'ontSerial': 'AA:BB:CC:DD:EE:FF',
+      'serial': '10.0.0.5',
+      'ontVendor': '12345',
+      'vendor': 'Huawei',
     });
+    expect(d.serial, '');
+    expect(d.vendor, 'Huawei');
+  });
+
+  test('لا بحث بكلمات جزئية: fatal/serialize لا تُعتبر FAT/SERIAL', () {
+    final d = DeviceInfo.fromJson({'fatalError': 'x', 'serializeMode': 'y'});
     expect(d.isEmpty, isTrue);
   });
 

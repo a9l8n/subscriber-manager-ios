@@ -1208,7 +1208,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             Row(children: [
               Expanded(
                 flex: 5,
-                child: _bigBtn(expired ? 'جدد الاشتراك' : 'مدّد الاشتراك', Icons.refresh,
+                // العنوان يطابق الإجراء الفعلي (_renewOrExtend يعتمد _isExpired)
+                child: _bigBtn(_isExpired ? 'جدد الاشتراك' : 'مدّد الاشتراك', Icons.refresh,
                     cs.primary, _renewOrExtend,
                     filled: true),
               ),

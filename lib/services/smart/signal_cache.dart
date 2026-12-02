@@ -6,6 +6,63 @@
 /// - [SignalReading.at] هو وقت القراءة الفعلية من الجهاز، لا وقت تحميلها من الكاش.
 /// - تبديل جهاز المشترك (serial/MAC مختلف) يلغي القراءات السابقة المرتبطة بالجهاز القديم.
 /// - فشل جلب القراءة ليس انقطاع اتصال: حالة الـONT تُحدَّث فقط عندما يردّ الجهاز فعلاً.
+Map<String, String> _deviceParts(String key) {
+  final out = <String, String>{};
+  for (final p in key.split('|')) {
+    if (p.length > 2 && p[1] == ':') out[p.substring(0, 1)] = p.substring(2);
+  }
+  return out;
+}
+
+/// هل المفتاحان لنفس الجهاز؟ null عند عدم كفاية المعلومات (لا مقارنة ممكنة):
+/// true إن تطابق معرّف مشترك؛ false فقط إذا وُجد نوع معرّف بالطرفين وكلها مختلفة.
+/// غياب serial أو MAC من استجابة ناقصة ليس دليل تبديل.
+bool? sameDevice(String a, String b) {
+  final pa = _deviceParts(a), pb = _deviceParts(b);
+  var compared = false;
+  for (final k in pa.keys) {
+    if (!pb.containsKey(k)) continue;
+    if (pa[k] == pb[k]) return true;
+    compared = true;
+  }
+  return compared ? false : null;
+}
+
+String _mergeKeys(String a, String b) {
+  final m = {..._deviceParts(a), ..._deviceParts(b)};
+  return [for (final k in ['s', 'm']) if (m.containsKey(k)) '$k:${m[k]}'].join('|');
+}
+
+/// سجل جهاز سابق (بعد تبديل مؤكد): يُحفظ منفصلاً ولا يُعرض كقراءة الجهاز الجديد.
+class ArchivedDevice {
+  final String deviceKey;
+  final List<RxPoint> history;
+  final DateTime endedAt;
+  const ArchivedDevice(this.deviceKey, this.history, this.endedAt);
+
+  Map<String, dynamic> toJson() => {
+        'dk': deviceKey,
+        'e': endedAt.toIso8601String(),
+        'h': [for (final p in history) [p.rx, p.at.millisecondsSinceEpoch]],
+      };
+
+  static ArchivedDevice? fromJson(Object? v) {
+    if (v is! Map) return null;
+    final e = DateTime.tryParse('${v['e'] ?? ''}');
+    if (e == null) return null;
+    final h = <RxPoint>[];
+    if (v['h'] is List) {
+      for (final x in v['h'] as List) {
+        if (x is List && x.length == 2 && x[0] is num && x[1] is num) {
+          h.add(RxPoint((x[0] as num).toDouble(),
+              DateTime.fromMillisecondsSinceEpoch((x[1] as num).toInt())));
+        }
+      }
+    }
+    return ArchivedDevice('${v['dk'] ?? ''}', h, e);
+  }
+}
+
 class RxPoint {
   final double rx;
   final DateTime at;
@@ -42,6 +99,9 @@ class SignalReading {
   final double? baseline;
   final DateTime? trendSince;
 
+  /// مفتاح جهاز مختلف شوهد مرة واحدة (لم يُؤكَّد التبديل بعد).
+  final String pendingDeviceKey;
+
   const SignalReading(
     this.rxDbm,
     this.status,
@@ -54,6 +114,7 @@ class SignalReading {
     this.trend = TrendState.stable,
     this.baseline,
     this.trendSince,
+    this.pendingDeviceKey = '',
   });
 
   SignalReading copyWith({
@@ -68,6 +129,7 @@ class SignalReading {
     TrendState? trend,
     double? baseline,
     DateTime? trendSince,
+    String? pendingDeviceKey,
     bool clearBaseline = false,
   }) =>
       SignalReading(
@@ -82,6 +144,7 @@ class SignalReading {
         trend: trend ?? this.trend,
         baseline: clearBaseline ? null : (baseline ?? this.baseline),
         trendSince: clearBaseline ? null : (trendSince ?? this.trendSince),
+        pendingDeviceKey: pendingDeviceKey ?? this.pendingDeviceKey,
       );
 
   Map<String, dynamic> toJson() => {
@@ -99,6 +162,7 @@ class SignalReading {
         if (trend == TrendState.degraded) 'tr': 'd',
         if (baseline != null) 'bl': baseline,
         if (trendSince != null) 'ts': trendSince!.toIso8601String(),
+        if (pendingDeviceKey.isNotEmpty) 'pk': pendingDeviceKey,
       };
 
   static SignalReading? fromJson(Object? v) {
@@ -134,12 +198,22 @@ class SignalReading {
           : TrendState.stable,
       baseline: v['bl'] is num ? (v['bl'] as num).toDouble() : null,
       trendSince: DateTime.tryParse('${v['ts'] ?? ''}'),
+      pendingDeviceKey: '${v['pk'] ?? ''}',
     );
   }
 }
 
 /// نتيجة تسجيل قراءة (للاختبار والتتبع).
-enum RecordResult { accepted, statusOnly, ignoredInvalid, ignoredOlder, ignoredEmpty }
+enum RecordResult {
+  accepted,
+  statusOnly,
+  ignoredInvalid,
+  ignoredOlder,
+  ignoredEmpty,
+
+  /// جهاز مختلف شوهد أول مرة: القراءة لم تُدمج بانتظار تأكيد التبديل.
+  pendingDevice,
+}
 
 class SignalCache {
   SignalCache._();
@@ -183,13 +257,30 @@ class SignalCache {
     final when = at ?? now ?? DateTime.now();
     var old = _byUser[key];
 
-    // تبديل الجهاز: القراءات المرتبطة بالجهاز السابق لا تصلح للجديد
-    if (old != null &&
-        deviceKey.isNotEmpty &&
-        old.deviceKey.isNotEmpty &&
-        old.deviceKey != deviceKey) {
-      _byUser.remove(key);
-      old = null;
+    // الجهاز: التبديل لا يُعتبر إلا بمعرّف مختلف مؤكد بمشاهدتين متتاليتين.
+    // غياب serial/MAC من استجابة ناقصة ليس تبديلاً، والقراءة المشكوك بجهازها لا تُخلط بالقديمة.
+    var mergedKey = deviceKey;
+    if (old != null && deviceKey.isNotEmpty && old.deviceKey.isNotEmpty) {
+      final same = sameDevice(old.deviceKey, deviceKey);
+      if (same == false) {
+        final confirmed = old.pendingDeviceKey.isNotEmpty &&
+            sameDevice(old.pendingDeviceKey, deviceKey) == true;
+        if (!confirmed) {
+          _byUser[key] = old.copyWith(pendingDeviceKey: deviceKey);
+          persist?.call(export());
+          return RecordResult.pendingDevice;
+        }
+        // تبديل مؤكد: سجل الجهاز السابق يُحفظ منفصلاً ثم نبدأ بجهاز جديد
+        final list = _archive.putIfAbsent(key, () => []);
+        list.add(ArchivedDevice(old.deviceKey, old.history, when));
+        while (list.length > 3) {
+          list.removeAt(0);
+        }
+        _byUser.remove(key);
+        old = null;
+      } else {
+        mergedKey = _mergeKeys(old.deviceKey, deviceKey);
+      }
     }
 
     final ok = validRx(rx);
@@ -231,7 +322,7 @@ class SignalCache {
       statusAt: when,
       source: source,
       subId: subId.isNotEmpty ? subId : (old?.subId ?? ''),
-      deviceKey: deviceKey.isNotEmpty ? deviceKey : (old?.deviceKey ?? ''),
+      deviceKey: mergedKey.isNotEmpty ? mergedKey : (old?.deviceKey ?? ''),
       history: hist,
       trend: old?.trend ?? TrendState.stable,
       baseline: old?.baseline,
@@ -287,13 +378,38 @@ class SignalCache {
 
   static SignalReading? of(String username) => _byUser[_key(username)];
 
-  static Map<String, dynamic> export() =>
-      {for (final e in _byUser.entries) e.key: e.value.toJson()};
+  /// سجلات الأجهزة السابقة (منفصلة عن القراءة الحالية).
+  static final Map<String, List<ArchivedDevice>> _archive = {};
+
+  static List<ArchivedDevice> archiveOf(String username) =>
+      List.unmodifiable(_archive[_key(username)] ?? const []);
+
+  static Map<String, dynamic> export() => {
+        for (final e in _byUser.entries) e.key: e.value.toJson(),
+        if (_archive.isNotEmpty)
+          '__archive': {
+            for (final e in _archive.entries)
+              e.key: [for (final a in e.value) a.toJson()]
+          },
+      };
 
   static void load(Object? raw) {
     _byUser.clear();
+    _archive.clear();
     if (raw is! Map) return;
+    final arch = raw['__archive'];
+    if (arch is Map) {
+      for (final e in arch.entries) {
+        if (e.value is! List) continue;
+        final l = [
+          for (final x in e.value as List)
+            if (ArchivedDevice.fromJson(x) != null) ArchivedDevice.fromJson(x)!
+        ];
+        if (l.isNotEmpty) _archive['${e.key}'] = l;
+      }
+    }
     for (final e in raw.entries) {
+      if (e.key == '__archive') continue;
       final r = SignalReading.fromJson(e.value);
       if (r != null) _byUser['${e.key}'] = r;
     }
@@ -304,6 +420,7 @@ class SignalCache {
 
   static void clearForTest() {
     _byUser.clear();
+    _archive.clear();
     onTrend = null;
   }
 }

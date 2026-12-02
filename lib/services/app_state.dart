@@ -442,6 +442,7 @@ class AppState extends ChangeNotifier {
     deviceKeyCache = _stringMap(settings['ftthDeviceKeys']);
     SignalCache.load(settings['signalCache']);
     SignalCache.onTrend = _onRxTrend;
+    _loadRxTried();
     if (settings['zoneScanV'] != 2) {
       zoneCache.clear();
       final sv = settings;
@@ -1885,8 +1886,36 @@ eventKey: 'review',
             SyncCoordinator.i.diagHeld || FtthApi.changesActive > 0,
       );
 
-  Future<bool> _rxFetch(RxTarget t) async {
+  int _rxSinceSave = 0;
+
+  void _loadRxTried() {
+    _rxTried.clear();
+    final m = settings['rxTried'];
+    if (m is! Map) return;
+    final cut = DateTime.now().subtract(const Duration(hours: 48));
+    m.forEach((k, v) {
+      final t = v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
+      if (t != null && t.isAfter(cut)) _rxTried['$k'] = t;
+    });
+  }
+
+  /// يحفظ تقدم الطابور (من حُوولوا ومتى) ليستأنف من مكان التوقف بعد أي انقطاع/إعادة تشغيل.
+  Future<void> _saveRxProgress() {
+    final saved = settings;
+    saved['rxTried'] = {
+      for (final e in _rxTried.entries) e.key: e.value.millisecondsSinceEpoch
+    };
+    saved['signalCache'] = SignalCache.export();
+    localState['settings'] = saved;
+    return _persist();
+  }
+
+  Future<RxFetchOutcome> _rxFetch(RxTarget t) async {
     _rxTried[t.username.trim().toLowerCase()] = DateTime.now();
+    if (++_rxSinceSave >= 25) {
+      _rxSinceSave = 0;
+      unawaited(_saveRxProgress());
+    }
     try {
       await api.ontStatus(t.username,
           readAt: DateTime.now(),
@@ -1899,9 +1928,15 @@ eventKey: 'review',
         _rxFlush = null;
         _rxFlushNow();
       });
-      return true;
+      return RxFetchOutcome.success;
+    } on FtthApiException catch (e) {
+      // 429/503 = تقييد معدل: نحترم Retry-After إن وُجد
+      if (e.status == 429 || e.status == 503) {
+        return RxFetchOutcome.rateLimited(e.retryAfter);
+      }
+      return RxFetchOutcome.failed;
     } catch (_) {
-      return false;
+      return RxFetchOutcome.failed;
     }
   }
 
@@ -1936,11 +1971,15 @@ eventKey: 'review',
       final id = '${_map(row['self'])['id'] ?? ''}';
       cands.add(RxCandidate(u, subId: id, deviceKey: deviceKeyCache[id] ?? ''));
     }
-    final targets = RxSyncPlanner.plan(cands, visible: rxVisible, now: now);
+    final targets = RxSyncPlanner.plan(cands,
+        visible: rxVisible,
+        now: now,
+        lastTried: (u) => _rxTried[u.trim().toLowerCase()]);
     if (targets.isEmpty) return q.progress.value;
     final res = await q.run(targets);
     _rxFlushNow();
-    await setSetting('signalCache', SignalCache.export());
+    await _saveRxProgress();
+    notifyListeners();
     return res;
   }
 
@@ -1965,6 +2004,8 @@ eventKey: 'review',
               '(${f(e.deltaDb.abs())} dB). سبب النزول غير معروف من البيانات الحالية.'
           : 'رجع الباور قريب من وضعه السابق (${f(e.current)} dBm).';
       final key = 'rx:${e.kind.name}:${e.since.millisecondsSinceEpoch}';
+      // حالة الاتجاه تُحفظ فوراً مع الإشعار: لا تكرار بعد إعادة التشغيل لو انقتل التطبيق
+      unawaited(_saveRxProgress());
       unawaited(_emit(
         key.hashCode & 0x7fffffff,
         title,
