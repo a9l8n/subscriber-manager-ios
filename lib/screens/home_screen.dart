@@ -1604,9 +1604,10 @@ class _HomeScreenState extends State<HomeScreen> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 720),
                 child: ListView(
-                  // الشريط السفلي عائم: نترك له مساحة كاملة تحت آخر عنصر
+                  // الشريط السفلي عائم (extendBody): inset.bottom يشمل ارتفاعه
+                  // أصلاً، فنضيف فقط هامش تنفس تحت آخر عنصر.
                   padding: EdgeInsets.fromLTRB(
-                      14, inset.top + 4, 14, inset.bottom + 124),
+                      14, inset.top + 4, 14, inset.bottom + 20),
                   children: [
                     FadeSlideIn(index: 0, child: _topBar(state)),
                     if (state.error != null) _errorBanner(state.error!),

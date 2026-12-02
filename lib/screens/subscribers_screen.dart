@@ -378,7 +378,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                       // الشريط السفلي عائم: مساحة كاملة تحت آخر مشترك
                       SliverToBoxAdapter(
                           child: SizedBox(
-                              height: inset.bottom + (_selecting ? 190 : 124))),
+                              height: inset.bottom + (_selecting ? 170 : 20))),
                     ],
                   ),
                 ),
