@@ -18,7 +18,7 @@ import 'receipt_screen.dart';
 import 'subscriber_detail_screen.dart';
 
 /// حالة الاتصال والاشتراك والدين: ثلاثة فلاتر مستقلة تُجمع دون تعارض.
-enum _Conn { all, online, offline }
+enum _Conn { all, online, offline, unknown }
 
 enum _SubF { all, active, nearEnd, expired }
 
@@ -164,6 +164,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         _Conn.all => true,
         _Conn.online => r.online,
         _Conn.offline => r.offline,
+        // حالة الاتصال مجهولة: لا متصل ولا مؤكد انقطاعه (موقوف، منتهٍ، أو بلا بيانات من البوابة)
+        _Conn.unknown => !r.online && !r.offline,
       };
 
   bool _subOk(Subscriber s, _SubF v) => switch (v) {
@@ -538,6 +540,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         const SizedBox(width: 6),
         _connPill('غير متصل', view.connCount[_Conn.offline.index],
             _Conn.offline, StatusKind.suspended),
+        if (view.connCount[_Conn.unknown.index] > 0) ...[
+          const SizedBox(width: 6),
+          _connPill('غير محدد', view.connCount[_Conn.unknown.index],
+              _Conn.unknown, null),
+        ],
       ]),
       const SizedBox(height: 8),
       Row(children: [
@@ -1697,6 +1704,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final parts = <String>[
       if (_conn == _Conn.online) 'متصلين',
       if (_conn == _Conn.offline) 'غير متصلين',
+      if (_conn == _Conn.unknown) 'حالة اتصالهم غير محددة',
       if (_sub == _SubF.active) 'ساري',
       if (_sub == _SubF.nearEnd) 'قرب الانتهاء',
       if (_sub == _SubF.expired) 'منتهين',
@@ -1920,7 +1928,7 @@ class _View {
   });
   static const empty = _View(
       items: [],
-      connCount: [0, 0, 0],
+      connCount: [0, 0, 0, 0],
       subCount: [0, 0, 0, 0],
       modeCount: [0, 0, 0, 0, 0],
       debtCount: 0,
