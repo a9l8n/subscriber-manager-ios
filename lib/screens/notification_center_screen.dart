@@ -54,7 +54,7 @@ class NotificationNavigator {
         if (state.transactions.any((t) => '${t['id'] ?? ''}' == l.ref)) {
           return OperationsLogScreen(highlightId: l.ref);
         }
-        return const FinancialCenterScreen();
+        return FinancialCenterScreen(focusId: l.ref);
       case NotifKind.ticket:
         return TicketDetailScreen(id: l.ref, preview: const {});
       case NotifKind.issue:

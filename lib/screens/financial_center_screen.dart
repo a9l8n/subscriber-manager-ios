@@ -13,7 +13,10 @@ import 'finance_audit_screen.dart';
 
 /// مركز العمليات المالية: عمليات معلّقة/تحتاج مراجعة/مُسترجَعة + تقرير مطابقة الديون + نسخة احتياطية.
 class FinancialCenterScreen extends StatefulWidget {
-  const FinancialCenterScreen({super.key});
+  const FinancialCenterScreen({super.key, this.focusId});
+
+  /// معرّف عملية (من إشعار): تُعرض مبرزة بأعلى الشاشة قبل بقية الأقسام.
+  final String? focusId;
   @override
   State<FinancialCenterScreen> createState() => _FinancialCenterScreenState();
 }
@@ -88,6 +91,19 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
               padding: const EdgeInsets.all(12),
               children: [
                 if (_busy) const LinearProgressIndicator(),
+                if (widget.focusId != null)
+                  for (final e in all.where((e) => '${e['opId']}' == widget.focusId)) ...[
+                    _head('العملية اللي ضغطت عليها'),
+                    Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                            color: Theme.of(context).colorScheme.primary, width: 2),
+                      ),
+                      child: _intentCard(e,
+                          actions: e['status'] == IntentStatus.review),
+                    ),
+                  ],
                 _head('تحتاج مراجعة (${review.length})'),
                 if (review.isEmpty) _empty('لا توجد عمليات تحتاج مراجعة'),
                 for (final e in review) _intentCard(e, actions: true),
