@@ -135,3 +135,42 @@ workflows:
         script: powershell -Command "Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Wakeel-Windows.zip"
     artifacts:
       - Wakeel-Windows.zip
+
+  zeus-quality-gate-tests-only:
+    name: ZEUS Quality Gate — Tests Only
+    # فحص فقط: لا بناء IPA ولا توقيع ولا نشر. يُشغَّل يدوياً من لوحة Codemagic (بلا triggering تلقائي).
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable # نفس إصدار workflow البناء ios-wakeel-zeus
+      xcode: latest
+    scripts:
+      - name: Show version under test (must stay 3.15.2+502)
+        script: |
+          grep -n "^version:" pubspec.yaml
+          git log --oneline -1
+      - name: Fill any missing iOS files (does not overwrite existing)
+        script: flutter create --platforms=ios --org com.subscribermanager --project-name wakeel_app .
+      - name: Remove flutter-create template test (not ours; references MyApp)
+        script: rm -f test/widget_test.dart
+      - name: Use CocoaPods instead of Swift Package Manager
+        script: flutter config --no-enable-swift-package-manager
+      - name: Get packages
+        script: flutter pub get
+      - name: Quality Gate (analyze + critical + integration + performance)
+        # الشروط كما هي بلا تخفيف. نحفظ رمز الخروج لنُبقي التقارير ثم نُفشل الخطوة الأخيرة به،
+        # فتُرفع quality_reports حتى لو فشلت البوابة.
+        script: |
+          set +e
+          bash tool/ci_quality_gate.sh
+          rc=$?
+          mkdir -p "$CM_BUILD_DIR/quality_reports"
+          echo "$rc" > "$CM_BUILD_DIR/quality_reports/gate_exit_code.txt"
+          exit 0
+      - name: Fail the build if the gate failed
+        script: |
+          rc=$(cat "$CM_BUILD_DIR/quality_reports/gate_exit_code.txt" 2>/dev/null || echo 1)
+          echo "Quality Gate exit code: $rc"
+          exit "$rc"
+    artifacts:
+      - quality_reports/**
