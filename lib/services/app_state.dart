@@ -3159,7 +3159,7 @@ class AppState extends ChangeNotifier {
       final isCycle = cf != null && ct != null;
       if (!isCycle && !RegExp(r'^\d{4}-\d{2}$').hasMatch(pm)) continue;
       final u = e.summarize(
-          isCycle ? FinRange(cf!.toUtc(), ct!.toUtc()) : FinRange.monthOf(pm));
+          isCycle ? FinRange(cf.toUtc(), ct.toUtc()) : FinRange.monthOf(pm));
       final sc = _num(p['collected']), se = _num(p['expenses']);
       if ((sc - u.collected).abs() > 0.5 || (se - u.expenses).abs() > 0.5) {
         closedDiffs.add({
