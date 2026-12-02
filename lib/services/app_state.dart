@@ -1015,37 +1015,71 @@ class AppState extends ChangeNotifier {
   List<Map<String, dynamic>> get migrationRuns =>
       _list(settings['debtMigrationRuns']);
 
+  // فهرس بحث العملاء المحليين: يحوّل المطابقة من مسح كامل (مع نسخ عميق لكل عميل بكل استدعاء)
+  // إلى بحث بمفتاح. يُعاد بناؤه عند تغيّر القائمة الخام (كل الكتابات تستبدل القائمة كلها).
+  // النتيجة مطابقة حرفياً للمسح القديم: واحد فقط = تطابق، أكثر من واحد = غامض = null.
+  Object? _custIdxSrc;
+  int _custIdxLen = -1;
+  int _custIdxVer = -1;
+  final Map<String, List<Map>> _custById = {};
+  final Map<String, List<Map>> _custByPortal = {};
+  final Map<String, List<Map>> _custByUser = {};
+  final Map<String, List<Map>> _custByName = {};
+
+  void _ensureCustIndex() {
+    final raw = localState['customers'];
+    final len = raw is List ? raw.length : 0;
+    if (identical(raw, _custIdxSrc) && len == _custIdxLen && _custIdxVer == _dataVersion) {
+      return;
+    }
+    _custById.clear();
+    _custByPortal.clear();
+    _custByUser.clear();
+    _custByName.clear();
+    if (raw is List) {
+      for (final c in raw) {
+        if (c is! Map) continue;
+        final cm = Map<String, dynamic>.from(c);
+        (_custById['${cm['id']}'] ??= []).add(c);
+        (_custByPortal['${cm['portalSubscriptionId'] ?? ''}'.trim()] ??= []).add(c);
+        (_custByUser[_user(cm)] ??= []).add(c);
+        (_custByName[_norm(cm['name'] ?? cm['firstname'])] ??= []).add(c);
+      }
+    }
+    _custIdxSrc = raw;
+    _custIdxLen = len;
+    _custIdxVer = _dataVersion;
+  }
+
   Map<String, dynamic>? _match(Map<String, dynamic> portal) {
+    _ensureCustIndex();
     final id =
         '${_map(portal['self'])['id'] ?? portal['portalSubscriptionId'] ?? ''}'
             .trim();
     // عميل محلي بلا اشتراك بوابة: معرّفه 'local:<id>' (من قائمة المدينين). نصل إليه مباشرة،
     // وإلا سُجّل الواصل بمخزن البوابة تحت معرّف وهمي ولا ينقص دين العميل.
     if (id.startsWith('local:')) {
-      final cid = id.substring(6);
-      final hit = customers.where((c) => '${c['id']}' == cid).toList();
-      if (hit.length == 1) return hit.first;
+      final hit = _custById[id.substring(6)] ?? const <Map>[];
+      if (hit.length == 1) return Map<String, dynamic>.from(hit.first);
     }
     if (id.isNotEmpty) {
-      final sameId = customers
-          .where((c) => '${c['portalSubscriptionId'] ?? ''}'.trim() == id)
-          .toList();
-      if (sameId.length == 1) return sameId.first;
+      final sameId = _custByPortal[id] ?? const <Map>[];
+      if (sameId.length == 1) return Map<String, dynamic>.from(sameId.first);
       if (sameId.length > 1) return null;
     }
     final user = _norm(portal['username']);
     if (user.isNotEmpty) {
-      final sameUser = customers.where((c) => _user(c) == user).toList();
-      if (sameUser.length == 1) return sameUser.first;
+      final sameUser = _custByUser[user] ?? const <Map>[];
+      if (sameUser.length == 1) return Map<String, dynamic>.from(sameUser.first);
       if (sameUser.length > 1) return null;
     }
     final portalName = _norm(
         _map(portal['customer'])['displayValue'] ?? portal['customerName']);
     if (portalName.isEmpty) return null;
-    final sameName = customers
-        .where((c) => _norm(c['name'] ?? c['firstname']) == portalName)
-        .toList();
-    return sameName.length == 1 ? sameName.first : null;
+    final sameName = _custByName[portalName] ?? const <Map>[];
+    return sameName.length == 1
+        ? Map<String, dynamic>.from(sameName.first)
+        : null;
   }
 
   void _sync(Map<String, dynamic> portal, Map<String, dynamic> local) {
@@ -1784,9 +1818,11 @@ eventKey: 'review',
     final v = fatCache[id] ?? '';
     if (v == '-') return '';
     // قد تكون القيمة المحفوظة نصاً لخريطة: {id: ..., displayValue: FAT1}
-    final m = RegExp(r'displayValue:\s*([^,}]+)').firstMatch(v);
+    final m = _fatDisplayRe.firstMatch(v);
     return (m != null ? m.group(1)! : v).trim();
   }
+
+  static final RegExp _fatDisplayRe = RegExp(r'displayValue:\s*([^,}]+)');
 
   Map<String, String> zoneCache = {};
 
@@ -1816,17 +1852,34 @@ eventKey: 'review',
   String zoneFor(String id) {
     final v = zoneCache[id] ?? '';
     if (v.isNotEmpty && v != '-') return v;
-    for (final row in subs) {
-      if ('${_map(row['self'])['id'] ?? ''}' == id) {
-        final z = _findZone(row);
-        if (z.isNotEmpty) return z;
-        // رقم الزون ضمن اسم المستخدم: FBG1959F9P4Q ← 1959
-        final m = RegExp(r'(\d{4})(?=F\d)', caseSensitive: false)
-            .firstMatch('${row['username'] ?? ''}');
-        if (m != null) return m.group(1)!;
-      }
+    for (final row in _subRowsOf(id)) {
+      final z = _findZone(row);
+      if (z.isNotEmpty) return z;
+      // رقم الزون ضمن اسم المستخدم: FBG1959F9P4Q ← 1959
+      final m = _zoneFromUserRe.firstMatch('${row['username'] ?? ''}');
+      if (m != null) return m.group(1)!;
     }
     return '';
+  }
+
+  static final RegExp _zoneFromUserRe =
+      RegExp(r'(\d{4})(?=F\d)', caseSensitive: false);
+
+  // فهرس صفوف البوابة بالمعرّف (يُعاد عند استبدال قائمة subs): يمنع مسح كل المشتركين لكل صف.
+  Object? _subsIdxSrc;
+  int _subsIdxLen = -1;
+  final Map<String, List<Map<String, dynamic>>> _subsById = {};
+
+  List<Map<String, dynamic>> _subRowsOf(String id) {
+    if (!identical(_subsIdxSrc, subs) || _subsIdxLen != subs.length) {
+      _subsById.clear();
+      for (final row in subs) {
+        (_subsById['${_map(row['self'])['id'] ?? ''}'] ??= []).add(row);
+      }
+      _subsIdxSrc = subs;
+      _subsIdxLen = subs.length;
+    }
+    return _subsById[id] ?? const [];
   }
 
   /// اسم الفات مع رقم الزون: «1958 FAT1»
@@ -2152,8 +2205,11 @@ eventKey: 'review',
     return v is Map ? Map<String, dynamic>.from(v) : {};
   }
 
-  DateTime? promiseFor(String id) {
-    final v = debtPromises[id];
+  DateTime? promiseFor(String id) => promiseIn(debtPromises, id);
+
+  /// نفس promiseFor على خريطة جاهزة (تُقرأ مرة واحدة بالحلقات الكبيرة).
+  static DateTime? promiseIn(Map<String, dynamic> promises, String id) {
+    final v = promises[id];
     if (v is Map) return DateTime.tryParse('${v['d']}');
     return null;
   }
@@ -2204,13 +2260,22 @@ eventKey: 'review',
     } catch (_) {}
   }
 
-  bool subscriptionSuspended(String subscriptionId) {
-    final stored = settings['suspendedSubscriptionIds'];
-    if (stored is List) {
-      return stored.map((value) => '$value').contains(subscriptionId);
+  bool subscriptionSuspended(String subscriptionId) =>
+      suspendedIdSet().contains(subscriptionId);
+
+  /// كل المعلّقين مرة واحدة (للحلقات الكبيرة: بدل نسخ الإعدادات كاملةً لكل مشترك).
+  Set<String> suspendedIdSet() {
+    final stored = localState['settings'] is Map
+        ? (localState['settings'] as Map)['suspendedSubscriptionIds']
+        : null;
+    if (stored is List) return {for (final v in stored) '$v'};
+    if (stored is Map) {
+      return {
+        for (final e in stored.entries)
+          if (e.value == true) '${e.key}'
+      };
     }
-    if (stored is Map) return stored[subscriptionId] == true;
-    return false;
+    return const <String>{};
   }
 
   /// [logName] يُمرَّر فقط عند إجراء المستخدم نفسه (تعليق/استئناف يدوي مؤكَّد من البوابة):

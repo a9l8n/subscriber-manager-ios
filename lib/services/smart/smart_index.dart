@@ -27,6 +27,13 @@ class _Hay {
   const _Hay(this.text, this.hay);
 }
 
+/// بيانات مشتركة تُقرأ مرة لكل بناء بدل نسخ الإعدادات لكل صف.
+class _Ctx {
+  final Set<String> suspended;
+  final Map<String, dynamic> promises;
+  const _Ctx(this.suspended, this.promises);
+}
+
 class SmartIndex {
   static final Expando<_Hay> _hayCache = Expando<_Hay>('smartHay');
   final List<SmartRow> rows;
@@ -129,18 +136,20 @@ class SmartIndex {
     final rules = rulesOf(state);
     final favs = favoritesOf(state);
     final prices = state.settings['prices'];
+    final ctx = _Ctx(state.suspendedIdSet(), state.debtPromises);
     final rows = <SmartRow>[
-      for (final raw in state.subs) _row(state, raw, now, rules, favs, prices)
+      for (final raw in state.subs)
+        _row(state, raw, now, rules, favs, prices, ctx)
     ];
     return SmartIndex(rows, rules, key);
   }
 
   static SmartRow _row(AppState state, Map<String, dynamic> raw, DateTime now,
-      SmartRules rules, Set<String> favs, Object? prices) {
+      SmartRules rules, Set<String> favs, Object? prices, _Ctx ctx) {
     final selfId = '${(raw['self'] as Map?)?['id'] ?? ''}';
     final s = Subscriber.fromPortal(
       raw,
-      suspended: state.subscriptionSuspended(selfId),
+      suspended: ctx.suspended.contains(selfId),
       debt: state.debtFor(selfId, username: '${raw['username'] ?? ''}'),
     );
     final plan = s.planType.trim();
@@ -148,7 +157,7 @@ class SmartIndex {
     final pk = s.portalId.isEmpty ? s.id : s.portalId;
     final sig = SignalCache.of(s.username);
     final reminder = ReminderLog.lastAt(s.id);
-    final promise = state.promiseFor(pk);
+    final promise = AppState.promiseIn(ctx.promises, pk);
     final input = SmartInput.fromSubscriber(
       s,
       now: now,
@@ -188,13 +197,14 @@ class SmartIndex {
     final now = DateTime.now();
     final favs = favoritesOf(state);
     final prices = state.settings['prices'];
+    final ctx = _Ctx(state.suspendedIdSet(), state.debtPromises);
     var n = 0;
     final rows = <SmartRow>[
       for (final r in c.rows)
         if (want.contains(r.sub.username.trim().toLowerCase()))
           () {
             n++;
-            return _row(state, r.sub.raw, now, c.rules, favs, prices);
+            return _row(state, r.sub.raw, now, c.rules, favs, prices, ctx);
           }()
         else
           r
