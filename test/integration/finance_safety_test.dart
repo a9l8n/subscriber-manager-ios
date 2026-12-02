@@ -431,8 +431,8 @@ void main() {
 
     test('لا تدخل مقبوضات الدورة الجديدة بل التدفق النقدي منفصلة', () async {
       final (s, key, id, _) = await closed();
-      final open = FinRange.cycle();
-      final base = s.finance.summarize(open);
+      // s.finance أولاً: يضبط حدود الدورات الساكنة (static) من حالة هذا التطبيق قبل طلب الدورة المفتوحة.
+      final base = s.finance.summarize(FinRange.cycle());
       await s.payArchivedDebt(cycleKey: key, debtorId: id, amount: 400);
       final e = s.finance;
       final m = e.summarize(FinRange.cycle());
