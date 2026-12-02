@@ -70,16 +70,14 @@ class AppState extends ChangeNotifier {
   /// مركز الإشعارات الداخلي (سجل يبقى حتى لو انحلّ الحدث). يُحمَّل من الإعدادات عند أول استعمال.
   late final NotificationCenter _notif = NotificationCenter(
       persist: (json) => setSetting('notificationLog', json));
-  bool _notifLoaded = false;
-  NotificationCenter get notifications {
-    if (!_notifLoaded) {
-      _notifLoaded = true;
-      final persist = _notif.persist;
-      _notif.persist = null; // التحميل لا يعيد الحفظ
-      _notif.load(settings['notificationLog']);
-      _notif.persist = persist;
-    }
-    return _notif;
+  NotificationCenter get notifications => _notif;
+
+  /// يعيد تحميل سجل الإشعارات من الإعدادات (بعد التحميل المحلي أو الاستيراد).
+  void _loadNotifications() {
+    final persist = _notif.persist;
+    _notif.persist = null; // التحميل لا يعيد الحفظ
+    _notif.load(settings['notificationLog']);
+    _notif.persist = persist;
   }
 
   /// يسجّل الحدث بمركز الإشعارات ثم يرسل إشعار النظام وحمولته تحمل معرّف السجل
@@ -325,6 +323,7 @@ class AppState extends ChangeNotifier {
     await _autoFinanceBackup();
     final ledgerMigrated = _migrateLedger(record: true);
     _loadIntents();
+    _loadNotifications();
     fatCache = _stringMap(settings['ftthFatCache']);
     zoneCache = _stringMap(settings['ftthZoneCache']);
     if (settings['zoneScanV'] != 2) {
@@ -2578,6 +2577,7 @@ class AppState extends ChangeNotifier {
     _loadPortalBase();
     _loadMergePolicy();
     _loadIntents();
+    _loadNotifications();
     await _persist();
     notifyListeners();
   }
