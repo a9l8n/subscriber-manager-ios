@@ -347,6 +347,7 @@ class DiagEngine {
     var failures = 0;
     var ended = false;
     var compressed = false;
+    final live = <Future<void>>[];
     final series = <double>[];
     var lastBytes = 0;
     var lastMs = 0;
@@ -388,7 +389,7 @@ class DiagEngine {
     }
 
     for (var i = 0; i < m.startStreams; i++) {
-      unawaited(worker());
+      live.add(worker());
     }
     final done = Completer<void>();
     final timer = Timer.periodic(const Duration(milliseconds: 250), (tm) {
@@ -406,7 +407,7 @@ class DiagEngine {
         if (prevWin > 0 && cur > prevWin * 1.12 && streams < m.maxStreams) {
           final add = math.min(2, m.maxStreams - streams);
           for (var i = 0; i < add; i++) {
-            unawaited(worker());
+            live.add(worker());
           }
         }
         prevWin = cur;
@@ -425,6 +426,9 @@ class DiagEngine {
     await done.future;
     ended = true;
     client.close();
+    // الجلسة لا تنتهي قبل توقف كل اتصالاتها: لا تتداخل مع القياس التالي.
+    await Future.wait(live).timeout(const Duration(milliseconds: 1500),
+        onTimeout: () => const <void>[]);
     if (t.cancelled) return null;
     final spanUs = lastByteUs - warmAtUs;
     if (warmAtUs < 0 || spanUs < 1000000 || bytes <= bytesAtWarm) return null;
@@ -458,6 +462,8 @@ class DiagEngine {
     var streams = 0;
     var failures = 0;
     var ended = false;
+    final live = <Future<void>>[];
+    final marks = <List<num>>[]; // [زمن µs، مجموع البايتات المكتملة] بعد الإحماء
     var size = 128000;
     final series = <double>[];
     var lastSent = 0;
@@ -488,6 +494,7 @@ class DiagEngine {
             warmAtUs = lastDoneUs;
             sentAtWarm = sent;
           }
+          if (warmAtUs >= 0) marks.add([lastDoneUs, sent]);
           // حجم الدفعة التالية يتبع سرعة هذا الاتصال الفعلية (≈0.4 ث لكل دفعة):
           // دفعة أكبر من ذلك على خط بطيء تُدخل بايتات «في الطريق» بنافذة القياس فتضخّم الرفع.
           final secs = w.elapsedMicroseconds / 1e6;
@@ -506,7 +513,7 @@ class DiagEngine {
     }
 
     for (var i = 0; i < m.startStreams; i++) {
-      unawaited(worker());
+      live.add(worker());
     }
     final done = Completer<void>();
     final timer = Timer.periodic(const Duration(milliseconds: 250), (tm) {
@@ -523,7 +530,7 @@ class DiagEngine {
         if (prevWin > 0 && cur > prevWin * 1.12 && streams < m.maxStreams) {
           final add = math.min(2, m.maxStreams - streams);
           for (var i = 0; i < add; i++) {
-            unawaited(worker());
+            live.add(worker());
           }
         }
         prevWin = cur;
@@ -542,11 +549,27 @@ class DiagEngine {
     await done.future;
     ended = true;
     client.close();
+    await Future.wait(live).timeout(const Duration(milliseconds: 1500),
+        onTimeout: () => const <void>[]);
     if (t.cancelled) return null;
     final spanUs = lastDoneUs - warmAtUs;
     if (warmAtUs < 0 || spanUs < 1000000 || sent <= sentAtWarm) return null;
+    // الميل (انحدار خطي) للبايتات المكتملة مقابل زمن الاكتمال: لا يتأثر بالبايتات «في الطريق»
+    // عند حدّي النافذة، بخلاف (آخر − أول)/المدة. يُستعمل عند توفر ≥6 نقاط وإلا الطريقة البسيطة.
+    var mbps = (sent - sentAtWarm) * 8 / spanUs;
+    if (marks.length >= 6) {
+      final n = marks.length;
+      final mx = marks.fold<double>(0, (a, m) => a + m[0]) / n;
+      final my = marks.fold<double>(0, (a, m) => a + m[1]) / n;
+      var sxy = 0.0, sxx = 0.0;
+      for (final m in marks) {
+        sxy += (m[0] - mx) * (m[1] - my);
+        sxx += (m[0] - mx) * (m[0] - mx);
+      }
+      if (sxx > 0 && sxy > 0) mbps = sxy / sxx * 8; // بايت/µs ×8 = Mbps
+    }
     return TransferResult(
-      mbps: (sent - sentAtWarm) * 8 / spanUs,
+      mbps: mbps,
       series: series,
       streams: streams,
       bytes: sent,
