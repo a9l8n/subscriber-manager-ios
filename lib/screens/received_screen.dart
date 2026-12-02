@@ -2,105 +2,49 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
+import '../services/finance/finance_engine.dart';
+import '../services/finance/finance_time.dart';
+import 'finance_detail_screen.dart';
 
-/// مشترك سُجّل منه مبلغ مستلم خلال الشهر الحالي.
+/// مشترك سُجّل منه مبلغ مستلم خلال الشهر الحالي (بتوقيت بغداد).
 class ReceivedEntry {
   final String name;
   final double total;
   final bool paidDebt; // واصل على دين
   final bool paidActivation; // تفعيل مدفوع (مقدماً)
   final DateTime? last;
+  final String subject; // مفتاح المشترك الموحّد (لعرض حركاته)
   const ReceivedEntry(
-      this.name, this.total, this.paidDebt, this.paidActivation, this.last);
+      this.name, this.total, this.paidDebt, this.paidActivation, this.last,
+      [this.subject = '']);
 }
 
-DateTime? _when(Map<dynamic, dynamic> t) {
-  for (final k in const ['createdAt', 'date']) {
-    final raw = '${t[k] ?? ''}'.trim();
-    final d = DateTime.tryParse(raw);
-    if (d != null) return d.toLocal();
-  }
-  return null;
-}
-
-/// المقبوض من المشتركين بالشهر الحالي: واصل (income) أو تفعيل مدفوع (activation_paid).
-/// كل مشترك يظهر مرة واحدة. حركات البوابة تُستعمل فقط لمن ما عنده حركات محلية (لا ازدواج).
+/// المقبوض من المشتركين بالشهر الحالي، من المحرك المالي الموحّد (نفس مصدر الرئيسية والتقارير):
+/// تسديد (income) + تجديد نقدي (activation_paid) من المخزنين دون احتساب العملية مرتين.
+/// كل مشترك يظهر مرة واحدة.
 List<ReceivedEntry> monthReceived() {
-  final st = AppState.i;
-  final now = DateTime.now();
-  bool thisMonth(DateTime? d) =>
-      d != null && d.year == now.year && d.month == now.month;
-  bool received(Object? type) => type == 'income' || type == 'activation_paid';
-
-  String portalName(String id) {
-    for (final row in st.subs) {
-      final self = row['self'];
-      if (self is Map && '${self['id'] ?? ''}' == id) {
-        final c = row['customer'];
-        final n = c is Map ? '${c['displayValue'] ?? ''}'.trim() : '';
-        return n.isNotEmpty ? n : '${row['username'] ?? ''}';
-      }
-    }
-    return '';
-  }
-
-  // مفتاح موحّد للمشترك: رقم البوابة إن وُجد، وإلا رقم العميل المحلي
-  final localById = {for (final c in st.customers) '${c['id']}': c};
-  String keyOf(String cid) {
-    final local = localById[cid];
-    final pid = '${local?['portalSubscriptionId'] ?? ''}'.trim();
-    return pid.isNotEmpty ? pid : cid;
-  }
-
-  String nameOf(String cid, Map t) {
-    final own = '${t['customerName'] ?? ''}'.trim();
-    if (own.isNotEmpty) return own;
-    final local = localById[cid];
-    final ln = '${local?['name'] ?? ''}'.trim();
-    if (ln.isNotEmpty) return ln;
-    final pn = portalName(keyOf(cid));
-    return pn.isNotEmpty ? pn : cid;
-  }
-
-  final totals = <String, double>{};
+  final rows = AppState.i.finance
+      .query(range: FinRange.month(), kinds: finCollectedKinds);
+  final total = <String, double>{};
   final names = <String, String>{};
   final debt = <String, bool>{};
   final act = <String, bool>{};
   final last = <String, DateTime?>{};
-
-  void add(String key, String name, Object? type, double amount, DateTime? d) {
-    totals[key] = (totals[key] ?? 0) + amount;
-    names.putIfAbsent(key, () => name);
-    if (type == 'income') debt[key] = true;
-    if (type == 'activation_paid') act[key] = true;
-    final prev = last[key];
-    if (d != null && (prev == null || d.isAfter(prev))) last[key] = d;
-  }
-
-  for (final t in st.transactions) {
-    if (!received(t['type']) || !thisMonth(_when(t))) continue;
-    final cid = '${t['customerId'] ?? ''}';
-    final amount = t['amount'] is num ? (t['amount'] as num).toDouble() : 0.0;
-    add(keyOf(cid), nameOf(cid, t), t['type'], amount, _when(t));
-  }
-  final hist = st.settings['ftthHistory'];
-  if (hist is List) {
-    final fromTx = totals.keys.toSet();
-    for (final h in hist) {
-      if (h is! Map || !received(h['type']) || !thisMonth(_when(h))) continue;
-      final id = '${h['subId'] ?? ''}';
-      // سجلات قديمة بمعرّف local:<id> كانت تُكتب بالخطأ بمخزن البوابة ولم تخصم من أي دين: لا تُعدّ مقبوضاً
-      if (id.startsWith('local:') || fromTx.contains(id)) continue;
-      final amount = h['amount'] is num ? (h['amount'] as num).toDouble() : 0.0;
-      final n = portalName(id);
-      add(id, n.isNotEmpty ? n : id, h['type'], amount, _when(h));
-    }
+  for (final t in rows) {
+    final k = t.subject.isEmpty ? 'tx:${t.uid}' : t.subject;
+    total[k] = (total[k] ?? 0) + t.amount;
+    if (t.name.isNotEmpty) names.putIfAbsent(k, () => t.name);
+    if (t.kind == FinKind.payment) debt[k] = true;
+    if (t.kind == FinKind.cashActivation) act[k] = true;
+    final prev = last[k];
+    if (t.wall != null && (prev == null || t.wall!.isAfter(prev))) last[k] = t.wall;
   }
   final out = [
-    for (final k in totals.keys)
-      ReceivedEntry(names[k] ?? k, totals[k]!, debt[k] == true, act[k] == true,
-          last[k])
-  ]..sort((a, b) => (b.last ?? DateTime(2000)).compareTo(a.last ?? DateTime(2000)));
+    for (final k in total.keys)
+      ReceivedEntry(names[k] ?? (k.startsWith('tx:') ? 'غير محدَّد' : k),
+          total[k]!, debt[k] == true, act[k] == true, last[k],
+          k.startsWith('tx:') ? '' : k)
+  ]..sort((a, b) => (b.last ?? DateTime.utc(2000)).compareTo(a.last ?? DateTime.utc(2000)));
   return out;
 }
 
@@ -136,8 +80,12 @@ class ReceivedScreen extends StatelessWidget {
                           style: const TextStyle(
                               fontSize: 18, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 4),
-                      Text('المجموع ${fmt.format(total)} د.ع',
-                          style: TextStyle(color: cs.onSurfaceVariant)),
+                      FinanceTap(
+                        title: 'مقبوضات الشهر',
+                        kinds: finIncomeKinds,
+                        child: Text('المجموع ${fmt.format(total)} د.ع',
+                            style: TextStyle(color: cs.onSurfaceVariant)),
+                      ),
                       const SizedBox(height: 4),
                       Text(
                           'سدّدوا دين (واصل): $paidDebt · دفعوا مقدماً (تفعيل مدفوع): $advance',
@@ -147,7 +95,15 @@ class ReceivedScreen extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               for (final e in list)
-                Container(
+                InkWell(
+                  onTap: e.subject.isEmpty
+                      ? null
+                      : () => FinanceDetailScreen.open(context,
+                          title: e.name,
+                          period: FinPeriod.month,
+                          kinds: finIncomeKinds,
+                          subject: e.subject),
+                  child: Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -178,7 +134,7 @@ class ReceivedScreen extends StatelessWidget {
                     Text('${fmt.format(e.total)} د.ع',
                         style: const TextStyle(fontWeight: FontWeight.w900)),
                   ]),
-                ),
+                )),
             ]),
     );
   }

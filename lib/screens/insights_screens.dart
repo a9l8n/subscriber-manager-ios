@@ -3,6 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../services/app_state.dart';
+import '../services/finance/finance_engine.dart';
+import '../services/finance/finance_time.dart';
+import 'finance_detail_screen.dart';
+import 'received_screen.dart';
 
 Map<String, dynamic> _m(Object? v) =>
     v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
@@ -227,47 +231,39 @@ class ReportScreen extends StatefulWidget {
 class _ReportScreenState extends State<ReportScreen> {
   _Period _period = _Period.today;
 
-  DateTime get _from {
-    final n = DateTime.now();
-    final today = DateTime(n.year, n.month, n.day);
-    return switch (_period) {
-      _Period.today => today,
-      _Period.week => today.subtract(const Duration(days: 6)),
-      _Period.month => DateTime(n.year, n.month, 1),
-    };
-  }
+  FinRange get _range => switch (_period) {
+        _Period.today => FinRange.today(),
+        _Period.week => FinRange.week(),
+        _Period.month => FinRange.month(),
+      };
 
+  FinPeriod get _finPeriod => switch (_period) {
+        _Period.today => FinPeriod.today,
+        _Period.week => FinPeriod.week,
+        _Period.month => FinPeriod.month,
+      };
+
+  /// كل الأرقام من المحرك المالي الموحّد (المخزنان، توقيت بغداد، بلا احتساب مزدوج).
   ({double collected, double newDebt, double waived, double expenses, int ops})
       _stats() {
-    var collected = 0.0, newDebt = 0.0, waived = 0.0, expenses = 0.0;
-    var ops = 0;
-    final from = _from;
-    for (final t in AppState.i.transactions) {
-      final d = DateTime.tryParse('${t['createdAt'] ?? ''}')?.toLocal();
-      if (d == null || d.isBefore(from)) continue;
-      final a = _amt(t['amount']);
-      switch ('${t['type']}') {
-        case 'income':
-        case 'activation_paid':
-          collected += a;
-          ops++;
-        case 'activation_debt':
-        case 'charge':
-          newDebt += a;
-          ops++;
-        case 'waiver':
-          waived += a;
-          ops++;
-        case 'expense':
-          expenses += a;
-          ops++;
-      }
-    }
+    final e = AppState.i.finance;
+    final r = _range;
+    final f = e.summarize(r);
+    final ops = e
+        .query(range: r, kinds: const {
+          FinKind.payment,
+          FinKind.cashActivation,
+          FinKind.debtActivation,
+          FinKind.charge,
+          FinKind.waiver,
+          FinKind.expense,
+        })
+        .length;
     return (
-      collected: collected,
-      newDebt: newDebt,
-      waived: waived,
-      expenses: expenses,
+      collected: f.collected,
+      newDebt: f.newCharges,
+      waived: f.waived,
+      expenses: f.expenses,
       ops: ops
     );
   }
@@ -580,8 +576,11 @@ class _ReportScreenState extends State<ReportScreen> {
     final cs = Theme.of(context).colorScheme;
     final s = AppState.i;
     final st = _stats();
-    Widget box(String label, String value, Color color) => Expanded(
-          child: Container(
+    Widget box(String label, String value, Color color, [VoidCallback? onTap]) => Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Container(
             margin: const EdgeInsets.all(4),
             padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
             decoration: BoxDecoration(
@@ -602,8 +601,10 @@ class _ReportScreenState extends State<ReportScreen> {
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
             ]),
-          ),
+          )),
         );
+    final monthFin = s.finance.summarize(FinRange.month());
+    final debtors = s.debtorsCount;
     return Scaffold(
       appBar: AppBar(title: const Text('التقرير')),
       body: ListenableBuilder(
@@ -622,18 +623,35 @@ class _ReportScreenState extends State<ReportScreen> {
             ),
             const SizedBox(height: 12),
             Row(children: [
-              box('المقبوض', _money(st.collected), const Color(0xFF28C76F)),
-              box('ديون جديدة', _money(st.newDebt), const Color(0xFFE5484D)),
+              box('المقبوض', _money(st.collected), const Color(0xFF28C76F),
+                  () => FinanceDetailScreen.open(context,
+                      title: 'المقبوض', period: _finPeriod, kinds: finIncomeKinds)),
+              box('ديون جديدة', _money(st.newDebt), const Color(0xFFE5484D),
+                  () => FinanceDetailScreen.open(context,
+                      title: 'ديون جديدة',
+                      period: _finPeriod,
+                      kinds: const {FinKind.charge})),
             ]),
             Row(children: [
-              box('ديون مُسقطة', _money(st.waived), const Color(0xFFF2A116)),
-              box('المصاريف', _money(st.expenses), const Color(0xFF6C6CF0)),
+              box('ديون مُسقطة', _money(st.waived), const Color(0xFFF2A116),
+                  () => FinanceDetailScreen.open(context,
+                      title: 'ديون مُسقطة',
+                      period: _finPeriod,
+                      kinds: const {FinKind.waiver})),
+              box('المصاريف', _money(st.expenses), const Color(0xFF6C6CF0),
+                  () => FinanceDetailScreen.open(context,
+                      title: 'المصاريف',
+                      period: _finPeriod,
+                      kinds: const {FinKind.expense})),
             ]),
+            // مفاهيم منفصلة: من سدّد فعلاً هذا الشهر ≠ من لا دين عليه الآن ≠ المدينون.
             Row(children: [
-              box('مفعّلون دافعون (بلا دين)', '${AppState.i.recordedCounts.paid}',
-                  const Color(0xFF28C76F)),
-              box('مفعّلون مدينون', '${AppState.i.recordedCounts.debtors}',
-                  const Color(0xFFE5484D)),
+              box('سدّدوا خلال الشهر', '${monthFin.payers}', const Color(0xFF28C76F),
+                  () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => const ReceivedScreen()))),
+              box('مشتركون بلا دين الآن', '${s.total - debtors}',
+                  const Color(0xFF2D91E8)),
+              box('مشتركون مدينون', '$debtors', const Color(0xFFE5484D)),
             ]),
             const SizedBox(height: 10),
             _rebateCard(),

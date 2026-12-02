@@ -19,6 +19,7 @@ import '../services/ftth_api.dart';
 import '../widgets/add_debt_dialog.dart';
 import '../widgets/direct_renew_dialog.dart';
 import '../widgets/fx.dart';
+import 'finance_detail_screen.dart';
 import 'receipt_screen.dart';
 import 'renew_webview_screen.dart';
 import 'tabadul_payment_screen.dart';
@@ -1351,17 +1352,14 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final customerId = sub.raw['_legacy'] is Map
         ? '${(sub.raw['_legacy'] as Map)['id'] ?? ''}'
         : '';
-    final records = <Map<String, dynamic>>[
-      ...AppState.i.portalHistory(sub.portalId),
-      if (customerId.isNotEmpty)
-        ...AppState.i.transactions
-            .where((e) => '${e['customerId'] ?? ''}' == customerId),
-    ]..sort((a, b) =>
-        '${b['createdAt'] ?? ''}'.compareTo('${a['createdAt'] ?? ''}'));
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) =>
-          _SubscriberHistoryScreen(name: sub.name, records: records),
-    ));
+    // نفس المحرك المالي الموحّد (المخزنان) الذي تقرأ منه الرئيسية والتقارير.
+    FinanceDetailScreen.open(context,
+        title: 'سجل ${sub.name}',
+        period: FinPeriod.all,
+        subjects: {
+          if (sub.portalId.isNotEmpty) sub.portalId,
+          if (customerId.isNotEmpty) customerId,
+        });
   }
 
   /// يبحث عن رقم الهاتف: من المشترك، ثم من اللوحة، ثم من سجلات التطبيق المحلية.
@@ -1736,81 +1734,3 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
 }
 
-
-class _SubscriberHistoryScreen extends StatelessWidget {
-  final String name;
-  final List<Map<String, dynamic>> records;
-  const _SubscriberHistoryScreen({required this.name, required this.records});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    String money(num v) => NumberFormat('#,###', 'en').format(v);
-    return Scaffold(
-      appBar: AppBar(title: Text('سجل $name', overflow: TextOverflow.ellipsis)),
-      body: records.isEmpty
-          ? const Center(child: Text('لا توجد حركات مسجلة لهذا المشترك بعد'))
-          : ListView.builder(
-              padding: const EdgeInsets.all(14),
-              itemCount: records.length,
-              itemBuilder: (context, i) {
-                final e = records[i];
-                final pay = e['type'] == 'income';
-                final amount = (e['amount'] as num?) ?? 0;
-                final color =
-                    pay ? const Color(0xFF2E9E6B) : const Color(0xFFE5484D);
-                final note = '${e['description'] ?? ''}'.trim();
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: color.withOpacity(.14),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                              pay
-                                  ? Icons.account_balance_wallet_rounded
-                                  : Icons.add_rounded,
-                              color: color),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                  '${pay ? 'تسديد' : 'إضافة دين'} ${money(amount)}',
-                                  style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w800)),
-                              if (e['remaining'] != null)
-                                Text('المتبقي : ${money(e['remaining'] as num)}',
-                                    style: TextStyle(
-                                        color: colors.onSurfaceVariant)),
-                              Text('التاريخ : ${e['date'] ?? ''}',
-                                  style: TextStyle(
-                                      color: colors.onSurfaceVariant,
-                                      fontSize: 12)),
-                              if (note.isNotEmpty)
-                                Text(note,
-                                    style: TextStyle(
-                                        color: colors.onSurfaceVariant,
-                                        fontSize: 12)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-    );
-  }
-}

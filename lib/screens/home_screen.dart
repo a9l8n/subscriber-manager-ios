@@ -18,6 +18,9 @@ import 'financial_center_screen.dart';
 import 'global_search_screen.dart';
 import 'insights_screens.dart';
 import 'ops_log_screen.dart';
+import 'finance_detail_screen.dart';
+import '../services/finance/finance_engine.dart';
+import '../services/finance/finance_time.dart';
 import 'received_screen.dart';
 import 'tickets_screen.dart';
 import 'shell.dart';
@@ -915,11 +918,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final bad = StatusPalette.of(cs, StatusKind.expired).fg;
     final tc = up ? good : bad;
     // المصاريف وصافي الربح: من سجل العمليات الفعلي فقط، ولا يُعرض صافٍ بلا مصاريف مسجلة
-    final month = AppState.monthKey(DateTime.now());
-    final sum = state.monthSummary(month);
-    final expenses = (sum['expenses'] as num?)?.toDouble() ?? 0;
+    final fin = state.finance.summarize(FinRange.month());
+    final expenses = fin.expenses;
     final hasExpenses = expenses > 0;
-    final net = m.current - expenses;
+    final net = fin.netCashFlow; // مقبوض + راجع مستلم − مصروفات (تدفق نقدي)
     String v(num x) => _hideBalances ? '••••' : _money(x);
     Widget mini(String label, String value, Color color, VoidCallback? onTap,
             {IconData? icon}) =>
@@ -988,7 +990,10 @@ class _HomeScreenState extends State<HomeScreen> {
         Text('مقبوضات اليوم',
             style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
         InkWell(
-          onTap: () => _push(const OpsLogScreen()),
+          onTap: () => FinanceDetailScreen.open(context,
+              title: 'مقبوضات اليوم',
+              period: FinPeriod.today,
+              kinds: finIncomeKinds),
           child: Row(
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
@@ -1029,7 +1034,10 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 8),
         Row(children: [
           mini('مقبوضات الشهر', v(m.current), cs.onSurface,
-              () => _push(const ReceivedScreen()),
+              () => FinanceDetailScreen.open(context,
+                  title: 'مقبوضات الشهر',
+                  period: FinPeriod.month,
+                  kinds: finIncomeKinds),
               icon: Icons.south_rounded),
           mini('إجمالي الديون', v(b.debt),
               StatusPalette.of(cs, StatusKind.debt).fg,
@@ -1039,24 +1047,36 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 6),
         Row(children: [
           mini('مصاريف الشهر', hasExpenses ? v(expenses) : 'لا مصاريف مسجلة',
-              cs.onSurface, () => _push(const FinancialCenterScreen()),
+              cs.onSurface,
+              () => FinanceDetailScreen.open(context,
+                  title: 'مصاريف الشهر',
+                  period: FinPeriod.month,
+                  kinds: const {FinKind.expense}),
               icon: Icons.north_rounded),
           mini(
-              'صافي الشهر',
+              'صافي التدفق (الشهر)',
               hasExpenses ? v(net) : '—',
               hasExpenses
                   ? (net >= 0
                       ? StatusPalette.of(cs, StatusKind.active).fg
                       : StatusPalette.of(cs, StatusKind.expired).fg)
                   : cs.onSurfaceVariant,
-              null,
+              () => FinanceDetailScreen.open(context,
+                  title: 'حركات صافي التدفق (الشهر)',
+                  period: FinPeriod.month,
+                  kinds: const {
+                    FinKind.payment,
+                    FinKind.cashActivation,
+                    FinKind.rebate,
+                    FinKind.expense
+                  }),
               icon: Icons.savings_outlined),
         ]),
         if (!hasExpenses)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-                'الصافي = مقبوضات الشهر − المصاريف المسجلة؛ يظهر عند تسجيل مصاريف فعلية.',
+                'صافي التدفق = المقبوض الفعلي + الراجع المستلم − المصاريف المسجلة؛ يظهر عند تسجيل مصاريف فعلية. المقبوض: تسديد + تجديد نقدي (من المخزنين) بتوقيت بغداد.',
                 style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
           ),
       ]),
@@ -1450,7 +1470,7 @@ class _HomeScreenState extends State<HomeScreen> {
         GestureDetector(
           onTap: () => _push(const ReceivedScreen()),
           child: Text(
-              'عليهم دين: ${AppState.i.debtorsCount} · قبضت من: ${monthReceived().length} هذا الشهر ›',
+              'عليهم دين: ${AppState.i.debtorsCount} · سدّدوا هذا الشهر: ${AppState.i.finance.summarize(FinRange.month()).payers} ›',
               style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,

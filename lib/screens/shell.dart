@@ -17,6 +17,9 @@ import 'financial_center_screen.dart';
 import 'ops_log_screen.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
+import '../services/finance/finance_engine.dart';
+import '../services/finance/finance_time.dart';
+import 'finance_detail_screen.dart';
 import '../services/message_templates.dart';
 import '../services/reminder_log.dart';
 import '../services/local_auth.dart';
@@ -67,19 +70,34 @@ DateTime? _localTransactionDate(Map<String, dynamic> transaction) {
   return null;
 }
 
+/// فترات الشاشات المالية بتوقيت بغداد (لا توقيت الجهاز): يومي/أسبوعي(7 أيام)/شهري/الكل.
+FinRange _finRangeOfPeriod(String period) => switch (period) {
+      'يومي' => FinRange.today(),
+      'أسبوعي' => FinRange.week(),
+      'شهري' => FinRange.month(),
+      _ => FinRange.all,
+    };
+
+FinPeriod _finPeriodOf(String period) => switch (period) {
+      'يومي' => FinPeriod.today,
+      'أسبوعي' => FinPeriod.week,
+      'شهري' => FinPeriod.month,
+      _ => FinPeriod.all,
+    };
+
+DateTime? _wallOfTransaction(Map<String, dynamic> t) {
+  for (final k in const ['createdAt', 'timestamp', 'operationDate', 'date', 'time']) {
+    final w = BaghdadTime.parse(t[k]);
+    if (w != null) return w;
+  }
+  return null;
+}
+
 bool _inLocalPeriod(Map<String, dynamic> transaction, String period) {
   if (period == 'الكل') return true;
-  final date = _localTransactionDate(transaction);
-  if (date == null) return false;
-  final now = DateTime.now();
-  if (period == 'يومي') {
-    return date.year == now.year &&
-        date.month == now.month &&
-        date.day == now.day;
-  }
-  if (period == 'أسبوعي')
-    return now.difference(date).inDays < 7 && !date.isAfter(now);
-  return date.year == now.year && date.month == now.month;
+  final w = _wallOfTransaction(transaction);
+  if (w == null) return false;
+  return _finRangeOfPeriod(period).contains(w);
 }
 
 double _localAmount(Object? value) =>
@@ -140,9 +158,8 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
     final records = state.transactions
         .where((item) => _inLocalPeriod(item, _period))
         .toList();
-    final paid = records
-        .where((item) => item['type'] == 'income')
-        .fold<double>(0, (sum, item) => sum + _localAmount(item['amount']));
+    // المقبوض من المحرك الموحّد (المخزنان + التجديد النقدي) لنفس الفترة بتوقيت بغداد.
+    final paid = state.finance.summarize(_finRangeOfPeriod(_period)).collected;
     final activations = records
         .where((item) =>
             item['type'] == 'activation' ||
@@ -201,8 +218,12 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
               icon: Icons.account_balance_wallet_outlined,
               color: blue,
               rows: [
-                ('الدين الكلي', _localMoney(state.totalDebt)),
-                ('الدين المسدد', _localMoney(paid)),
+                ('الدين الكلي', _localMoney(state.totalDebt), () => _openDebtors(context)),
+                ('المقبوض خلال الفترة', _localMoney(paid), () => FinanceDetailScreen.open(
+                    context,
+                    title: 'المقبوضات',
+                    period: _finPeriodOf(_period),
+                    kinds: finIncomeKinds)),
               ]),
           const SizedBox(height: 14),
           _accountSummaryCard(
@@ -210,7 +231,7 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
               icon: Icons.check_circle_outline,
               color: const Color(0xFF368E45),
               rows: [
-                ('عدد التفعيلات والتجديدات', '$activations'),
+                ('عدد التفعيلات والتجديدات', '$activations', null),
               ]),
         ],
       ),
@@ -224,11 +245,17 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
     );
   }
 
+  void _openDebtors(BuildContext context) {
+    // الدين الكلي رصيد حالي (ليس حركة): يُعرض بقائمة المدينين.
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => const DebtorsScreen(mode: DebtorsMode.payment)));
+  }
+
   Widget _accountSummaryCard(
           {required String title,
           required IconData icon,
           required Color color,
-          required List<(String, String)> rows}) =>
+          required List<(String, String, VoidCallback?)> rows}) =>
       Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
@@ -262,7 +289,9 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
                   borderRadius: BorderRadius.circular(16)),
               child: Column(
                   children: rows
-                      .map((row) => Padding(
+                      .map((row) => InkWell(
+                        onTap: row.$3,
+                        child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 13),
                           child: Row(children: [
                             Expanded(
@@ -273,7 +302,7 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
                                         fontWeight: FontWeight.w700))),
                             Text(row.$1,
                                 style: const TextStyle(color: Colors.white))
-                          ])))
+                          ]))))
                       .toList())),
         ]),
       );
@@ -1813,15 +1842,10 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppState.i;
-    final entries = state.transactions
-        .where((item) => _inLocalPeriod(item, _period))
-        .toList();
-    final income = entries
-        .where((item) => item['type'] == 'income')
-        .fold<double>(0, (sum, item) => sum + _localAmount(item['amount']));
-    final costs = entries
-        .where((item) => item['type'] == 'expense')
-        .fold<double>(0, (sum, item) => sum + _localAmount(item['amount']));
+    // كل الأرقام من المحرك الموحّد وبتوقيت بغداد (انظر تعريفات finance_engine.dart).
+    final fin = state.finance.summarize(_finRangeOfPeriod(_period));
+    final income = fin.collected;
+    final costs = fin.expenses;
     final plans = <String, List<Map<String, dynamic>>>{};
     for (final subscription in state.subs) {
       final bundle = subscription['bundle'];
@@ -1881,7 +1905,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                               icon: const Icon(Icons.close))
                         ]),
                         const Text(
-                            '• اختر الفترة الزمنية لعرض الإحصائيات.\n• الإيرادات هي مبالغ التسديد المسجلة محلياً.\n• التكاليف هي المصروفات المسجلة.\n• صافي الربح = الإيرادات − التكاليف.\n• أسعار الاشتراكات تُقرأ من إعدادات التطبيق.',
+                            '• اختر الفترة الزمنية لعرض الإحصائيات (توقيت بغداد).\n• الإيرادات = المقبوض الفعلي: تسديد + تجديد نقدي (من المخزنين).\n• التكاليف هي المصروفات المسجلة.\n• صافي الربح = (المقبوض − تسديد ديون سابقة) + الراجع المستلم − المصروفات.\n• اضغط أي مبلغ لترى الحركات التي تكوّنه.\n• أسعار الاشتراكات تُقرأ من إعدادات التطبيق.',
                             textAlign: TextAlign.right)
                       ]))),
         const SizedBox(height: 10),
@@ -1899,20 +1923,35 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                 child: Column(children: [
                   Row(children: [
                     Expanded(
-                        child: _profitMetric('التكاليف', costs,
-                            const Color(0xFFD84848), Icons.trending_down)),
+                        child: FinanceTap(
+                            title: 'المصروفات',
+                            period: _finPeriodOf(_period),
+                            kinds: const {FinKind.expense},
+                            child: _profitMetric('التكاليف', costs,
+                                const Color(0xFFD84848), Icons.trending_down))),
                     const SizedBox(width: 10),
                     Expanded(
-                        child: _profitMetric('الإيرادات', income,
-                            const Color(0xFF3D9B57), Icons.trending_up))
+                        child: FinanceTap(
+                            title: 'المقبوضات',
+                            period: _finPeriodOf(_period),
+                            kinds: finIncomeKinds,
+                            child: _profitMetric('الإيرادات (المقبوض)', income,
+                                const Color(0xFF3D9B57), Icons.trending_up)))
                   ]),
                   const SizedBox(height: 12),
                   _profitMetric(
-                      'صافي الربح',
-                      income - costs,
+                      'صافي الربح (دون تحصيل ديون سابقة)',
+                      fin.netProfit,
                       const Color(0xFFE3A600),
                       Icons.account_balance_wallet_outlined,
-                      wide: true)
+                      wide: true),
+                  const SizedBox(height: 10),
+                  _profitLine('تسديد ديون سابقة (ليس ربحاً جديداً)', fin.priorDebtCollected),
+                  _profitLine('راجع الشركة المستلم فعلاً', fin.rebateReceived),
+                  _profitLine('صافي التدفق النقدي', fin.netCashFlow),
+                  if (_period == 'شهري')
+                    _profitLine('راجع الشركة المتوقع (غير داخل بالمقبوض)',
+                        state.rebateExpectedFor(BaghdadTime.monthKey(BaghdadTime.nowWall()))),
                 ]))),
         const SizedBox(height: 18),
         const _MonthsComparison(),
@@ -1952,6 +1991,15 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                   selectedColor: const Color(0x66FFB300)))),
     );
   }
+
+  Widget _profitLine(String label, double v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(children: [
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 12.5))),
+          Text(_localMoney(v),
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+        ]),
+      );
 
   Widget _profitMetric(String title, double amount, Color color, IconData icon,
           {bool wide = false}) =>
@@ -2467,20 +2515,9 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
   );
 }
 
-/// ملخص اليوم للرئيسية
+/// ملخص اليوم للرئيسية. المقبوض من المحرك الموحّد (مقبوضات فعلية اليوم بتوقيت بغداد).
 ({int soon, int expiredDebt, double collected, double debt}) homeBriefing() {
-  final now = DateTime.now();
-  var collected = 0.0;
-  for (final t in AppState.i.transactions) {
-    if (t['type'] != 'income') continue;
-    final d = _localTransactionDate(t);
-    if (d != null &&
-        d.year == now.year &&
-        d.month == now.month &&
-        d.day == now.day) {
-      collected += _localAmount(t['amount']);
-    }
-  }
+  final collected = AppState.i.finance.summarize(FinRange.today()).collected;
   return (
     soon: reminderSectionItems('soon1').length,
     expiredDebt: reminderSectionItems('expiredDebt').length,
@@ -2489,37 +2526,19 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
   );
 }
 
-/// دخل آخر [days] يوم (آخر عنصر = اليوم)
-List<double> revenueByDay(int days) {
-  final now = DateTime.now();
-  final today = DateTime(now.year, now.month, now.day);
-  final out = List<double>.filled(days, 0);
-  for (final t in AppState.i.transactions) {
-    if (t['type'] != 'income') continue;
-    final d = _localTransactionDate(t);
-    if (d == null) continue;
-    final day = DateTime(d.year, d.month, d.day);
-    final diff = today.difference(day).inDays;
-    if (diff >= 0 && diff < days) out[days - 1 - diff] += _localAmount(t['amount']);
-  }
-  return out;
-}
+/// مقبوض آخر [days] يوم (آخر عنصر = اليوم) بتوقيت بغداد
+List<double> revenueByDay(int days) => AppState.i.finance.collectedByDay(days);
 
-/// دخل الشهر الحالي ومثله من الشهر الماضي حتى نفس اليوم
+/// مقبوض الشهر الحالي ومثله من الشهر الماضي حتى نفس اليوم (بتوقيت بغداد)
 ({double current, double last}) monthRevenue() {
-  final now = DateTime.now();
-  final prev = DateTime(now.year, now.month - 1, 1);
-  var cur = 0.0, last = 0.0;
-  for (final t in AppState.i.transactions) {
-    if (t['type'] != 'income') continue;
-    final d = _localTransactionDate(t);
-    if (d == null) continue;
-    if (d.year == now.year && d.month == now.month) {
-      cur += _localAmount(t['amount']);
-    } else if (d.year == prev.year && d.month == prev.month && d.day <= now.day) {
-      last += _localAmount(t['amount']);
-    }
-  }
+  final e = AppState.i.finance;
+  final now = BaghdadTime.nowWall();
+  final cur = e.summarize(FinRange.month()).collected;
+  final prevStart = DateTime.utc(now.year, now.month - 1, 1);
+  var prevEnd = prevStart.add(Duration(days: now.day));
+  final thisStart = BaghdadTime.startOfMonth(now);
+  if (prevEnd.isAfter(thisStart)) prevEnd = thisStart;
+  final last = e.summarize(FinRange(prevStart, prevEnd)).collected;
   return (current: cur, last: last);
 }
 
