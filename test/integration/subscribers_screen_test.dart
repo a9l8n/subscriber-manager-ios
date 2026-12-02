@@ -16,6 +16,7 @@ import 'package:wakeel_app/core/theme.dart';
 import 'package:wakeel_app/screens/subscribers_screen.dart';
 import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/ftth_api.dart';
+import 'package:wakeel_app/services/smart/smart_index.dart';
 
 int _n = 0;
 
@@ -37,10 +38,21 @@ Future<String> _seed(Map<String, dynamic> state) async {
   return name;
 }
 
+Map<String, dynamic> _row(String id, String name, int days, bool online) => {
+      'self': {'id': id},
+      'customer': {'id': 'c$id', 'displayValue': name},
+      'username': 'user$id',
+      'expires': _day(days),
+      'hasActiveSession': online,
+      'status': days < 0 ? 'Expired' : 'Active',
+      'bundle': {'displayValue': 'Fiber 35'},
+    };
+
 Map<String, dynamic> _data() => {
       'customers': [
         {
           'id': 'a',
+          'portalSubscriptionId': 'p1',
           'name': 'محمد عبد الرحمن عبد الله الحسيني البغدادي الطويل جداً',
           'openingDebt': 0,
           'debt': 1250000,
@@ -48,6 +60,7 @@ Map<String, dynamic> _data() => {
         },
         {
           'id': 'b',
+          'portalSubscriptionId': 'p2',
           'name': 'علي',
           'openingDebt': 0,
           'debt': 0,
@@ -55,6 +68,7 @@ Map<String, dynamic> _data() => {
         },
         {
           'id': 'c',
+          'portalSubscriptionId': 'p3',
           'name': 'سيف علي كريم',
           'openingDebt': 0,
           'debt': 35000,
@@ -62,6 +76,7 @@ Map<String, dynamic> _data() => {
         },
         {
           'id': 'd',
+          'portalSubscriptionId': 'p4',
           'name': 'أحمد جاسم',
           'openingDebt': 0,
           'debt': 0,
@@ -114,7 +129,13 @@ void main() {
       await s.loadLocal();
     });
     expect(s.customers, hasLength(4));
-    expect(s.unmatchedCustomers, hasLength(4));
+    // مشتركو المشروع الوطني (الواجهة تعرضهم فقط)
+    s.subs = [
+      _row('p1', 'محمد عبد الرحمن عبد الله الحسيني البغدادي الطويل جداً', 20, true),
+      _row('p2', 'علي', 2, false),
+      _row('p3', 'سيف علي كريم', -5, false),
+      _row('p4', 'أحمد جاسم', 30, true),
+    ];
     return s;
   }
 
@@ -132,21 +153,29 @@ void main() {
     await tester.pump();
   }
 
-  String tileCount(WidgetTester tester, IconData icon) {
-    final col = find.ancestor(
-        of: find.byIcon(icon), matching: find.byType(Column)).first;
-    final t = find.descendant(of: col, matching: find.byType(Text)).first;
+  String tileCount(WidgetTester tester, String label) {
+    final tile = find
+        .ancestor(of: find.text(label), matching: find.byType(InkWell))
+        .first;
+    final t = find.descendant(of: tile, matching: find.byType(Text)).first;
     return tester.widget<Text>(t).data!;
   }
 
-  testWidgets('كل الثيمات والعرضان: بلا تداخل أو أخطاء رسم', (tester) async {
+  testWidgets('كل الثيمات والعرضان والبطاقتان: بلا تداخل أو أخطاء رسم',
+      (tester) async {
     final s = await open(tester);
-    for (final size in const [Size(430, 932), Size(360, 640)]) {
-      for (final theme in [..._palettes(), _light()]) {
-        await show(tester, s, theme, size);
-        expect(tester.takeException(), isNull);
-        expect(find.byType(Dismissible), findsWidgets);
-        expect(find.text('لا يوجد دين'), findsWidgets);
+    expect(SmartIndex.of(s).rows, hasLength(4));
+    for (final detailed in [false, true]) {
+      await tester.runAsync(() => s.setSetting(
+          'subscribersUi', {'mode': 'all', 'card': detailed ? 'detailed' : 'compact'}));
+      for (final size in const [Size(430, 932), Size(360, 640)]) {
+        for (final theme in [..._palettes(), _light()]) {
+          await show(tester, s, theme, size);
+          expect(tester.takeException(), isNull,
+              reason: '$size detailed=$detailed');
+          expect(find.byType(Dismissible), findsWidgets);
+          expect(find.text('علي'), findsWidgets);
+        }
       }
     }
   });
@@ -156,31 +185,75 @@ void main() {
     await show(tester, s, _theme(AppTheme.palettes.first), const Size(430, 932));
     expect(find.byType(Dismissible), findsNWidgets(4));
     expect(find.textContaining('إدارة 4 مشترك'), findsOneWidget);
+    final c = SmartIndex.of(s).counts();
+    expect(c.debtors, 2);
+    expect(c.expired, 1);
+    expect(c.nearEnd, 1);
+    expect(c.online, 2);
+    expect(c.offline, 1); // المنتهي لا يُعدّ غير متصل
 
-    expect(tileCount(tester, Icons.payments_outlined), '2');
-    await tester.tap(find.byIcon(Icons.payments_outlined));
+    expect(tileCount(tester, 'مدينون'), '2');
+    await tester.tap(find.text('مدينون'));
     await tester.pump();
     expect(find.byType(Dismissible), findsNWidgets(2));
     expect(find.textContaining('2 نتيجة'), findsOneWidget);
 
-    // إلغاء الفلتر ثم المنتهي
-    await tester.tap(find.byIcon(Icons.payments_outlined));
-    await tester.pump();
-    expect(tileCount(tester, Icons.event_busy_rounded), '1');
-    await tester.tap(find.byIcon(Icons.event_busy_rounded));
+    // جمع الفلاتر دون تعارض: مدينون + منتهي = 1
+    expect(tileCount(tester, 'منتهي'), '1');
+    await tester.tap(find.text('منتهي'));
     await tester.pump();
     expect(find.byType(Dismissible), findsNWidgets(1));
-    expect(find.text('سيف علي كريم'), findsOneWidget);
+    expect(find.text('سيف علي كريم'), findsWidgets);
+    // إلغاء الفلاتر
+    await tester.tap(find.text('منتهي'));
+    await tester.tap(find.text('مدينون'));
+    await tester.pump();
+    expect(find.byType(Dismissible), findsNWidgets(4));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('البحث المحلي يضيّق القائمة والأعداد', (tester) async {
+  testWidgets('البحث المحلي والبحث الذكي بالعربية', (tester) async {
     final s = await open(tester);
     await show(tester, s, _theme(AppTheme.palettes.first), const Size(430, 932));
     await tester.enterText(find.byType(TextField), 'سيف');
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(Dismissible), findsNWidgets(1));
-    expect(tileCount(tester, Icons.payments_outlined), '1');
+    expect(tileCount(tester, 'مدينون'), '1');
+
+    await tester.enterText(find.byType(TextField), 'المدينين المنتهية اشتراكاتهم');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(Dismissible), findsNWidgets(1));
+
+    await tester.enterText(find.byType(TextField), 'المشتركين غير المتصلين');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(Dismissible), findsNWidgets(1));
+    expect(find.text('علي'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('أوضاع مساحة العمل: الأولوية تضم من يحتاج متابعة فقط', (tester) async {
+    final s = await open(tester);
+    await show(tester, s, _theme(AppTheme.palettes.first), const Size(430, 932));
+    expect(find.text('الأولوية 3'), findsOneWidget);
+    await tester.tap(find.text('الأولوية 3'));
+    await tester.pump();
+    expect(find.byType(Dismissible), findsNWidgets(3));
+    expect(find.text('أحمد جاسم'), findsNothing);
+    await tester.tap(find.text('الكل'));
+    await tester.pump();
+    expect(find.byType(Dismissible), findsNWidgets(4));
+  });
+
+  testWidgets('قائمة الإجراءات: قطع أو استئناف (واحد فقط)', (tester) async {
+    final s = await open(tester);
+    await show(tester, s, _theme(AppTheme.palettes.first), const Size(430, 932));
+    await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+    await tester.pumpAndSettle();
+    expect(find.text('التجديد'), findsOneWidget);
+    expect(find.text('كشف الحساب'), findsOneWidget);
+    expect(find.text('قطع الخدمة'), findsOneWidget);
+    expect(find.text('استئناف الخدمة'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }
 
