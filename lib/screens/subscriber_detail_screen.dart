@@ -3,7 +3,6 @@ import '../services/debt_ops.dart';
 import '../services/device_info.dart';
 import '../widgets/debt_retry.dart';
 import '../core/money.dart';
-import '../core/optical_signal.dart';
 import '../services/net_probe.dart' show OnuSpec;
 import '../services/smart/rx_sync.dart' show rxDeviceKey;
 import '../widgets/blade_detail.dart';
@@ -197,7 +196,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               subId: sub.portalId,
               deviceKey: rxDeviceKey(device));
       if (ont != null) AppState.i.rxApplied({sub.username});
-      if (!mounted) return;
+      if (!mounted) return false;
       _device = device;
       AppState.i.rememberDeviceInfo(sub.portalId, device);
       if (ont != null) {
@@ -1072,8 +1071,6 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       }
     }
   }
-
-  String _ago(DateTime at) => OpticalSignal.ago(at);
 
   Future<void> _remind() async {
     await _resolvePhone();

@@ -1589,7 +1589,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   List<Widget> _loadedCard() {
     final idle = _latency ?? 0;
     final br = _bloat;
-    final delta = br.worstDelta ?? 0;
     final (g, c, note) = switch (br.grade) {
       BloatGrade.a => ('A', _green, 'ممتاز، التأخير ثابت حتى مع الضغط'),
       BloatGrade.b => ('B', _green, 'جيد، وقد يتأخر قليلاً عند التحميل الكثيف'),
