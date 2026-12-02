@@ -28,6 +28,9 @@ import 'home_screen.dart';
 import 'insights_screens.dart';
 import 'tickets_screen.dart';
 import '../services/sync_coordinator.dart';
+import '../services/notification_center.dart';
+import '../services/notification_service.dart';
+import 'notification_center_screen.dart';
 import 'link_panel_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/tab_fade.dart';
@@ -1415,7 +1418,10 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
 }
 
 class OperationsLogScreen extends StatefulWidget {
-  const OperationsLogScreen({super.key});
+  const OperationsLogScreen({super.key, this.highlightId});
+
+  /// عملية محددة تُعرض وحدها مبرزة (من إشعار)، مع زر لعرض كل العمليات.
+  final String? highlightId;
   @override
   State<OperationsLogScreen> createState() => _OperationsLogScreenState();
 }
@@ -1424,9 +1430,12 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
   final _search = TextEditingController();
   String _period = 'يوم';
   String _kind = 'الكل';
+  String? _focus;
   @override
   void initState() {
     super.initState();
+    _focus = widget.highlightId;
+    if (_focus != null) _period = 'الكل';
     AppState.i.addListener(_refresh);
     _search.addListener(_refresh);
   }
@@ -1455,6 +1464,7 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
   List<Map<String, dynamic>> get _entries {
     final query = _search.text.trim().toLowerCase();
     final rows = AppState.i.transactions.where((entry) {
+      if (_focus != null) return '${entry['id'] ?? ''}' == _focus;
       final type = '${entry['type'] ?? ''}';
       final typeOk = _kind == 'الكل' ||
           (_kind == 'المستحقات' && type == 'charge') ||
@@ -1706,6 +1716,15 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
                     children: [
+                      if (_focus != null)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            onPressed: () => setState(() => _focus = null),
+                            icon: const Icon(Icons.list_alt_rounded, size: 18),
+                            label: const Text('عرض كل العمليات'),
+                          ),
+                        ),
                       for (final group in _groupedEntries.entries)
                         Card(
                           elevation: 0,
@@ -3837,6 +3856,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     AppState.i.addListener(_onState);
+    // فتح التطبيق من ضغط إشعار (قفل الشاشة/إغلاق تام): الـShell لا يُبنى إلا بعد التحقق من الهوية
+    final launchId = NotifPayload.recordId(NotificationService.takeLaunchPayload());
+    if (launchId != null) AppState.i.notifications.pendingOpenId = launchId;
+    AppState.i.notifications.addListener(_openPendingNotification);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openPendingNotification());
     _restorePortal();
   }
 
@@ -3845,7 +3869,29 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     SyncCoordinator.i.stop();
     AppState.i.removeListener(_onState);
+    AppState.i.notifications.removeListener(_openPendingNotification);
     super.dispose();
+  }
+
+  /// يفتح مركز الإشعارات ثم الحدث فوقه (الرجوع يعيد للمركز). لا ينفّذ أي إجراء.
+  void _openPendingNotification() {
+    final center = AppState.i.notifications;
+    if (center.pendingOpenId == null || !mounted) return;
+    final id = center.takePending()!;
+    final rec = center.byId(id);
+    final nav = Navigator.of(context);
+    nav.push(MaterialPageRoute<void>(
+        builder: (_) => const NotificationCenterScreen()));
+    if (rec == null) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(const SnackBar(
+            content: Text(NotificationNavigator.goneText)));
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) NotificationNavigator.open(context, AppState.i, rec);
+    });
   }
 
   Future<void> _restorePortal() async {

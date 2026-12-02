@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import 'app_state.dart';
 import 'ftth_api.dart';
+import 'notification_center.dart';
 import 'notification_service.dart';
 
 /// مزامنة تكيفية تعتمد على الإشعارات (Notification-Driven Adaptive Sync).
@@ -132,7 +133,7 @@ class SyncCoordinator with WidgetsBindingObserver {
     _started = true;
     _foreground = true;
     WidgetsBinding.instance.addObserver(this);
-    NotificationService.onPayload = onNotificationPayload;
+    NotificationService.onPayload = _tapHandler;
     _listenConnectivity();
     _schedule();
   }
@@ -170,7 +171,7 @@ class SyncCoordinator with WidgetsBindingObserver {
     _net?.cancel();
     _net = null;
     WidgetsBinding.instance.removeObserver(this);
-    if (NotificationService.onPayload == onNotificationPayload) {
+    if (NotificationService.onPayload == _tapHandler) {
       NotificationService.onPayload = null;
     }
   }
@@ -231,11 +232,21 @@ class SyncCoordinator with WidgetsBindingObserver {
     }
   }
 
-  /// حمولة إشعار: نزامن المجال المرتبط فقط.
-  void onNotificationPayload(String? payload) {
-    if (payload == null || !payload.startsWith('sync:')) return;
+  /// ضغط المستخدم على إشعار نظام: نزامن ونفتح الحدث نفسه (بلا تنفيذ أي إجراء).
+  late final void Function(String?) _tapHandler =
+      (p) => onNotificationPayload(p, tapped: true);
+
+  /// حمولة إشعار: نزامن المجال المرتبط فقط. الفتح المباشر على الحدث يحصل فقط عند
+  /// الضغط الفعلي [tapped] لا عند مجرد وصول الإشعار.
+  void onNotificationPayload(String? payload, {bool tapped = false}) {
+    final sync = NotifPayload.syncPart(payload);
+    if (tapped) {
+      final rid = NotifPayload.recordId(payload);
+      if (rid != null) AppState.i.notifications.requestOpen(rid);
+    }
+    if (!sync.startsWith('sync:')) return;
     _quiet = 0;
-    switch (payload.substring(5)) {
+    switch (sync.substring(5)) {
       case 'tickets':
         unawaited(_p.syncTickets(force: true));
       case 'fats':

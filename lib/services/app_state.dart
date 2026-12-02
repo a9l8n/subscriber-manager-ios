@@ -11,6 +11,7 @@ import 'finance/finance_ids.dart';
 import 'finance/finance_merge.dart';
 import 'finance/finance_time.dart';
 import '../models/subscriber.dart';
+import 'notification_center.dart';
 import 'notification_service.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -65,6 +66,45 @@ class AppState extends ChangeNotifier {
       notifier = (int id, String title, String body,
               {String payload = 'sync:portal'}) =>
           NotificationService.i.showNow(id, title, body, payload: payload);
+
+  /// مركز الإشعارات الداخلي (سجل يبقى حتى لو انحلّ الحدث). يُحمَّل من الإعدادات عند أول استعمال.
+  late final NotificationCenter _notif = NotificationCenter(
+      persist: (json) => setSetting('notificationLog', json));
+  bool _notifLoaded = false;
+  NotificationCenter get notifications {
+    if (!_notifLoaded) {
+      _notifLoaded = true;
+      final persist = _notif.persist;
+      _notif.persist = null; // التحميل لا يعيد الحفظ
+      _notif.load(settings['notificationLog']);
+      _notif.persist = persist;
+    }
+    return _notif;
+  }
+
+  /// يسجّل الحدث بمركز الإشعارات ثم يرسل إشعار النظام وحمولته تحمل معرّف السجل
+  /// (للفتح المباشر على الحدث). [sync] هو مجال المزامنة القديم كما كان.
+  Future<void> _emit(
+    int id,
+    String title,
+    String body, {
+    required String sync,
+    required NotifLink link,
+    String eventKey = '',
+  }) {
+    String? recId;
+    try {
+      recId = notifications
+          .record(link: link, title: title, body: body, eventKey: eventKey)
+          .id;
+    } catch (_) {}
+    return notifier(id, title, body, payload: NotifPayload.build(sync, recId));
+  }
+
+  bool hasIntent(String id) => _intents.containsKey(id);
+
+  /// الحقيقة الحالية لأهداف الإشعارات (للتحقق عند الفتح).
+  NotifLookup get notifLookup => _AppNotifLookup(this);
 
   /// مصدر دليل رسمي لنجاح عملية تفعيل (معرّف عملية/سجل تفعيل). null = غير متوفر،
   /// فتذهب العمليات المعلّقة للمراجعة اليدوية ولا تُسجَّل تلقائياً.
@@ -1379,11 +1419,13 @@ class AppState extends ChangeNotifier {
           try {
             await _applyIntent(opId, 'auto');
             recovered++;
-            unawaited(notifier(
+            unawaited(_emit(
               ('fin:$opId').hashCode & 0x7fffffff,
               'استُرجع دين تفعيل تلقائياً',
               '${who.isEmpty ? id : who} — ${_num(it['amount']).toStringAsFixed(0)} د.ع (مؤكَّد برقم العملية)',
-              payload: 'sync:portal',
+              sync: 'sync:portal',
+              link: NotifLink(NotifKind.operation, opId),
+              eventKey: 'auto',
             ));
           } catch (_) {
             // يبقى للمحاولة القادمة (المعرّف ثابت فلا تكرار)
@@ -1393,11 +1435,13 @@ class AppState extends ChangeNotifier {
           it['reason'] = d.reason;
           it['updatedAt'] = DateTime.now().toUtc().toIso8601String();
           toReview++;
-          unawaited(notifier(
+          unawaited(_emit(
             ('fin-review:$opId').hashCode & 0x7fffffff,
             'عملية مالية تحتاج مراجعة',
             '${who.isEmpty ? id : who} — افتح «مركز العمليات المالية» لتأكيد تسجيل الدين',
-            payload: 'sync:portal',
+            sync: 'sync:portal',
+            link: NotifLink(NotifKind.operation, opId),
+            eventKey: 'review',
           ));
         }
       }
@@ -2187,6 +2231,7 @@ class AppState extends ChangeNotifier {
       final now = <Map<String, dynamic>>[];
       final offCount = <String, int>{};
       final newlyOff = <String, List<String>>{};
+      final newlyOffIds = <String, List<String>>{};
       for (final row in subs) {
         if (row['status'] != 'Active') continue;
         final id = '${_map(row['self'])['id'] ?? ''}';
@@ -2203,6 +2248,7 @@ class AppState extends ChangeNotifier {
         if (prev.contains(id)) {
           final name = '${_map(row['customer'])['displayValue'] ?? row['username'] ?? ''}';
           (newlyOff[fat] ??= []).add(name);
+          (newlyOffIds[fat] ??= []).add(id);
         }
       }
       for (final fat in offCount.keys) {
@@ -2210,12 +2256,16 @@ class AppState extends ChangeNotifier {
         if (fresh.length >= threshold && !_fatAlerted.contains(fat)) {
           _fatAlerted.add(fat);
           final names = fresh.take(3).join('، ');
-          await notifier(
+          await _emit(
             fat.hashCode & 0x7fffffff,
             'احتمال عطل بالفات $fat',
             'انقطع ${fresh.length} مشتركين بنفس الوقت: $names'
                 '${fresh.length > 3 ? ' …' : ''}',
-            payload: 'sync:fats',
+            sync: 'sync:fats',
+            // إشعار مجمّع: يفتح قائمة المشتركين المعنيين فقط
+            link: NotifLink(NotifKind.group, 'fat:$fat',
+                refs: newlyOffIds[fat] ?? const []),
+            eventKey: DateTime.now().toIso8601String().substring(0, 13),
           );
         } else if (offCount[fat]! < threshold) {
           _fatAlerted.remove(fat);
@@ -2277,19 +2327,23 @@ class AppState extends ChangeNotifier {
                 DateTime.now().difference(created.toLocal()).inDays < 2;
             if (!fresh || closed) continue;
             final by = '${_map(t['createdBy'])['displayValue'] ?? ''}';
-            await notifier(
+            await _emit(
               id.hashCode & 0x7fffffff,
               'تذكرة صيانة جديدة',
               '$title${who.isEmpty ? (by.isEmpty ? '' : ' · $by') : ' · $who'}',
-              payload: 'sync:tickets',
+              sync: 'sync:tickets',
+              link: NotifLink(NotifKind.ticket, id),
+              eventKey: 'new',
             );
             continue;
           }
-          await notifier(
+          await _emit(
             id.hashCode & 0x7fffffff,
             closed ? 'تم إغلاق تذكرة الصيانة' : 'تحديث جديد على تذكرة الصيانة',
             '$title${who.isEmpty ? '' : ' · $who'}',
-            payload: 'sync:tickets',
+            sync: 'sync:tickets',
+            link: NotifLink(NotifKind.ticket, id),
+            eventKey: upd,
           );
         }
       }
@@ -2441,11 +2495,13 @@ class AppState extends ChangeNotifier {
           _pendingIds.add(id)) {
         _pending.add({...item, '_oldExpires': _snapshot[id]});
         final who = '${_map(item['customer'])['displayValue'] ?? item['username'] ?? ''}';
-        unawaited(notifier(
+        unawaited(_emit(
           id.hashCode & 0x7fffffff,
           'تفعيل جديد من الشركة',
           '$who — افتح «تفعيل خارجي» لتسجيله دين أو مقبوض',
-          payload: 'sync:portal',
+          sync: 'sync:portal',
+          link: NotifLink(NotifKind.subscriber, id),
+          eventKey: expires,
         ));
       }
     }
@@ -3720,5 +3776,41 @@ class AppState extends ChangeNotifier {
       '${c['renewalDate'] ?? c['expiryDate'] ?? ''}',
     );
     return end != null && end.isBefore(DateTime.now());
+  }
+}
+
+
+class _AppNotifLookup implements NotifLookup {
+  _AppNotifLookup(this._s);
+  final AppState _s;
+
+  @override
+  bool subscriberExists(String ref) =>
+      _s.subs.any((r) => '${AppState._map(r['self'])['id'] ?? ''}' == ref);
+
+  @override
+  bool operationExists(String ref) =>
+      _s.hasIntent(ref) ||
+      _s.transactions.any((t) => '${t['id'] ?? ''}' == ref);
+
+  @override
+  String? ticketStatus(String ref) {
+    final v = AppState._map(AppState._map(_s.settings['ticketSnapshot'])[ref]);
+    final st = '${v['s'] ?? ''}';
+    return v.isEmpty ? null : st;
+  }
+
+  @override
+  bool issueActive(String ref) {
+    // مشكلة فات: ما زالت قائمة إذا بقي مشترك منقطع على نفس الفات
+    if (!ref.startsWith('fat:')) return false;
+    final fat = ref.substring(4);
+    for (final row in _s.subs) {
+      final id = '${AppState._map(row['self'])['id'] ?? ''}';
+      if (id.isEmpty || row['status'] != 'Active') continue;
+      final online = row['hasActiveSession'] == true && !_s.subscriptionSuspended(id);
+      if (!online && _s.fatLabel(id) == fat) return true;
+    }
+    return false;
   }
 }

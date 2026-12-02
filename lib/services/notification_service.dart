@@ -16,6 +16,14 @@ class NotificationService {
   static void Function(String? payload)? onPayload;
   final Set<String> _seenActive = {};
 
+  /// حمولة الإشعار الذي فتح التطبيق من الإغلاق التام (تُؤخذ مرة واحدة).
+  static String? _launchPayload;
+  static String? takeLaunchPayload() {
+    final p = _launchPayload;
+    _launchPayload = null;
+    return p;
+  }
+
   Future<void> init() async {
     if (_ready) return;
     tzdata.initializeTimeZones();
@@ -28,6 +36,12 @@ class NotificationService {
         requestSoundPermission: false,
       ),
     ), onDidReceiveNotificationResponse: (r) => onPayload?.call(r.payload));
+    try {
+      final d = await _plugin.getNotificationAppLaunchDetails();
+      if (d?.didNotificationLaunchApp == true) {
+        _launchPayload = d!.notificationResponse?.payload;
+      }
+    } catch (_) {}
     // قنوات أندرويد بصوت صريح (القناة لا تتغير بعد إنشائها، لذا معرّف جديد)
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();

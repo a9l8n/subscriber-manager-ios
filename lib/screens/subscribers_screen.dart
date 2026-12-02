@@ -55,6 +55,9 @@ class SubscribersScreen extends StatefulWidget {
   final ValueChanged<int>? onNavigate;
   final bool payMode;
 
+  /// قائمة مفلترة بمشتركين محددين (إشعار مجمّع مثل عطل فات).
+  final Set<String>? onlyIds;
+
   /// للاختبارات فقط: حالة بديلة بدل AppState.i.
   @visibleForTesting
   final AppState? state;
@@ -62,6 +65,7 @@ class SubscribersScreen extends StatefulWidget {
     super.key,
     this.state,
     this.payMode = false,
+    this.onlyIds,
     this.debtsOnly = false,
     this.initialFilter,
     this.initialSort,
@@ -263,6 +267,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     var debtN = 0;
     for (final r in index.rows) {
       final s = r.sub;
+      final only = widget.onlyIds;
+      if (only != null && !only.contains(s.portalId) && !only.contains(s.id)) continue;
       if (fatQ != null) {
         if (!state.fatMatches(s.portalId, fatQ.group(1)!)) continue;
       } else {

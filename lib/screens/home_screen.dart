@@ -23,6 +23,7 @@ import 'finance_detail_screen.dart';
 import '../services/finance/finance_engine.dart';
 import '../services/finance/finance_time.dart';
 import 'received_screen.dart';
+import 'notification_center_screen.dart';
 import 'tickets_screen.dart';
 import 'shell.dart';
 
@@ -825,22 +826,21 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-          Builder(builder: (_) {
-            final b = _brief ?? homeBriefing();
-            final n = b.soon +
-                b.expiredDebt +
-                state.pendingExternal.length +
-                state.reviewIntentCount;
-            return IconButton(
-              tooltip: 'الإشعارات والتذكيرات',
-              onPressed: () => _push(const ReminderSectionsScreen()),
-              icon: Badge(
-                label: Text('$n'),
-                isLabelVisible: n > 0,
-                child: const Icon(Icons.notifications_none_rounded),
-              ),
-            );
-          }),
+          ListenableBuilder(
+            listenable: state.notifications,
+            builder: (_, __) {
+              final n = state.notifications.unreadCount;
+              return IconButton(
+                tooltip: 'الإشعارات',
+                onPressed: () => _push(const NotificationCenterScreen()),
+                icon: Badge(
+                  label: Text('$n'),
+                  isLabelVisible: n > 0,
+                  child: const Icon(Icons.notifications_none_rounded),
+                ),
+              );
+            },
+          ),
           if (state.lastSyncFailed && !state.loading)
             IconButton(
               tooltip: 'تحديث',
