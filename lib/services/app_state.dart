@@ -3056,6 +3056,8 @@ class AppState extends ChangeNotifier {
   /// مصدر واحد لكل الإحصائيات المالية. يُعاد بناؤه فقط عند تغيّر بيانات الحركات/العملاء
   /// (نسخة بيانات تزداد عند كل حفظ) وليس عند كل إعادة رسم، والملخصات مخزّنة داخله حسب الفترة.
   FinanceEngine get finance {
+    final cd = settings['billingCycleStartDay'];
+    FinRange.cycleStartDay = cd is num ? cd.toInt().clamp(1, 28) : 14;
     final tx = localState['transactions'];
     final st = localState['settings'];
     final hist = st is Map ? st['ftthHistory'] : null;

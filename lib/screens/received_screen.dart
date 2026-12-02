@@ -24,7 +24,7 @@ class ReceivedEntry {
 /// كل مشترك يظهر مرة واحدة.
 List<ReceivedEntry> monthReceived() {
   final rows = AppState.i.finance
-      .query(range: FinRange.month(), kinds: finCollectedKinds);
+      .query(range: FinRange.cycle(), kinds: finCollectedKinds);
   final total = <String, double>{};
   final names = <String, String>{};
   final debt = <String, bool>{};
@@ -61,9 +61,9 @@ class ReceivedScreen extends StatelessWidget {
     final advance = list.where((e) => e.paidActivation && !e.paidDebt).length;
     final df = DateFormat('MM-dd HH:mm', 'en');
     return Scaffold(
-      appBar: AppBar(title: const Text('المقبوض هذا الشهر')),
+      appBar: AppBar(title: const Text('المقبوض هذه الدورة')),
       body: list.isEmpty
-          ? const Center(child: Text('لا توجد مبالغ مستلمة هذا الشهر'))
+          ? const Center(child: Text('لا توجد مبالغ مستلمة هذه الدورة'))
           : ListView(padding: const EdgeInsets.all(14), children: [
               Container(
                 padding: const EdgeInsets.all(14),
@@ -81,7 +81,7 @@ class ReceivedScreen extends StatelessWidget {
                               fontSize: 18, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 4),
                       FinanceTap(
-                        title: 'مقبوضات الشهر',
+                        title: 'مقبوضات الدورة',
                         kinds: finIncomeKinds,
                         child: Text('المجموع ${fmt.format(total)} د.ع',
                             style: TextStyle(color: cs.onSurfaceVariant)),
@@ -100,7 +100,7 @@ class ReceivedScreen extends StatelessWidget {
                       ? null
                       : () => FinanceDetailScreen.open(context,
                           title: e.name,
-                          period: FinPeriod.month,
+                          period: FinPeriod.cycle,
                           kinds: finIncomeKinds,
                           subject: e.subject),
                   child: Container(

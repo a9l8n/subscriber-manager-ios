@@ -34,9 +34,14 @@ const _reasonLabel = {
 
 class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
   late String _month =
-      widget.initialMonth ?? BaghdadTime.monthKey(BaghdadTime.nowWall());
+      widget.initialMonth ?? FinRange.cycleKeyOf(BaghdadTime.nowWall());
   static final _nf = NumberFormat('#,##0', 'en');
   static final _df = DateFormat('yyyy/MM/dd HH:mm', 'en');
+
+  String _label(FinRange r) {
+    String f(DateTime t) => '${t.day}/${t.month}/${t.year}';
+    return '${f(r.from)} ← ${f(r.to.subtract(const Duration(days: 1)))}';
+  }
 
   String _shift(int d) {
     final p = _month.split('-');
@@ -74,13 +79,13 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('تدقيق المقبوضات')),
+      appBar: AppBar(title: const Text('تدقيق المقبوضات (دورة الحساب)')),
       body: ListenableBuilder(
         listenable: AppState.i,
         builder: (context, _) {
           final s = AppState.i;
           final e = s.finance;
-          final range = FinRange.monthOf(_month);
+          final range = FinRange.cycleOf(_month);
           final sum = e.summarize(range);
           final raw = _scan(s);
           bool inMonth(_RawRow r) =>
@@ -123,13 +128,13 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
               IconButton(
                   icon: const Icon(Icons.chevron_right_rounded),
                   onPressed: () => setState(() => _month = _shift(-1))),
-              Text(_month,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+              Text(_label(range),
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
               IconButton(
                   icon: const Icon(Icons.chevron_left_rounded),
                   onPressed: () => setState(() => _month = _shift(1))),
             ]),
-            const Text('الحدود: أول الشهر 00:00 إلى أول الشهر التالي بتوقيت بغداد (UTC+3).',
+            const Text('دورة الحساب: من يوم البداية 00:00 إلى نفس اليوم من الشهر التالي بتوقيت بغداد (UTC+3).',
                 style: TextStyle(fontSize: 12)),
             const SizedBox(height: 10),
             Card(

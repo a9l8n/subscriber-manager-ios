@@ -220,7 +220,7 @@ class _FatMapScreenState extends State<FatMapScreen> {
 
 // ───────────────────────── التقرير ─────────────────────────
 
-enum _Period { today, week, month }
+enum _Period { today, week, cycle }
 
 class ReportScreen extends StatefulWidget {
   const ReportScreen({super.key});
@@ -234,13 +234,13 @@ class _ReportScreenState extends State<ReportScreen> {
   FinRange get _range => switch (_period) {
         _Period.today => FinRange.today(),
         _Period.week => FinRange.week(),
-        _Period.month => FinRange.month(),
+        _Period.cycle => FinRange.cycle(),
       };
 
   FinPeriod get _finPeriod => switch (_period) {
         _Period.today => FinPeriod.today,
         _Period.week => FinPeriod.week,
-        _Period.month => FinPeriod.month,
+        _Period.cycle => FinPeriod.cycle,
       };
 
   /// كل الأرقام من المحرك المالي الموحّد (المخزنان، توقيت بغداد، بلا احتساب مزدوج).
@@ -603,7 +603,7 @@ class _ReportScreenState extends State<ReportScreen> {
             ]),
           )),
         );
-    final monthFin = s.finance.summarize(FinRange.month());
+    final monthFin = s.finance.summarize(FinRange.cycle());
     final debtors = s.debtorsCount;
     return Scaffold(
       appBar: AppBar(title: const Text('التقرير')),
@@ -616,7 +616,7 @@ class _ReportScreenState extends State<ReportScreen> {
               segments: const [
                 ButtonSegment(value: _Period.today, label: Text('اليوم')),
                 ButtonSegment(value: _Period.week, label: Text('7 أيام')),
-                ButtonSegment(value: _Period.month, label: Text('الشهر')),
+                ButtonSegment(value: _Period.cycle, label: Text('الدورة')),
               ],
               selected: {_period},
               onSelectionChanged: (v) => setState(() => _period = v.first),
@@ -646,7 +646,7 @@ class _ReportScreenState extends State<ReportScreen> {
             ]),
             // مفاهيم منفصلة: من سدّد فعلاً هذا الشهر ≠ من لا دين عليه الآن ≠ المدينون.
             Row(children: [
-              box('سدّدوا خلال الشهر', '${monthFin.payers}', const Color(0xFF28C76F),
+              box('سدّدوا خلال الدورة', '${monthFin.payers}', const Color(0xFF28C76F),
                   () => Navigator.of(context).push(MaterialPageRoute<void>(
                       builder: (_) => const ReceivedScreen()))),
               box('مشتركون بلا دين الآن', '${s.total - debtors}',

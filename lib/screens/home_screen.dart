@@ -918,7 +918,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final bad = StatusPalette.of(cs, StatusKind.expired).fg;
     final tc = up ? good : bad;
     // المصاريف وصافي الربح: من سجل العمليات الفعلي فقط، ولا يُعرض صافٍ بلا مصاريف مسجلة
-    final fin = state.finance.summarize(FinRange.month());
+    final fin = state.finance.summarize(FinRange.cycle());
     final expenses = fin.expenses;
     final hasExpenses = expenses > 0;
     final net = fin.netCashFlow; // مقبوض + راجع مستلم − مصروفات (تدفق نقدي)
@@ -1020,7 +1020,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: tc),
                   const SizedBox(width: 3),
                   Flexible(
-                    child: Text('${pct.abs()}% عن الشهر الماضي',
+                    child: Text('${pct.abs()}% عن الدورة الماضية',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1033,10 +1033,10 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 8),
         Row(children: [
-          mini('مقبوضات الشهر', v(m.current), cs.onSurface,
+          mini('مقبوضات الدورة', v(m.current), cs.onSurface,
               () => FinanceDetailScreen.open(context,
-                  title: 'مقبوضات الشهر',
-                  period: FinPeriod.month,
+                  title: 'مقبوضات الدورة',
+                  period: FinPeriod.cycle,
                   kinds: finIncomeKinds),
               icon: Icons.south_rounded),
           mini('إجمالي الديون', v(b.debt),
@@ -1046,15 +1046,15 @@ class _HomeScreenState extends State<HomeScreen> {
         ]),
         const SizedBox(height: 6),
         Row(children: [
-          mini('مصاريف الشهر', hasExpenses ? v(expenses) : 'لا مصاريف مسجلة',
+          mini('مصاريف الدورة', hasExpenses ? v(expenses) : 'لا مصاريف مسجلة',
               cs.onSurface,
               () => FinanceDetailScreen.open(context,
-                  title: 'مصاريف الشهر',
-                  period: FinPeriod.month,
+                  title: 'مصاريف الدورة',
+                  period: FinPeriod.cycle,
                   kinds: const {FinKind.expense}),
               icon: Icons.north_rounded),
           mini(
-              'صافي التدفق (الشهر)',
+              'صافي التدفق (الدورة)',
               hasExpenses ? v(net) : '—',
               hasExpenses
                   ? (net >= 0
@@ -1062,8 +1062,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       : StatusPalette.of(cs, StatusKind.expired).fg)
                   : cs.onSurfaceVariant,
               () => FinanceDetailScreen.open(context,
-                  title: 'حركات صافي التدفق (الشهر)',
-                  period: FinPeriod.month,
+                  title: 'حركات صافي التدفق (الدورة)',
+                  period: FinPeriod.cycle,
                   kinds: const {
                     FinKind.payment,
                     FinKind.cashActivation,
@@ -1470,7 +1470,7 @@ class _HomeScreenState extends State<HomeScreen> {
         GestureDetector(
           onTap: () => _push(const ReceivedScreen()),
           child: Text(
-              'عليهم دين: ${AppState.i.debtorsCount} · سدّدوا هذا الشهر: ${AppState.i.finance.summarize(FinRange.month()).payers} ›',
+              'عليهم دين: ${AppState.i.debtorsCount} · سدّدوا هذه الدورة: ${AppState.i.finance.summarize(FinRange.cycle()).payers} ›',
               style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,

@@ -6,21 +6,23 @@ import '../services/finance/finance_engine.dart';
 import '../services/finance/finance_time.dart';
 import 'finance_audit_screen.dart';
 
-enum FinPeriod { today, week, month, pick, all }
+enum FinPeriod { today, week, cycle, month, pick, all }
 
 String finPeriodLabel(FinPeriod p) => switch (p) {
       FinPeriod.today => 'اليوم',
       FinPeriod.week => '7 أيام',
+      FinPeriod.cycle => 'الدورة',
       FinPeriod.month => 'الشهر',
-      FinPeriod.pick => 'شهر محدد',
+      FinPeriod.pick => 'دورة محددة',
       FinPeriod.all => 'الكل',
     };
 
 FinRange finRangeOf(FinPeriod p) => switch (p) {
       FinPeriod.today => FinRange.today(),
       FinPeriod.week => FinRange.week(),
+      FinPeriod.cycle => FinRange.cycle(),
       FinPeriod.month => FinRange.month(),
-      FinPeriod.pick => FinRange.month(), // يُستبدل بالشهر المختار داخل الشاشة
+      FinPeriod.pick => FinRange.cycle(), // يُستبدل بالدورة المختارة داخل الشاشة
       FinPeriod.all => FinRange.all,
     };
 
@@ -92,7 +94,13 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
       ? FinKind.values.where((k) => k != FinKind.other).toSet()
       : {...widget.kinds!};
   String _q = '';
-  late String _month = BaghdadTime.monthKey(BaghdadTime.nowWall());
+  late String _month = FinRange.cycleKeyOf(BaghdadTime.nowWall());
+
+  String _cycleLabel(String key) {
+    final r = FinRange.cycleOf(key);
+    String f(DateTime t) => '${t.day}/${t.month}';
+    return '${f(r.from)} ← ${f(r.to.subtract(const Duration(days: 1)))}';
+  }
 
   String _shiftMonth(String key, int d) {
     final p = key.split('-');
@@ -129,7 +137,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
         builder: (context, _) {
           final e = AppState.i.finance;
           final range =
-              _period == FinPeriod.pick ? FinRange.monthOf(_month) : finRangeOf(_period);
+              _period == FinPeriod.pick ? FinRange.cycleOf(_month) : finRangeOf(_period);
           final keys = widget.subjects ??
               (widget.subject == null ? null : {widget.subject!});
           List<FinTx> rows;
@@ -174,9 +182,11 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: SegmentedButton<FinPeriod>(
                 segments: [
-                  for (final p in FinPeriod.values)
+                  for (final p in FinPeriod.values.where(
+                      (p) => p != FinPeriod.month || _period == FinPeriod.month))
                     ButtonSegment(value: p, label: Text(finPeriodLabel(p)))
                 ],
+                showSelectedIcon: false,
                 selected: {_period},
                 onSelectionChanged: (v) => setState(() => _period = v.first),
               ),
@@ -186,7 +196,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   IconButton(
-                      tooltip: 'الشهر السابق',
+                      tooltip: 'الدورة السابقة',
                       icon: const Icon(Icons.chevron_right_rounded),
                       onPressed: () =>
                           setState(() => _month = _shiftMonth(_month, -1))),
@@ -198,19 +208,19 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
                         initialDate: DateTime(int.parse(p[0]), int.parse(p[1]), 1),
                         firstDate: DateTime(2020),
                         lastDate: DateTime(2100),
-                        helpText: 'اختر أي يوم من الشهر المطلوب',
+                        helpText: 'اختر أي يوم من الدورة المطلوبة',
                       );
                       if (d != null) {
-                        setState(() => _month =
-                            '${d.year}-${d.month.toString().padLeft(2, '0')}');
+                        setState(() => _month = FinRange.cycleKeyOf(
+                            DateTime.utc(d.year, d.month, d.day)));
                       }
                     },
-                    child: Text(_month,
+                    child: Text(_cycleLabel(_month),
                         style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w900)),
+                            fontSize: 15, fontWeight: FontWeight.w900)),
                   ),
                   IconButton(
-                      tooltip: 'الشهر التالي',
+                      tooltip: 'الدورة التالية',
                       icon: const Icon(Icons.chevron_left_rounded),
                       onPressed: () =>
                           setState(() => _month = _shiftMonth(_month, 1))),

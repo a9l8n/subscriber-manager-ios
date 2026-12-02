@@ -37,4 +37,34 @@ void main() {
     expect(e.summarize(nov).collected, 10000);
     expect(e.summarize(dec).payers, 1, reason: 'نفس المشترك c1 مرتين');
   });
+
+  group('دورة الحساب (14 ← 13، إقفال 9)', () {
+    test('مفتاح الدورة وحدودها بتوقيت بغداد', () {
+      DateTime w(int y, int m, int d, [int h = 12]) => DateTime.utc(y, m, d, h);
+      expect(FinRange.cycleKeyOf(w(2026, 12, 2), startDay: 14), '2026-11');
+      expect(FinRange.cycleKeyOf(w(2026, 12, 13, 23), startDay: 14), '2026-11');
+      expect(FinRange.cycleKeyOf(w(2026, 12, 14, 0), startDay: 14), '2026-12');
+      expect(FinRange.cycleKeyOf(w(2027, 1, 5), startDay: 14), '2026-12');
+      final c = FinRange.cycleOf('2026-11', startDay: 14);
+      expect(c.from, DateTime.utc(2026, 11, 14));
+      expect(c.to, DateTime.utc(2026, 12, 14));
+      expect(c.contains(DateTime.utc(2026, 12, 1, 20, 46)), isTrue);
+      expect(c.contains(DateTime.utc(2026, 12, 14)), isFalse);
+      expect(c.contains(DateTime.utc(2026, 11, 13, 23, 59)), isFalse);
+    });
+    test('مقبوضات الدورة تجمع عبر حد الشهر الميلادي (نوفمبر + أول ديسمبر)', () {
+      final tx = [
+        for (final d in ['2026-11-18T09:00:00Z', '2026-11-30T16:10:00Z', '2026-12-01T17:46:00Z', '2026-12-13T09:00:00Z'])
+          _t(d, 'income', 35000, d, cid: d),
+        _t('x', 'income', 35000, '2026-11-13T09:00:00Z', cid: 'prev'), // الدورة السابقة
+        _t('y', 'income', 35000, '2026-12-14T09:00:00Z', cid: 'next'), // الدورة التالية
+      ];
+      final e = FinanceEngine.build(transactions: tx, history: const []);
+      final s = e.summarize(FinRange.cycleOf('2026-11', startDay: 14));
+      expect(s.collected, 4 * 35000);
+      expect(s.payers, 4);
+      expect(e.summarize(FinRange.monthOf('2026-12')).collected, 3 * 35000,
+          reason: 'الشهر الميلادي يبقى كما هو');
+    });
+  });
 }

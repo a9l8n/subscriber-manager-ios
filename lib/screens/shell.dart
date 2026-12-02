@@ -2535,16 +2535,18 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
 /// مقبوض آخر [days] يوم (آخر عنصر = اليوم) بتوقيت بغداد
 List<double> revenueByDay(int days) => AppState.i.finance.collectedByDay(days);
 
-/// مقبوض الشهر الحالي ومثله من الشهر الماضي حتى نفس اليوم (بتوقيت بغداد)
+/// مقبوض دورة الحساب الحالية ومثله من الدورة السابقة حتى نفس اليوم منها (بتوقيت بغداد)
 ({double current, double last}) monthRevenue() {
   final e = AppState.i.finance;
   final now = BaghdadTime.nowWall();
-  final cur = e.summarize(FinRange.month()).collected;
-  final prevStart = DateTime.utc(now.year, now.month - 1, 1);
-  var prevEnd = prevStart.add(Duration(days: now.day));
-  final thisStart = BaghdadTime.startOfMonth(now);
-  if (prevEnd.isAfter(thisStart)) prevEnd = thisStart;
-  final last = e.summarize(FinRange(prevStart, prevEnd)).collected;
+  final cyc = FinRange.cycle();
+  final cur = e.summarize(cyc).collected;
+  // الدورة السابقة حتى نفس عدد الأيام المنقضية من الدورة الحالية
+  final elapsed = BaghdadTime.startOfDay(now).difference(cyc.from).inDays + 1;
+  final prev = FinRange.cycleOf(FinRange.cycleKeyOf(cyc.from.subtract(const Duration(days: 1))));
+  var prevEnd = prev.from.add(Duration(days: elapsed));
+  if (prevEnd.isAfter(prev.to)) prevEnd = prev.to;
+  final last = e.summarize(FinRange(prev.from, prevEnd)).collected;
   return (current: cur, last: last);
 }
 
