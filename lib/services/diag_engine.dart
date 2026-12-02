@@ -429,15 +429,6 @@ class DiagEngine {
     var winBytes = 0;
     double prevWin = 0;
 
-    Future<void> worker() async {
-      _live++;
-      try {
-        await workerBody();
-      } finally {
-        _live--;
-      }
-    }
-
     Future<void> workerBody() async {
       streams++;
       final chunk = s.chunk;
@@ -477,6 +468,15 @@ class DiagEngine {
           if (failures > 8 && bytes == 0) return;
           await Future<void>.delayed(const Duration(milliseconds: 200));
         }
+      }
+    }
+
+    Future<void> worker() async {
+      _live++;
+      try {
+        await workerBody();
+      } finally {
+        _live--;
       }
     }
 
@@ -576,15 +576,6 @@ class DiagEngine {
     var winSent = 0;
     final data = _payload();
 
-    Future<void> worker() async {
-      _live++;
-      try {
-        await workerBody();
-      } finally {
-        _live--;
-      }
-    }
-
     Future<void> workerBody() async {
       streams++;
       while (!ended && !t.cancelled) {
@@ -621,6 +612,15 @@ class DiagEngine {
           if (failures > 8 && sent == 0) return;
           await Future<void>.delayed(const Duration(milliseconds: 200));
         }
+      }
+    }
+
+    Future<void> worker() async {
+      _live++;
+      try {
+        await workerBody();
+      } finally {
+        _live--;
       }
     }
 
