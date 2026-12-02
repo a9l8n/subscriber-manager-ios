@@ -381,19 +381,6 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         },
       );
 
-  String get _sortLabel => switch (_sort) {
-        _Sort.auto => 'حسب الوضع',
-        _Sort.name => 'الاسم',
-        _Sort.days => 'الأيام المتبقية',
-        _Sort.start => 'تاريخ البدء',
-        _Sort.debt => 'الدين',
-        _Sort.price => 'السعر',
-        _Sort.phone => 'الهاتف',
-        _Sort.expired => 'المنتهية أولاً',
-        _Sort.nearEnd => 'قرب الانتهاء',
-        _Sort.smart => 'الأولوية الذكية',
-      };
-
   bool get _filtersActive =>
       _conn != _Conn.all ||
       _sub != _SubF.all ||
@@ -1110,8 +1097,12 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 padding: const EdgeInsetsDirectional.only(start: 4),
                 child: Icon(Icons.star_rounded, size: 16, color: on(tone.fg)),
               ),
-            ...secondary,
           ]),
+          if (secondary.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Wrap(spacing: 4, runSpacing: 3, children: secondary),
+            ),
           const SizedBox(height: 2),
           Text('${StatusPalette.labelOf(v.primary)} · ${v.statusLine}',
               maxLines: 1,
@@ -1179,7 +1170,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                       style: TextStyle(fontSize: 11, color: muted)),
                 ),
                 const SizedBox(width: 8),
-                SizedBox(
+                Flexible(
+                  flex: 0,
+                  child: SizedBox(
                   height: 32,
                   child: FilledButton.tonalIcon(
                     style: FilledButton.styleFrom(
@@ -1194,7 +1187,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                         style: const TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w800)),
                   ),
-                ),
+                )),
               ]),
             ),
         ]);

@@ -10,14 +10,20 @@ double _ratio(Color a, Color b) {
   return (hi + .05) / (lo + .05);
 }
 
-void main() {
-  final schemes = <String, ColorScheme>{
+Map<String, ColorScheme> _buildSchemes() {
+  return <String, ColorScheme>{
     for (final p in AppTheme.palettes)
       for (final a in <int?>[null, ...AppTheme.accents])
         'dark ${p.id} ${a ?? 'auto'}': AppTheme.darkFor(p.id, a).colorScheme,
     for (final a in <int?>[null, ...AppTheme.accents])
       'light ${a ?? 'auto'}': AppTheme.lightFor(a).colorScheme,
   };
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Map<String, ColorScheme> schemes;
+  setUpAll(() => schemes = _buildSchemes());
 
   test('نص كل حالة مقروء (≥ 4.5) فوق خلفيتها في كل الثيمات وألوان التمييز', () {
     for (final e in schemes.entries) {

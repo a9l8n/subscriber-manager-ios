@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
+import '../services/ftth_api.dart';
 import '../core/status_palette.dart';
 import '../core/theme.dart';
 import '../services/smart/smart_engine.dart';
@@ -1056,15 +1057,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ───────── الإجراءات السريعة (قابلة للتخصيص والترتيب) ─────────
-  static const _actionKeys = <String>[
-    'renew',
-    'pay',
-    'remind',
-    'check',
-    'reports',
-    'whatsapp',
-  ];
-
   ({List<String> order, Set<String> hidden}) _actionLayout() =>
       normalizeHomeActions(AppState.i.settings['homeActions']);
 
