@@ -103,13 +103,6 @@ class GlassNavBar extends StatelessWidget {
                               decoration: BoxDecoration(
                                 color: accent,
                                 shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: accent.withOpacity(.45),
-                                    blurRadius: 14,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
                               ),
                               child: Icon(Icons.add_rounded,
                                   color: cs.onPrimary, size: 27),
