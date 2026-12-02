@@ -125,7 +125,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
           ? Padding(
               padding: const EdgeInsets.all(12),
               child: Text(
-                  'جاري تحميل بيانات الـ FAT: ${st.fatDone}/${st.fatTotal}',
+                  'دا يحمّل بيانات الـ FAT: ${st.fatDone}/${st.fatTotal}',
                   textAlign: TextAlign.center),
             )
           : null,

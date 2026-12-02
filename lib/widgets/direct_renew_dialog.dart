@@ -81,7 +81,7 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'تعذر جلب السعر من البوابة، نفّذه من اللوحة');
+        setState(() => _error = 'ما نجح جلب السعر من البوابة، نفّذه من اللوحة');
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -357,7 +357,7 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
               _payCard(
                 icon: Icons.credit_card,
                 title: 'تبادل',
-                sub: 'بطاقة · بدون خصم من المحفظة',
+                sub: 'بطاقة · بلا خصم من المحفظة',
                 selected: _tabadul,
                 enabled: true,
                 onTap: () => setState(() => _tabadul = true),
@@ -393,7 +393,7 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
               ]),
             ),
             const SizedBox(height: 6),
-            Text('تُنفَّذ العملية مرة واحدة فقط بدون إعادة تلقائية.',
+            Text('تُنفَّذ العملية مرة واحدة بس بلا إعادة تلقائية.',
                 style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
           ],
         ),

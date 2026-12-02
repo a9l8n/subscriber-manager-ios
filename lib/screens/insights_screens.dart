@@ -86,7 +86,7 @@ class _FatMapScreenState extends State<FatMapScreen> {
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 30),
             children: [
               if (s.fatLoading) ...[
-                Text('جاري تحميل بيانات الفات: ${s.fatDone}/${s.fatTotal}',
+                Text('دا يحمّل بيانات الفات: ${s.fatDone}/${s.fatTotal}',
                     textAlign: TextAlign.center),
                 const SizedBox(height: 6),
                 LinearProgressIndicator(
@@ -96,7 +96,7 @@ class _FatMapScreenState extends State<FatMapScreen> {
               if (groups.isEmpty && !s.fatLoading)
                 const Padding(
                   padding: EdgeInsets.all(30),
-                  child: Text('لا توجد بيانات فات بعد. اسحب للتحديث أو انتظر التحميل.',
+                  child: Text('ماكو بيانات فات بعد. اسحب للتحديث أو انتظر التحميل.',
                       textAlign: TextAlign.center),
                 ),
               for (var i = 0; i < groups.length; i++) ...[
@@ -649,7 +649,7 @@ class _ReportScreenState extends State<ReportScreen> {
               box('سدّدوا خلال الدورة', '${monthFin.payers}', const Color(0xFF28C76F),
                   () => Navigator.of(context).push(MaterialPageRoute<void>(
                       builder: (_) => const ReceivedScreen()))),
-              box('مشتركون بلا دين الآن', '${s.total - debtors}',
+              box('مشتركون بلا دين هسه', '${s.total - debtors}',
                   const Color(0xFF2D91E8)),
               box('مشتركون مدينون', '$debtors', const Color(0xFFE5484D)),
             ]),
@@ -687,7 +687,7 @@ class _ReportScreenState extends State<ReportScreen> {
                           style: TextStyle(
                               fontSize: 17, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 8),
-                      if (_topDebtors().isEmpty) const Text('لا توجد ديون'),
+                      if (_topDebtors().isEmpty) const Text('ماكو ديون'),
                       for (final e in _topDebtors())
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 3),

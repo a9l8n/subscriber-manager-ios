@@ -225,7 +225,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
               if (_cards.isEmpty)
                 const Padding(
                     padding: EdgeInsets.all(12),
-                    child: Text('لا توجد بطاقة محفوظة')),
+                    child: Text('ماكو بطاقة محفوظة')),
               const SizedBox(height: 4),
               FilledButton.icon(
                 icon: const Icon(Icons.add_card_rounded),
@@ -255,7 +255,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               const Text(
-                  'تُحفظ على جهازك فقط (Keychain). رمز CVV لا يُحفظ، تدخله بنفسك كل مرة.',
+                  'تُحفظ على جهازك بس (Keychain). رمز CVV لا يُحفظ، تدخله بنفسك كل مرة.',
                   style: TextStyle(fontSize: 12)),
               const SizedBox(height: 10),
               TextField(
@@ -445,7 +445,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
               child: _error
                   ? Center(
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        const Text('تعذر تحميل صفحة الدفع، تحقق من الإنترنت'),
+                        const Text('ما نجح تحميل صفحة الدفع، تحقق من الإنترنت'),
                         TextButton(
                             onPressed: () => _c.reload(),
                             child: const Text('إعادة المحاولة')),

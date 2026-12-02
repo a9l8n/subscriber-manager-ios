@@ -126,7 +126,7 @@ class _RenewWebViewScreenState extends State<RenewWebViewScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text('تعذر تحميل اللوحة، تحقق من الإنترنت'),
+                          const Text('ما نجح تحميل اللوحة، تحقق من الإنترنت'),
                           TextButton(
                             onPressed: () => _c.reload(),
                             child: const Text('إعادة المحاولة'),

@@ -150,7 +150,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     var spec = ModeSpec.of(_mode);
     if (FtthApi.changesActive > 0) {
       _set(() => _error =
-          'هناك عملية تجديد/تمديد جارية الآن. انتظر اكتمالها ثم ابدأ الفحص حتى لا تتأخر.');
+          'هناك عملية تجديد/تمديد جارية هسه. انتظر اكتمالها ثم ابدأ الفحص حتى لا تتأخر.');
       return;
     }
     // نوع الاتصال قبل البدء
@@ -625,8 +625,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(
               custom
-                  ? 'تستخدم الآن بيانات محفوظة. تُخزَّن بالتخزين الآمن للنظام فقط ولا تظهر بأي تقرير أو سجل.'
-                  : 'تستخدم الآن حساب المصنع الافتراضي. إن غُيّرت كلمة المرور على الجهاز أدخلها هنا (تُخزَّن بالتخزين الآمن فقط).',
+                  ? 'تستخدم هسه بيانات محفوظة. تُخزَّن بالتخزين الآمن للنظام بس ولا تظهر بأي تقرير أو سجل.'
+                  : 'تستخدم هسه حساب المصنع الافتراضي. إن غُيّرت كلمة المرور على الجهاز أدخلها هنا (تُخزَّن بالتخزين الآمن بس).',
               textAlign: TextAlign.right,
               style: const TextStyle(fontSize: 12.5)),
           const SizedBox(height: 8),
@@ -1401,7 +1401,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         ]),
       ),
       if (_loadedDown != null || _loadedUp != null) ..._loadedCard(),
-      _title('ماذا يناسب خطك؟'),
+      _title('شنو يناسب خطك؟'),
       GridView.count(
         crossAxisCount: 2,
         shrinkWrap: true,
@@ -1595,7 +1595,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             SizedBox(width: 12),
             Expanded(
               child: Column(children: [
-                bar('بدون حمل', idle),
+                bar('بلا حمل', idle),
                 bar('أثناء التحميل', _loadedDown),
                 bar('أثناء الرفع', _loadedUp),
               ]),
@@ -1759,7 +1759,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                         child: CircularProgressIndicator(
                             strokeWidth: 2, color: Colors.white))
                     : Icon(Icons.sensors_rounded, size: 18),
-                label: Text(_onuLoading ? 'جاري القراءة…' : 'قراءة الجهاز'),
+                label: Text(_onuLoading ? 'دا يقرأ…' : 'قراءة الجهاز'),
                 style: FilledButton.styleFrom(backgroundColor: _blue),
               ),
             ),

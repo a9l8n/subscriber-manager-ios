@@ -87,7 +87,7 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
             : e.message,
       );
     } catch (_) {
-      setState(() => _err = 'تعذر الاتصال، تحقق من الإنترنت');
+      setState(() => _err = 'ما نجح الاتصال، تحقق من الإنترنت');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -146,7 +146,7 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
                     width: 18,
                     child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.sync_rounded),
-            label: const Text('تحديث البيانات الآن'),
+            label: const Text('تحديث البيانات هسه'),
           ),
           const SizedBox(height: 10),
           OutlinedButton.icon(
@@ -216,7 +216,7 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
             ),
             const SizedBox(height: 12),
             const Text(
-              'تُحفظ البيانات مشفّرة على جهازك فقط.',
+              'تُحفظ البيانات مشفّرة على جهازك بس.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12),
             ),

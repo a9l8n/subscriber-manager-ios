@@ -266,7 +266,7 @@ class PricesScreen extends StatelessWidget {
                 if (panels.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 60),
-                    child: Center(child: Text('لا توجد اشتراكات بعد')),
+                    child: Center(child: Text('ماكو اشتراكات بعد')),
                   ),
                 for (final panel in panels)
                   Padding(

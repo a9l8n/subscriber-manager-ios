@@ -344,7 +344,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           } else if (items.isEmpty) {
             body = SliverToBoxAdapter(
                 child: _empty(
-                    Icons.people_outline_rounded, 'لا توجد اشتراكات مطابقة'));
+                    Icons.people_outline_rounded, 'ماكو اشتراكات مطابقة'));
           } else {
             body = SliverList.builder(
               itemCount: items.length,
@@ -401,7 +401,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   String _ago(DateTime? t) {
     if (t == null) return 'لم تتم مزامنة بعد';
     final m = DateTime.now().difference(t).inMinutes;
-    if (m < 1) return 'آخر مزامنة: الآن';
+    if (m < 1) return 'آخر مزامنة: هسه';
     if (m < 60) return 'آخر مزامنة: قبل $m دقيقة';
     final h = m ~/ 60;
     if (h < 24) return 'آخر مزامنة: قبل $h ساعة';
@@ -501,9 +501,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           Flexible(
             child: Text(
                 syncing
-                    ? 'جارٍ المزامنة…'
+                    ? 'دا يزامن…'
                     : failed
-                        ? 'تعذّرت آخر مزامنة — اسحب للتحديث'
+                        ? 'آخر مزامنة ما نجحت — اسحب للتحديث'
                         : _ago(state.lastRefreshAt),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -533,7 +533,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         LinearProgressIndicator(
             value: state.fatTotal == 0 ? null : state.fatDone / state.fatTotal),
         const SizedBox(height: 4),
-        Text('جاري تحميل بيانات الـ FAT: ${state.fatDone}/${state.fatTotal}',
+        Text('دا يحمّل بيانات الـ FAT: ${state.fatDone}/${state.fatTotal}',
             style: const TextStyle(fontSize: 12)),
       ],
       const SizedBox(height: 10),
@@ -917,7 +917,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       mode: LaunchMode.externalApplication,
     );
     if (ok) await ReminderLog.record(item.id);
-    if (!ok) _toast('تعذر فتح واتساب على هذا الجهاز');
+    if (!ok) _toast('ما نجح فتح واتساب على هذا الجهاز');
     return ok;
   }
 
@@ -930,7 +930,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       return;
     }
     final ok = await launchUrl(Uri(scheme: 'tel', path: p));
-    if (!ok) _toast('تعذر فتح الاتصال على هذا الجهاز');
+    if (!ok) _toast('ما نجح فتح الاتصال على هذا الجهاز');
   }
 
   void _openDetail(Subscriber item,
@@ -1056,7 +1056,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                   ? () => _sendTemplate(s, MessageTemplates.debtReminder)
                   : null)
         else if (_detailed)
-          chip(Icons.check_circle_outline_rounded, 'لا يوجد دين',
+          chip(Icons.check_circle_outline_rounded, 'ماكو دين',
               on(StatusPalette.of(cs, StatusKind.active).fg)),
       if (fat.isNotEmpty) chip(Icons.hub_outlined, fat, muted),
       if (v.needsReminder)
@@ -1506,7 +1506,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                     Wrap(spacing: 8, children: [
                       for (final p in const [
                         (_Period.all, 'الكل'),
-                        (_Period.today, 'اليوم/غداً'),
+                        (_Period.today, 'اليوم/باچر'),
                         (_Period.twoDays, 'بعد يومين'),
                         (_Period.week, 'خلال أسبوع'),
                         (_Period.month, 'خلال شهر'),

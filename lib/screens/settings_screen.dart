@@ -115,7 +115,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     secret.dispose();
     if (ok == true && idText.trim().isNotEmpty && secretText.trim().isNotEmpty) {
       await DesktopDriveAuth.instance.saveClient(idText, secretText);
-      if (mounted) _message('تم حفظ بيانات Google. فعّل النسخ التلقائي الآن');
+      if (mounted) _message('تم حفظ بيانات Google. فعّل النسخ التلقائي هسه');
     }
   }
 
@@ -154,7 +154,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             builder: (dialogContext) => AlertDialog(
               title: const Text('نسخة موجودة في Google Drive'),
               content: const Text(
-                'يوجد بيانات على هذا الجهاز وفي Drive. هل تريد دمج نسخة Drive مع الجهاز أو استبدالها بالنسخة الموجودة هنا؟',
+                'اكو بيانات على هذا الجهاز وفي Drive. تريد تدمج نسخة Drive ويا الجهاز لو تستبدلها بالنسخة الموجودة هنا؟',
               ),
               actions: [
                 TextButton(
@@ -260,7 +260,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   String _cloudError(Object error) => error is FormatException
       ? error.message
-      : 'تعذر إكمال النسخ السحابي؛ بقيت بياناتك محفوظة محلياً';
+      : 'ما نجح إكمال النسخ السحابي؛ بقيت بياناتك محفوظة محلياً';
 
   Future<void> _exportBackup() async {
     setState(() => _busy = true);
@@ -286,7 +286,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             : 'تم حفظ النسخة الاحتياطية؛ اختر iCloud Drive أو Google Drive من نافذة الملفات',
       );
     } catch (e) {
-      if (mounted) _message('تعذر حفظ النسخة: $e');
+      if (mounted) _message('ما نجح حفظ النسخة: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -304,7 +304,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (picked == null || picked.files.isEmpty) return;
       final bytes = picked.files.single.bytes;
       if (bytes == null) {
-        throw const FormatException('تعذر قراءة ملف النسخة الاحتياطية المحدد');
+        throw const FormatException('ما نجح قراءة ملف النسخة الاحتياطية المحدد');
       }
       final decoded = jsonDecode(utf8.decode(bytes));
       if (decoded is! Map) {
@@ -362,7 +362,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } on FormatException catch (e) {
       if (mounted) _message(e.message);
     } catch (e) {
-      if (mounted) _message('تعذرت استعادة النسخة: $e');
+      if (mounted) _message('ما نجحت استعادة النسخة: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -375,14 +375,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       list = await CloudBackupService.instance.listDriveSnapshots();
     } catch (e) {
-      if (mounted) _message('تعذر جلب النسخ: $e');
+      if (mounted) _message('ما نجح جلب النسخ: $e');
       return;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
     if (!mounted) return;
     if (list.isEmpty) {
-      _message('لا توجد نسخ يومية بعد؛ تظهر بعد أول رفع ناجح إلى Drive');
+      _message('ماكو نسخ يومية بعد؛ تظهر بعد أول رفع ناجح إلى Drive');
       return;
     }
     final id = await showModalBottomSheet<String>(
@@ -425,7 +425,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           : await CloudBackupService.instance
               .downloadGoogleDriveBackup(allowPrompt: true);
       if (json == null) {
-        if (mounted) _message('لا توجد نسخة في Google Drive');
+        if (mounted) _message('ماكو نسخة في Google Drive');
         return;
       }
       final decoded = jsonDecode(json);
@@ -469,7 +469,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } on FormatException catch (e) {
       if (mounted) _message(e.message);
     } catch (e) {
-      if (mounted) _message('تعذرت الاستعادة من Drive: $e');
+      if (mounted) _message('ما نجحت الاستعادة من Drive: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1037,13 +1037,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Divider(),
                 _switchTile(
                   'إخفاء الوقت في رسائل الواتساب',
-                  'يظهر التاريخ فقط بدون الوقت',
+                  'يظهر التاريخ بس بلا الوقت',
                   'hideTimeInWhatsApp',
                   settings['hideTimeInWhatsApp'] == true,
                 ),
                 _switchTile(
                   'إخفاء الساعات في رسائل الواتساب',
-                  'يظهر عدد الأيام فقط بدون الساعات والدقائق',
+                  'يظهر عدد الأيام بس بلا الساعات والدقائق',
                   'hideHoursInWhatsApp',
                   settings['hideHoursInWhatsApp'] == true,
                 ),
@@ -1353,14 +1353,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ] else
                   const ListTile(
                     leading: Icon(Icons.info_outline_rounded),
-                    title: Text('iCloud Drive متاح على iPhone وiPad فقط'),
+                    title: Text('iCloud Drive متاح على iPhone وiPad بس'),
                   ),
                 ListenableBuilder(
                   listenable: CloudBackupService.instance,
                   builder: (context, _) {
                     final cloud = CloudBackupService.instance;
                     final status = cloud.uploading
-                        ? 'جارٍ رفع النسخة…'
+                        ? 'دا يرفع النسخة…'
                         : cloud.lastError ??
                             (cloud.lastSuccess == null
                                 ? 'النسخ يتم تلقائياً بعد حفظ البيانات'
@@ -1382,7 +1382,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: FilledButton.icon(
                       onPressed: _busy ? null : _uploadCloudNow,
                       icon: const Icon(Icons.cloud_upload_rounded),
-                      label: const Text('رفع نسخة الآن'),
+                      label: const Text('رفع نسخة هسه'),
                     ),
                   ),
                 ),

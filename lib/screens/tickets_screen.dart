@@ -206,7 +206,7 @@ class _TicketsScreenState extends State<TicketsScreen>
       _total[tab] = r.total;
       _loaded.add(tab);
     } catch (e) {
-      _error[tab] = 'تعذر تحميل التذاكر. تأكد من ربط حساب البوابة.';
+      _error[tab] = 'ما نجح تحميل التذاكر. تأكد من ربط حساب البوابة.';
     } finally {
       if (mounted) setState(() => _loading[tab] = false);
     }
@@ -308,7 +308,7 @@ class _TicketsScreenState extends State<TicketsScreen>
       );
     }
     if (items.isEmpty && !hasMore) {
-      return const Center(child: Text('لا توجد تذاكر'));
+      return const Center(child: Text('ماكو تذاكر'));
     }
     return RefreshIndicator(
       onRefresh: () => _load(tab, reset: true),
@@ -543,7 +543,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         }
       }
     } catch (_) {
-      err = 'تعذر تحديد الموقع';
+      err = 'ما نجح تحديد الموقع';
     }
     if (mounted) {
       setState(() => _locBusy = false);
@@ -560,7 +560,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تعذر فتح الكاميرا/الاستوديو')));
+            .showSnackBar(const SnackBar(content: Text('ما نجح فتح الكاميرا/الاستوديو')));
       }
     }
   }
@@ -619,7 +619,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('تعذر إرسال $step ($e)')));
+            .showSnackBar(SnackBar(content: Text('ما نجح إرسال $step ($e)')));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -639,7 +639,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
       final c = await AppState.i.api.ticketComments(widget.id);
       if (mounted) setState(() { _t = t; _comments = c; _error = null; });
     } catch (_) {
-      if (mounted) setState(() => _error = 'تعذر تحديث التفاصيل');
+      if (mounted) setState(() => _error = 'ما نجح تحديث التفاصيل');
     }
   }
 
@@ -746,7 +746,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
             style: const TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         if (_comments.isEmpty)
-          Text('لا توجد تعليقات', style: TextStyle(color: cs.onSurfaceVariant)),
+          Text('ماكو تعليقات', style: TextStyle(color: cs.onSurfaceVariant)),
         for (final c in _comments)
           Card(
             child: Padding(
@@ -755,7 +755,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                 if (_commentAuthor(c).isNotEmpty)
                   Text(_commentAuthor(c),
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cs.primary)),
-                Text(_commentText(c).isEmpty ? '(تعليق بدون نص)' : _commentText(c)),
+                Text(_commentText(c).isEmpty ? '(تعليق بلا نص)' : _commentText(c)),
                 if (_commentText(c).isEmpty)
                   SelectableText(
                       jsonEncode(c).length > 400
@@ -812,7 +812,7 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
       final z = await AppState.i.api.zones();
       if (mounted) setState(() { _cats = c; _zones = z; _loading = false; });
     } catch (_) {
-      if (mounted) setState(() { _err = 'تعذر تحميل الأنواع والمناطق'; _loading = false; });
+      if (mounted) setState(() { _err = 'ما نجح تحميل الأنواع والمناطق'; _loading = false; });
     }
   }
 
@@ -823,7 +823,7 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تعذر فتح الكاميرا/الاستوديو')));
+            .showSnackBar(const SnackBar(content: Text('ما نجح فتح الكاميرا/الاستوديو')));
       }
     }
   }
@@ -868,7 +868,7 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
       );
       if (mounted) Navigator.pop(context, id);
     } catch (e) {
-      if (mounted) setState(() { _busy = false; _err = 'تعذر إنشاء التذكرة'; });
+      if (mounted) setState(() { _busy = false; _err = 'ما نجح إنشاء التذكرة'; });
     }
   }
 

@@ -194,7 +194,7 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
                         Icon(Icons.info_outline, color: Theme.of(context).colorScheme.primary),
                         const SizedBox(width: 8),
                         const Expanded(
-                            child: Text('كيف تستخدم هذه الصفحة؟',
+                            child: Text('شلون تستخدم هذه الصفحة؟',
                                 textAlign: TextAlign.right,
                                 style: TextStyle(fontWeight: FontWeight.bold))),
                         IconButton(
@@ -421,7 +421,7 @@ class _NotesScreenState extends State<NotesScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر حفظ الملاحظة')),
+          const SnackBar(content: Text('ما نجح حفظ الملاحظة')),
         );
       }
     }
@@ -441,7 +441,7 @@ class _NotesScreenState extends State<NotesScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('حذف الملاحظة'),
-        content: const Text('هل تريد حذف هذه الملاحظة؟'),
+        content: const Text('تريد تحذف هذه الملاحظة؟'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -605,8 +605,8 @@ class _NotesScreenState extends State<NotesScreen> {
             const SizedBox(height: 28),
             Text(
               _search.text.isEmpty && _priority == 'الكل'
-                  ? 'لا توجد ملاحظات'
-                  : 'لا توجد نتائج',
+                  ? 'ماكو ملاحظات'
+                  : 'ماكو نتائج',
               style: const TextStyle(
                   color: Color(0xFF757575),
                   fontSize: 20,
@@ -1102,7 +1102,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                           Icon(Icons.storefront_outlined,
                               size: 58, color: Color(0xFFB6B7BA)),
                           SizedBox(height: 12),
-                          Text('لا توجد مصروفات',
+                          Text('ماكو مصروفات',
                               style:
                                   TextStyle(color: Colors.grey, fontSize: 15))
                         ]))),
@@ -1206,7 +1206,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('تأكيد الحذف'),
-          content: const Text('هل أنت متأكد من حذف هذا المصروف؟'),
+          content: const Text('متأكد تريد تحذف هذا المصروف؟'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
@@ -1231,14 +1231,14 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
       if (deleted) unawaited(showSuccessCheck(context, 'تم حذف الحركة'));
       if (!deleted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر العثور على المصروف لحذفه')),
+          const SnackBar(content: Text('ما نجح العثور على المصروف لحذفه')),
         );
       }
     } catch (_) {
       if (!mounted) return;
       setState(() => _deletingExpenses.remove(key));
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر حذف المصروف، حاول مرة أخرى')),
+        const SnackBar(content: Text('ما نجح حذف المصروف، حاول مرة أخرى')),
       );
     }
   }
@@ -1710,7 +1710,7 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
                     Icon(Icons.history_rounded,
                         size: 62, color: Colors.black26),
                     SizedBox(height: 10),
-                    Text('لا توجد عمليات مسجلة',
+                    Text('ماكو عمليات مسجلة',
                         style: TextStyle(color: Colors.grey, fontSize: 17))
                   ]))
                 : ListView(
@@ -1971,7 +1971,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                           const Icon(Icons.info_outline, color: Colors.orange),
                           const SizedBox(width: 8),
                           const Expanded(
-                              child: Text('كيف تستخدم هذه الصفحة؟',
+                              child: Text('شلون تستخدم هذه الصفحة؟',
                                   textAlign: TextAlign.right,
                                   style:
                                       TextStyle(fontWeight: FontWeight.bold))),
@@ -2048,7 +2048,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
         if (planNames.isEmpty)
           const Padding(
               padding: EdgeInsets.all(24),
-              child: Text('لا توجد اشتراكات أو أسعار محفوظة لعرضها',
+              child: Text('ماكو اشتراكات أو أسعار محفوظة لعرضها',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.grey)))
         else
@@ -2407,7 +2407,7 @@ class _WhatsAppSectionScreenState extends State<WhatsAppSectionScreen> {
                       textAlign: TextAlign.right),
                   subtitle: Text(
                       _queue.isEmpty
-                          ? 'لا يوجد بانتظار الإرسال — اضغط للعرض'
+                          ? 'ماكو بانتظار الإرسال — اضغط للعرض'
                           : 'عدد الرسائل بانتظار الإرسال: ${_queue.length}',
                       textAlign: TextAlign.right),
                   trailing: const Icon(Icons.keyboard_arrow_up))),
@@ -2434,7 +2434,7 @@ class _WhatsAppSectionScreenState extends State<WhatsAppSectionScreen> {
           const Padding(
               padding: EdgeInsets.all(8),
               child: Text(
-                  'ملاحظة: لا يوجد اتصال مبرمج بالحاسبة في هذا الإصدار؛ تبقى خيارات الحاسبة محفوظة محلياً، ويحتاج إرسال الرسائل إلى فتح واتساب وموافقتك على الإرسال.',
+                  'ملاحظة: ماكو اتصال مبرمج بالحاسبة في هذا الإصدار؛ تبقى خيارات الحاسبة محفوظة محلياً، ويحتاج إرسال الرسائل إلى فتح واتساب وموافقتك على الإرسال.',
                   textAlign: TextAlign.right,
                   style: TextStyle(fontSize: 12, color: Colors.grey))),
         ]));
@@ -2561,7 +2561,7 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
                       const SizedBox(width: 6),
                       Text(
                           '${item['phone']}'.trim().isEmpty
-                              ? 'لا يوجد رقم محفوظ'
+                              ? 'ماكو رقم محفوظ'
                               : '${item['phone']}',
                           style: TextStyle(
                               fontSize: 13, color: cs.onSurfaceVariant)),
@@ -2677,7 +2677,7 @@ class ReminderSectionsScreen extends StatelessWidget {
     const sections = [
       (
         'soon1',
-        'ينتهي اليوم أو غداً',
+        'ينتهي اليوم أو باچر',
         'الأولى بالتذكير قبل ما ينقطع الإنترنت',
         Icons.alarm_rounded,
         Color(0xFFF2A116)
@@ -2814,11 +2814,11 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
         .where((item) => '${item['phone'] ?? ''}'.trim().isEmpty)
         .length;
     if (missing == 0) return;
-    if (mounted) setState(() => _phoneStatus = 'جارٍ جلب أرقام $missing مشترك من البوابة…');
+    if (mounted) setState(() => _phoneStatus = 'دا يجلب أرقام $missing مشترك من البوابة…');
     try {
       final found = await AppState.i.fetchMissingPhones(onProgress: (done, total) {
         if (mounted) {
-          setState(() => _phoneStatus = 'جارٍ جلب الأرقام من البوابة $done/$total');
+          setState(() => _phoneStatus = 'دا يجلب الأرقام من البوابة $done/$total');
         }
       });
       if (mounted) {
@@ -2924,7 +2924,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
     final remaining = _whatsAppRemainingToday();
     if (eligible.length > remaining) {
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('المتبقي اليوم $remaining رسالة فقط')));
+          SnackBar(content: Text('المتبقي اليوم $remaining رسالة بس')));
       return;
     }
     final missingPhone = eligible
@@ -2983,7 +2983,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
         }
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')));
+              const SnackBar(content: Text('ما نجح فتح واتساب على هذا الجهاز')));
         }
         _stopRun();
         return;
@@ -3089,12 +3089,12 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
               borderRadius: BorderRadius.circular(14),
             ),
             child: Row(textDirection: ui.TextDirection.rtl, children: [
-              if (_phoneStatus!.startsWith('جارٍ'))
+              if (_phoneStatus!.startsWith('دا يجلب'))
                 const SizedBox(
                     width: 14,
                     height: 14,
                     child: CircularProgressIndicator(strokeWidth: 2)),
-              if (_phoneStatus!.startsWith('جارٍ')) const SizedBox(width: 8),
+              if (_phoneStatus!.startsWith('دا يجلب')) const SizedBox(width: 8),
               Expanded(
                   child: Text(_phoneStatus!,
                       textDirection: ui.TextDirection.rtl,
@@ -3319,7 +3319,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
                 child: Row(children: [
                   Expanded(
                     child: Text(
-                        'جارٍ التذكير: ${(_runIdx + 1).clamp(1, _run.length)} من ${_run.length} — بعد الإرسال ارجع للبرنامج وينفتح التالي',
+                        'دا يذكّر: ${(_runIdx + 1).clamp(1, _run.length)} من ${_run.length} — بعد الإرسال ارجع للبرنامج وينفتح التالي',
                         style: const TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w700)),
                   ),
@@ -3565,7 +3565,7 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
                                         fontWeight: FontWeight.w700)),
                                 const SizedBox(height: 3),
                                 Text(
-                                    '${item['phone'] ?? 'لا يوجد رقم محفوظ'}  ☎',
+                                    '${item['phone'] ?? 'ماكو رقم محفوظ'}  ☎',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: TextAlign.right,
@@ -3677,7 +3677,7 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
     if (person == null) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تعذر العثور على بيانات المستلم')));
+            const SnackBar(content: Text('ما نجح العثور على بيانات المستلم')));
       return;
     }
     final nextAt = DateTime.tryParse('${job['nextSendAt'] ?? ''}');
@@ -3710,7 +3710,7 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
     if (!await canLaunchUrl(uri)) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')));
+            const SnackBar(content: Text('ما نجح فتح واتساب على هذا الجهاز')));
       return;
     }
     await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -3766,7 +3766,7 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(title: const Text('الرسائل المجدولة'), centerTitle: true),
       body: _items.isEmpty
-          ? const Center(child: Text('لا توجد رسائل بانتظار الإرسال'))
+          ? const Center(child: Text('ماكو رسائل بانتظار الإرسال'))
           : ListView(
               padding: const EdgeInsets.all(12),
               children: _items.reversed
@@ -3814,7 +3814,7 @@ class WhatsAppLogScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('السجل'), centerTitle: true),
       body: rows.isEmpty
           ? const Center(
-              child: Text('لا يوجد سجل محلي بعد.',
+              child: Text('ماكو سجل محلي بعد.',
                   style: TextStyle(color: Colors.grey)))
           : ListView.separated(
               padding: const EdgeInsets.all(12),
@@ -4038,7 +4038,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               HubTile(
                   icon: Icons.wifi_off_rounded,
                   title: 'غير المتصلين',
-                  subtitle: 'مشتركون بلا اتصال الآن',
+                  subtitle: 'مشتركون بلا اتصال هسه',
                   badge: c.offline,
                   onTap: () =>
                       _showSubscribersTab(filter: 'offline', sort: 'name')),
@@ -4615,7 +4615,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         ]);
       }
       final bytes = book.encode();
-      if (bytes == null) throw const FormatException('تعذر تجهيز ملف إكسل');
+      if (bytes == null) throw const FormatException('ما نجح تجهيز ملف إكسل');
       final saved = await FilePicker.saveFile(
         fileName:
             'المشتركون-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.xlsx',
@@ -4632,7 +4632,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تصدير إكسل: $error')),
+          SnackBar(content: Text('ما نجح تصدير إكسل: $error')),
         );
       }
     }
@@ -4649,7 +4649,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       if (picked == null || picked.files.isEmpty) return;
       final bytes = picked.files.single.bytes;
       if (bytes == null) {
-        throw const FormatException('تعذر قراءة ملف Excel المحدد');
+        throw const FormatException('ما نجح قراءة ملف Excel المحدد');
       }
       final book = xl.Excel.decodeBytes(bytes);
       if (book.tables.isEmpty) {
@@ -4658,7 +4658,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       final sheet = book.tables.values.first;
       final rows = sheet.rows;
       if (rows.length < 2) {
-        throw const FormatException('لا توجد صفوف مشتركين في الملف');
+        throw const FormatException('ماكو صفوف مشتركين في الملف');
       }
       final headers = rows.first
           .map((cell) => '${cell?.value ?? ''}'.trim().toLowerCase())
@@ -4721,10 +4721,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       }
     } on FormatException catch (error) {
       if (context.mounted)
-        _showInfo(context, 'تعذر استيراد إكسل', error.message);
+        _showInfo(context, 'ما نجح استيراد إكسل', error.message);
     } catch (_) {
       if (context.mounted) {
-        _showInfo(context, 'تعذر استيراد إكسل',
+        _showInfo(context, 'ما نجح استيراد إكسل',
             'تحقق من أن الملف بصيغة .xlsx وأن الأعمدة هي firstname, username, expiration, profile, phone.');
       }
     }
@@ -4885,7 +4885,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
       );
       if (!ok && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')));
+            const SnackBar(content: Text('ما نجح فتح واتساب على هذا الجهاز')));
       }
       if (mounted) setState(() {});
       return;
@@ -5005,7 +5005,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
         ),
         Expanded(
           child: visible.isEmpty
-              ? const Center(child: Text('لا يوجد مشتركون مديونون'))
+              ? const Center(child: Text('ماكو مشتركون مديونون'))
               : ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   itemCount: visible.length,

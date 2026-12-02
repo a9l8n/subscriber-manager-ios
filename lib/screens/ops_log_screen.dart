@@ -48,7 +48,7 @@ class _BackupWarningState extends State<BackupWarning> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('تعذر النسخ: $e')));
+            .showSnackBar(SnackBar(content: Text('ما نجح النسخ: $e')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -66,7 +66,7 @@ class _BackupWarningState extends State<BackupWarning> {
         color: const Color(0xFFFFF3E0),
         child: ListTile(
           leading: const Icon(Icons.cloud_off_rounded, color: Color(0xFFF19A32)),
-          title: const Text('لا توجد نسخة احتياطية حديثة',
+          title: const Text('ماكو نسخة احتياطية حديثة',
               style: TextStyle(fontWeight: FontWeight.w800, color: Colors.black87)),
           subtitle: const Text('آخر نسخة قبل 3 أيام أو أكثر',
               style: TextStyle(color: Colors.black54)),
@@ -75,7 +75,7 @@ class _BackupWarningState extends State<BackupWarning> {
                   width: 22,
                   height: 22,
                   child: CircularProgressIndicator(strokeWidth: 2))
-              : FilledButton(onPressed: _backup, child: const Text('نسخ الآن')),
+              : FilledButton(onPressed: _backup, child: const Text('نسخ هسه')),
         ),
       ),
     );
@@ -239,7 +239,7 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
         ),
         Expanded(
           child: items.isEmpty
-              ? const Center(child: Text('لا توجد عمليات'))
+              ? const Center(child: Text('ماكو عمليات'))
               : ListView.builder(
                   padding: const EdgeInsets.all(12),
                   itemCount: items.length > 300 ? 300 : items.length,

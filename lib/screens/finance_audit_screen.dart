@@ -40,7 +40,7 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
   String _label(FinRange r) {
     String f(DateTime t) => FinRange.startsAtOrigin(FinRange(t, t)) ? 'البداية' : '${t.day}/${t.month}/${t.year}';
     return FinRange.isOpenCycle(r)
-        ? '${f(r.from)} ← الآن (مفتوحة)'
+        ? '${f(r.from)} ← هسه (مفتوحة)'
         : '${f(r.from)} ← ${f(r.to)} (مقفولة)';
   }
 

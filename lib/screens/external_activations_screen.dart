@@ -51,7 +51,7 @@ class ExternalActivationsScreen extends StatelessWidget {
                 if (items.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 80),
-                    child: Center(child: Text('لا توجد تفعيلات خارجية للمراجعة')),
+                    child: Center(child: Text('ماكو تفعيلات خارجية للمراجعة')),
                   ),
                 for (final item in items) _card(context, item),
               ],
@@ -162,7 +162,7 @@ class ExternalActivationsScreen extends StatelessWidget {
                     onPressed: () => _confirm(context, item, sub,
                         debt: false, company: true),
                     icon: const Icon(Icons.business_rounded),
-                    label: const Text('مفعّل من الشركة (بدون حساب فلوس)'),
+                    label: const Text('مفعّل من الشركة (بلا حساب فلوس)'),
                   ),
                 ),
                 Align(
@@ -221,7 +221,7 @@ class ExternalActivationsScreen extends StatelessWidget {
     if (!context.mounted) return;
     unawaited(showSuccessCheck(
         context,
-        company ? 'تم التأكيد بدون حساب' : debt ? 'تم تسجيل الدين' : 'تم تسجيل الدفعة',
+        company ? 'تم التأكيد بلا حساب' : debt ? 'تم تسجيل الدين' : 'تم تسجيل الدفعة',
         amount: amount > 0 ? amount : null));
     if (company) return;
     if (AppState.i.settings['notifyOnRenewal'] == false) return;

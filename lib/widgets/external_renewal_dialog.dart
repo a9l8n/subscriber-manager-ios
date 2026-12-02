@@ -14,7 +14,7 @@ Future<RenewalChoice> showExternalRenewalDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       title: const Text('تفعيل من تطبيق خارجي'),
       content: Text(
-        'تم تجديد اشتراك «$name» من خارج التطبيق.\nهل تريد إضافة دين أم أنه واصل؟',
+        'تم تجديد اشتراك «$name» من خارج التطبيق.\nتضيف دين لو واصل؟',
       ),
       actionsAlignment: MainAxisAlignment.center,
       actions: [

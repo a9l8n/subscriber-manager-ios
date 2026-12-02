@@ -68,7 +68,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('تعذرت العملية: $e')));
+            .showSnackBar(SnackBar(content: Text('ما نجحت العملية: $e')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

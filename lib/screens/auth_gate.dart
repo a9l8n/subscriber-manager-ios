@@ -151,7 +151,7 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
         }
       }
     } catch (_) {
-      if (mounted) setState(() => _error = 'تعذر حفظ بيانات الدخول على الجهاز');
+      if (mounted) setState(() => _error = 'ما نجح حفظ بيانات الدخول على الجهاز');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -197,7 +197,7 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
         setState(() {
           _error = error is FormatException
               ? error.message
-              : 'تعذر استعادة النسخة؛ بيانات الجهاز بقيت محفوظة';
+              : 'ما نجح استعادة النسخة؛ بيانات الجهاز بقيت محفوظة';
         });
       }
     } finally {

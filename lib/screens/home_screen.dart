@@ -168,11 +168,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Color get _blue => Theme.of(context).colorScheme.primary;
   String _updatedAgo(AppState state) {
-    if (state.loading) return 'جارٍ التحديث…';
+    if (state.loading) return 'دا يحدّث…';
     final t = state.lastRefreshAt;
     if (t == null) return 'لم يُحدَّث بعد';
     final m = DateTime.now().difference(t).inMinutes;
-    if (m < 1) return 'محدّث الآن';
+    if (m < 1) return 'محدّث هسه';
     if (m == 1) return 'محدّث قبل دقيقة';
     if (m == 2) return 'محدّث قبل دقيقتين';
     if (m < 11) return 'محدّث قبل $m دقائق';
@@ -840,7 +840,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   return Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(Icons.circle, size: 8, color: c),
                     const SizedBox(width: 6),
-                    Text(ok ? 'الشبكة متصلة · ${ms}ms' : 'لا يوجد اتصال',
+                    Text(ok ? 'الشبكة متصلة · ${ms}ms' : 'ماكو اتصال',
                         style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -1175,7 +1175,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       size: 14, color: AppTheme.legible(tone.fg, bg)),
                   const SizedBox(width: 4),
                   Flexible(
-                    child: Text(ok ? 'الشبكة ${ms}ms' : 'لا يوجد اتصال',
+                    child: Text(ok ? 'الشبكة ${ms}ms' : 'ماكو اتصال',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1200,7 +1200,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(width: 8),
                 Text('مشترك', style: TextStyle(color: cs.onSurfaceVariant)),
                 const Spacer(),
-                Text('${(frac * 100).round()}% متصل الآن',
+                Text('${(frac * 100).round()}% متصل هسه',
                     style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -1219,7 +1219,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 6),
           Text(
               state.lastSyncFailed
-                  ? 'المشروع الوطني · تعذّرت آخر مزامنة'
+                  ? 'المشروع الوطني · آخر مزامنة ما نجحت'
                   : 'المشروع الوطني · ${_updatedAgo(state)}',
               style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
         ]),
@@ -1311,7 +1311,7 @@ class _HomeScreenState extends State<HomeScreen> {
         : (failed ? StatusKind.nearEnd : StatusKind.active);
     final tone = StatusPalette.of(cs, kind);
     final statusText =
-        !linked ? 'غير مربوط' : (failed ? 'تعذّرت آخر مزامنة' : 'متصل');
+        !linked ? 'غير مربوط' : (failed ? 'آخر مزامنة ما نجحت' : 'متصل');
     Widget stat(String label, String value) => Expanded(
           child: Column(children: [
             FittedBox(
@@ -1482,7 +1482,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (top.isEmpty)
           Padding(
             padding: const EdgeInsets.all(14),
-            child: Text('لا توجد حركات بعد',
+            child: Text('ماكو حركات بعد',
                 style: TextStyle(color: cs.onSurfaceVariant)),
           ),
         for (final t in top)
@@ -1644,7 +1644,7 @@ class _FullRecentScreen extends StatelessWidget {
         ],
       ),
       body: rows.isEmpty
-          ? const Center(child: Text('لا توجد بيانات بعد'))
+          ? const Center(child: Text('ماكو بيانات بعد'))
           : ListView(
               padding: const EdgeInsets.all(12),
               children: [
@@ -1746,7 +1746,7 @@ class _SuspendChipState extends State<_SuspendChip> {
       final verified =
           await api.subscriptionSuspended(widget.portalId, widget.customerId);
       if (verified == null) {
-        msg = 'وصل الطلب للبوابة، لكن تعذر تأكيد الحالة.';
+        msg = 'وصل الطلب للبوابة، لكن ما نجح تأكيد الحالة.';
       } else {
         await AppState.i.setSubscriptionSuspended(widget.portalId, verified);
         if (mounted) setState(() => _suspended = verified);
@@ -1755,7 +1755,7 @@ class _SuspendChipState extends State<_SuspendChip> {
             : 'حالة البوابة بعد الطلب: ${verified ? 'معلّق' : 'مستأنف'}';
       }
     } catch (_) {
-      msg = 'تعذر تنفيذ الطلب. تأكد من اتصال البوابة وحاول مرة ثانية.';
+      msg = 'ما نجح تنفيذ الطلب. تأكد من اتصال البوابة وحاول مرة ثانية.';
     }
     if (mounted) {
       setState(() => _busy = false);
@@ -1909,7 +1909,7 @@ Future<void> _bulkSuspend(
     context: context,
     barrierDismissible: false,
     builder: (_) => AlertDialog(
-      title: Text(suspend ? 'جاري التعليق…' : 'جاري الاستئناف…'),
+      title: Text(suspend ? 'دا يعلّق…' : 'دا يرجّع…'),
       content: ValueListenableBuilder<int>(
         valueListenable: progress,
         builder: (_, v, __) => Column(mainAxisSize: MainAxisSize.min, children: [

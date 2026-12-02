@@ -254,7 +254,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('تعذر الاتصال ببوابة المشروع الوطني.')));
+            content: Text('ما نجح الاتصال ببوابة المشروع الوطني.')));
       }
     } finally {
       if (mounted) setState(() => _actionLoading = false);
@@ -312,7 +312,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
-                'وصل الطلب للبوابة، لكن تعذر تأكيد الحالة من الإجراءات المسموحة.',
+                'وصل الطلب للبوابة، لكن ما نجح تأكيد الحالة من الإجراءات المسموحة.',
               ),
             ),
           );
@@ -341,11 +341,11 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     } on FtthApiException catch (error) {
       if (!mounted) return;
       final message = actionSent
-          ? 'أُرسل الطلب، لكن تعذر تأكيد الحالة من البوابة.'
+          ? 'أُرسل الطلب، لكن ما نجح تأكيد الحالة من البوابة.'
           : error.status == 401
               ? 'انتهت جلسة البوابة؛ أعد ربط حساب الوكيل.'
               : error.status == null
-                  ? 'تعذر الاتصال ببوابة المشروع الوطني.'
+                  ? 'ما نجح الاتصال ببوابة المشروع الوطني.'
                   : 'رفضت البوابة الطلب (HTTP ${error.status}).';
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
@@ -354,8 +354,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(actionSent
-              ? 'أُرسل الطلب، لكن تعذر تأكيد الحالة من البوابة.'
-              : 'تعذر الاتصال ببوابة المشروع الوطني.'),
+              ? 'أُرسل الطلب، لكن ما نجح تأكيد الحالة من البوابة.'
+              : 'ما نجح الاتصال ببوابة المشروع الوطني.'),
         ),
       );
     } finally {
@@ -392,7 +392,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       return false;
     } catch (_) {
       if (mounted) {
-        await _failedDialog('تعذر إنشاء طلب الدفع. لم يُخصم شيء.',
+        await _failedDialog('ما نجح إنشاء طلب الدفع. لم يُخصم شيء.',
             canOpenPanel: true);
       }
       return false;
@@ -480,7 +480,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _actionLoading = false);
-      _toast('تعذر جلب السعر من البوابة، تحقق من الاتصال.');
+      _toast('ما نجح جلب السعر من البوابة، تحقق من الاتصال.');
       return;
     }
     if (!mounted) return;
@@ -594,8 +594,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       if (!mounted) return;
       await _failedDialog(
         sent
-            ? 'تعذر تأكيد النتيجة. تحقق من اللوحة قبل إعادة المحاولة.'
-            : 'تعذر تنفيذ العملية.',
+            ? 'ما نجح تأكيد النتيجة. تحقق من اللوحة قبل إعادة المحاولة.'
+            : 'ما نجح تنفيذ العملية.',
         canOpenPanel: true,
       );
     } finally {
@@ -959,7 +959,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('حُفظت العملية، لكن لا يوجد رقم هاتف لفتح واتساب')),
+              content: Text('حُفظت العملية، لكن ماكو رقم هاتف لفتح واتساب')),
         );
       }
       return;
@@ -969,7 +969,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر فتح واتساب على هذا الجهاز')),
+        const SnackBar(content: Text('ما نجح فتح واتساب على هذا الجهاز')),
       );
     }
   }
@@ -1391,7 +1391,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         'تاريخ التفعيل: ${_waDate(sub.periodBegin)}',
         'تاريخ الانتهاء: ${_waDate(sub.periodEnd)}',
         'المتبقي: ${_waRemaining()}',
-        'الدين: ${sub.debt > 0 ? _money(sub.debt) : 'لا يوجد دين'}',
+        'الدين: ${sub.debt > 0 ? _money(sub.debt) : 'ماكو دين'}',
         'اليوزر: ${sub.username.isEmpty ? 'غير متوفر' : sub.username}',
       ].join('\n'));
 
@@ -1524,7 +1524,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             child: AlertDialog(
               title: const Text('نوع التخفيض'),
               content: Text(
-                  'الدين ينقص ${diff.toStringAsFixed(0)} د.ع. هل هذا المبلغ استلمته من المشترك، أو إسقاط بدون استلام؟'),
+                  'الدين ينقص ${diff.toStringAsFixed(0)} د.ع. هذا المبلغ استلمته من المشترك لو إسقاط بلا استلام؟'),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(context, false),
@@ -1610,7 +1610,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         child: AlertDialog(
           title: const Text('تأكيد الحذف'),
           content: Text(
-              'هل أنت متأكد من حذف المشترك ${sub.name}؟\n\nسيتم حذف جميع بيانات المشترك وسجل معاملاته.'),
+              'متأكد تريد تحذف المشترك ${sub.name}؟\n\nراح ينحذف جميع بيانات المشترك وسجل معاملاته.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, true),

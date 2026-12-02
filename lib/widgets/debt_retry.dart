@@ -17,7 +17,7 @@ Future<DebtOpResult?> runDebtWithRetry(
         context: context,
         barrierDismissible: false,
         builder: (d) => AlertDialog(
-          title: const Text('تعذّر حفظ الدين'),
+          title: const Text('ما نجح حفظ الدين'),
           content: const Text(
               'تمّ التفعيل بنجاح ولن يُعاد أو يُخصم مرة ثانية، لكن لم يُحفظ الدين على الجهاز. أعد المحاولة الآن، أو أجّلها وسجّل الدين يدوياً من صفحة المشترك.',
               textAlign: TextAlign.right),

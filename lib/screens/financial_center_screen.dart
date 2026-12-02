@@ -46,7 +46,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('تعذّر: $e')));
+            .showSnackBar(SnackBar(content: Text('ما نجح: $e')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -105,13 +105,13 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                     ),
                   ],
                 _head('تحتاج مراجعة (${review.length})'),
-                if (review.isEmpty) _empty('لا توجد عمليات تحتاج مراجعة'),
+                if (review.isEmpty) _empty('ماكو عمليات تحتاج مراجعة'),
                 for (final e in review) _intentCard(e, actions: true),
                 _head('بانتظار التأكيد (${pending.length})'),
-                if (pending.isEmpty) _empty('لا توجد عمليات معلّقة'),
+                if (pending.isEmpty) _empty('ماكو عمليات معلّقة'),
                 for (final e in pending) _intentCard(e),
                 _head('مُسترجَعة / مغلقة (${done.length})'),
-                if (done.isEmpty) _empty('لا يوجد سجل بعد'),
+                if (done.isEmpty) _empty('ماكو سجل بعد'),
                 for (final e in done) _intentCard(e),
                 if (s.orphanPortalEntries.isNotEmpty) ...[
                   _head('حركات غير مرتبطة بأي مشترك (${s.orphanPortalEntries.length})'),
@@ -221,7 +221,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                     onPressed: () => _run(() async {
                       final j = await s.preMigrationBackupJson();
                       if (j == null) {
-                        throw 'لا توجد نسخة ما قبل الترحيل على هذا الجهاز';
+                        throw 'ماكو نسخة ما قبل الترحيل على هذا الجهاز';
                       }
                       await _share('financial_pre_migration.json', j, 'application/json');
                     }, 'تم التجهيز'),
@@ -230,7 +230,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                 const Padding(
                   padding: EdgeInsets.only(top: 8),
                   child: Text(
-                    'النسخ المالية لا تحتوي أي بيانات بطاقات (البطاقات في سلسلة مفاتيح الجهاز فقط).',
+                    'النسخ المالية لا تحتوي أي بيانات بطاقات (البطاقات في سلسلة مفاتيح الجهاز بس).',
                     style: TextStyle(fontSize: 12),
                   ),
                 ),
@@ -254,7 +254,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
     if (bytes == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تعذّر قراءة الملف')));
+            const SnackBar(content: Text('ما نجح قراءة الملف')));
       }
       return;
     }

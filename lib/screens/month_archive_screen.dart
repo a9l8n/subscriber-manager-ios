@@ -130,7 +130,7 @@ class MonthArchiveScreen extends StatelessWidget {
           return Scaffold(
             appBar: AppBar(title: const Text('أرشيف الشهور')),
             body: periods.isEmpty
-                ? const Center(child: Text('لا توجد شهور مقفولة بعد'))
+                ? const Center(child: Text('ماكو شهور مقفولة بعد'))
                 : ListView(
                     padding: const EdgeInsets.all(12),
                     children: [
@@ -269,7 +269,7 @@ class _MonthDetail extends StatelessWidget {
               ],
               const SizedBox(height: 8),
               Text(
-                'المدينون (${debtors.length}) · المتبقي عليهم الآن ${_m(remainingTotal)}',
+                'المدينون (${debtors.length}) · المتبقي عليهم هسه ${_m(remainingTotal)}',
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
               ...rows,

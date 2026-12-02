@@ -107,7 +107,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
   String _cycleLabel(FinRange r) {
     String f(DateTime t) => FinRange.startsAtOrigin(FinRange(t, t)) ? 'البداية' : '${t.day}/${t.month}';
     return FinRange.isOpenCycle(r)
-        ? '${f(r.from)} ← الآن (مفتوحة)'
+        ? '${f(r.from)} ← هسه (مفتوحة)'
         : '${f(r.from)} ← ${f(r.to)} (مقفولة)';
   }
 
@@ -281,7 +281,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
             const Divider(height: 1),
             Expanded(
               child: rows.isEmpty
-                  ? const Center(child: Text('لا توجد حركات بهذه التصفية'))
+                  ? const Center(child: Text('ماكو حركات بهذه التصفية'))
                   : ListView.separated(
                       itemCount: rows.length,
                       separatorBuilder: (_, __) => const Divider(height: 1),

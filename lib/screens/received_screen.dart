@@ -63,7 +63,7 @@ class ReceivedScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('المقبوض هذه الدورة')),
       body: list.isEmpty
-          ? const Center(child: Text('لا توجد مبالغ مستلمة هذه الدورة'))
+          ? const Center(child: Text('ماكو مبالغ مستلمة هذه الدورة'))
           : ListView(padding: const EdgeInsets.all(14), children: [
               Container(
                 padding: const EdgeInsets.all(14),
