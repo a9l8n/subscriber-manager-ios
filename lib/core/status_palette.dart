@@ -57,6 +57,12 @@ class StatusPalette {
     StatusKind.suspended: 'مقطوع إدارياً',
   };
 
+  static double _ratio(Color a, Color b) {
+    final x = a.computeLuminance(), y = b.computeLuminance();
+    final hi = x > y ? x : y, lo = x > y ? y : x;
+    return (hi + .05) / (lo + .05);
+  }
+
   static IconData iconOf(StatusKind k) => _icon[k]!;
   static String labelOf(StatusKind k) => _label[k]!;
 
@@ -68,7 +74,8 @@ class StatusPalette {
         base.withOpacity(((dark ? .22 : .10) * boost).clamp(0.0, .5)),
         cs.surface);
     final text = dark ? _darkText[kind]! : base;
-    final fg = AppTheme.legible(text, bg);
+    var fg = AppTheme.legible(text, bg);
+    if (_ratio(fg, bg) < 4.5) fg = cs.onSurface; // احتياط نادر: نص الثيم نفسه
     final bar = dark ? _darkText[kind]!.withOpacity(.9) : base;
     return StatusTone(kind, fg, bg, bar, _icon[kind]!, _label[kind]!);
   }
