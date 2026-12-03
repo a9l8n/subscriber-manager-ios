@@ -176,3 +176,21 @@ workflows:
           exit "$rc"
     artifacts:
       - quality_reports/**
+
+  milano-gateway-windows:
+    name: MILANO Connect Gateway 2.0.0 — Windows build + Quality Gate
+    instance_type: windows_x2
+    max_build_duration: 90
+    environment:
+      vars:
+        PUPPETEER_SKIP_DOWNLOAD: "true"
+        PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
+    scripts:
+      - name: Build, install and test on real Windows
+        script: powershell -NoProfile -ExecutionPolicy Bypass -File milano-gateway\ci\windows-ci.ps1
+    artifacts:
+      - milano-gateway/dist/*.exe
+      - milano-gateway/dist/*.zip
+      - milano-gateway/dist/*.txt
+      - milano-gateway/dist/*.json
+      - milano-gateway/dist/*.md
