@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
 import '../services/sync_coordinator.dart';
+import '../core/semantic_colors.dart';
 
 Map<String, dynamic> _m(Map<String, dynamic> t) =>
     t['model'] is Map ? Map<String, dynamic>.from(t['model']) : t;
@@ -330,7 +331,7 @@ class _TicketsScreenState extends State<TicketsScreen>
             return _header(
                 it,
                 it.startsWith('بانتظار')
-                    ? const Color(0xFFE9A200)
+                    ? SemanticColors.of(context).warn
                     : const Color(0xFF9096A3));
           }
           return _card(it as Map<String, dynamic>);
@@ -342,7 +343,7 @@ class _TicketsScreenState extends State<TicketsScreen>
   Color _stColor(String status) {
     switch (status.toLowerCase()) {
       case 'waiting for response':
-        return const Color(0xFFE9A200);
+        return SemanticColors.of(context).warn;
       case 'open':
       case 'new':
         return const Color(0xFF1E9E6A);
@@ -691,7 +692,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                   : Icon(_locLink == null
                       ? Icons.location_on_outlined
                       : Icons.location_on,
-                      color: _locLink == null ? null : Colors.green),
+                      color: _locLink == null ? null : SemanticColors.of(context).ok),
             ),
             IconButton(
               onPressed: _sending ? null : _replyPhotoSheet,

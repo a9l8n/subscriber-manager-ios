@@ -30,6 +30,7 @@ import 'received_screen.dart';
 import 'notification_center_screen.dart';
 import 'tickets_screen.dart';
 import 'shell.dart';
+import '../core/semantic_colors.dart';
 
 /// أقسام الرئيسية بترتيبها الافتراضي.
 const homeSectionKeys = <String>[
@@ -388,7 +389,7 @@ class _HomeScreenState extends State<HomeScreen> {
             'مشتركين غير متصلين', 'اشتراكهم ساري',
             () => _openSubscribers(filter: 'offline')),
       if (b.soon > 0)
-        row(Icons.schedule_rounded, const Color(0xFFE9A200), b.soon,
+        row(Icons.schedule_rounded, SemanticColors.of(context).warn, b.soon,
             'تنتهي اليوم أو باچر', 'أرسل التذكير من واتساب',
             () => _push(const ReminderSectionsScreen()), pulse: true),
       if (b.expiredDebt > 0)
@@ -405,7 +406,7 @@ class _HomeScreenState extends State<HomeScreen> {
             'اضغط لتعليقهم أو استثناء اللي تريده',
             () => _push(_FullRecentScreen(
                   title: 'مرّ على دينهم $od أيام',
-                  color: const Color(0xFFE5736B),
+                  color: SemanticColors.of(context).bad,
                   showPhone: true,
                   rows: overdue,
                 )),
@@ -432,7 +433,7 @@ class _HomeScreenState extends State<HomeScreen> {
         row(Icons.public_rounded, _blue, pend, 'تفعيل خارجي ينتظر مراجعتك',
             '', () => _push(const ExternalActivationsScreen())),
       if (_waitingTickets > 0)
-        row(Icons.confirmation_number_outlined, const Color(0xFFE9A200),
+        row(Icons.confirmation_number_outlined, SemanticColors.of(context).warn,
             _waitingTickets, 'تذاكر تنتظر ردك', 'افتح الصيانة وردّ',
             () => _push(const TicketsScreen())),
       if (reviewOps > 0)
@@ -440,7 +441,7 @@ class _HomeScreenState extends State<HomeScreen> {
             'عمليات مالية تحتاج مراجعة', 'افتح المركز المالي',
             () => _push(const FinancialCenterScreen()), pulse: true)
       else if (activeOps > 0)
-        row(Icons.hourglass_top_rounded, const Color(0xFFE9A200), activeOps,
+        row(Icons.hourglass_top_rounded, SemanticColors.of(context).warn, activeOps,
             'عمليات مالية قيد التنفيذ', 'افتح المركز المالي',
             () => _push(const FinancialCenterScreen())),
       if (rebateDue)
@@ -1418,7 +1419,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final r = AppState.i.debtRing(b.debt);
     final finished = b.debt <= 0.5 && r.base > 0;
     if (r.base <= 0 && b.debt <= 0.5) return const SizedBox.shrink();
-    final color = finished ? const Color(0xFF22A06B) : const Color(0xFFE9A200);
+    final color = finished ? SemanticColors.of(context).ok : SemanticColors.of(context).warn;
     final frac = r.frac.clamp(0.0, 1.0).toDouble();
     return _card(
       onTap: () => _openSubscribers(debtsOnly: true),
@@ -1516,7 +1517,7 @@ class _HomeScreenState extends State<HomeScreen> {
             final ty = _txType(t);
             final good = ty != 'activation_debt';
             final color =
-                good ? const Color(0xFF22A06B) : const Color(0xFFE9A200);
+                good ? SemanticColors.of(context).ok : SemanticColors.of(context).warn;
             final name = _eventText([
               _customerOf(state, t)?['name'],
               t['customerName'],

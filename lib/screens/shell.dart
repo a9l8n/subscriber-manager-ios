@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/semantic_colors.dart';
 import '../widgets/fx.dart';
 import '../widgets/glass_nav.dart';
 import '../widgets/nav_hub.dart';
@@ -374,9 +375,9 @@ class _NotesScreenState extends State<NotesScreen> {
   }
 
   Color _priorityColor(String priority) => switch (priority) {
-        'عالية' => const Color(0xFFE34F52),
-        'منخفضة' => const Color(0xFF38A878),
-        _ => const Color(0xFFF0A62E),
+        'عالية' => SemanticColors.of(context).bad,
+        'منخفضة' => SemanticColors.of(context).ok,
+        _ => SemanticColors.of(context).warn,
       };
 
   IconData _priorityIcon(String priority) => switch (priority) {
@@ -831,17 +832,17 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                             borderRadius: BorderRadius.circular(16),
                             borderSide: BorderSide.none),
                       ),
-                      items: const [
+                      items: [
                         (
                           'منخفضة',
                           Icons.keyboard_arrow_down_rounded,
-                          Color(0xFF38A878)
+                          SemanticColors.of(context).ok
                         ),
-                        ('متوسطة', Icons.remove_rounded, Color(0xFFF0A62E)),
+                        ('متوسطة', Icons.remove_rounded, SemanticColors.of(context).warn),
                         (
                           'عالية',
                           Icons.priority_high_rounded,
-                          Color(0xFFE34F52)
+                          SemanticColors.of(context).bad
                         ),
                       ]
                           .map((item) => DropdownMenuItem(
@@ -1318,7 +1319,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
           alignment: Alignment.centerLeft,
           padding: const EdgeInsetsDirectional.only(start: 22),
           decoration: BoxDecoration(
-            color: const Color(0xFFE53935),
+            color: SemanticColors.of(context).bad,
             borderRadius: BorderRadius.circular(18),
           ),
           child: const Icon(Icons.delete_outline_rounded,
@@ -1548,7 +1549,7 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 22),
         margin: const EdgeInsets.fromLTRB(10, 2, 10, 7),
         decoration: BoxDecoration(
-            color: const Color(0xFFE53935),
+            color: SemanticColors.of(context).bad,
             borderRadius: BorderRadius.circular(18)),
         child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
       ),
@@ -1573,7 +1574,7 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
                   child: const Text('إلغاء')),
               FilledButton(
                   style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFE53935)),
+                      backgroundColor: SemanticColors.of(context).bad),
                   onPressed: () => Navigator.pop(c, true),
                   child: const Text('حذف')),
             ],
@@ -1831,11 +1832,11 @@ class _MonthsComparison extends StatelessWidget {
           Row(mainAxisAlignment: MainAxisAlignment.end, children: [
             const Text('التكاليف', style: TextStyle(fontSize: 11)),
             const SizedBox(width: 4),
-            const CircleAvatar(radius: 5, backgroundColor: Color(0xFFD84848)),
+            CircleAvatar(radius: 5, backgroundColor: SemanticColors.of(context).bad),
             const SizedBox(width: 12),
             const Text('الإيرادات', style: TextStyle(fontSize: 11)),
             const SizedBox(width: 4),
-            const CircleAvatar(radius: 5, backgroundColor: Color(0xFF3D9B57)),
+            CircleAvatar(radius: 5, backgroundColor: SemanticColors.of(context).ok),
           ]),
           const SizedBox(height: 10),
           SizedBox(
@@ -1853,8 +1854,8 @@ class _MonthsComparison extends StatelessWidget {
                                 ? NumberFormat.compact(locale: 'en')
                                     .format(r.income)
                                 : '',
-                            style: const TextStyle(
-                                fontSize: 9, color: Color(0xFF3D9B57))),
+                            style: TextStyle(
+                                fontSize: 9, color: SemanticColors.of(context).ok)),
                         const SizedBox(height: 2),
                         Row(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -1864,14 +1865,14 @@ class _MonthsComparison extends StatelessWidget {
                                   width: 12,
                                   height: 100 * r.income / top,
                                   decoration: BoxDecoration(
-                                      color: const Color(0xFF3D9B57),
+                                      color: SemanticColors.of(context).ok,
                                       borderRadius: BorderRadius.circular(4))),
                               const SizedBox(width: 3),
                               Container(
                                   width: 12,
                                   height: 100 * r.cost / top,
                                   decoration: BoxDecoration(
-                                      color: const Color(0xFFD84848),
+                                      color: SemanticColors.of(context).bad,
                                       borderRadius: BorderRadius.circular(4))),
                             ]),
                         const SizedBox(height: 6),
@@ -1968,7 +1969,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Row(children: [
-                          const Icon(Icons.info_outline, color: Colors.orange),
+                          Icon(Icons.info_outline, color: SemanticColors.of(context).warn),
                           const SizedBox(width: 8),
                           const Expanded(
                               child: Text('شلون تستخدم هذه الصفحة؟',
@@ -2004,7 +2005,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                             period: _finPeriodOf(_period),
                             kinds: const {FinKind.expense},
                             child: _profitMetric('التكاليف', costs,
-                                const Color(0xFFD84848), Icons.trending_down))),
+                                SemanticColors.of(context).bad, Icons.trending_down))),
                     const SizedBox(width: 10),
                     Expanded(
                         child: FinanceTap(
@@ -2012,13 +2013,13 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                             period: _finPeriodOf(_period),
                             kinds: finIncomeKinds,
                             child: _profitMetric('الإيرادات (المقبوض)', income,
-                                const Color(0xFF3D9B57), Icons.trending_up)))
+                                SemanticColors.of(context).ok, Icons.trending_up)))
                   ]),
                   const SizedBox(height: 12),
                   _profitMetric(
                       'صافي الربح المحاسبي (استحقاق)',
                       fin.netProfitAccrual,
-                      const Color(0xFFE3A600),
+                      SemanticColors.of(context).warn,
                       Icons.account_balance_wallet_outlined,
                       wide: true),
                   const SizedBox(height: 10),
@@ -2161,13 +2162,13 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                     Icon(Icons.wifi, color: Theme.of(context).colorScheme.primary)
                   ]),
                   _profitPlanLine('مجمل الإيرادات', _localMoney(collected),
-                      const Color(0xFF3D9B57)),
+                      SemanticColors.of(context).ok),
                   _profitPlanLine(
                       'السعر المحدد',
                       price > 0 ? _localMoney(price) : 'غير محدد',
                       Theme.of(context).colorScheme.primary),
                   _profitPlanLine('التكاليف / صافي الربح',
-                      'تعرض ضمن الإجمالي أعلاه', const Color(0xFFE3A600))
+                      'تعرض ضمن الإجمالي أعلاه', SemanticColors.of(context).warn)
                 ])));
   }
 
@@ -2506,10 +2507,10 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
   final expired = item['status'] == 'منتهية';
   final nearEnd = item['status'] == 'قريبة';
   final badgeColor = expired
-      ? const Color(0xFFD95A62)
+      ? SemanticColors.of(context).bad
       : nearEnd
-          ? const Color(0xFFE0A126)
-          : const Color(0xFF28A77A);
+          ? SemanticColors.of(context).warn
+          : SemanticColors.of(context).ok;
   final debt = _localAmount(item['debt']);
   const debtColor = Color(0xFF6C6CF0);
   Widget badge(String text, Color c) => Container(
@@ -2527,7 +2528,7 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
     shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
         side: BorderSide(
-            color: selected ? const Color(0xFF28C76F) : cs.outlineVariant,
+            color: selected ? SemanticColors.of(context).ok : cs.outlineVariant,
             width: selected ? 1.6 : 1)),
     child: InkWell(
       borderRadius: BorderRadius.circular(20),
@@ -2542,7 +2543,7 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
               value: selected,
               onChanged: (_) => onTap(),
               visualDensity: VisualDensity.compact,
-              activeColor: const Color(0xFF28C76F),
+              activeColor: SemanticColors.of(context).ok,
             ),
             const SizedBox(width: 4),
             Expanded(
@@ -2572,7 +2573,7 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
                       style: TextStyle(
                           fontSize: 11.5,
                           color: reminder == 'لم يُذكَّر بعد'
-                              ? const Color(0xFFE0A126)
+                              ? SemanticColors.of(context).warn
                               : cs.onSurfaceVariant)),
                 ],
               ),
@@ -2674,34 +2675,34 @@ class ReminderSectionsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    const sections = [
+    final sections = [
       (
         'soon1',
         'ينتهي اليوم أو باچر',
         'الأولى بالتذكير قبل ما ينقطع الإنترنت',
         Icons.alarm_rounded,
-        Color(0xFFF2A116)
+        SemanticColors.of(context).warn
       ),
       (
         'soon',
         'قريب الانتهاء',
         'ينتهي اشتراكهم خلال 3 أيام',
         Icons.hourglass_bottom_rounded,
-        Color(0xFFE0A126)
+        SemanticColors.of(context).warn
       ),
       (
         'expiredDebt',
         'منتهي وعليه دين',
         'انقطعوا وعليهم مبلغ: تجديد وتسديد',
         Icons.priority_high_rounded,
-        Color(0xFFD95A62)
+        SemanticColors.of(context).bad
       ),
       (
         'expired',
         'منتهية اشتراكاتهم',
         'كل من انتهى اشتراكه ولم يجدد',
         Icons.event_busy_rounded,
-        Color(0xFFE5484D)
+        SemanticColors.of(context).bad
       ),
       (
         'debt',
@@ -2771,8 +2772,8 @@ class ReminderSectionsScreen extends StatelessWidget {
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             subtitle: const Text('اكتب رسالتك واختر من تريد',
                 textAlign: TextAlign.right, style: TextStyle(fontSize: 12)),
-            trailing: const Icon(Icons.edit_note_rounded,
-                color: Color(0xFF28C76F), size: 28),
+            trailing: Icon(Icons.edit_note_rounded,
+                color: SemanticColors.of(context).ok, size: 28),
             onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -3047,9 +3048,9 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
       'دين': all.where((item) => _localAmount(item['debt']) > 0).length,
       'يدوي': all.where((item) => item['manual'] == true).length
     };
-    const dots = {
-      'منتهية': Color(0xFFE5484D),
-      'قريبة': Color(0xFFF2A116),
+    final dots = {
+      'منتهية': SemanticColors.of(context).bad,
+      'قريبة': SemanticColors.of(context).warn,
       'دين': Color(0xFF6C6CF0),
     };
     final manual = _segment == 'يدوي';
@@ -3085,7 +3086,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
             margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: const Color(0xFF28C76F).withOpacity(.12),
+              color: SemanticColors.of(context).ok.withOpacity(.12),
               borderRadius: BorderRadius.circular(14),
             ),
             child: Row(textDirection: ui.TextDirection.rtl, children: [
@@ -3113,7 +3114,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
                 child: ChoiceChip(
                   showCheckmark: false,
                   selected: sel,
-                  selectedColor: const Color(0xFF28C76F),
+                  selectedColor: SemanticColors.of(context).ok,
                   shape: StadiumBorder(
                       side: BorderSide(
                           color: sel
@@ -3262,8 +3263,8 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
                   }
                 }),
                 child: Text(allSelected ? 'إلغاء التحديد' : 'تحديد الكل',
-                    style: const TextStyle(
-                        color: Color(0xFF28C76F),
+                    style: TextStyle(
+                        color: SemanticColors.of(context).ok,
                         fontWeight: FontWeight.w800,
                         fontSize: 15)),
               ),
@@ -3332,7 +3333,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
               height: 54,
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF28C76F),
+                    backgroundColor: SemanticColors.of(context).ok,
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20))),
                 onPressed: _selected.isEmpty ? null : _startSend,
@@ -3469,7 +3470,7 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
                           label: Text('${_countFor(item)}  $item',
                               style: const TextStyle(fontSize: 11)),
                           selected: _segment == item,
-                          selectedColor: const Color(0xFF28C76F),
+                          selectedColor: SemanticColors.of(context).ok,
                           onSelected: (_) => setState(() => _segment = item),
                         ),
                       ))
@@ -3513,10 +3514,10 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
                 final expired = item['status'] == 'منتهية';
                 final nearEnd = item['status'] == 'قريبة';
                 final badgeColor = expired
-                    ? const Color(0xFFD95A62)
+                    ? SemanticColors.of(context).bad
                     : nearEnd
-                        ? const Color(0xFFE0A126)
-                        : const Color(0xFF28A77A);
+                        ? SemanticColors.of(context).warn
+                        : SemanticColors.of(context).ok;
                 final selected = _selected.contains(id);
                 return Card(
                   margin: const EdgeInsets.only(bottom: 7),
@@ -3524,7 +3525,7 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
                       borderRadius: BorderRadius.circular(17),
                       side: BorderSide(
                           color: selected
-                              ? const Color(0xFF28C76F)
+                              ? SemanticColors.of(context).ok
                               : const Color(0xFFE4E0E8))),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(17),
@@ -3786,13 +3787,13 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
                             IconButton(
                                 tooltip: 'تأكيد أن الرسالة أُرسلت',
                                 onPressed: () => _markSent(item),
-                                icon: const Icon(Icons.check_circle_outline,
-                                    color: Colors.green)),
+                                icon: Icon(Icons.check_circle_outline,
+                                    color: SemanticColors.of(context).ok)),
                             IconButton(
                                 tooltip: 'حذف المجموعة',
                                 onPressed: () => _remove('${item['id']}'),
-                                icon: const Icon(Icons.delete_outline,
-                                    color: Colors.red)),
+                                icon: Icon(Icons.delete_outline,
+                                    color: SemanticColors.of(context).bad)),
                           ]))))
                   .toList()));
 }
@@ -3824,7 +3825,7 @@ class WhatsAppLogScreen extends StatelessWidget {
                 final row = rows[index];
                 final date = DateTime.tryParse('${row['sentAt'] ?? ''}');
                 return ListTile(
-                  leading: const Icon(Icons.check_circle, color: Colors.green),
+                  leading: Icon(Icons.check_circle, color: SemanticColors.of(context).ok),
                   title:
                       Text('${row['name'] ?? ''}', textAlign: TextAlign.right),
                   subtitle: Text(
@@ -3962,12 +3963,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             stats: [
               HubStat('إجمالي الديون', '${money.format(c.debtTotal)} د.ع',
                   Icons.account_balance_wallet_outlined,
-                  color: const Color(0xFFE9A200)),
+                  color: SemanticColors.of(context).warn),
               HubStat('المدينون', '${c.debtors}', Icons.people_alt_outlined),
               if (bal != null)
                 HubStat('رصيد المحفظة', '${money.format(bal)} د.ع',
                     Icons.savings_outlined,
-                    color: const Color(0xFF22A06B)),
+                    color: SemanticColors.of(context).ok),
             ],
             tiles: [
               HubTile(
@@ -4022,12 +4023,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           return NavHubPage(
             stats: [
               HubStat('متصل', '${c.online}', Icons.wifi_rounded,
-                  color: const Color(0xFF22A06B)),
+                  color: SemanticColors.of(context).ok),
               HubStat('غير متصل', '${c.offline}', Icons.wifi_off_rounded,
                   color: const Color(0xFFCB4F46)),
               HubStat('إشارة ضعيفة', '${c.weakSignal}',
                   Icons.signal_cellular_alt_1_bar_rounded,
-                  color: const Color(0xFFE9A200)),
+                  color: SemanticColors.of(context).warn),
             ],
             tiles: [
               HubTile(
@@ -4164,7 +4165,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       builder: (_) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           tile(Icons.south_rounded, 'تسجيل واصل', 'دفعة من مشترك مدين',
-              const Color(0xFF22A06B), () {
+              SemanticColors.of(context).ok, () {
             Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) =>
                     const DebtorsScreen(mode: DebtorsMode.payment)));
@@ -4176,7 +4177,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                     const ExpenseLedgerScreen(openAddOnStart: true)));
           }),
           tile(Icons.autorenew_rounded, 'تجديد اشتراك',
-              'افتح المشتركين القريبين من الانتهاء', const Color(0xFFE9A200),
+              'افتح المشتركين القريبين من الانتهاء', SemanticColors.of(context).warn,
               () => _showSubscribersTab(filter: 'nearEnd', sort: 'nearEnd')),
           tile(Icons.people_alt_rounded, 'بحث عن مشترك',
               'ابحث وافتح بطاقته', cs.primary, () {
@@ -4365,7 +4366,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                   MaterialPageRoute(builder: (_) => const FatMapScreen()));
             }),
             _drawerTile('الصيانة', Icons.build_circle_outlined,
-                const Color(0xFFE9A200), () {
+                SemanticColors.of(context).warn, () {
               Navigator.pop(context);
               Navigator.push(context,
                   MaterialPageRoute(builder: (_) => const TicketsScreen()));
@@ -5030,8 +5031,8 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Text('${_fmt.format(_localAmount(r['debt']))} د.ع',
-                                  style: const TextStyle(
-                                      color: Color(0xFFE5736B),
+                                  style: TextStyle(
+                                      color: SemanticColors.of(context).bad,
                                       fontWeight: FontWeight.w900)),
                               const Text('الدين المتبقي',
                                   style: TextStyle(fontSize: 11)),
@@ -5056,8 +5057,8 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
                     style: const TextStyle(fontWeight: FontWeight.w800)),
                 const Spacer(),
                 Text('المجموع: ${_fmt.format(_total)} د.ع',
-                    style: const TextStyle(
-                        color: Color(0xFFE5736B), fontWeight: FontWeight.w900)),
+                    style: TextStyle(
+                        color: SemanticColors.of(context).bad, fontWeight: FontWeight.w900)),
               ]),
               const SizedBox(height: 6),
               TextField(

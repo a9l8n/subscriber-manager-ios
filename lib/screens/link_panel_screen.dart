@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/app_state.dart';
 import '../services/ftth_api.dart';
+import '../core/semantic_colors.dart';
 
 /// ربط لوحة المشروع الوطني (FTTH - Earthlink)
 class LinkPanelScreen extends StatefulWidget {
@@ -116,8 +117,8 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
         padding: const EdgeInsets.all(20),
         children: [
           const SizedBox(height: 12),
-          const Icon(Icons.check_circle_rounded,
-              size: 72, color: Color(0xFF28C76F)),
+          Icon(Icons.check_circle_rounded,
+              size: 72, color: SemanticColors.of(context).ok),
           const SizedBox(height: 10),
           const Text('الحساب مربوط',
               textAlign: TextAlign.center,
@@ -201,7 +202,7 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
             if (_err != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: Text(_err!, style: const TextStyle(color: Colors.red)),
+                child: Text(_err!, style: TextStyle(color: SemanticColors.of(context).bad)),
               ),
             const SizedBox(height: 20),
             FilledButton(

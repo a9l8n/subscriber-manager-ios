@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/semantic_colors.dart';
 
 /// نتيجة نافذة إضافة الدين
 class DebtEntry {
@@ -127,8 +128,8 @@ class _AddDebtDialogState extends State<AddDebtDialog> {
                       // يطابق الأصل: يُعرض بصيغة 0.000 (بالآلاف بثلاث خانات)
                       Text(
                         (widget.currentDebt / 1000).toStringAsFixed(3),
-                        style: const TextStyle(
-                          color: Color(0xFFE5484D),
+                        style: TextStyle(
+                          color: SemanticColors.of(context).bad,
                           fontSize: 44,
                           fontWeight: FontWeight.bold,
                         ),

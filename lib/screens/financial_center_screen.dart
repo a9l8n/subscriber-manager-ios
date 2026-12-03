@@ -10,6 +10,7 @@ import '../services/app_state.dart';
 import '../services/debt_intents.dart';
 import '../services/reconciliation.dart';
 import 'finance_audit_screen.dart';
+import '../core/semantic_colors.dart';
 
 /// مركز العمليات المالية: عمليات معلّقة/تحتاج مراجعة/مُسترجَعة + تقرير مطابقة الديون + نسخة احتياطية.
 class FinancialCenterScreen extends StatefulWidget {
@@ -363,7 +364,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
         subtitle: Text('${r.reason}\nقبل: $b  ←  بعد: ${_fmt(r.after)}'),
         isThreeLine: true,
         trailing: r.changed
-            ? const Icon(Icons.change_circle_outlined, color: Colors.orange)
+            ? Icon(Icons.change_circle_outlined, color: SemanticColors.of(context).warn)
             : null,
       ),
     );

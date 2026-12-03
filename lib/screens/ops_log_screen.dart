@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
 import '../services/cloud_backup_service.dart';
+import '../core/semantic_colors.dart';
 
 /// شريط تحذير النسخ الاحتياطي (يظهر إذا لا توجد نسخة منذ 3 أيام)
 class BackupWarning extends StatefulWidget {
@@ -150,7 +151,7 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 20),
         alignment: a,
         decoration: BoxDecoration(
-            color: const Color(0xFFE5484D),
+            color: SemanticColors.of(context).bad,
             borderRadius: BorderRadius.circular(12)),
         child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
       );
@@ -180,7 +181,7 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
                   child: const Text('إلغاء')),
               FilledButton(
                   style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFE5484D)),
+                      backgroundColor: SemanticColors.of(context).bad),
                   onPressed: () => Navigator.pop(c, true),
                   child: const Text('حذف')),
             ],
@@ -253,7 +254,7 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
                             ? const Color(0xFF2E9E6B)
                             : t == 'waiver'
                                 ? colors.primary
-                                : const Color(0xFFE5484D);
+                                : SemanticColors.of(context).bad;
                     final dt = DateTime.tryParse('${e['at']}')?.toLocal();
                     final when = dt == null
                         ? '${e['at']}'

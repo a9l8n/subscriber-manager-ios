@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/app_state.dart';
+import '../core/semantic_colors.dart';
 
 /// شاشة المزامنة: خطوات متحركة تتقدم مع تحميل بيانات اللوحة، وتُغلق عند النجاح.
 class SyncProgressScreen extends StatefulWidget {
@@ -86,9 +87,9 @@ class _SyncProgressScreenState extends State<SyncProgressScreen> {
                   transitionBuilder: (c, a) =>
                       ScaleTransition(scale: a, child: c),
                   child: i < _step
-                      ? const Icon(Icons.check_circle_rounded,
+                      ? Icon(Icons.check_circle_rounded,
                           key: ValueKey('ok'),
-                          color: Color(0xFF22A06B),
+                          color: SemanticColors.of(context).ok,
                           size: 26)
                       : i == _step && _error == null
                           ? SizedBox(
@@ -123,15 +124,15 @@ class _SyncProgressScreenState extends State<SyncProgressScreen> {
           if (_error != null) ...[
             Text(_error!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFFE5736B))),
+                style: TextStyle(color: SemanticColors.of(context).bad)),
             const SizedBox(height: 12),
             FilledButton(
                 onPressed: () => Navigator.of(context).maybePop(),
                 child: const Text('إغلاق')),
           ] else if (_done)
-            const Text('اكتملت المزامنة',
+            Text('اكتملت المزامنة',
                 style: TextStyle(
-                    color: Color(0xFF22A06B),
+                    color: SemanticColors.of(context).ok,
                     fontSize: 17,
                     fontWeight: FontWeight.w800)),
         ]),

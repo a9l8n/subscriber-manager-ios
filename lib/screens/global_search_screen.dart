@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import 'subscriber_detail_screen.dart';
+import '../core/semantic_colors.dart';
 
 /// بحث شامل: المشتركون (الاسم، اليوزر، الهاتف، الباقة، الجهاز، IP …) والحركات المالية.
 class GlobalSearchScreen extends StatefulWidget {
@@ -158,13 +159,13 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                                     style: TextStyle(
                                         fontWeight: FontWeight.w800,
                                         color: s.status == SubStatus.expired
-                                            ? const Color(0xFFE5484D)
+                                            ? SemanticColors.of(context).bad
                                             : cs.primary)),
                                 if (s.debt > 0)
                                   Text('دين ${money.format(s.debt)}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           fontSize: 12,
-                                          color: Color(0xFFE5484D))),
+                                          color: SemanticColors.of(context).bad)),
                               ],
                             ),
                             onTap: () => Navigator.of(context).push(

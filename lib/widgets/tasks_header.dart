@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/semantic_colors.dart';
 
 /// عنوان «شغلك اليوم»: الأيقونة يمين والعدد يسار بعمودين جانبيين متساويين،
 /// فيبقى النص بمنتصف الصف فعلياً مهما اختلف عرض الأيقونة أو العدد.
@@ -22,7 +23,7 @@ class TasksHeader extends StatelessWidget {
             child: Icon(
                 count == 0 ? Icons.check_circle_rounded : Icons.task_alt_rounded,
                 size: 22,
-                color: count == 0 ? const Color(0xFF22A06B) : cs.primary),
+                color: count == 0 ? SemanticColors.of(context).ok : cs.primary),
           ),
         ),
         const Expanded(

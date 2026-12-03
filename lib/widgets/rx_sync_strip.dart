@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../services/smart/rx_sync.dart';
+import '../core/semantic_colors.dart';
 
 /// شريط صغير وهادئ لتقدم مزامنة الباور: بلا دوران مستمر ولا نافذة تعطل الاستخدام.
 /// «اكتمل» يختفي وحده؛ «جزئي» يبقى حتى يُضغط عليه أو تبدأ جولة جديدة (لا ندّعي الاكتمال).
@@ -67,7 +68,7 @@ class _RxSyncStripState extends State<RxSyncStrip> {
           }
           final cs = Theme.of(context).colorScheme;
           final partial = p.phase == RxSyncPhase.partial;
-          final color = partial ? const Color(0xFFE9A200) : cs.onSurfaceVariant;
+          final color = partial ? SemanticColors.of(context).warn : cs.onSurfaceVariant;
           return GestureDetector(
             key: const ValueKey('rx-sync-strip'),
             behavior: HitTestBehavior.opaque,

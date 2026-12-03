@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../services/ftth_api.dart';
+import '../core/semantic_colors.dart';
 
 enum RenewPayment { debt, paid }
 
@@ -317,7 +318,7 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(_error!,
-                    style: const TextStyle(color: Colors.red, fontSize: 12)),
+                    style: TextStyle(color: SemanticColors.of(context).bad, fontSize: 12)),
               ),
             const SizedBox(height: 12),
             Container(
@@ -348,7 +349,7 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
                     : walletOk
                         ? 'بعد الخصم ${_m(balance - q.total)}'
                         : '${_m(balance)} · لا يكفي',
-                subColor: walletOk ? null : Colors.red,
+                subColor: walletOk ? null : SemanticColors.of(context).bad,
                 selected: !_tabadul,
                 enabled: walletOk,
                 onTap: () => setState(() => _tabadul = false),

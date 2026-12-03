@@ -9,6 +9,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../services/card_vault.dart';
 import '../services/ftth_api.dart';
 import '../services/local_auth.dart';
+import '../core/semantic_colors.dart';
 
 /// صفحة الدفع ببطاقة عبر «تبادل» داخل التطبيق.
 /// يمكن حفظ البطاقة محلياً (Keychain) لتعبئتها تلقائياً؛ رمز CVV لا يُحفظ أبداً ويدخله المستخدم بنفسه.
@@ -281,7 +282,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                     const InputDecoration(labelText: 'الاسم على البطاقة (اختياري)'),
               ),
               if (err != null)
-                Text(err!, style: const TextStyle(color: Colors.red)),
+                Text(err!, style: TextStyle(color: SemanticColors.of(context).bad)),
             ]),
           ),
           actions: [
@@ -429,7 +430,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
             if (_blockedFrames)
               Container(
                 width: double.infinity,
-                color: Colors.orange.withOpacity(.15),
+                color: SemanticColors.of(context).warn.withOpacity(.15),
                 padding: const EdgeInsets.all(10),
                 child: Row(children: [
                   const Expanded(

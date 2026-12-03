@@ -7,6 +7,7 @@ import '../services/finance/finance_engine.dart';
 import '../services/finance/finance_time.dart';
 import 'finance_detail_screen.dart';
 import 'received_screen.dart';
+import '../core/semantic_colors.dart';
 
 Map<String, dynamic> _m(Object? v) =>
     v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
@@ -171,10 +172,10 @@ class _FatMapScreenState extends State<FatMapScreen> {
     final bad = g.offline.length >= threshold && ratio >= .5;
     final warn = g.offline.length >= 2;
     final color = bad
-        ? const Color(0xFFE5484D)
+        ? SemanticColors.of(context).bad
         : warn
-            ? const Color(0xFFF2A116)
-            : const Color(0xFF28C76F);
+            ? SemanticColors.of(context).warn
+            : SemanticColors.of(context).ok;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
@@ -209,8 +210,8 @@ class _FatMapScreenState extends State<FatMapScreen> {
                 )
               : null,
           children: [
-            _nameList('المنقطعون', g.offline, const Color(0xFFE5484D)),
-            _nameList('المتصلون', g.online, const Color(0xFF28C76F)),
+            _nameList('المنقطعون', g.offline, SemanticColors.of(context).bad),
+            _nameList('المتصلون', g.online, SemanticColors.of(context).ok),
           ],
         ),
       ),
@@ -353,8 +354,8 @@ class _ReportScreenState extends State<ReportScreen> {
                                     style: TextStyle(
                                         fontSize: 12,
                                         color: e.fromApp
-                                            ? const Color(0xFF28C76F)
-                                            : Colors.orange)),
+                                            ? SemanticColors.of(context).ok
+                                            : SemanticColors.of(context).warn)),
                               );
                             },
                           ),
@@ -525,7 +526,7 @@ class _ReportScreenState extends State<ReportScreen> {
             margin: const EdgeInsets.only(top: 8),
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: const Color(0xFFF2A116).withOpacity(.35),
+              color: SemanticColors.of(context).warn.withOpacity(.35),
               borderRadius: BorderRadius.circular(10),
             ),
             child: const Row(children: [
@@ -623,17 +624,17 @@ class _ReportScreenState extends State<ReportScreen> {
             ),
             const SizedBox(height: 12),
             Row(children: [
-              box('المقبوض', _money(st.collected), const Color(0xFF28C76F),
+              box('المقبوض', _money(st.collected), SemanticColors.of(context).ok,
                   () => FinanceDetailScreen.open(context,
                       title: 'المقبوض', period: _finPeriod, kinds: finIncomeKinds)),
-              box('ديون جديدة', _money(st.newDebt), const Color(0xFFE5484D),
+              box('ديون جديدة', _money(st.newDebt), SemanticColors.of(context).bad,
                   () => FinanceDetailScreen.open(context,
                       title: 'ديون جديدة',
                       period: _finPeriod,
                       kinds: const {FinKind.charge})),
             ]),
             Row(children: [
-              box('ديون مُسقطة', _money(st.waived), const Color(0xFFF2A116),
+              box('ديون مُسقطة', _money(st.waived), SemanticColors.of(context).warn,
                   () => FinanceDetailScreen.open(context,
                       title: 'ديون مُسقطة',
                       period: _finPeriod,
@@ -646,12 +647,12 @@ class _ReportScreenState extends State<ReportScreen> {
             ]),
             // مفاهيم منفصلة: من سدّد فعلاً هذا الشهر ≠ من لا دين عليه الآن ≠ المدينون.
             Row(children: [
-              box('سدّدوا خلال الدورة', '${monthFin.payers}', const Color(0xFF28C76F),
+              box('سدّدوا خلال الدورة', '${monthFin.payers}', SemanticColors.of(context).ok,
                   () => Navigator.of(context).push(MaterialPageRoute<void>(
                       builder: (_) => const ReceivedScreen()))),
               box('مشتركون بلا دين هسه', '${s.total - debtors}',
                   const Color(0xFF2D91E8)),
-              box('مشتركون مدينون', '$debtors', const Color(0xFFE5484D)),
+              box('مشتركون مدينون', '$debtors', SemanticColors.of(context).bad),
             ]),
             const SizedBox(height: 10),
             _rebateCard(),
@@ -694,9 +695,9 @@ class _ReportScreenState extends State<ReportScreen> {
                           child: Row(children: [
                             Expanded(child: Text(e.name)),
                             Text(_money(e.debt),
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontWeight: FontWeight.w800,
-                                    color: Color(0xFFE5484D))),
+                                    color: SemanticColors.of(context).bad)),
                           ]),
                         ),
                     ]),

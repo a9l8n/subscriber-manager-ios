@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/semantic_colors.dart';
 
 enum RenewalChoice { debt, paid, ignore }
 
@@ -27,7 +28,7 @@ Future<RenewalChoice> showExternalRenewalDialog(
         ),
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF22A06B),
+            backgroundColor: SemanticColors.of(context).ok,
           ),
           onPressed: () => Navigator.pop(ctx, RenewalChoice.paid),
           child: const Text('واصل'),

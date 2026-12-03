@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../services/app_state.dart';
+import '../core/semantic_colors.dart';
 
 /// شاشة الأسعار: اللوحات (المشروع الوطني / يدوي) ثم باقات كل لوحة بسعر البيع والتكلفة والربح.
 const _kBlue = Color(0xFF0D47A1);
@@ -413,8 +414,8 @@ class PanelPlansScreen extends StatelessWidget {
                           ),
                           IconButton(
                             onPressed: () => _deletePlan(context, plans[i]),
-                            icon: const Icon(Icons.delete_outline,
-                                color: Colors.red),
+                            icon: Icon(Icons.delete_outline,
+                                color: SemanticColors.of(context).bad),
                           ),
                         ]),
                       ),

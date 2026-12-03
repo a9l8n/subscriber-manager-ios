@@ -8,6 +8,7 @@ import 'shell.dart';
 import 'subscriber_detail_screen.dart';
 import 'subscribers_screen.dart';
 import 'tickets_screen.dart';
+import '../core/semantic_colors.dart';
 
 /// فتح الإشعار على هدفه الدقيق. لا ينفّذ أي تجديد أو تسديد أو قطع خدمة:
 /// يفتح الصفحة فقط، والإجراء يبقى بيد المستخدم.
@@ -129,7 +130,7 @@ class _NotifTargetFrameState extends State<NotifTargetFrame> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final resolved = widget.state == TargetState.resolved;
-    final color = resolved ? const Color(0xFF22A06B) : const Color(0xFFE9A200);
+    final color = resolved ? SemanticColors.of(context).ok : SemanticColors.of(context).warn;
     final r = widget.record;
     return Material(
       color: Theme.of(context).scaffoldBackgroundColor,
