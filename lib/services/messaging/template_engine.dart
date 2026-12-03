@@ -1,11 +1,11 @@
 /// محرك قوالب الرسائل (بلا اعتماد على حالة التطبيق — يُختبر مباشرة).
 ///
-/// التوافق مع القوالب القديمة:
-/// - `<<..>>` يظهر إذا كان التفعيل بالدين، و`((..))` إذا استُلم المبلغ وما زال عليه دين — كما كان.
-/// - `[[..]]` بمعناه القديم «يظهر إذا عليه دين» لأي مقطع بلا متغيرات أو فيه متغير غير اختياري.
-/// - الجديد: مقطع `[[..]]` كل متغيراته من بيانات اختيارية (المكتب/الهاتف/تعليمات خارج الدوام)
-///   يظهر فقط إذا كانت كلها متوفرة، بغض النظر عن الدين — لإخفاء الفقرات الناقصة.
-/// النص الخارج عن المقاطع لا يتغيّر، وتخصيصات المستخدم لا تُعدَّل.
+/// الشروط القديمة بمعناها الأصلي حرفياً ولا يتغير سلوك أي قالب محفوظ:
+/// - `[[..]]` يظهر إذا عليه دين.
+/// - `<<..>>` يظهر إذا كان التفعيل بالدين.
+/// - `((..))` يظهر إذا استُلم المبلغ وما زال عليه دين.
+/// صيغة جديدة مستقلة للفقرات الاختيارية: `{? .. ?}` تظهر فقط إذا كل المتغيرات داخلها متوفرة
+/// (مثل `{? 📍 {officeLocation} ?}`). القوالب القديمة لا تحتوي هذه الصيغة فلا يتأثر أي منها.
 class TemplateEngine {
   const TemplateEngine._();
 
@@ -18,13 +18,8 @@ class TemplateEngine {
     'officeAddress', 'officeLocation', 'officeClosedInstructions',
   };
 
-  /// متغيرات «اختيارية»: غيابها يخفي فقرتها بدل أن تظهر ناقصة.
-  static const optionalVars = <String>{
-    'phone', 'officeName', 'officePhone', 'officeOpen', 'officeClose',
-    'officeHours', 'officeAddress', 'officeLocation', 'officeClosedInstructions',
-  };
-
   static final _varRe = RegExp(r'\{([A-Za-z_][A-Za-z0-9_]*)\}');
+  static final _optionalRe = RegExp(r'\{\?(.*?)\?\}', dotAll: true);
   static final _debtBlockRe = RegExp(r'\[\[(.*?)\]\]', dotAll: true);
   static final _unpaidRe = RegExp(r'<<(.*?)>>', dotAll: true);
   static final _paidDebtRe = RegExp(r'\(\((.*?)\)\)', dotAll: true);
@@ -45,27 +40,26 @@ class TemplateEngine {
     pair('[[', ']]', '[[ ]]');
     pair('<<', '>>', '<< >>');
     pair('((', '))', '(( ))');
+    pair('{?', '?}', '{? ?}');
     return TemplateCheck(unknown, issues);
   }
 
   /// يطبّق المقاطع الشرطية فقط (المتغيرات تُستبدل بعدها كما كان).
-  /// [values]: قيم المتغيرات الاختيارية المتوفرة (فارغ = غير متوفر).
+  /// [values]: قيم المتغيرات المتوفرة — تُستعمل فقط لصيغة `{? .. ?}` الجديدة.
   static String applyConditions(
     String text, {
     required bool hasDebt,
     required bool unpaid,
     required Map<String, String> values,
   }) {
-    var t = text.replaceAllMapped(_debtBlockRe, (m) {
+    // الجديد أولاً: فقرة اختيارية تظهر فقط إذا كل متغيراتها متوفرة (وفقرة بلا متغيرات تظهر).
+    var t = text.replaceAllMapped(_optionalRe, (m) {
       final body = m.group(1) ?? '';
-      final vars = varsIn(body);
-      final optionalOnly =
-          vars.isNotEmpty && vars.every(optionalVars.contains);
-      final show = optionalOnly
-          ? vars.every((v) => (values[v] ?? '').trim().isNotEmpty)
-          : hasDebt;
-      return show ? body : '';
+      final ok = varsIn(body).every((v) => (values[v] ?? '').trim().isNotEmpty);
+      return ok ? body : '';
     });
+    // القديم بمعناه الأصلي حرفياً
+    t = t.replaceAllMapped(_debtBlockRe, (m) => hasDebt ? (m.group(1) ?? '') : '');
     t = t.replaceAllMapped(_unpaidRe, (m) => unpaid ? (m.group(1) ?? '') : '');
     t = t.replaceAllMapped(
         _paidDebtRe, (m) => (!unpaid && hasDebt) ? (m.group(1) ?? '') : '');

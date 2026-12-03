@@ -136,7 +136,7 @@ class MessageTemplates {
       _ => '[[ ... ]] يظهر فقط إذا كان عليه دين',
     };
     return 'المتغيرات: $_commonVars\n$cond\n'
-        '[[ ... ]] اللي بيه بس بيانات المكتب أو الهاتف ينخفي إذا البيانات ناقصة.';
+        '{? ... ?} فقرة اختيارية: تنخفي إذا أي متغير بيها ناقص (مثل الموقع أو تعليمات خارج الدوام).';
   }
 
   static String _n(num v) => NumberFormat('#,###', 'en').format(v);
@@ -162,11 +162,6 @@ class MessageTemplates {
     final saved = AppState.i.settings['messageTemplates'];
     final custom = saved is Map ? '${saved[key] ?? ''}' : '';
     var t = upgrade(custom.trim().isNotEmpty ? custom : (defaults[key] ?? ''));
-
-    t = TemplateEngine.applyConditions(t,
-        hasDebt: debt > 0,
-        unpaid: unpaid,
-        values: {...officeValues(), 'phone': phone});
 
     // إعدادات الإخفاء تُطبَّق هنا مركزياً على كل الرسائل
     final st = AppState.i.settings;
@@ -198,6 +193,9 @@ class MessageTemplates {
       'status': (days < 0 || remaining == 'منتهي') ? 'منتهي' : 'فعال',
       'unpaid': _n(unpaid ? amount : 0),
     };
+    // الشروط: القديمة بمعناها الأصلي + الفقرات الاختيارية {? ?} حسب توفر البيانات
+    t = TemplateEngine.applyConditions(t,
+        hasDebt: debt > 0, unpaid: unpaid, values: {...officeValues(), ...vars});
     vars.forEach((k, v) => t = t.replaceAll('{$k}', v));
     t = applyOffice(t);
     // تنظيف الأسطر الفارغة الناتجة عن الشروط

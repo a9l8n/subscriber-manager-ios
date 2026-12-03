@@ -21,6 +21,8 @@ const legacyCustom = [
   '<<دين التفعيل {addedDebt}>>((الباقي {totalDebt}))',
   'نص عادي بلا أي شرط {officeName}',
   '[[سطر1\nسطر2 {remainingDebt}]] و [[ثاني {amount}]]',
+  // فقرات قديمة ببيانات المكتب فقط: تبقى بمعنى «عليه دين» كما كانت
+  '[[📍 {officeLocation}]]\n[[{officeClosedInstructions}]]',
 ];
 
 void main() {
@@ -41,28 +43,35 @@ void main() {
     }
   });
 
-  group('الفقرات الاختيارية', () {
-    test('فقرة بيانات مكتب فقط تظهر حسب توفر البيانات لا حسب الدين', () {
-      const t = 'أهلاً\n[[ℹ️ {officeClosedInstructions}]]\n[[📍 {officeLocation}]]';
+  group('الفقرات الاختيارية {? ?} (صيغة جديدة مستقلة)', () {
+    test('تظهر فقط إذا كل متغيراتها متوفرة، بغض النظر عن الدين', () {
+      const t = 'أهلاً\n{?ℹ️ {officeClosedInstructions}?}\n{?📍 {officeLocation}?}';
       final r = TemplateEngine.applyConditions(t,
           hasDebt: false,
           unpaid: false,
           values: {'officeClosedInstructions': 'سلّم المبلغ لأسواق قاسم', 'officeLocation': ''});
       expect(r, contains('{officeClosedInstructions}'));
       expect(r, isNot(contains('{officeLocation}')));
+      expect(r, isNot(contains('{?')));
     });
-    test('فقرة تخلط متغير دين مع متغير مكتب تبقى بمعنى «عليه دين»', () {
-      const t = '[[الدين {debt} — اتصل {officePhone}]]';
+    test('متغير غير متوفر بالقيم = مخفي', () {
+      expect(
+          TemplateEngine.applyConditions('{?x {officePhone}?}',
+              hasDebt: true, unpaid: false, values: const {}),
+          '');
+    });
+    test('[[..]] داخل نفس القالب يبقى بمعنى الدين', () {
+      const t = '{?{officeName}?}[[دين]]';
       expect(
           TemplateEngine.applyConditions(t,
-              hasDebt: false, unpaid: false, values: {'officePhone': '0770'}),
-          '');
+              hasDebt: false, unpaid: false, values: {'officeName': 'سما'}),
+          '{officeName}');
     });
   });
 
   group('فحص القالب', () {
     test('متغير غير معروف وأقواس غير متوازنة', () {
-      final c = TemplateEngine.check('أهلا {name} {nmae} [[ناقص');
+      final c = TemplateEngine.check('أهلا {name} {nmae} [[ناقص {?مفتوح');
       expect(c.ok, isFalse);
       expect(c.unknownVars, ['nmae']);
       expect(c.issues, isNotEmpty);
