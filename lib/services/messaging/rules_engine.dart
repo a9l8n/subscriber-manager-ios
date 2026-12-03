@@ -50,6 +50,64 @@ class RuleConfig {
     this.maxDataAgeMinutes = 720,
     this.minDebt = 0,
   });
+
+  RuleConfig copyWith({
+    bool? enabled,
+    RuleMode? mode,
+    int? sendAtMinutes,
+    Set<int>? days,
+    int? dedupeHours,
+    int? maxDataAgeMinutes,
+    double? minDebt,
+    String? templateKey,
+  }) =>
+      RuleConfig(
+        id: id,
+        eventType: eventType,
+        templateKey: templateKey ?? this.templateKey,
+        enabled: enabled ?? this.enabled,
+        mode: mode ?? this.mode,
+        sendAtMinutes: sendAtMinutes ?? this.sendAtMinutes,
+        days: days ?? this.days,
+        dedupeHours: dedupeHours ?? this.dedupeHours,
+        maxDataAgeMinutes: maxDataAgeMinutes ?? this.maxDataAgeMinutes,
+        minDebt: minDebt ?? this.minDebt,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'eventType': eventType,
+        'templateKey': templateKey,
+        'enabled': enabled,
+        'mode': mode.name,
+        'sendAtMinutes': sendAtMinutes,
+        'days': (days.toList()..sort()),
+        'dedupeHours': dedupeHours,
+        'maxDataAgeMinutes': maxDataAgeMinutes,
+        'minDebt': minDebt,
+      };
+
+  /// قراءة متسامحة: أي حقل ناقص أو تالف يرجع للقيمة الافتراضية الآمنة (متوقفة + مراجعة).
+  static RuleConfig fromJson(Map<String, dynamic> j, {required String eventType}) {
+    int i(Object? v, int d) => v is num ? v.toInt() : d;
+    final days = <int>{
+      for (final d in (j['days'] is List ? j['days'] as List : const []))
+        if (d is num && d >= 1 && d <= 7) d.toInt()
+    };
+    return RuleConfig(
+      id: '${j['id'] ?? 'r_$eventType'}',
+      eventType: eventType,
+      templateKey: '${j['templateKey'] ?? eventType}',
+      enabled: j['enabled'] == true,
+      mode: RuleMode.values.firstWhere((m) => m.name == j['mode'],
+          orElse: () => RuleMode.review),
+      sendAtMinutes: i(j['sendAtMinutes'], 600).clamp(0, 24 * 60 - 1),
+      days: days.isEmpty ? const {1, 2, 3, 4, 6, 7} : days,
+      dedupeHours: i(j['dedupeHours'], 72).clamp(1, 24 * 30),
+      maxDataAgeMinutes: i(j['maxDataAgeMinutes'], 720).clamp(5, 7 * 24 * 60),
+      minDebt: j['minDebt'] is num ? (j['minDebt'] as num).toDouble() : 0,
+    );
+  }
 }
 
 /// بيانات مشترك كما يقرأها المحرك (من التطبيق). لا حركات ولا أرشيف.
@@ -58,6 +116,10 @@ class SubscriberFacts {
   final int revision;
   final DateTime sourceUpdatedAt;
   final DateTime? portalDataAsOf, expiresAt, promiseAt;
+
+  /// بداية الاشتراك وسعره (للعرض في نص الرسالة فقط).
+  final DateTime? startAt;
+  final double price;
 
   /// دين الدورة الحالية فقط (المؤرشف منفصل ولا يدخل التذكير).
   final double currentDebt;
@@ -76,6 +138,8 @@ class SubscriberFacts {
     this.portalDataAsOf,
     this.expiresAt,
     this.promiseAt,
+    this.startAt,
+    this.price = 0,
     this.currentDebt = 0,
     this.identityConfirmed = false,
     this.consent = Consent.unknown,

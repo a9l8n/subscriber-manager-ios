@@ -72,6 +72,17 @@ if [ $FAIL -eq 0 ]; then
   flutter pub get > /dev/null 2>&1 || true
 fi
 
+# إعادة طباعة تفاصيل فشل المراحل الحرجة بالنهاية (عرض فقط — لا يغيّر أي شرط):
+# سجل الخطوة يُعرض من آخره، فتفاصيل مرحلة مبكرة كانت تختفي خلف مخرجات مراحل لاحقة.
+if [ $FAIL -ne 0 ]; then
+  for st in analyze tests_critical; do
+    if grep -q "^FAIL  $st" "$SUMMARY" 2>/dev/null; then
+      echo "---------- [$st] تفاصيل الفشل (مكررة بالنهاية) ----------"
+      grep -E "^ *(error|warning) •" "$REPORT_DIR/$st.log" | cut -c1-300 | head -15
+      grep -n -A14 "EXCEPTION CAUGHT\|^[0-9:]* *+[0-9]* *-[0-9]*: .*\[E\]" "$REPORT_DIR/$st.log" | cut -c1-240 | head -40
+    fi
+  done
+fi
 echo "---------- Quality Gate summary ----------"
 cat "$SUMMARY"
 if [ $FAIL -ne 0 ]; then

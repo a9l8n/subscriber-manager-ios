@@ -1100,6 +1100,13 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic>? debugMatchConfirmed(Map<String, dynamic> portal) =>
       _matchConfirmed(portal);
 
+  /// للمراسلات (قراءة فقط): الربط مؤكد بمعرّف أو اسم مستخدم أو عميل محلي، أو اشتراك بوابة
+  /// بلا عميل محلي (الدين مسجّل على معرّفه نفسه). الربط بالاسم أو المتعدد غير مؤكد.
+  bool identityConfirmedFor(Map<String, dynamic> portal) {
+    final via = _matchKind(portal).via;
+    return via != 'name' && via != 'ambiguous';
+  }
+
   /// طريقة الربط: local | id | user | name | ambiguous | none.
   ({Map<String, dynamic>? c, String via}) _matchKind(Map<String, dynamic> portal,
       [bool retried = false]) {

@@ -90,13 +90,14 @@ class Outbox {
   /// الانقطاع أو رفض المصادقة يوقف كل شيء ويحتفظ بالباقي.
   /// الرفض النهائي (بيانات غير صالحة/تعارض) يُعلَّم «مرفوض» للمراجعة ولا يُعاد تلقائياً.
   /// [onConflicts]: تعارضات مراجعات المزامنة — تُحل بـ [resolveConflict] لا برفع الرقم عشوائياً.
+  /// [sends] = false (الإيقاف الطارئ): تنفَّذ عمليات الإلغاء والمزامنة فقط وتبقى الرسائل بالصندوق.
   Future<FlushReport> flush(GatewayClient c,
-      {void Function(List<SyncConflict>)? onConflicts}) async {
+      {void Function(List<SyncConflict>)? onConflicts, bool sends = true}) async {
     final ops = await store.load();
     var done = 0, rejected = 0;
     GatewayError? stop;
     final control = ops.where((o) => o['kind'] != 'enqueue' && o['rejected'] != true).toList();
-    final sends = ops.where((o) => o['kind'] == 'enqueue' && o['rejected'] != true).toList();
+    final sendOps = ops.where((o) => o['kind'] == 'enqueue' && o['rejected'] != true).toList();
 
     Future<void> run(Map<String, dynamic> op) async {
       try {
@@ -136,7 +137,7 @@ class Outbox {
       for (final op in control) {
         await run(op);
       }
-      for (final op in sends) {
+      for (final op in sends ? sendOps : const <Map<String, dynamic>>[]) {
         try {
           await run(op);
         } on GatewayPaused catch (e) {
