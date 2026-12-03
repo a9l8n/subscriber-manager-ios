@@ -5,6 +5,7 @@ import 'notification_plan.dart';
 import 'reconciliation.dart';
 import 'refresh_gate.dart';
 import 'debt_ops.dart';
+import 'finance/audit_corrections.dart';
 import 'finance/closed_period_compat.dart';
 import 'finance/finance_backup.dart';
 import 'finance/owner_ledger.dart';
@@ -4121,6 +4122,55 @@ eventKey: expires,
     _addTransaction(c, 'charge', amount, 'تسوية رصيد دائن (استحقاق مفقود)');
     await _persist();
     notifyListeners();
+  }
+
+  CorrectionPlan auditCorrectionPlan() => planAuditCorrections(
+        customers: customers,
+        transactions: transactions,
+        applied: {for (final k in _map(settings['auditCorrections']).keys) k},
+      );
+
+  /// يطبّق تصحيح التدقيق مرة واحدة بعد نسخة احتياطية كاملة. لا يمسّ البوابة ولا يكتب قبضاً جديداً.
+  /// يرجع الخطة المنفَّذة؛ عند أي تعارض لا يُعدَّل شيء ويرمي StateError.
+  Future<CorrectionPlan> applyAuditCorrections() async {
+    final plan = auditCorrectionPlan();
+    if (!plan.ok) {
+      throw StateError(plan.conflicts.isEmpty ? 'لا شيء للتصحيح' : plan.conflicts.join(' | '));
+    }
+    await _db!.insert('app_backup_history', {
+      'json': jsonEncode(localState),
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    final custs = customers;
+    for (final c in plan.addCharges) {
+      final cu = custs.firstWhere((x) => '${x['id']}' == '${c['customerId']}');
+      _addTransaction(cu, 'charge', (c['amount'] as num).toDouble(), '${c['note']}',
+          {'auditCorrection': auditCorrectionId});
+    }
+    final txs = _list(localState['transactions']);
+    for (final r in plan.reclassify) {
+      for (final t in txs) {
+        if ('${t['id']}' == '${r['txId']}' && t['type'] == r['from']) {
+          t['correctedFrom'] = r['from'];
+          t['correctedAt'] = DateTime.now().toUtc().toIso8601String();
+          t['type'] = r['to'];
+          t['description'] = 'قبض فعلي (كان مسجلاً إسقاطاً بالخطأ)';
+        }
+      }
+    }
+    localState['transactions'] = txs;
+    final saved = settings;
+    final log = _map(saved['auditCorrections']);
+    log[auditCorrectionId] = {
+      'at': DateTime.now().toUtc().toIso8601String(),
+      'before': plan.before,
+      'after': plan.after,
+    };
+    saved['auditCorrections'] = log;
+    localState['settings'] = saved;
+    await _persist();
+    notifyListeners();
+    return plan;
   }
 
   // ───────── دفتر المالك والصندوق (settings['ownerLedger']) ─────────

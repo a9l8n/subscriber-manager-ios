@@ -143,6 +143,45 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
     }
   }
 
+  Future<void> _applyCorrection() async {
+    final plan = AppState.i.auditCorrectionPlan();
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تصحيح تدقيق (مرة واحدة)'),
+          content: Text(plan.ok
+              ? 'سيُؤخذ نسخة احتياطية أولاً ثم: استحقاق 35,000 لحامد وفاضل عبد حسن (بلا قبض جديد)، وإعادة تصنيف إسقاط فليحة 10,000 إلى قبض فعلي (دينها 35,000 يبقى). لا خصم من المنظومة.'
+              : 'لا يمكن التنفيذ: ${plan.conflicts.join(' | ')}'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            if (plan.ok)
+              FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('نفّذ مرة واحدة')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await AppState.i.applyAuditCorrections();
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('تم التصحيح')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('$e'.replaceFirst('Bad state: ', ''))));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: AppState.i,
@@ -208,6 +247,13 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                       trailing: Text(_m(_v(_card) - expCard),
                           style: const TextStyle(fontWeight: FontWeight.w800))),
                 const Divider(),
+                if (AppState.i.auditCorrectionPlan().ok)
+                  ListTile(
+                    leading: const Icon(Icons.rule_folder_outlined),
+                    title: const Text('تصحيح تدقيق جاهز (حامد، فاضل، فليحة)'),
+                    trailing: TextButton(
+                        onPressed: _applyCorrection, child: const Text('مراجعة وتنفيذ')),
+                  ),
                 Text('أرصدة دائنة للمراجعة (${credits.length})',
                     style: const TextStyle(fontWeight: FontWeight.w800)),
                 if (credits.isEmpty) const Text('لا توجد.'),
