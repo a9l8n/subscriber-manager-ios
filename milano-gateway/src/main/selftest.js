@@ -49,6 +49,7 @@ async function run(outFile) {
     child = utilityProcess.fork(path.join(__dirname, '..', 'server', 'index.js'), [], { serviceName: 'MILANO Selftest', stdio: 'pipe', env: { ...process.env, MILANO_FAKE_PROVIDER: '1' } });
     const pending = new Map(); let seq = 0;
     child.on('message', (m) => { if (m && m.type === 'reply' && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.ok ? p.res(m.result) : p.rej(new Error(m.error)); } });
+    await new Promise((r) => { child.once('spawn', r); setTimeout(r, 10000); });
     const call = (cmd, args) => new Promise((resolve, reject) => { seq += 1; pending.set(seq, { res: resolve, rej: reject }); child.postMessage({ cmd, id: seq, args }); setTimeout(() => reject(new Error(`timeout ${cmd}`)), 30000); });
     await call('init', { dataDir: dir, tokenHash: crypto.createHash('sha256').update(token).digest('hex'), backupKey: crypto.randomBytes(32).toString('hex'), port, fakeProvider: true });
     const st = await call('state');
