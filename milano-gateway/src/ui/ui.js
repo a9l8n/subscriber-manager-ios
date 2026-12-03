@@ -319,6 +319,24 @@ $('#log-show').addEventListener('click', async () => {
   const l = await call('logs.recent');
   el.innerHTML = l.slice().reverse().map((x) => `<div class="${esc(x.level)}"><span dir="ltr">${esc(fmt(x.t))}</span> — ${esc(x.msg)}</div>`).join('') || '<div>فارغ</div>';
 });
+$('#wa-diag').addEventListener('click', async () => {
+  const el = $('#wa-diag-out');
+  const r = await call('wa.diagnostics');
+  const d = r.diag;
+  const head = d ? `[${d.code}] ${d.title}\n${d.fix}\n${d.at}\n${d.message}${d.browser ? `\nbrowser: ${d.browser} ${d.version || ''} (${d.strategy || '-'})` : ''}` : 'لا يوجد خطأ حالي لواتساب.';
+  const att = d && d.attempts ? `\n\n${d.attempts.map((a) => `${a.ok ? 'OK ' : 'FAIL'} ${a.exe} [${a.strategy}] ${a.error || a.version || ''}`).join('\n')}` : '';
+  const lg = r.log.map((x) => `${x.t} ${x.level} ${x.msg}`).join('\n');
+  el.textContent = `v${r.version}\n${head}${att}\n\n${lg}`;
+  el.classList.remove('hidden');
+});
+$('#wa-probe').addEventListener('click', async () => {
+  const el = $('#wa-diag-out');
+  el.textContent = 'جاري فحص المتصفح…';
+  el.classList.remove('hidden');
+  const r = await call('wa.probe');
+  el.textContent = (r.chosen ? `OK: ${r.chosen.exe} ${r.chosen.version} [${r.chosen.strategy.name}]\n` : 'FAIL: لم ينجح تشغيل أي متصفح\n') +
+    r.attempts.map((a) => `${a.ok ? 'OK ' : 'FAIL'} ${a.exe} [${a.strategy}] ${a.error || a.version || ''}`).join('\n');
+});
 $('#app-quit').addEventListener('click', () => call('app.quit'));
 $('#btn-stop').addEventListener('click', () => act(() => call('pause', { reason: 'emergency_stop' }), 'انوقف الإرسال فوراً'));
 $('#btn-resume').addEventListener('click', () => act(() => call('resume'), 'رجع الإرسال'));

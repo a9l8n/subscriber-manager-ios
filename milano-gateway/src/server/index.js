@@ -246,6 +246,8 @@ const commands = {
   },
   'wa.logout': async () => { await G.provider.logout(); return { ok: true }; },
   'wa.relink': async () => { await G.provider.relink(); return { ok: true }; },
+  'wa.diagnostics': () => ({ diag: G.provider.diagnostics ? G.provider.diagnostics() : null, log: G.logger.recent.filter((x) => /whatsapp|browser probe|browser locks/i.test(x.msg)).slice(-60), version: pkg.version }),
+  'wa.probe': async () => (G.provider.probe ? G.provider.probe() : { chosen: null, attempts: [] }),
   'wa.restart': async () => { await G.provider.stop(); await G.provider.start(); return { ok: true }; },
   'wa.testSend': async (a) => {
     // رسالة تجربة يطلبها صاحب البرنامج بنفسه لرقمه هو (ما تمر بالطابور ولا تخص المشتركين)

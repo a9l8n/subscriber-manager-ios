@@ -178,7 +178,7 @@ workflows:
       - quality_reports/**
 
   milano-gateway-windows:
-    name: MILANO Connect Gateway 2.0.0 — Windows installer (cross-build) + Quality Gate
+    name: MILANO Connect Gateway 2.0.1 — Windows installer (cross-build) + Quality Gate
     instance_type: mac_mini_m2
     max_build_duration: 45
     environment:

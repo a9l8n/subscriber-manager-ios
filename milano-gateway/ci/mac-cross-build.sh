@@ -21,6 +21,13 @@ grep -E "^ℹ (tests|pass|fail|skipped)" reports/quality-gate-tests.txt | tee -a
 [ "$RC" = "0" ] || { log "QUALITY GATE FAILED"; exit 1; }
 log "## node:sqlite inside Electron $(node -p "require('electron/package.json').version")"
 ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(':memory:');d.exec('create table t(x)');console.log('node:sqlite OK in Electron', process.versions.node)" 2>&1 | tee -a $REP
+log "## WhatsApp engine probe (puppeteer + real browser, no login, no sending)"
+set +e
+node ci/wa-probe.js 2>&1 | tee reports/wa-probe.txt
+PRC=${PIPESTATUS[0]}
+set -e
+log "wa-probe exit code: $PRC (0=ok/no browser, 2=browser failed to launch)"
+[ "$PRC" = "2" ] && { log "ENGINE PROBE FAILED"; exit 1; }
 log "## Server under Electron's Node (fake provider): HTTP smoke"
 TOK=selftest-token-$$
 MILANO_DATA_DIR=$(mktemp -d) MILANO_TOKEN=$TOK MILANO_FAKE_PROVIDER=1 MILANO_PORT=18765 ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron src/server/index.js > reports/electron-server.log 2>&1 &
@@ -50,10 +57,12 @@ for f in /src/main/main.js /src/server/index.js /src/core/engine.js /src/ui/inde
   grep -qx "$f" reports/asar-list.txt && log "asar has $f" || { log "MISSING in asar: $f"; exit 1; }
 done
 test -f dist/win-unpacked/resources/app.asar.unpacked/node_modules/whatsapp-web.js/package.json && log "whatsapp-web.js unpacked: OK"
+for m in puppeteer puppeteer-core; do test -f dist/win-unpacked/resources/app.asar.unpacked/node_modules/$m/package.json && log "$m unpacked: OK ($(node -p "require('./dist/win-unpacked/resources/app.asar.unpacked/node_modules/$m/package.json').version"))" || log "WARN: $m not unpacked (will load from asar)"; done
+grep -q "wa-launch.js" reports/asar-list.txt && log "wa-launch.js in asar: OK" || { log "MISSING wa-launch.js"; exit 1; }
 test -f dist/win-unpacked/resources/network-fix.ps1 && log "network-fix.ps1 bundled: OK"
 log "## Packages"
-git archive --format=zip --prefix=MILANO-Connect-Gateway-2.0.0/ -o dist/MILANO-Connect-Gateway-2.0.0-source.zip HEAD:milano-gateway 2>/dev/null || git archive --format=zip --prefix=MILANO-Connect-Gateway-2.0.0/ -o dist/MILANO-Connect-Gateway-2.0.0-source.zip HEAD
-(cd dist && shasum -a 256 MILANO-Connect-Gateway-*-Setup.exe MILANO-Connect-Gateway-2.0.0-source.zip > SHA256SUMS.txt && cat SHA256SUMS.txt) | tee -a $REP
+git archive --format=zip --prefix=MILANO-Connect-Gateway-2.0.1/ -o dist/MILANO-Connect-Gateway-2.0.1-source.zip HEAD:milano-gateway 2>/dev/null || git archive --format=zip --prefix=MILANO-Connect-Gateway-2.0.1/ -o dist/MILANO-Connect-Gateway-2.0.1-source.zip HEAD
+(cd dist && shasum -a 256 MILANO-Connect-Gateway-*-Setup.exe MILANO-Connect-Gateway-2.0.1-source.zip > SHA256SUMS.txt && cat SHA256SUMS.txt) | tee -a $REP
 cp docs/*.md dist/ || true
 cp reports/*.txt dist/ || true
 log "DONE"
