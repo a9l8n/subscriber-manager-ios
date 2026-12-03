@@ -203,7 +203,7 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
                             icon: const Icon(Icons.close))
                       ]),
                       const Text(
-                          '• اختر الفترة الزمنية (يومي، أسبوعي، شهري) لعرض الإحصائيات.\n• الدين الكلي يعرض إجمالي الديون المستحقة.\n• الدين المسدد يعرض المبالغ التي تم تحصيلها خلال الفترة.\n• إحصائيات التفعيل تعرض عدد عمليات التفعيل والتجديد المسجلة محلياً.',
+                          '• اختر الفترة الزمنية (يومي، أسبوعي، شهري) لعرض الإحصائيات.\n• الدين الكلي يعرض إجمالي الديون المستحقة.\n• الدين المسدد يعرض المبالغ اللي انجمعت خلال الفترة.\n• إحصائيات التفعيل تعرض عدد عمليات التفعيل والتجديد المسجلة محلياً.',
                           textAlign: TextAlign.right),
                     ]),
               ),
@@ -1239,7 +1239,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
       if (!mounted) return;
       setState(() => _deletingExpenses.remove(key));
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ما نجح حذف المصروف، حاول مرة أخرى')),
+        const SnackBar(content: Text('ما نجح حذف المصروف، جرّب مرة ثانية')),
       );
     }
   }

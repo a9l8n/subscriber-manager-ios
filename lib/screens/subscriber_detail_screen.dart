@@ -240,7 +240,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('قطع اتصال المشترك؟'),
-        content: const Text('سيتم قطع جلسته الحالية وسيعيد الاتصال تلقائياً.'),
+        content: const Text('راح تنقطع جلسته الحالية ويرجع يتصل تلقائياً.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -293,8 +293,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         title:
             Text(shouldSuspend ? 'إيقاف المشترك مؤقتاً؟' : 'استئناف المشترك؟'),
         content: Text(shouldSuspend
-            ? 'سيتم إرسال طلب إيقاف الاشتراك إلى بوابة المشروع الوطني.'
-            : 'سيتم إرسال طلب استئناف الاشتراك إلى بوابة المشروع الوطني.'),
+            ? 'راح ينرسل طلب إيقاف الاشتراك لبوابة المشروع الوطني.'
+            : 'راح ينرسل طلب استئناف الاشتراك لبوابة المشروع الوطني.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),

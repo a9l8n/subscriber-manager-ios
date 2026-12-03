@@ -279,13 +279,13 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
       return;
     }
     if (!await _confirm(
-        'سيتم استبدال الحركات المالية والأشهر المقفلة وحقول الأرصدة بما في النسخة، بعد حفظ لقطة كاملة من الوضع الحالي. تريد تكمّل؟')) {
+        'راح تنستبدل الحركات المالية والأشهر المقفلة وحقول الأرصدة باللي بالنسخة، بعد ما نحفظ لقطة كاملة من الوضع الحالي. تريد تكمّل؟')) {
       return;
     }
     await _run(() async {
       final missing = await s.restoreFinanceBackup(utf8.decode(bytes));
       if (missing.isNotEmpty) {
-        throw 'تم الاسترجاع، لكن ${missing.length} عميل لم يعد موجوداً فلم تُسترجع أرصدته';
+        throw 'تم الاسترجاع، لكن ${missing.length} عميل ما عاد موجود فما رجعت أرصدته';
       }
     }, 'تم الاسترجاع');
   }

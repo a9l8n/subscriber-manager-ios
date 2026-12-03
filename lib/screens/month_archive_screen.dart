@@ -58,7 +58,7 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
               Text('الديون الحالية: ${debtors.length} مدين (${_m(debtTotal)})'),
               const SizedBox(height: 6),
               const Text(
-                  'الإقفال لا يغيّر أي دين ولا يحذف أي عملية. تنتهي هذه الدورة وتبدأ الجديدة من هذه اللحظة، ولا يمكن التراجع عنه.',
+                  'الإقفال لا يغيّر أي دين ولا يحذف أي عملية. تنتهي هذه الدورة وتبدأ الجديدة من هذه اللحظة، وما تكدر ترجع عنه.',
                   style: TextStyle(fontSize: 12)),
               const SizedBox(height: 10),
               TextField(

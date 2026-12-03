@@ -141,7 +141,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
             content: Text(n > 0
                 ? 'تمت تعبئة البطاقة، أدخل رمز CVV بنفسك'
                 : blocked > 0
-                    ? 'حقول البطاقة داخل إطار محمي من نطاق آخر ولا يمكن تعبئتها من التطبيق. استخدم «فتح بـ Safari» (AutoFill الرسمي) أو أدخلها يدوياً'
+                    ? 'حقول البطاقة داخل إطار محمي من نطاق آخر والتطبيق ما يكدر يعبّيها. استعمل «فتح بـ Safari» (AutoFill الرسمي) أو أدخلها يدوياً'
                     : 'ما لقيت حقول البطاقة بالصفحة بعد. انتظر تحميلها ثم أعد المحاولة')));
       }
       return n;
@@ -435,7 +435,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 child: Row(children: [
                   const Expanded(
                     child: Text(
-                        'حقول البطاقة داخل إطار محمي من بوابة الدفع، ولا يمكن للتطبيق تعبئتها (حماية متعمدة).',
+                        'حقول البطاقة داخل إطار محمي من بوابة الدفع، والتطبيق ما يكدر يعبّيها (حماية مقصودة).',
                         style: TextStyle(fontSize: 12)),
                   ),
                   TextButton(

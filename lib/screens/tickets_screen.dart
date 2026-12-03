@@ -669,7 +669,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
           ? SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(14),
-                child: Text('التذكرة مغلقة — لا يمكن إضافة تعليق',
+                child: Text('التذكرة مسكّرة — ما تكدر تضيف تعليق',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: cs.onSurfaceVariant)),
               ),

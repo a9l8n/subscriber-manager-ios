@@ -1748,8 +1748,8 @@ class _SuspendChipState extends State<_SuspendChip> {
       builder: (ctx) => AlertDialog(
         title: Text(suspend ? 'تعليق الاشتراك؟' : 'استئناف الاشتراك؟'),
         content: Text(suspend
-            ? 'سيتم إرسال طلب تعليق الاشتراك إلى بوابة المشروع الوطني.'
-            : 'سيتم إرسال طلب استئناف الاشتراك إلى بوابة المشروع الوطني.'),
+            ? 'راح ينرسل طلب تعليق الاشتراك لبوابة المشروع الوطني.'
+            : 'راح ينرسل طلب استئناف الاشتراك لبوابة المشروع الوطني.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -1783,7 +1783,7 @@ class _SuspendChipState extends State<_SuspendChip> {
             : 'حالة البوابة بعد الطلب: ${verified ? 'معلّق' : 'مستأنف'}';
       }
     } catch (_) {
-      msg = 'ما نجح تنفيذ الطلب. تأكد من اتصال البوابة وحاول مرة ثانية.';
+      msg = 'ما نجح تنفيذ الطلب. تأكد من اتصال البوابة وجرّب مرة ثانية.';
     }
     if (mounted) {
       setState(() => _busy = false);

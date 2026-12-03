@@ -150,7 +150,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     var spec = ModeSpec.of(_mode);
     if (FtthApi.changesActive > 0) {
       _set(() => _error =
-          'هناك عملية تجديد/تمديد جارية هسه. انتظر اكتمالها ثم ابدأ الفحص حتى لا تتأخر.');
+          'اكو عملية تجديد/تمديد شغّالة هسه. انتظرها تخلص وبعدين ابدأ الفحص حتى ما تتأخر.');
       return;
     }
     // نوع الاتصال قبل البدء

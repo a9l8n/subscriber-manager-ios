@@ -4255,7 +4255,7 @@ eventKey: expires,
       final open = FinRange.cycle();
       final to = BaghdadTime.nowWall();
       if (!to.isAfter(open.from)) {
-        throw StateError('لا يمكن إقفال دورة لم تبدأ بعد');
+        throw StateError('ما تكدر تقفل دورة بعدها ما بدت');
       }
       final range = FinRange(open.from, to);
       final inCycle = finance.query(range: range);

@@ -426,7 +426,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       _search.text.trim().isNotEmpty;
 
   String _ago(DateTime? t) {
-    if (t == null) return 'لم تتم مزامنة بعد';
+    if (t == null) return 'بعد ما صارت مزامنة';
     final m = DateTime.now().difference(t).inMinutes;
     if (m < 1) return 'آخر مزامنة: هسه';
     if (m < 60) return 'آخر مزامنة: قبل $m دقيقة';

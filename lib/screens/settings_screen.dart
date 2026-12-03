@@ -1363,7 +1363,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ? 'دا يرفع النسخة…'
                         : cloud.lastError ??
                             (cloud.lastSuccess == null
-                                ? 'النسخ يتم تلقائياً بعد حفظ البيانات'
+                                ? 'النسخ يصير تلقائياً بعد حفظ البيانات'
                                 : 'آخر رفع ناجح: ${cloud.lastSuccess}');
                     return ListTile(
                       leading: Icon(

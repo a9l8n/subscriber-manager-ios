@@ -110,7 +110,7 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
     if (_busy) return;
     final ok = await LocalAuthService.instance.signInWithBiometric();
     if (!ok && mounted) {
-      setState(() => _error = 'لم تتم المصادقة. استخدم كلمة المرور أو أعد المحاولة');
+      setState(() => _error = 'ما تمّت المصادقة. استعمل كلمة المرور أو جرّب مرة ثانية');
     }
   }
 
@@ -399,7 +399,7 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
                     ),
                     const SizedBox(height: 14),
                     Text(
-                      'حساب الدخول محلي لهذا الجهاز. ربط حساب البوابة يتم من داخل التطبيق.',
+                      'حساب الدخول محلي لهذا الجهاز. ربط حساب البوابة يصير من داخل التطبيق.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                           color: scheme.onSurfaceVariant, fontSize: 12),

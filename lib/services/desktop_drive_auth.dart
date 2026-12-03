@@ -91,7 +91,7 @@ class DesktopDriveAuth {
       _remember(data);
       final refresh = '${data['refresh_token'] ?? ''}';
       if (refresh.isEmpty) {
-        throw const FormatException('لم يرسل Google رمز التجديد؛ أعد المحاولة');
+        throw const FormatException('Google ما رجّع رمز التجديد؛ جرّب مرة ثانية');
       }
       await _storage.write(key: _kRefresh, value: refresh);
       return _emailFrom('${data['id_token'] ?? ''}');
