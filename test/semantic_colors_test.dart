@@ -15,7 +15,7 @@ void _check(ThemeData t, String label) {
   final s = t.extension<SemanticColors>();
   expect(s, isNotNull, reason: '$label: الامتداد غير مسجّل');
   final surf = t.colorScheme.surface;
-  for (final (name, c) in [('ok', s!.ok), ('warn', s.warn), ('bad', s.bad), ('info', s.info)]) {
+  for (final (name, c) in [('ok', s!.ok), ('warn', s.warn), ('bad', s.bad), ('info', s.info), ('debt', s.debt)]) {
     expect(_contrast(c, surf), greaterThanOrEqualTo(4.5), reason: '$label $name');
   }
   for (final (name, c) in [('download', s.download), ('upload', s.upload)]) {

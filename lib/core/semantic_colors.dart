@@ -9,12 +9,13 @@ import 'theme.dart';
 /// مسجّلة كـ ThemeExtension في كل الثيمات الستة والوضع الفاتح؛ و[of] يحسبها احتياطاً إن غابت.
 @immutable
 class SemanticColors extends ThemeExtension<SemanticColors> {
-  final Color ok, warn, bad, info, download, upload;
+  final Color ok, warn, bad, info, debt, download, upload;
   const SemanticColors({
     required this.ok,
     required this.warn,
     required this.bad,
     required this.info,
+    required this.debt,
     required this.download,
     required this.upload,
   });
@@ -28,6 +29,7 @@ class SemanticColors extends ThemeExtension<SemanticColors> {
       warn: tone(StatusKind.nearEnd),
       bad: tone(StatusKind.expired),
       info: tone(StatusKind.technical),
+      debt: tone(StatusKind.debt),
       download: AppTheme.legible(cs.primary, cs.surface, min: 3),
       upload: AppTheme.legible(cs.tertiary, cs.surface, min: 3),
     );
@@ -44,12 +46,19 @@ class SemanticColors extends ThemeExtension<SemanticColors> {
 
   @override
   SemanticColors copyWith(
-          {Color? ok, Color? warn, Color? bad, Color? info, Color? download, Color? upload}) =>
+          {Color? ok,
+          Color? warn,
+          Color? bad,
+          Color? info,
+          Color? debt,
+          Color? download,
+          Color? upload}) =>
       SemanticColors(
         ok: ok ?? this.ok,
         warn: warn ?? this.warn,
         bad: bad ?? this.bad,
         info: info ?? this.info,
+        debt: debt ?? this.debt,
         download: download ?? this.download,
         upload: upload ?? this.upload,
       );
@@ -62,6 +71,7 @@ class SemanticColors extends ThemeExtension<SemanticColors> {
       warn: Color.lerp(warn, other.warn, t)!,
       bad: Color.lerp(bad, other.bad, t)!,
       info: Color.lerp(info, other.info, t)!,
+      debt: Color.lerp(debt, other.debt, t)!,
       download: Color.lerp(download, other.download, t)!,
       upload: Color.lerp(upload, other.upload, t)!,
     );

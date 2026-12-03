@@ -6,6 +6,7 @@ import '../core/money.dart';
 import '../services/net_probe.dart' show OnuSpec;
 import '../services/smart/rx_sync.dart' show rxDeviceKey;
 import '../widgets/blade_detail.dart';
+import '../core/semantic_colors.dart';
 import '../core/status_palette.dart';
 import '../services/smart/smart_engine.dart' show StatusKind;
 import '../services/smart/signal_cache.dart';
@@ -736,11 +737,12 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 colors: [Color(0xFF2F9847), Color(0xFF48A94D)],
               ),
               borderRadius: BorderRadius.circular(23),
+              // تصميم خفيف (MONOLITH): ظل خفيف بدل التوهج الثقيل
               boxShadow: const [
                 BoxShadow(
-                    color: Color(0x44000000),
-                    blurRadius: 22,
-                    offset: Offset(0, 9)),
+                    color: Color(0x22000000),
+                    blurRadius: 10,
+                    offset: Offset(0, 4)),
               ],
             ),
             child: SingleChildScrollView(
@@ -767,15 +769,15 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                         color: Theme.of(context).colorScheme.surface,
                         borderRadius: BorderRadius.circular(17)),
                     child: Column(children: [
-                      const Text('الدين المستحق',
+                      Text('الدين المستحق',
                           style: TextStyle(
-                              color: Color(0xFF388548),
+                              color: SemanticColors.of(context).ok,
                               fontSize: 18,
                               fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
                       Text(NumberFormat('#,##0', 'en').format(sub.debt),
-                          style: const TextStyle(
-                              color: Color(0xFFE54848),
+                          style: TextStyle(
+                              color: SemanticColors.of(context).debt,
                               fontSize: 32,
                               fontWeight: FontWeight.w800)),
                     ]),
@@ -786,12 +788,12 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                       controller: controller,
                       keyboardType: TextInputType.number,
                       textAlign: TextAlign.right,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         border: InputBorder.none,
                         labelText: 'المبلغ المراد تسديده',
                         hintText: 'مثال: 35',
                         prefixIcon: Icon(Icons.money_off_csred_outlined,
-                            color: Color(0xFF388548)),
+                            color: SemanticColors.of(context).ok),
                         helperText: 'المبلغ بالآلاف: اكتب 35 لـ 35,000 د.ع',
                       ),
                     ),
@@ -801,11 +803,11 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                     child: TextField(
                       controller: noteController,
                       textAlign: TextAlign.right,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         border: InputBorder.none,
                         labelText: 'ملاحظات (اختياري)',
                         prefixIcon: Icon(Icons.note_add_outlined,
-                            color: Color(0xFF388548)),
+                            color: SemanticColors.of(context).ok),
                       ),
                     ),
                   ),
@@ -817,10 +819,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                       value: sendMessage,
                       onChanged: (value) =>
                           setDialogState(() => sendMessage = value),
-                      title: const Text('إرسال الملاحظة مع رسالة واتساب',
+                      title: Text('إرسال الملاحظة مع رسالة واتساب',
                           textAlign: TextAlign.right,
                           style: TextStyle(
-                              color: Color(0xFF388548),
+                              color: SemanticColors.of(context).ok,
                               fontWeight: FontWeight.w600)),
                     ),
                   ),
@@ -1209,7 +1211,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                   label: 'الدين',
                   value: _iqd(sub.debt > 0 ? sub.debt : 0),
                   // الدين بالبنفسجي (لا الأحمر): الأحمر محجوز للأعطال والتنبيهات
-                  color: sub.debt > 0 ? const Color(0xFF8B5CF6) : null),
+                  color: sub.debt > 0 ? SemanticColors.of(context).debt : null),
               const SizedBox(width: 8),
               BladeStat(
                   label: 'مبلغ التجديد',
@@ -1234,7 +1236,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               Expanded(
                 flex: 4,
                 child: _bigBtn('تسديد', Icons.payments_outlined,
-                    const Color(0xFF2EAD70), _payment),
+                    SemanticColors.of(context).ok, _payment),
               ),
             ]),
             _gap(),
@@ -1593,8 +1595,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
-          title: const Row(children: [
-            Icon(Icons.money_off_csred_outlined, color: Color(0xFFE94242)),
+          title: Row(children: [
+            Icon(Icons.money_off_csred_outlined, color: SemanticColors.of(context).bad),
             SizedBox(width: 10),
             Text('إدارة المديونية'),
           ]),
@@ -1604,8 +1606,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             autofocus: true,
             decoration: InputDecoration(
               labelText: 'مبلغ المديونية',
-              prefixIcon: const Icon(Icons.money_off_csred_outlined,
-                  color: Color(0xFFE94242)),
+              prefixIcon: Icon(Icons.money_off_csred_outlined,
+                  color: SemanticColors.of(context).bad),
               helperText:
                   'اكتب الدين الصحيح الحالي (35 = 35,000)؛ يُسجَّل الفرق بالسجل. اتركه 0 لتصفير الدين.',
               helperMaxLines: 2,
@@ -1644,8 +1646,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('حذف',
-                    style: TextStyle(color: Color(0xFFE94242)))),
+                child: Text('حذف',
+                    style: TextStyle(color: SemanticColors.of(context).bad))),
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('إلغاء')),
