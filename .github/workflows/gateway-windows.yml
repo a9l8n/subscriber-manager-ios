@@ -2,10 +2,9 @@
 # ما يرسل أي رسالة حقيقية: الاختبارات بمزوّد تجربة، وواتساب ويب يوصل لمرحلة QR فقط.
 name: MILANO Gateway Windows
 
+# يدوي فقط (حساب GitHub Actions حالياً موقوف بسبب الفوترة).
 on:
   workflow_dispatch:
-  push:
-    branches: [milano-gateway]
 
 concurrency:
   group: gateway-windows-${{ github.ref }}

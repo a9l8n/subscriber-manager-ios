@@ -11,7 +11,8 @@
     "start": "electron .",
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "server": "node src/server/index.js",
-    "dist:win": "electron-builder --win nsis --x64 --publish never"
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "dist:win:cross": "electron-builder --win nsis --x64 --publish never -c.win.signAndEditExecutable=false"
   },
   "dependencies": {
     "qrcode": "^1.5.4",
@@ -19,13 +20,17 @@
   },
   "devDependencies": {
     "electron": "^38.0.0",
-    "electron-builder": "^26.0.12"
+    "electron-builder": "^26.0.12",
+    "resedit": "^1.7.1"
   },
   "build": {
     "appId": "iq.milano.connect.gateway",
     "productName": "MILANO Connect Gateway",
     "copyright": "MILANO",
-    "directories": { "output": "dist", "buildResources": "build" },
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
     "files": [
       "src/**/*",
       "package.json",
@@ -33,11 +38,24 @@
       "!test/**"
     ],
     "extraResources": [
-      { "from": "scripts/network-fix.ps1", "to": "network-fix.ps1" }
+      {
+        "from": "scripts/network-fix.ps1",
+        "to": "network-fix.ps1"
+      }
     ],
-    "asarUnpack": ["node_modules/whatsapp-web.js/**", "node_modules/puppeteer*/**"],
+    "asarUnpack": [
+      "node_modules/whatsapp-web.js/**",
+      "node_modules/puppeteer*/**"
+    ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.ico",
       "artifactName": "MILANO-Connect-Gateway-${version}-Setup.${ext}",
       "requestedExecutionLevel": "asInvoker"
@@ -55,6 +73,7 @@
       "include": "build/installer.nsh",
       "language": "1025",
       "unicode": true
-    }
+    },
+    "afterPack": "build/afterPack.js"
   }
 }
