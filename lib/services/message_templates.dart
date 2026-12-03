@@ -302,32 +302,54 @@ class MessageTemplates {
         : <Map<String, dynamic>>[];
   }
 
-  /// يحفظ نسخة من القوالب المخصّصة الحالية ثم يعتمد القوالب الرسمية للكل.
-  /// [extra]: بيانات إضافية تنحفظ مع النسخة (مثل قوالب MILANO النشطة).
-  static Future<void> adoptOfficial({Map<String, dynamic>? extra}) async {
-    final st = AppState.i.settings;
-    final saved = st['messageTemplates'];
+  /// خطة الاعتماد (نقية، بلا حفظ): نسخة احتياطية من القوالب المخصّصة الحالية + قوالب فارغة
+  /// (= الرسمية للكل). [extra]: بيانات إضافية تنحفظ مع النسخة (مثل قوالب MILANO النشطة).
+  static ({List<Map<String, dynamic>> backups, Map<String, dynamic> templates}) planAdopt(
+      Map<String, dynamic> settings,
+      {Map<String, dynamic>? extra,
+      DateTime? now}) {
+    final saved = settings['messageTemplates'];
     final current = saved is Map ? Map<String, dynamic>.from(saved) : <String, dynamic>{};
-    final list = backups(st)
+    final list = backups(settings)
       ..insert(0, {
-        'at': DateTime.now().toUtc().toIso8601String(),
+        'at': (now ?? DateTime.now()).toUtc().toIso8601String(),
         'templates': current,
         if (extra != null) ...extra,
       });
-    await AppState.i.setSetting('messageTemplatesBackups', list.take(5).toList());
-    await AppState.i.setSetting('messageTemplates', <String, dynamic>{});
+    return (backups: list.take(5).toList(), templates: <String, dynamic>{});
+  }
+
+  /// خطة الاستعادة (نقية): آخر نسخة محفوظة وما يتبقى من النسخ. null = ماكو نسخة.
+  static ({
+    Map<String, dynamic> backup,
+    Map<String, dynamic> templates,
+    List<Map<String, dynamic>> rest
+  })? planRestore(Map<String, dynamic> settings) {
+    final list = backups(settings);
+    if (list.isEmpty) return null;
+    final b = list.first;
+    final t = b['templates'];
+    return (
+      backup: b,
+      templates: t is Map ? Map<String, dynamic>.from(t) : <String, dynamic>{},
+      rest: list.skip(1).toList(),
+    );
+  }
+
+  /// يحفظ نسخة من القوالب المخصّصة الحالية ثم يعتمد القوالب الرسمية للكل.
+  static Future<void> adoptOfficial({Map<String, dynamic>? extra}) async {
+    final p = planAdopt(AppState.i.settings, extra: extra);
+    await AppState.i.setSetting('messageTemplatesBackups', p.backups);
+    await AppState.i.setSetting('messageTemplates', p.templates);
   }
 
   /// يرجّع آخر نسخة محفوظة قبل اعتماد القوالب الرسمية. يرجع النسخة أو null.
   static Future<Map<String, dynamic>?> restoreLastBackup() async {
-    final list = backups();
-    if (list.isEmpty) return null;
-    final b = list.first;
-    final t = b['templates'];
-    await AppState.i.setSetting(
-        'messageTemplates', t is Map ? Map<String, dynamic>.from(t) : <String, dynamic>{});
-    await AppState.i.setSetting('messageTemplatesBackups', list.skip(1).toList());
-    return b;
+    final p = planRestore(AppState.i.settings);
+    if (p == null) return null;
+    await AppState.i.setSetting('messageTemplates', p.templates);
+    await AppState.i.setSetting('messageTemplatesBackups', p.rest);
+    return p.backup;
   }
 
   /// يرجّع النصوص الافتراضية السابقة (قبل القوالب الرسمية) كقوالب مخصّصة — بعد حفظ نسخة.

@@ -500,7 +500,7 @@ class MilanoConnect extends ChangeNotifier {
           final op = _ops.remove(r.id);
           final known = op != null && t.difference(op.at).inHours < 6 ? op : null;
           final x = eng.onRenewal(f,
-              opId: 'renew-${r.id}-${Baghdad.dayKey(exp!)}',
+              opId: 'renew-${r.id}-${Baghdad.dayKey(exp)}',
               now: t,
               type: known?.type ?? 'renewal',
               figures: known?.figures);

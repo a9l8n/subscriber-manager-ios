@@ -227,15 +227,33 @@ void main() {
           OfficialTemplates.debtPayment);
     });
 
-    test('اعتماد الرسمية يحفظ نسخة، والاستعادة ترجّعها كما كانت', () async {
-      _settings({'messageTemplates': {MessageTemplates.debtPayment: 'قديم {amount}'}});
-      await MessageTemplates.adoptOfficial(extra: {'milanoActive': {'renewal': 'v1'}});
-      expect(MessageTemplates.textFor(MessageTemplates.debtPayment), OfficialTemplates.debtPayment);
-      expect(MessageTemplates.backups(), hasLength(1));
-      final b = await MessageTemplates.restoreLastBackup();
-      expect(b?['milanoActive'], {'renewal': 'v1'});
-      expect(MessageTemplates.textFor(MessageTemplates.debtPayment), 'قديم {amount}');
-      expect(MessageTemplates.backups(), isEmpty);
+    test('اعتماد الرسمية يحفظ نسخة، والاستعادة ترجّعها كما كانت', () {
+      final st = <String, dynamic>{
+        'messageTemplates': {MessageTemplates.debtPayment: 'قديم {amount}'}
+      };
+      final a = MessageTemplates.planAdopt(st, extra: {'milanoActive': {'renewal': 'v1'}});
+      final st2 = {...st, 'messageTemplatesBackups': a.backups, 'messageTemplates': a.templates};
+      expect(MessageTemplates.textFor(MessageTemplates.debtPayment, st2),
+          OfficialTemplates.debtPayment);
+      expect(MessageTemplates.backups(st2), hasLength(1));
+      final r = MessageTemplates.planRestore(st2)!;
+      expect(r.backup['milanoActive'], {'renewal': 'v1'});
+      final st3 = {...st2, 'messageTemplates': r.templates, 'messageTemplatesBackups': r.rest};
+      expect(MessageTemplates.textFor(MessageTemplates.debtPayment, st3), 'قديم {amount}');
+      expect(MessageTemplates.backups(st3), isEmpty);
+      expect(MessageTemplates.planRestore(st3), isNull);
+    });
+
+    test('النسخ الاحتياطية حدها 5 (الأحدث أولاً)', () {
+      var st = <String, dynamic>{};
+      for (var i = 0; i < 7; i++) {
+        final a = MessageTemplates.planAdopt(
+            {...st, 'messageTemplates': {MessageTemplates.debtPayment: 'ن$i'}});
+        st = {...st, 'messageTemplatesBackups': a.backups, 'messageTemplates': a.templates};
+      }
+      final list = MessageTemplates.backups(st);
+      expect(list, hasLength(5));
+      expect((list.first['templates'] as Map)[MessageTemplates.debtPayment], 'ن6');
     });
   });
 
