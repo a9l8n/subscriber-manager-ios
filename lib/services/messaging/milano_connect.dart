@@ -855,6 +855,9 @@ class MilanoConnect extends ChangeNotifier {
   /// موافقة على رسالة مراجعة لترسل عبر السيرفر (مسموح فقط بموافقة المشترك على النوع).
   Future<String?> approve(Candidate c) async {
     if (c.manualOnly) return 'هذي الرسالة يدوية فقط: موافقة المشترك ما تشمل هذا النوع';
+    if (c.message.dryRun != (store.sendMode == SendMode.dryRun)) {
+      return 'تغيّر وضع الإرسال — حدّث الطابور وراجع الرسالة من جديد';
+    }
     final why = _serverBlock();
     if (why != null) return why;
     final m = c.message;
@@ -930,8 +933,10 @@ class MilanoConnect extends ChangeNotifier {
     if (f == null) return null;
     final t = now();
     final eventId = '$type:$subscriberId:$tag';
+    final dryRun = store.sendMode == SendMode.dryRun;
     return OutgoingMessage(
-      idempotencyKey: eventId,
+      dryRun: dryRun,
+      idempotencyKey: dryRun ? 'dry:$eventId' : eventId,
       subscriberId: subscriberId,
       phone: f.phone,
       text: text,
