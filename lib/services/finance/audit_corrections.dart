@@ -86,5 +86,8 @@ CorrectionPlan planAuditCorrections({
       after['11865738'] = b; // لا يتغير: income و waiver يطرحان نفس المبلغ
     }
   }
+  if (conflicts.isNotEmpty) {
+    return CorrectionPlan(const [], const [], conflicts, before, const {});
+  }
   return CorrectionPlan(charges, recl, conflicts, before, after);
 }
