@@ -62,6 +62,9 @@ void main() {
     final plan = planAuditCorrections(customers: custs(), transactions: tx, applied: {});
     expect(plan.ok, isFalse);
     expect(plan.conflicts.length, 1);
+    expect(plan.addCharges, isEmpty);
+    expect(plan.reclassify, isEmpty);
+    expect(plan.after, isEmpty);
   });
 
   test('زبون مكرر أو غائب يوقف التنفيذ', () {
