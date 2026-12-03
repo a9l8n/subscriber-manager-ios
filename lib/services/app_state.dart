@@ -1015,6 +1015,9 @@ class AppState extends ChangeNotifier {
   List<Map<String, dynamic>> get migrationRuns =>
       _list(settings['debtMigrationRuns']);
 
+  // شرط سلامة الفهرس: قائمة العملاء الخام لا تُعدَّل في مكانها؛ كل كتابة تستبدل القائمة كلها
+  // (localState['customers'] = ...). تحقّقنا من كل مواضع الكتابة الحالية. أي كود جديد يعدّل عنصراً
+  // داخل القائمة نفسها بلا استبدال يجب أن يستبدلها أو يرفع _dataVersion.
   // فهرس بحث العملاء المحليين: يحوّل المطابقة من مسح كامل (مع نسخ عميق لكل عميل بكل استدعاء)
   // إلى بحث بمفتاح. يُعاد بناؤه عند تغيّر القائمة الخام (كل الكتابات تستبدل القائمة كلها).
   // النتيجة مطابقة حرفياً للمسح القديم: واحد فقط = تطابق، أكثر من واحد = غامض = null.
@@ -1050,6 +1053,10 @@ class AppState extends ChangeNotifier {
     _custIdxLen = len;
     _custIdxVer = _dataVersion;
   }
+
+  /// للاختبار فقط: مقارنة نتيجة الربط بالخوارزمية القديمة (المسح الكامل).
+  @visibleForTesting
+  Map<String, dynamic>? debugMatch(Map<String, dynamic> portal) => _match(portal);
 
   Map<String, dynamic>? _match(Map<String, dynamic> portal) {
     _ensureCustIndex();
