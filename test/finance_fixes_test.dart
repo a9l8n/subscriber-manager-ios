@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wakeel_app/services/finance/closed_period_compat.dart';
 import 'package:wakeel_app/services/finance/owner_ledger.dart';
@@ -58,5 +60,55 @@ void main() {
     expect(OwnerLedger.validate('capitalIn', 0), isNotNull);
     expect(OwnerLedger.validate('x', 5), isNotNull);
     expect(OwnerLedger.validate('withdrawal', 5), isNull);
+  });
+
+  String src(String p) => File(p).readAsStringSync();
+
+  test('«استلمته» عند تخفيض الدين يسجل قبضاً (addPayment) وليس waiver', () {
+    final t = src('lib/screens/subscriber_detail_screen.dart');
+    final i = t.indexOf('if (received) {');
+    expect(i, greaterThan(0));
+    final branch = t.substring(i, i + 260);
+    expect(branch, contains('addPayment('));
+    expect(branch.split('} else {').first, isNot(contains('setDebt(')));
+  });
+
+  test('حذف الزبون يؤرشف حركاته قبل الإزالة', () {
+    final t = src('lib/services/app_state.dart');
+    final d = t.indexOf('Future<void> deleteSubscriberData');
+    final body = t.substring(d, d + 1800);
+    expect(body.indexOf("'subscriber_delete'"), greaterThan(0));
+    expect(body.indexOf("'subscriber_delete'"),
+        lessThan(body.indexOf("localState['customers'] =")));
+  });
+
+  test('تسوية الرصيد الدائن لا تُنفَّذ إلا بعد حوار تأكيد، والمبلغ مقيّد بالرصيد', () {
+    final ui = src('lib/screens/owner_ledger_screen.dart');
+    expect(ui.indexOf('تأكيد التسوية'), lessThan(ui.indexOf('settleCreditCustomer')));
+    expect(ui, contains('if (ok == true)'));
+    final st = src('lib/services/app_state.dart');
+    expect(st, contains('لا يوجد رصيد دائن بهذا المبلغ'));
+  });
+
+  test('الأرشيف القديم لا يُعرض مسدَّداً ولا يُسدَّد منه', () {
+    final ui = src('lib/screens/month_archive_screen.dart');
+    expect(ui, contains("p['legacy'] != true && now <= 0"));
+    expect(ui, contains("p['legacy'] == true"));
+  });
+
+  test('لا قيم افتتاحية افتراضية: دفتر فارغ = صفر', () {
+    final s = OwnerLedger.summarize(const []);
+    expect(s.expectedCash(0), 0);
+    expect(s.expectedCash(618000), 618000);
+    expect(s.expectedCard(), 0);
+    expect(s.openingWallet, 0);
+  });
+
+  test('إلغاء حركة بالدفتر يزيل أثرها لا الحركة', () {
+    final e = [
+      {'kind': 'withdrawal', 'amount': 100000, 'voided': true},
+      {'kind': 'withdrawal', 'amount': 50000},
+    ];
+    expect(OwnerLedger.summarize(e).withdrawals, 50000);
   });
 }

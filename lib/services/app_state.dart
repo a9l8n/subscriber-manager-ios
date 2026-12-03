@@ -4109,6 +4109,20 @@ eventKey: expires,
             {'id': '${c['id']}', 'name': '${c['name'] ?? ''}', 'credit': -_customerRaw(c)}
       ];
 
+  /// تسوية رصيد دائن بعد تأكيد صريح من الواجهة: يضيف استحقاقاً مقابلاً للقبض (لا يمسّ القبض).
+  Future<void> settleCreditCustomer(String customerId, double amount) async {
+    if (amount <= 0) throw StateError('المبلغ يجب أن يكون أكبر من صفر');
+    final matches = customers.where((c) => '${c['id']}' == customerId);
+    if (matches.isEmpty) throw StateError('الزبون غير موجود');
+    final c = matches.first;
+    if (-_customerRaw(c) + 0.5 < amount) {
+      throw StateError('لا يوجد رصيد دائن بهذا المبلغ');
+    }
+    _addTransaction(c, 'charge', amount, 'تسوية رصيد دائن (استحقاق مفقود)');
+    await _persist();
+    notifyListeners();
+  }
+
   // ───────── دفتر المالك والصندوق (settings['ownerLedger']) ─────────
   List<Map<String, dynamic>> get ownerEntries => _list(settings['ownerLedger']);
 

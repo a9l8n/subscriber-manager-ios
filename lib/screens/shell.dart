@@ -27,6 +27,7 @@ import '../services/local_auth.dart';
 import 'global_search_screen.dart';
 import 'home_screen.dart';
 import 'insights_screens.dart';
+import 'owner_ledger_screen.dart';
 import 'tickets_screen.dart';
 import '../services/sync_coordinator.dart';
 import '../services/notification_center.dart';
@@ -2035,6 +2036,15 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                     _profitLine('تفعيل بدين بلا دين مقترن (${fin.unpairedCount}) غير داخل بالربح',
                         fin.unpairedDebtActivation),
                   _profitLine('راجع الشركة المستلم فعلاً', fin.rebateReceived),
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.account_balance_outlined),
+                    title: const Text('دفتر المالك والصندوق'),
+                    trailing: const Icon(Icons.chevron_left_rounded),
+                    onTap: () => Navigator.push(context,
+                        MaterialPageRoute(builder: (_) => const OwnerLedgerScreen())),
+                  ),
                   if (_period == 'شهري')
                     _profitLine('راجع الشركة المتوقع (غير داخل بالمقبوض)',
                         state.rebateExpectedFor(BaghdadTime.monthKey(BaghdadTime.nowWall()))),
