@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../core/semantic_colors.dart';
 import '../../services/messaging/gateway_models.dart';
@@ -73,9 +72,13 @@ class MilanoUi {
       };
 
   /// وقت بتوقيت بغداد.
-  static String time(DateTime? utc) => utc == null
-      ? '—'
-      : DateFormat('yyyy/MM/dd  hh:mm a', 'en').format(Baghdad.local(utc));
+  static String time(DateTime? utc) {
+    if (utc == null) return '—';
+    final l = Baghdad.local(utc);
+    String two(int n) => n.toString().padLeft(2, '0');
+    final h12 = l.hour % 12 == 0 ? 12 : l.hour % 12;
+    return '${l.year}/${two(l.month)}/${two(l.day)}  ${two(h12)}:${two(l.minute)} ${l.hour < 12 ? 'ص' : 'م'}';
+  }
 
   static String ago(DateTime? t, DateTime now) {
     if (t == null) return 'أبد';
@@ -118,7 +121,10 @@ class MilanoCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: cs.outlineVariant.withOpacity(.7)),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      // Material شفاف: عناصر ListTile داخل البطاقة تحتاجه حتى يبين لونها وأثر الضغط
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Icon(icon, size: 20, color: c),
           const SizedBox(width: 8),
@@ -130,6 +136,7 @@ class MilanoCard extends StatelessWidget {
         const SizedBox(height: 8),
         ...children,
       ]),
+      ),
     );
   }
 }

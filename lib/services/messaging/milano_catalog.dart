@@ -1,5 +1,3 @@
-import 'package:intl/intl.dart' hide TextDirection;
-
 import 'gateway_models.dart';
 import 'rules_engine.dart';
 import 'template_engine.dart';
@@ -104,9 +102,23 @@ class MilanoCatalog {
           )
       };
 
-  static String _n(num v) => NumberFormat('#,###', 'en').format(v);
-  static String _date(DateTime? utc) =>
-      utc == null ? '' : DateFormat('yyyy/MM/dd', 'en').format(Baghdad.local(utc));
+  /// أرقام بفواصل (35,000) وتاريخ yyyy/MM/dd بتوقيت بغداد — بدون بيانات لغة (يشتغل بأي عزلة).
+  static String _n(num v) {
+    final s = v.round().abs().toString();
+    final b = StringBuffer(v < 0 ? '-' : '');
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+      b.write(s[i]);
+    }
+    return b.toString();
+  }
+
+  static String _date(DateTime? utc) {
+    if (utc == null) return '';
+    final l = Baghdad.local(utc);
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${l.year}/${two(l.month)}/${two(l.day)}';
+  }
 
   /// بناء نص رسالة لمشترك من نص قالب (نقي — بيانات المكتب تُمرَّر).
   /// الشروط القديمة بمعناها الأصلي + الفقرات الاختيارية {? ?}.

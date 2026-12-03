@@ -45,7 +45,11 @@ class Env {
 
   void enable(String type, {RuleMode mode = RuleMode.auto}) {
     final r = store.rules[type]!;
-    store.rules = {...store.rules, type: r.copyWith(enabled: true, mode: mode, minDebt: 0)};
+    // 10:00 بغداد صراحةً (الافتراضي لتذكير الدين 11:00، والساعة بالاختبار 10:05)
+    store.rules = {
+      ...store.rules,
+      type: r.copyWith(enabled: true, mode: mode, minDebt: 0, sendAtMinutes: 600)
+    };
   }
 
   void consent(String id, String status, [Set<String> types = const {'debtReminder'}]) =>

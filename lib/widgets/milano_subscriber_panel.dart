@@ -138,7 +138,10 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
         final shown = _all ? log : log.take(5).toList();
         final history = m.consentHistoryOf(id);
         return BladePanel(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          // Material شفاف: ListTile/SwitchListTile داخل لوحة مزخرفة يحتاجه للرسم الصحيح
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const BladeLabel('WHATSAPP', note: 'المراسلات وسجل التواصل'),
             const SizedBox(height: 8),
             Row(children: [
@@ -232,6 +235,7 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
                 ],
               ),
           ]),
+          ),
         );
       },
     );
