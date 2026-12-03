@@ -711,6 +711,20 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         UsageFit.unknown => (UsageAssessor.fitLabel(f), _muted),
       };
 
+  static const _siteIcons = <String, IconData>{
+    'Instagram': Icons.photo_camera_outlined,
+    'Facebook': Icons.people_alt_outlined,
+    'YouTube': Icons.play_circle_outline_rounded,
+    'WhatsApp': Icons.chat_bubble_outline_rounded,
+    'Snapchat': Icons.photo_outlined,
+    'TikTok': Icons.music_video_outlined,
+    'Google': Icons.search_rounded,
+    'Telegram': Icons.send_outlined,
+    'Netflix': Icons.movie_outlined,
+    'X': Icons.tag_rounded,
+  };
+  static IconData _siteIcon(String name) => _siteIcons[name] ?? Icons.public_rounded;
+
   static const _usageIcons = {
     'video4k': Icons.live_tv_rounded,
     'calls': Icons.videocam_rounded,
@@ -1528,11 +1542,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                           border: Border.all(
                               color: x.blocked ? _red : _teal, width: 1.5),
                         ),
-                        child: Text(x.name[0],
-                            style: TextStyle(
-                                color: x.blocked ? _red : _teal,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800)),
+                        // أيقونة محايدة حسب نوع الخدمة (ما عندنا أصول شعارات مرخّصة،
+                        // وما نحمّل شعارات من الإنترنت أثناء الفحص)
+                        child: Icon(_siteIcon(x.name),
+                            size: 16, color: x.blocked ? _red : _teal),
                       ),
                       Spacer(),
                       Column(
