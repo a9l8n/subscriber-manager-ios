@@ -145,7 +145,7 @@ workflows:
       flutter: stable # نفس إصدار workflow البناء ios-wakeel-zeus
       xcode: latest
     scripts:
-      - name: Show version under test (must stay 4.0.0+502)
+      - name: Show version under test (must stay 4.1.0+503)
         script: |
           grep -n "^version:" pubspec.yaml
           git log --oneline -1
