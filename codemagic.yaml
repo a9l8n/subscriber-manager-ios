@@ -1,7 +1,7 @@
 # MILANO Connect Gateway (Windows) — فرع مستقل عن تطبيق الآيفون
 workflows:
   milano-gateway-windows:
-    name: MILANO Connect Gateway 2.0.0 — Windows build + Quality Gate
+    name: MILANO Connect Gateway 2.0.1 — Windows build + Quality Gate
     instance_type: windows_x2
     max_build_duration: 90
     environment:

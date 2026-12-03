@@ -302,7 +302,7 @@ const appCommands = {
 ipcMain.handle('gw:call', async (_e, cmd, args) => {
   try {
     if (appCommands[cmd]) return { ok: true, result: await appCommands[cmd](args || {}) };
-    const allowed = ['state', 'messages.list', 'message.get', 'message.cancel', 'message.retry', 'subscribers.list', 'pause', 'resume', 'dryRun', 'settings.set', 'wa.logout', 'wa.relink', 'wa.restart', 'wa.testSend', 'net.diagnose', 'backup.list', 'logs.recent'];
+    const allowed = ['state', 'messages.list', 'message.get', 'message.cancel', 'message.retry', 'subscribers.list', 'pause', 'resume', 'dryRun', 'settings.set', 'wa.logout', 'wa.relink', 'wa.restart', 'wa.diagnostics', 'wa.probe', 'wa.testSend', 'net.diagnose', 'backup.list', 'logs.recent'];
     if (!allowed.includes(cmd)) throw new Error('أمر غير معروف');
     if (cmd === 'settings.set' && args && ('realSendingEnabled' in args || 'role' in args)) throw new Error('استعمل الأمر المخصص');
     if (cmd === 'resume') {

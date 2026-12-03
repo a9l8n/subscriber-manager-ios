@@ -52,8 +52,8 @@ done
 test -f dist/win-unpacked/resources/app.asar.unpacked/node_modules/whatsapp-web.js/package.json && log "whatsapp-web.js unpacked: OK"
 test -f dist/win-unpacked/resources/network-fix.ps1 && log "network-fix.ps1 bundled: OK"
 log "## Packages"
-git archive --format=zip --prefix=MILANO-Connect-Gateway-2.0.0/ -o dist/MILANO-Connect-Gateway-2.0.0-source.zip HEAD:milano-gateway 2>/dev/null || git archive --format=zip --prefix=MILANO-Connect-Gateway-2.0.0/ -o dist/MILANO-Connect-Gateway-2.0.0-source.zip HEAD
-(cd dist && shasum -a 256 MILANO-Connect-Gateway-*-Setup.exe MILANO-Connect-Gateway-2.0.0-source.zip > SHA256SUMS.txt && cat SHA256SUMS.txt) | tee -a $REP
+git archive --format=zip --prefix=MILANO-Connect-Gateway-2.0.1/ -o dist/MILANO-Connect-Gateway-2.0.1-source.zip HEAD:milano-gateway 2>/dev/null || git archive --format=zip --prefix=MILANO-Connect-Gateway-2.0.1/ -o dist/MILANO-Connect-Gateway-2.0.1-source.zip HEAD
+(cd dist && shasum -a 256 MILANO-Connect-Gateway-*-Setup.exe MILANO-Connect-Gateway-2.0.1-source.zip > SHA256SUMS.txt && cat SHA256SUMS.txt) | tee -a $REP
 cp docs/*.md dist/ || true
 cp reports/*.txt dist/ || true
 log "DONE"

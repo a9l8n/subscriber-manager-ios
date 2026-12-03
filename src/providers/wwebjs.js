@@ -3,21 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Provider, SendError } = require('./base');
 
-/** مسار متصفح Edge/Chrome المثبت بويندوز (ما نحمّل Chromium منفصل). */
-function findBrowser() {
-  const env = process.env;
-  const c = [
-    env.MILANO_BROWSER,
-    path.join(env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft\\Edge\\Application\\msedge.exe'),
-    path.join(env.ProgramFiles || 'C:\\Program Files', 'Microsoft\\Edge\\Application\\msedge.exe'),
-    path.join(env.ProgramFiles || 'C:\\Program Files', 'Google\\Chrome\\Application\\chrome.exe'),
-    path.join(env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Google\\Chrome\\Application\\chrome.exe'),
-    env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'Google\\Chrome\\Application\\chrome.exe') : null,
-    '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  ].filter(Boolean);
-  return c.find((p) => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } }) || null;
-}
+const { listBrowsers, STRATEGIES, classifyError, cleanStaleLocks, probeLaunch, writeDiagnostics } = require('./wa-launch');
+
+function findBrowser() { return listBrowsers()[0] || null; }
 
 const RESTRICTED = new Set(['TOS_BLOCK', 'SMB_TOS_BLOCK', 'PROXYBLOCK', 'DEPRECATED_VERSION']);
 
@@ -27,8 +15,12 @@ const RESTRICTED = new Set(['TOS_BLOCK', 'SMB_TOS_BLOCK', 'PROXYBLOCK', 'DEPRECA
  * الموافقين. الجلسة محفوظة بمجلد البرنامج (ملف المستخدم بويندوز).
  */
 class WwebjsProvider extends Provider {
-  constructor({ dataDir, log = () => {}, qrToDataUrl = null } = {}) {
+  constructor({ dataDir, log = () => {}, qrToDataUrl = null, puppeteerLoader = null, browsers = null } = {}) {
     super();
+    this.puppeteerLoader = puppeteerLoader || (() => require('puppeteer'));
+    this.browserList = browsers;
+    this.diag = null;
+    this.watchdog = null;
     this.dataDir = dataDir;
     this.log = log;
     this.qrToDataUrl = qrToDataUrl;
@@ -37,6 +29,7 @@ class WwebjsProvider extends Provider {
     this.retry = 0;
     this.timer = null;
     this.browser = findBrowser();
+    this.chosen = null;
   }
 
   get kind() { return 'whatsapp-web'; }
@@ -44,7 +37,9 @@ class WwebjsProvider extends Provider {
 
   async start() {
     this.stopped = false;
-    if (!this.browser) {
+    const list = this.browserList || listBrowsers();
+    if (!list.length) {
+      this._fail('no_browser', new Error('no Edge/Chrome found'), { title: 'لم يُعثر على Edge أو Chrome', fix: 'ثبّت Microsoft Edge أو Google Chrome ثم أعد تشغيل الاتصال.' });
       this.setState('disconnected', { detail: 'ما لگيت متصفح Edge أو Chrome بالحاسبة (واتساب ويب يحتاجه)' });
       return;
     }
@@ -61,20 +56,47 @@ class WwebjsProvider extends Provider {
       return;
     }
     const { Client, LocalAuth } = lib;
-    this.setState('disconnected', { detail: 'جاري تشغيل واتساب ويب…' });
+    this.setState('disconnected', { detail: 'جاري فحص المتصفح وتشغيل واتساب ويب…' });
+    const sessionDir = path.join(this.dataDir, 'wa-session');
+    const removed = cleanStaleLocks(sessionDir);
+    if (removed.length) this.log('info', `removed stale browser locks: ${removed.join(',')}`);
+    if (!this.chosen) {
+      const probe = await this.probe();
+      if (!probe.chosen) {
+        const last = probe.attempts[probe.attempts.length - 1];
+        this._fail('browser_launch', new Error(last ? last.error : 'no attempts'), { attempts: probe.attempts });
+        this.setState('disconnected', { detail: `تعذر تشغيل المتصفح: ${this.diag.title}. ${this.diag.fix}` });
+        this._scheduleReconnect();
+        return;
+      }
+      this.chosen = probe.chosen;
+    }
+    const ch = this.chosen;
     const client = new Client({
-      authStrategy: new LocalAuth({ clientId: 'milano', dataPath: path.join(this.dataDir, 'wa-session') }),
+      authStrategy: new LocalAuth({ clientId: 'milano', dataPath: sessionDir }),
       puppeteer: {
-        executablePath: this.browser,
-        headless: true,
-        args: ['--disable-extensions', '--no-first-run', '--no-default-browser-check'],
+        executablePath: ch.exe,
+        headless: ch.strategy.headless,
+        pipe: ch.strategy.pipe,
+        args: ch.strategy.args,
+        protocolTimeout: 180000,
       },
       takeoverOnConflict: false,
     });
+    clearTimeout(this.watchdog);
+    this.watchdog = setTimeout(() => {
+      if (this.stopped || this.info.state !== 'disconnected') return;
+      this._fail('no_qr_timeout', new Error('no QR or ready within 120s'), { browser: ch.exe, version: ch.version });
+      this.chosen = null;
+      this._scheduleReconnect();
+    }, 120000);
+    client.on('loading_screen', (pct, msg) => this.log('info', `whatsapp loading ${pct}% ${msg || ''}`));
     this.client = client;
 
     client.on('qr', async (qr) => {
       this.retry = 0;
+      clearTimeout(this.watchdog);
+      this.diag = null;
       this.setState('qr_required', { detail: 'امسح رمز QR من واتساب بالموبايل: الأجهزة المرتبطة ← ربط جهاز' });
       try { this.qr = this.qrToDataUrl ? await this.qrToDataUrl(qr) : null; } catch (_) { this.qr = null; }
       this.emit('qr', this.qr);
@@ -86,6 +108,8 @@ class WwebjsProvider extends Provider {
     });
     client.on('ready', () => {
       this.retry = 0;
+      clearTimeout(this.watchdog);
+      this.diag = null;
       const user = client.info && client.info.wid ? client.info.wid.user : null;
       this.setState('connected', { account: user, detail: null });
       this.log('info', 'whatsapp ready');
@@ -113,11 +137,40 @@ class WwebjsProvider extends Provider {
     try {
       await client.initialize();
     } catch (e) {
-      this.log('error', `whatsapp init failed: ${e && e.message}`);
-      this.setState('disconnected', { detail: 'تعذر تشغيل واتساب ويب؛ يعيد المحاولة' });
+      this._fail('initialize', e, { browser: ch.exe, version: ch.version, strategy: ch.strategy.name });
+      this.setState('disconnected', { detail: `تعذر تشغيل واتساب ويب: ${this.diag.title}. ${this.diag.fix}` });
+      this.chosen = null; // يعاد فحص المتصفح بالمحاولة القادمة
       this._scheduleReconnect();
     }
   }
+
+  /** فحص تشغيل المتصفح فعلياً (يُستعمل داخلياً ومن زر «فحص المتصفح»). */
+  async probe() {
+    let puppeteer;
+    try { puppeteer = this.puppeteerLoader(); } catch (e) {
+      const a = [{ exe: '-', strategy: '-', ok: false, error: `puppeteer: ${String(e.message).split('\n')[0]}` }];
+      return { chosen: null, attempts: a };
+    }
+    const list = this.browserList || listBrowsers();
+    return probeLaunch({ puppeteer, browsers: list, strategies: STRATEGIES, log: this.log });
+  }
+
+  /** يسجّل سبب الفشل الكامل (ملف تشخيص + سجل) بدون أرقام أو رموز. */
+  _fail(stage, err, extra = {}) {
+    const msg = String(err && err.message || err);
+    const cls = classifyError(msg);
+    this.diag = {
+      at: new Date().toISOString(), stage, code: extra.code || cls.code,
+      title: extra.title || cls.title, fix: extra.fix || cls.fix, message: msg.split('\n')[0].slice(0, 400),
+      stack: String(err && err.stack || '').split('\n').slice(0, 6).join('\n'),
+      browser: extra.browser || null, version: extra.version || null, strategy: extra.strategy || null,
+      attempts: extra.attempts || null, platform: process.platform, node: process.version, retry: this.retry,
+    };
+    this.log('error', `whatsapp ${stage} failed [${this.diag.code}]: ${this.diag.message}`);
+    writeDiagnostics(this.dataDir, this.diag);
+  }
+
+  diagnostics() { return this.diag; }
 
   _scheduleReconnect() {
     if (this.stopped) return;
@@ -135,6 +188,7 @@ class WwebjsProvider extends Provider {
   async stop() {
     this.stopped = true;
     clearTimeout(this.timer);
+    clearTimeout(this.watchdog);
     try { if (this.client) await this.client.destroy(); } catch (_) { /* ignore */ }
     this.client = null;
   }

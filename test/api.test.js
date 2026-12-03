@@ -31,7 +31,7 @@ async function boot(opts = {}) {
   let wa = { state: 'connected', since: new Date(T0).toISOString(), account: '9647700000000' };
   const logs = [];
   const api = createApi({
-    engine: env.engine, whatsapp: () => wa, tokenHash: () => sha256(TOKEN).toString('hex'), version: '2.0.0',
+    engine: env.engine, whatsapp: () => wa, tokenHash: () => sha256(TOKEN).toString('hex'), version: '2.0.1',
     capabilities: () => ['messages', 'cancel', 'cancel_by', 'pause', 'sync_subscribers', 'sync_rules', 'sync_templates', 'dry_run', 'retry', 'delivery_receipts', 'read_receipts'],
     log: (l, m) => logs.push(`${l} ${m}`),
   });
@@ -61,7 +61,7 @@ test('GET /status بنفس حقول العقد', async () => {
   assert.equal(r.status, 200);
   const s = r.body;
   assert.equal(s.server.name, 'MILANO Connect Gateway');
-  assert.equal(s.server.version, '2.0.0');
+  assert.equal(s.server.version, '2.0.1');
   assert.ok(s.server.time);
   assert.equal(s.whatsapp.state, 'connected');
   for (const k of ['paused', 'reason', 'dryRun']) assert.ok(k in s.sending);
