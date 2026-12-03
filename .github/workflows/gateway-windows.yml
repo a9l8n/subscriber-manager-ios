@@ -1,0 +1,86 @@
+# MILANO Connect Gateway 2.0.0 — بناء واختبار على ويندوز حقيقي (GitHub Actions windows-latest)
+# ما يرسل أي رسالة حقيقية: الاختبارات بمزوّد تجربة، وواتساب ويب يوصل لمرحلة QR فقط.
+name: MILANO Gateway Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [milano-gateway]
+
+concurrency:
+  group: gateway-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build, install and test on real Windows (Quality Gate)
+        shell: powershell
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+          PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: 'true'
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ci\windows-ci.ps1
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MILANO-Connect-Gateway-2.0.0-windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.txt
+            dist/*.json
+            dist/*.md
+            reports/**
+          if-no-files-found: warn
+
+      - name: Publish reports to branch milano-gateway-reports
+        if: always()
+        shell: pwsh
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'rep'
+          New-Item -ItemType Directory -Force -Path $d | Out-Null
+          if (Test-Path reports) { Copy-Item reports\* $d -Force }
+          Get-ChildItem dist -Include *.txt,*.json -File -ErrorAction SilentlyContinue | Copy-Item -Destination $d -Force
+          "run: ${{ github.run_id }} sha: ${{ github.sha }} at: $(Get-Date -Format o)" | Out-File (Join-Path $d 'RUN.txt') -Encoding utf8
+          Set-Location $d
+          git init -q
+          git config user.name 'MILANO CI'
+          git config user.email 'ci@users.noreply.github.com'
+          git checkout -q -b milano-gateway-reports
+          git add -A
+          git commit -q -m "Windows reports for ${{ github.sha }} (run ${{ github.run_id }})"
+          git push -q -f "https://x-access-token:$env:TOKEN@github.com/${{ github.repository }}.git" milano-gateway-reports
+
+      - name: Release (only when the Quality Gate passed)
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: gateway-v2.0.0
+          name: MILANO Connect Gateway 2.0.0 (Windows)
+          target_commitish: ${{ github.sha }}
+          prerelease: false
+          body_path: docs/RELEASE-NOTES.md
+          files: |
+            dist/MILANO-Connect-Gateway-2.0.0-Setup.exe
+            dist/MILANO-Connect-Gateway-2.0.0-source.zip
+            dist/SHA256SUMS.txt
+            dist/windows-test-report.txt
+            dist/windows-test-results.json
+            dist/quality-gate-tests.txt
+            dist/selftest.json
+            dist/*.md
