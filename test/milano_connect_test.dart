@@ -3,6 +3,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:wakeel_app/services/messaging/gateway_models.dart';
 import 'package:wakeel_app/services/messaging/hold_reasons.dart';
 import 'package:wakeel_app/services/messaging/milano_catalog.dart';
@@ -22,9 +24,10 @@ class Env {
   List<SubscriberFacts> subs = [];
   DateTime clock = t0.add(const Duration(minutes: 5));
   final launched = <Uri>[];
+  final confirmed = <String>[];
   late final MilanoConnect m;
 
-  Env({bool connected = true}) {
+  Env({bool connected = true, http.Client? client}) {
     if (connected) {
       store.serverUrl = 'https://gw.example.ts.net';
       vault.token = 'secret';
@@ -38,9 +41,11 @@ class Env {
         launched.add(u);
         return true;
       },
-      httpClient: gw.client,
+      httpClient: client ?? gw.client,
+      onReminderConfirmed: (id) async => confirmed.add(id),
       office: () => const {'officeName': 'سما بغداد', 'officePhone': '07709797317'},
     );
+    store.quietEnabled = false; // ساعات الهدوء لها اختبارها الخاص
   }
 
   void enable(String type, {RuleMode mode = RuleMode.auto}) {
@@ -301,4 +306,200 @@ void main() {
     e.store.emergencyStop = true;
     expect(e.m.handlesAutomatically('a', 'renewal'), isFalse);
   });
+  test('ساعات الهدوء: الرسالة تتأجل لنهايتها وتنرسل بعدها', () async {
+    final e = Env()..enable('debtReminder');
+    e.store.quietEnabled = true;
+    e.store.quietStart = 10 * 60;
+    e.store.quietEnd = 11 * 60; // 10:00–11:00 بغداد، والساعة 10:05
+    e.subs = [fact('a', debt: 5000)];
+    e.consent('a', 'granted');
+    await e.m.setSendMode(SendMode.auto);
+    expect(e.gw.byKey, isEmpty);
+    expect(e.m.review.single.message.scheduledAt, DateTime.utc(2026, 12, 3, 8));
+    e.clock = DateTime.utc(2026, 12, 3, 8, 1);
+    await e.m.refresh();
+    expect(e.gw.byKey, hasLength(1));
+  });
+
+  test('وضع «متوقف»: ولا رسالة تنبني، والإلغاء بعد التسديد يمشي', () async {
+    final e = Env()..enable('debtReminder');
+    e.subs = [fact('a', debt: 5000)];
+    e.consent('a', 'granted');
+    await e.m.setSendMode(SendMode.off);
+    expect(e.m.review, isEmpty);
+    expect(e.gw.byKey, isEmpty);
+    e.subs = [fact('a', debt: 0)];
+    await e.m.refresh();
+    expect(e.gw.cancelRequests.any((r) => r.startsWith('cancel:pay:')), isTrue);
+  });
+
+  test('انتهاء جلسة واتساب: الإرسال يتوقف والمزامنة تستمر، وبعد الرجوع ينرسل', () async {
+    final e = Env()..enable('debtReminder');
+    e.gw.waState = 'qr_required';
+    e.subs = [fact('a', debt: 5000)];
+    e.consent('a', 'granted');
+    await e.m.setSendMode(SendMode.auto);
+    expect(e.gw.byKey, isEmpty);
+    expect(e.gw.subscribers.containsKey('a'), isTrue, reason: 'المزامنة ما توقفت');
+    expect(e.m.lastError, isA<GatewayWaUnavailable>());
+    e.gw.waState = 'connected';
+    await e.m.refresh();
+    expect(e.gw.byKey, hasLength(1));
+  });
+
+  test('فشل المصادقة: يوقف كل شي ويحتفظ بالصندوق', () async {
+    final e = Env()..enable('debtReminder');
+    e.gw.token = 'changed';
+    e.subs = [fact('a', debt: 5000)];
+    e.consent('a', 'granted');
+    await e.m.setSendMode(SendMode.auto);
+    expect(e.m.lastError, isA<GatewayAuthFailed>());
+    expect(e.gw.byKey, isEmpty);
+    expect(e.store.outboxOps, isNotEmpty);
+  });
+
+  test('رسالة انتهت صلاحيتها بالصندوق ما تنرسل أبداً', () async {
+    final e = Env()..enable('debtReminder');
+    e.gw.offline = true;
+    e.subs = [fact('a', debt: 5000)];
+    e.consent('a', 'granted');
+    await e.m.setSendMode(SendMode.auto);
+    expect(e.store.outboxOps.where((o) => o['kind'] == 'enqueue'), hasLength(1));
+    e.gw.offline = false;
+    e.clock = e.clock.add(const Duration(days: 2));
+    await e.m.refresh();
+    expect(e.gw.byKey.keys.where((k) => k.startsWith('debtReminder:a:w')), hasLength(lessThanOrEqualTo(1)));
+    expect(e.store.outboxOps.where((o) => o['kind'] == 'enqueue'), isEmpty);
+    expect(e.m.commOf('a').any((c) => c.status == 'expired'), isTrue);
+  });
+
+  test('إعادة المحاولة: للفاشلة فقط وبشرط دعم السيرفر، والمجهولة ما تنعاد', () async {
+    final e = Env()..enable('debtReminder');
+    e.subs = [fact('a', debt: 5000)];
+    e.consent('a', 'granted');
+    await e.m.setSendMode(SendMode.auto);
+    final key = e.gw.byKey.keys.single;
+    e.gw.byKey[key]!['status'] = 'unknown';
+    await e.m.refresh();
+    expect(await e.m.retryServer(e.m.serverMessages.single), isNotNull);
+    e.gw.byKey[key]!['status'] = 'failed';
+    await e.m.refresh();
+    expect(await e.m.retryServer(e.m.serverMessages.single), isNull);
+    expect(e.gw.byKey[key]!['status'], 'queued');
+    e.gw.byKey[key]!['status'] = 'failed';
+    e.gw.capabilities.remove('retry');
+    await e.m.refresh();
+    final before = e.gw.requests;
+    expect(await e.m.retryServer(e.m.serverMessages.single), isNotNull);
+    expect(e.gw.requests, before, reason: 'ما نستدعي وظيفة ما يدعمها السيرفر');
+  });
+
+  test('قدرات إلزامية ناقصة: ما يرسل عبر السيرفر ويوضح السبب', () async {
+    final e = Env()..enable('debtReminder');
+    e.gw.capabilities.remove('cancel_by');
+    e.subs = [fact('a', debt: 5000)];
+    e.consent('a', 'granted');
+    await e.m.setSendMode(SendMode.auto);
+    expect(e.m.unsupported, contains('cancel_by'));
+    expect(e.gw.byKey, isEmpty);
+    expect(e.m.review, hasLength(1));
+  });
+
+  test('الإيقاف الطارئ مع سيرفر ما يدعم pause: الإيقاف المحلي فعّال وما ينطلب', () async {
+    final e = Env();
+    e.gw.capabilities.remove('pause');
+    await e.m.refresh();
+    expect(await e.m.setEmergency(true), isNotNull);
+    expect(e.m.emergency, isTrue);
+    expect(e.gw.paused, isFalse);
+  });
+
+  test('تذكير عبر السيرفر: «آخر تذكير» يتحدث بس بعد ثبوت الإرسال', () async {
+    final e = Env()..enable('debtReminder');
+    e.subs = [fact('a', debt: 5000)];
+    e.consent('a', 'granted');
+    await e.m.setSendMode(SendMode.auto);
+    await e.m.refresh();
+    expect(e.confirmed, isEmpty, reason: 'قبول السيرفر مو دليل إرسال');
+    e.gw.deliverPending(e.clock);
+    await e.m.refresh();
+    expect(e.confirmed, ['a']);
+    expect(e.m.commOf('a').first.status, 'sent_confirmed');
+  });
+
+  test('إرسال يدوي: التذكير ما يتسجل إلا بتأكيد المستخدم', () async {
+    final e = Env(connected: false)..enable('debtReminder');
+    e.subs = [fact('a', debt: 5000)];
+    await e.m.refresh();
+    final c = e.m.review.single;
+    await e.m.sendManually(c);
+    expect(e.confirmed, isEmpty);
+    await e.m.confirmManualSent('a', c.message.eventType);
+    expect(e.confirmed, ['a']);
+  });
+
+  test('رسالة جديدة/تذكير عبر السيرفر: يحتاج موافقة على النوع، ومرة وحدة باليوم', () async {
+    final e = Env();
+    e.subs = [fact('a', debt: 5000)];
+    await e.m.refresh();
+    expect(await e.m.sendViaServer('a', 'debtReminder', 'تذكير'), isNotNull);
+    e.consent('a', 'granted', const {'debtReminder', 'notice'});
+    await e.m.refresh();
+    expect(await e.m.sendViaServer('a', 'debtReminder', 'تذكير'), isNull);
+    expect(await e.m.sendViaServer('a', 'debtReminder', 'تذكير'), isNotNull);
+    expect(await e.m.sendViaServer('a', 'notice', 'هلا'), isNull);
+    await e.m.refresh();
+    expect(e.gw.byKey.keys, containsAll([startsWith('debtReminder:a:m'), startsWith('notice:a:n')]));
+  });
+
+  test('موافقة جماعية: الخدمية بدون الإعلانية، بمصدر وتاريخ', () async {
+    final e = Env(connected: false);
+    e.subs = [fact('a'), fact('b'), fact('c')];
+    await e.m.refresh();
+    final types = {for (final t in consentableEventTypes) if (t != 'broadcast') t};
+    expect(await e.m.bulkConsent(['a', 'b'], 'granted', types, 'موافقة سابقة'), 2);
+    expect(e.m.consentOf('a').allowsAuto('debtReminder'), isTrue);
+    expect(e.m.consentOf('a').allowsAuto('broadcast'), isFalse);
+    expect(e.m.consentOf('b').source, 'موافقة سابقة');
+    expect(e.m.consentOf('c').status, 'unknown');
+  });
+
+  test('التذكير القادم يتحسب من قاعدة الانتهاء المفعّلة', () async {
+    final e = Env(connected: false)..enable('expiry3d', mode: RuleMode.review);
+    e.subs = [fact('a', exp: DateTime.utc(2026, 12, 8, 18))]; // 8/12 بغداد 21:00
+    await e.m.refresh();
+    final n = e.m.nextReminder('a')!;
+    expect(n.type, 'expiry3d');
+    expect(n.at, DateTime.utc(2026, 12, 5, 7)); // 5/12 الساعة 10:00 بغداد
+  });
+
+  test('التبديل بين حاسبتين: ولا رسالة تنرسل مرتين', () async {
+    final a = MockGateway(), b = MockGateway();
+    final router = MockClient((req) async => http.Response.fromStream(
+        await (req.url.host == 'home.ts.net' ? a.client : b.client).send(req)));
+    final e = Env(connected: false, client: router)..enable('debtReminder');
+    await e.m.saveServer(name: 'البيت', url: 'https://home.ts.net', token: 'secret');
+    await e.m.saveServer(name: 'العمل', url: 'https://work.ts.net', token: 'secret');
+    expect(e.store.primary!.name, 'البيت');
+    e.subs = [fact('x', debt: 5000)];
+    e.consent('x', 'granted');
+    await e.m.setSendMode(SendMode.auto);
+    expect(a.byKey, hasLength(1));
+    expect(b.byKey, isEmpty, reason: 'الاحتياطي ما يستلم رسائل');
+
+    a.offline = true;
+    expect(await e.m.makePrimary(e.store.servers.last.id), 'old_unreachable');
+    expect(e.store.primary!.name, 'البيت');
+    a.offline = false;
+    expect(await e.m.makePrimary(e.store.servers.last.id), isNull);
+    expect(e.store.primary!.name, 'العمل');
+    expect(a.paused, isTrue, reason: 'القديم انوقف قبل التبديل');
+    await e.m.refresh();
+    expect(b.subscribers.containsKey('x'), isTrue, reason: 'مزامنة كاملة للجديد');
+    expect(b.byKey, isEmpty, reason: 'نفس الحدث ما ينعاد للجديد');
+    a.deliverPending(e.clock);
+    b.deliverPending(e.clock);
+    expect(a.sentLog.length + b.sentLog.length, 0);
+  });
 }
+

@@ -49,7 +49,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('إيقاف طارئ لكل الإرسال'), findsOneWidget);
     expect(find.text('غير مربوط'), findsOneWidget);
-    for (final tab in ['الطابور', 'القواعد', 'القوالب', 'الربط', 'الحالة']) {
+    for (final tab in ['الطابور', 'السجل', 'القواعد', 'القوالب', 'المكتب', 'الربط', 'الحالة']) {
       await t.tap(find.text(tab));
       await t.pumpAndSettle();
     }
@@ -64,7 +64,7 @@ void main() {
   testWidgets('محرر القوالب: معاينة كمحادثة واتساب وتنبيه المتغير الغلط', (t) async {
     bigScreen(t);
     final m = controller();
-    await t.pumpWidget(app(WhatsAppCenterScreen(controller: m, initialTab: 3)));
+    await t.pumpWidget(app(WhatsAppCenterScreen(controller: m, initialTab: CenterTab.templates)));
     await t.pumpAndSettle();
     await t.tap(find.text('قبل الانتهاء بـ 3 أيام'));
     await t.pumpAndSettle();
@@ -84,7 +84,8 @@ void main() {
     m.store.setConsent('a', Consent(status: 'granted', types: const {'debtReminder'},
         at: DateTime.utc(2026, 12, 1), source: 'بالمكتب'));
     await t.pumpWidget(app(Scaffold(
-        body: SingleChildScrollView(child: MilanoSubscriberPanel(subscriberId: 'a', controller: m)))));
+        body: SingleChildScrollView(child: MilanoSubscriberPanel(
+            subscriberId: 'a', controller: m, lastReminderOf: (_) => null)))));
     await t.pumpAndSettle();
     expect(find.text('موافق'), findsOneWidget);
     expect(find.textContaining('بالمكتب'), findsOneWidget);

@@ -7,8 +7,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/subscriber.dart';
 import '../app_state.dart';
+import '../ftth_api.dart';
 import '../message_templates.dart';
 import '../reminder_flow.dart';
+import '../reminder_log.dart';
 import 'gateway_client.dart';
 import 'gateway_models.dart';
 import 'milano_catalog.dart';
@@ -16,44 +18,67 @@ import 'milano_store.dart';
 import 'outbox.dart';
 import 'rules_engine.dart';
 
-/// مخزن مفتاح الربط. التطبيق: Secure Storage (Keychain). الاختبارات: بالذاكرة.
+/// مخزن مفاتيح الربط (مفتاح لكل سيرفر). التطبيق: Keychain. الاختبارات: بالذاكرة.
 abstract class TokenVault {
-  Future<String?> read();
-  Future<void> write(String token);
-  Future<void> delete();
+  Future<String?> read(String serverId);
+  Future<void> write(String serverId, String token);
+  Future<void> delete(String serverId);
 }
 
 class SecureTokenVault implements TokenVault {
-  static const _key = 'milano_connect_token';
   static const _s = FlutterSecureStorage();
+  // السيرفر الأول يحتفظ بنفس اسم المفتاح القديم
+  static String _key(String id) =>
+      id == 'main' ? 'milano_connect_token' : 'milano_connect_token_$id';
   @override
-  Future<String?> read() => _s.read(key: _key);
+  Future<String?> read(String id) => _s.read(key: _key(id));
   @override
-  Future<void> write(String token) => _s.write(key: _key, value: token);
+  Future<void> write(String id, String token) => _s.write(key: _key(id), value: token);
   @override
-  Future<void> delete() => _s.delete(key: _key);
+  Future<void> delete(String id) => _s.delete(key: _key(id));
 }
 
 class MemoryTokenVault implements TokenVault {
-  String? token;
-  MemoryTokenVault([this.token]);
+  final Map<String, String> tokens = {};
+  MemoryTokenVault([String? mainToken]) {
+    if (mainToken != null) tokens['main'] = mainToken;
+  }
+  String? get token => tokens['main'];
+  set token(String? v) => v == null ? tokens.remove('main') : tokens['main'] = v;
   @override
-  Future<String?> read() async => token;
+  Future<String?> read(String id) async => tokens[id];
   @override
-  Future<void> write(String t) async => token = t;
+  Future<void> write(String id, String t) async => tokens[id] = t;
   @override
-  Future<void> delete() async => token = null;
+  Future<void> delete(String id) async => tokens.remove(id);
 }
 
+/// بيانات الاعتماد لسيرفر معيّن، أو للسيرفر الرئيسي الحالي (يتغير عند التبديل اليدوي).
 class _StoreCredentials implements GatewayCredentials {
   final MilanoStore store;
   final TokenVault vault;
-  _StoreCredentials(this.store, this.vault);
+  final String? serverId; // null = الرئيسي
+  _StoreCredentials(this.store, this.vault, [this.serverId]);
+
+  GatewayServer? get _server {
+    if (serverId == null) return store.primary;
+    for (final s in store.servers) {
+      if (s.id == serverId) return s;
+    }
+    return null;
+  }
+
   @override
-  Future<Uri?> baseUrl() async =>
-      store.serverUrl.trim().isEmpty ? null : Uri.tryParse(store.serverUrl.trim());
+  Future<Uri?> baseUrl() async {
+    final u = _server?.url.trim() ?? '';
+    return u.isEmpty ? null : Uri.tryParse(u);
+  }
+
   @override
-  Future<String?> token() => vault.read();
+  Future<String?> token() async {
+    final s = _server;
+    return s == null ? null : vault.read(s.id);
+  }
 }
 
 /// عنصر بطابور العرض (رسالة بالسيرفر أو رسالة محلية تنتظر المراجعة).
@@ -84,14 +109,30 @@ class QueueItem {
       manualOnly;
 }
 
+/// حالة سيرفر واحد بلوحة السيرفرات.
+class ServerState {
+  final GatewayStatus? status;
+  final GatewayError? error;
+  final DateTime? checkedAt;
+  const ServerState({this.status, this.error, this.checkedAt});
+}
+
+/// القدرات الإلزامية حتى يرسل السيرفر الرئيسي (بدونها لا إرسال عبره).
+const requiredCapabilities = ['messages', 'cancel_by', 'sync_subscribers'];
+
+/// أنواع التذكير اللي تحدّث «آخر تذكير» بعد التأكيد الفعلي.
+const reminderEventTypes = {'debtReminder', 'expiry3d', 'expiry1d', 'expiryDay', 'afterExpiry', 'promiseDue'};
+
 /// مركز الواتساب الذكي: يربط محرك القواعد والـ Outbox والعميل ببيانات التطبيق.
 ///
 /// ضمانات:
 /// - الإرسال التلقائي متوقف افتراضياً (وضع يدوي) ويُفعَّل يدوياً فقط.
+/// - سيرفر رئيسي واحد فقط يرسل؛ الاحتياطي للمراقبة. التبديل يدوي ويوقف القديم أولاً.
 /// - الإيقاف الطارئ يمنع أي إرسال جديد فوراً؛ الإلغاء والمزامنة يستمرون.
 /// - موافقة غير محددة أو نوع غير موافق عليه = مراجعة وإرسال يدوي فقط (لا يمر بالسيرفر).
 /// - التسديد أو التجديد يرسل طلب إلغاء للتذكيرات المعلّقة دائماً (حتى لو القاعدة متوقفة).
 /// - وضع التجربة لا يرسل شيئاً، والحدث المُحاكى ما يرجع رسالة حقيقية.
+/// - ما تُستدعى وظيفة ما يعلنها السيرفر بـ capabilities.
 /// - ما يُسجَّل المفتاح أو نص الرسالة بأي سجل.
 class MilanoConnect extends ChangeNotifier {
   final MilanoStore store;
@@ -101,10 +142,14 @@ class MilanoConnect extends ChangeNotifier {
   final Map<String, dynamic>? Function() legacyTemplates;
   final DateTime Function() now;
   final Future<bool> Function(Uri) launch;
+
+  /// يُستدعى بعد التأكيد الفعلي لتذكير (إرسال مؤكد من السيرفر أو تأكيد المستخدم بعد الإرسال اليدوي).
+  final Future<void> Function(String subscriberId) onReminderConfirmed;
   final http.Client? _http;
 
   late final GatewayClient client;
   late final Outbox outbox;
+  final Map<String, GatewayClient> _clients = {};
 
   MilanoConnect({
     required this.store,
@@ -114,11 +159,13 @@ class MilanoConnect extends ChangeNotifier {
     Map<String, dynamic>? Function()? legacyTemplates,
     DateTime Function()? now,
     Future<bool> Function(Uri)? launch,
+    Future<void> Function(String)? onReminderConfirmed,
     http.Client? httpClient,
   })  : office = office ?? (() => const {}),
         legacyTemplates = legacyTemplates ?? (() => null),
         now = now ?? (() => DateTime.now().toUtc()),
         launch = launch ?? _launchExternal,
+        onReminderConfirmed = onReminderConfirmed ?? ((_) async {}),
         _http = httpClient {
     client = GatewayClient(_StoreCredentials(store, vault), client: _http, now: this.now);
     outbox = Outbox(StoreOutbox(store));
@@ -139,15 +186,23 @@ class MilanoConnect extends ChangeNotifier {
           final v = AppState.i.settings['messageTemplates'];
           return v is Map ? Map<String, dynamic>.from(v) : null;
         },
+        onReminderConfirmed: ReminderLog.record,
       );
+
+  GatewayClient clientFor(String serverId) => _clients.putIfAbsent(serverId,
+      () => GatewayClient(_StoreCredentials(store, vault, serverId), client: _http, now: now));
 
   // ───────── الحالة ─────────
   bool ready = false;
   bool busy = false;
-  bool hasToken = false;
+  final Map<String, bool> _tokenSet = {};
+  final Map<String, ServerState> serverStates = {};
   GatewayStatus? status;
   DateTime? statusAt;
   GatewayError? lastError;
+
+  /// سبب عدم صلاحية السيرفر الرئيسي للإرسال (قدرات ناقصة)، أو null.
+  String? unsupported;
   List<GatewayMessage> serverMessages = const [];
   List<Candidate> review = const [];
   List<Skip> skipped = const [];
@@ -156,6 +211,7 @@ class MilanoConnect extends ChangeNotifier {
   bool needsSourceRefresh = false;
   DateTime? lastEvaluationAt;
   final Map<String, String> _names = {};
+  Map<String, SubscriberFacts> _facts = const {};
   Timer? _poll;
   Timer? _appDebounce;
   Future<void>? _initFuture;
@@ -169,37 +225,28 @@ class MilanoConnect extends ChangeNotifier {
     return r;
   }
 
-  /// رسائل العمليات المنتظرة للمراجعة (محفوظة بالملف).
-  List<Candidate> get _opReview => [
-        for (final j in store.opReview)
-          if (j['m'] is Map)
-            Candidate(OutgoingMessage.fromJson(Map<String, dynamic>.from(j['m'] as Map)),
-                j['r'] != false,
-                manualOnly: j['manual'] == true)
-      ];
-
-  void _keepOpReview(Candidate c) {
-    final id = c.message.eventId;
-    if (store.opReview.any((j) => (j['m'] as Map?)?['eventId'] == id)) return;
-    store.opReview.add({'m': c.message.toJson(), 'r': c.needsReview, 'manual': c.manualOnly});
-    store.save();
-  }
-
-  void _dropOpReview(String eventId) {
-    final n = store.opReview.length;
-    store.opReview.removeWhere((j) => (j['m'] as Map?)?['eventId'] == eventId);
-    if (store.opReview.length != n) store.save();
-  }
-
+  bool hasTokenFor(String id) => _tokenSet[id] == true;
+  bool get hasToken => store.primary != null && hasTokenFor(store.primary!.id);
   bool get configured => store.serverUrl.trim().isNotEmpty && hasToken;
   bool get emergency => store.emergencyStop;
   SendMode get mode => store.sendMode;
+
+  /// السيرفر الرئيسي يعلن القدرة؟ (قبل أول فحص نعتبرها غير معروفة = لا).
+  bool supports(String capability) => status?.supports(capability) == true;
+
+  /// جاهز للاتصال بالسيرفر: مربوط + الحالة معروفة + القدرات الإلزامية موجودة.
+  bool get canUseServer => configured && status != null && unsupported == null;
+
+  /// نكدر نحط رسائل بالصندوق للسيرفر (حتى لو منقطع هسه — تنرسل لمن يرجع ويثبت دعمه).
+  bool get _canQueue => configured && unsupported == null;
 
   Future<void> init() => _initFuture ??= _init();
 
   Future<void> _init() async {
     await store.load();
-    hasToken = ((await vault.read()) ?? '').isNotEmpty;
+    for (final s in store.servers) {
+      _tokenSet[s.id] = ((await vault.read(s.id)) ?? '').isNotEmpty;
+    }
     await _countOutbox();
     ready = true;
     notifyListeners();
@@ -215,12 +262,12 @@ class MilanoConnect extends ChangeNotifier {
   void _onAppChanged() {
     if (!configured) return; // بلا ربط: التقييم المحلي يصير عند فتح المركز
     _appDebounce?.cancel();
-    _appDebounce = Timer(const Duration(seconds: 3), () => unawaited(refresh(fetch: false)));
+    _appDebounce = Timer(const Duration(seconds: 3), () => unawaited(refresh(fetch: false, auto: true)));
   }
 
   void startPolling([Duration every = const Duration(seconds: 30)]) {
     _poll?.cancel();
-    _poll = Timer.periodic(every, (_) => unawaited(refresh()));
+    _poll = Timer.periodic(every, (_) => unawaited(refresh(auto: true)));
   }
 
   void stopPolling() {
@@ -243,15 +290,35 @@ class MilanoConnect extends ChangeNotifier {
   }
 
   String nameOf(String id) => _names[id] ?? id;
+  SubscriberFacts? factsOf(String id) => _facts[id];
+
+  /// كل المشتركين المعروفين بآخر تحديث (الحاليين والجدد تلقائياً).
+  List<SubscriberFacts> get knownSubscribers => _facts.values.toList();
 
   // ───────── الدورة الكاملة ─────────
-  bool _running = false;
+  Future<void>? _inflight;
 
   /// [fetch]: جلب الحالة والرسائل من السيرفر. [evaluate]: تقييم القواعد.
-  Future<void> refresh({bool fetch = true, bool evaluate = true}) async {
+  /// [auto]: تحديث تلقائي (مؤقت/تغيّر بيانات) — يتأجل أثناء عملية مالية بالبوابة حتى ما يتزاحمون،
+  /// ويُتخطّى إذا أكو تحديث شغّال. الطلب اليدوي ينتظر الجاري ثم يشتغل (ما يضيع).
+  Future<void> refresh({bool fetch = true, bool evaluate = true, bool auto = false}) async {
     await init();
-    if (_running) return;
-    _running = true;
+    if (auto && FtthApi.changesActive > 0) return;
+    while (_inflight != null) {
+      if (auto) return;
+      await _inflight;
+    }
+    final done = Completer<void>();
+    _inflight = done.future;
+    try {
+      await _refreshNow(fetch: fetch, evaluate: evaluate);
+    } finally {
+      _inflight = null;
+      done.complete();
+    }
+  }
+
+  Future<void> _refreshNow({required bool fetch, required bool evaluate}) async {
     busy = true;
     notifyListeners();
     try {
@@ -259,45 +326,73 @@ class MilanoConnect extends ChangeNotifier {
       for (final f in list) {
         _names[f.id] = f.name;
       }
+      if (configured && (fetch || status == null)) {
+        try {
+          status = await client.status();
+          statusAt = now();
+          lastError = null;
+          final miss = [for (final c in requiredCapabilities) if (!status!.supports(c)) c];
+          unsupported = miss.isEmpty ? null : 'السيرفر ما يدعم: ${miss.join('، ')}';
+          serverStates[store.primary!.id] = ServerState(status: status, checkedAt: statusAt);
+          // الإيقاف الطارئ محلي مفعّل والسيرفر ما زال شغّال (مثلاً فشل الطلب سابقاً): نعيده
+          if (store.emergencyStop && status!.paused == false && supports('pause')) {
+            await client.pause('emergency_stop');
+            status = await client.status();
+          }
+        } on GatewayError catch (e) {
+          lastError = e;
+          serverStates[store.primary!.id] = ServerState(error: e, checkedAt: now(), status: status);
+        }
+      }
       final tracked = _track(list);
       if (evaluate) {
         _evaluate(tracked);
       } else {
         _routeOps();
       }
-      if (configured) {
+      if (canUseServer) {
         try {
-          if (fetch) {
-            status = await client.status();
-            statusAt = now();
-            // الإيقاف الطارئ محلي مفعّل والسيرفر ما زال شغّال (مثلاً فشل الطلب سابقاً): نعيده
-            if (store.emergencyStop && status?.paused == false) {
-              await client.pause('emergency_stop');
-              status = await client.status();
-            }
-          }
           final rep = await _serial(() => outbox.flush(client,
-              onConflicts: (c) => _onConflicts(c, tracked), sends: !store.emergencyStop));
+              onConflicts: (c) => _onConflicts(c, tracked),
+              sends: !store.emergencyStop && store.sendMode != SendMode.off,
+              now: now()));
+          for (final e in rep.expired) {
+            store.log('${e['subscriberId']}', CommEntry(now(), '${e['eventType']}', 'local', 'expired'));
+          }
           if (rep.done > 0) {
             store.lastFlushAt = now();
             store.save();
           }
-          lastError = rep.stoppedBy;
+          if (rep.stoppedBy != null) lastError = rep.stoppedBy;
           if (fetch) {
             serverMessages = (await client.messages(limit: 200)).items;
+            _checkReminderWatch();
           }
         } on GatewayError catch (e) {
           lastError = e;
         }
-      } else {
+      } else if (!configured) {
         lastError = null;
       }
+      if (fetch) await _checkBackups();
       await _chain;
       await _countOutbox();
     } finally {
-      _running = false;
       busy = false;
       notifyListeners();
+    }
+  }
+
+  /// حالة السيرفرات غير الرئيسية (فحص الحالة فقط — ما يرسل لها أي شي).
+  Future<void> _checkBackups() async {
+    for (final s in store.servers) {
+      if (s.id == store.primary?.id || s.url.trim().isEmpty || !hasTokenFor(s.id)) continue;
+      try {
+        final st = await clientFor(s.id).status();
+        serverStates[s.id] = ServerState(status: st, checkedAt: now());
+      } on GatewayError catch (e) {
+        serverStates[s.id] = ServerState(error: e, checkedAt: now(), status: serverStates[s.id]?.status);
+      }
     }
   }
 
@@ -432,6 +527,7 @@ class MilanoConnect extends ChangeNotifier {
       changed = true;
     }
     if (changed) store.save();
+    _facts = {for (final f in out) f.id: f};
     return out;
   }
 
@@ -482,6 +578,14 @@ class MilanoConnect extends ChangeNotifier {
           days: days, amount: amount, remainingDebt: remainingDebt, office: office());
 
   void _evaluate(List<SubscriberFacts> list) {
+    if (store.sendMode == SendMode.off) {
+      // متوقف: ولا رسالة تنبني (الإلغاء والمزامنة تمشي بالـ _track)
+      review = [];
+      skipped = [];
+      _immediate.clear();
+      lastEvaluationAt = now();
+      return;
+    }
     final e = _engine().evaluate(now(), list);
     skipped = e.skipped;
     // المراجعة تُبنى من جديد كل تقييم (ما معالَج يطلع، والمتغيّر يتحدث نصه)
@@ -491,6 +595,38 @@ class MilanoConnect extends ChangeNotifier {
     lastEvaluationAt = now();
   }
 
+  /// ساعات الهدوء: وقت داخل الفترة يتأجل لنهايتها (بتوقيت بغداد).
+  DateTime quietAdjust(DateTime at) {
+    if (!store.quietEnabled || store.quietStart == store.quietEnd) return at;
+    final l = Baghdad.local(at);
+    final m = l.hour * 60 + l.minute;
+    final s = store.quietStart, e = store.quietEnd;
+    final inside = s < e ? (m >= s && m < e) : (m >= s || m < e);
+    if (!inside) return at;
+    final day = Baghdad.dayStartUtc(at);
+    var end = day.add(Duration(minutes: e));
+    if (!end.isAfter(at)) end = end.add(const Duration(days: 1));
+    return end;
+  }
+
+  OutgoingMessage _reschedule(OutgoingMessage m, DateTime at) => OutgoingMessage(
+        idempotencyKey: m.idempotencyKey,
+        subscriberId: m.subscriberId,
+        phone: m.phone,
+        text: m.text,
+        eventType: m.eventType,
+        ruleId: m.ruleId,
+        eventId: m.eventId,
+        scheduledAt: at,
+        expiresAt: m.expiresAt,
+        sourceUpdatedAt: m.sourceUpdatedAt,
+        subscriberRevision: m.subscriberRevision,
+        validationRequired: m.validationRequired,
+        dryRun: m.dryRun,
+        maxDataAgeMinutes: m.maxDataAgeMinutes,
+        requiresPortalData: m.requiresPortalData,
+      );
+
   /// رسائل العمليات: الجديدة + المحفوظة للمراجعة (المنتهية صلاحيتها تنشال).
   void _routeOps() {
     final t = now();
@@ -498,6 +634,10 @@ class MilanoConnect extends ChangeNotifier {
       final exp = DateTime.tryParse('${(j['m'] as Map?)?['expiresAt'] ?? ''}');
       return exp == null || exp.isBefore(t);
     });
+    if (store.sendMode == SendMode.off) {
+      _immediate.clear();
+      return;
+    }
     final saved = _opReview;
     final fresh = [..._immediate];
     _immediate.clear();
@@ -508,7 +648,33 @@ class MilanoConnect extends ChangeNotifier {
     _route([...saved, ...fresh], immediate: true, ops: true);
   }
 
-  /// التوجيه: تلقائي → Outbox، تجربة → محاكاة، غير ذلك → المراجعة.
+  List<Candidate> get _opReview => [
+        for (final j in store.opReview)
+          if (j['m'] is Map)
+            Candidate(OutgoingMessage.fromJson(Map<String, dynamic>.from(j['m'] as Map)),
+                j['r'] != false,
+                manualOnly: j['manual'] == true)
+      ];
+
+  void _keepOpReview(Candidate c) {
+    final id = c.message.eventId;
+    if (store.opReview.any((j) => (j['m'] as Map?)?['eventId'] == id)) return;
+    store.opReview.add({'m': c.message.toJson(), 'r': c.needsReview, 'manual': c.manualOnly});
+    store.save();
+  }
+
+  void _dropOpReview(String eventId) {
+    final n = store.opReview.length;
+    store.opReview.removeWhere((j) => (j['m'] as Map?)?['eventId'] == eventId);
+    if (store.opReview.length != n) store.save();
+  }
+
+  void _watchReminder(OutgoingMessage m) {
+    if (!reminderEventTypes.contains(m.eventType) || m.dryRun) return;
+    store.reminderWatch[m.eventId] = '${m.subscriberId}|${now().toIso8601String()}';
+  }
+
+  /// التوجيه: تلقائي → Outbox، تجربة → محاكاة، غير ذلك → المراجعة. مع ساعات الهدوء.
   void _route(List<Candidate> cs, {bool immediate = false, bool ops = false}) {
     final t = now();
     final next = [...review];
@@ -517,14 +683,23 @@ class MilanoConnect extends ChangeNotifier {
       if (ops) _keepOpReview(c);
     }
 
-    for (final c in cs) {
-      final m = c.message;
-      if (store.handled.containsKey(m.eventId)) {
-        if (ops) _dropOpReview(m.eventId);
+    for (final c0 in cs) {
+      final m0 = c0.message;
+      if (store.handled.containsKey(m0.eventId)) {
+        if (ops) _dropOpReview(m0.eventId);
         continue;
       }
+      final at = quietAdjust(immediate && m0.scheduledAt.isBefore(t) ? t : m0.scheduledAt);
+      if (!at.isBefore(m0.expiresAt)) {
+        // وقت القاعدة داخل ساعات الهدوء وما يلحق قبل انتهاء صلاحية الرسالة
+        skipped = [...skipped, Skip(m0.subscriberId, m0.eventType, 'quiet_hours')];
+        if (ops) _dropOpReview(m0.eventId);
+        continue;
+      }
+      final m = at == m0.scheduledAt ? m0 : _reschedule(m0, at);
+      final c = at == m0.scheduledAt ? c0 : Candidate(m, c0.needsReview, manualOnly: c0.manualOnly);
       // الإرسال الفعلي يبدأ بوقته فقط؛ المبكر يبقى بالمراجعة/الطابور القادم
-      final due = immediate || !m.scheduledAt.isAfter(t);
+      final due = !m.scheduledAt.isAfter(t);
       if (c.manualOnly) {
         keep(c);
         continue;
@@ -534,20 +709,23 @@ class MilanoConnect extends ChangeNotifier {
           keep(c);
           continue;
         }
-        if (configured) _serial(() => outbox.addEnqueue(m));
+        // محاكاة عبر السيرفر فقط إذا يدعمها؛ وإلا محاكاة محلية (ما يوصل السيرفر شي)
+        final viaServer = canUseServer && supports('dry_run');
+        if (viaServer) _serial(() => outbox.addEnqueue(m));
         store.markHandled(m.eventId, t);
         if (ops) _dropOpReview(m.eventId);
         store.log(m.subscriberId,
-            CommEntry(t, m.eventType, 'dry', configured ? 'simulated_sent' : 'simulated_local'));
+            CommEntry(t, m.eventType, 'dry', viaServer ? 'simulated_sent' : 'simulated_local'));
         continue;
       }
-      if (!c.needsReview && configured && !store.emergencyStop && store.sendMode == SendMode.auto) {
+      if (!c.needsReview && _canQueue && !store.emergencyStop && store.sendMode == SendMode.auto) {
         if (!due) {
           keep(c);
           continue;
         }
         _serial(() => outbox.addEnqueue(m));
         store.markHandled(m.eventId, t);
+        _watchReminder(m);
         if (ops) _dropOpReview(m.eventId);
         store.log(m.subscriberId, CommEntry(t, m.eventType, 'gateway', 'queued'));
         continue;
@@ -558,8 +736,39 @@ class MilanoConnect extends ChangeNotifier {
     review = next;
   }
 
+  /// تذكير أُرسل عبر السيرفر: «آخر تذكير» يتحدث فقط بعد ما يثبت الإرسال فعلاً (sent/delivered/read).
+  void _checkReminderWatch() {
+    if (store.reminderWatch.isEmpty) return;
+    final byEvent = {for (final m in serverMessages) m.eventId: m};
+    final t = now();
+    final done = <String>[];
+    store.reminderWatch.forEach((eventId, v) {
+      final parts = v.split('|');
+      final sub = parts.first;
+      final since = DateTime.tryParse(parts.length > 1 ? parts[1] : '') ?? t;
+      final m = byEvent[eventId];
+      if (m != null && m.status.done) {
+        done.add(eventId);
+        unawaited(onReminderConfirmed(sub));
+        store.log(sub, CommEntry(t, m.eventType, 'gateway', 'sent_confirmed'));
+      } else if (m != null &&
+          (m.status == MessageStatus.failed || m.status == MessageStatus.cancelled ||
+              m.status == MessageStatus.simulated)) {
+        done.add(eventId);
+      } else if (t.difference(since).inDays > 3) {
+        done.add(eventId); // ما ظهر تأكيد خلال 3 أيام: نتوقف عن الانتظار بدون تسجيل
+      }
+    });
+    if (done.isNotEmpty) {
+      for (final e in done) {
+        store.reminderWatch.remove(e);
+      }
+      store.save();
+    }
+  }
+
   // ───────── إجراءات المراجعة ─────────
-  /// إرسال يدوي: يفتح واتساب بالنص الجاهز للمراجعة. فتح واتساب ليس دليل إرسال.
+  /// إرسال يدوي: يفتح واتساب بالنص الجاهز. فتح واتساب ليس دليل إرسال — التأكيد بـ [confirmManualSent].
   Future<bool> sendManually(Candidate c) async {
     final m = c.message;
     final phone = ReminderFlow.normalizePhone(m.phone);
@@ -575,20 +784,36 @@ class MilanoConnect extends ChangeNotifier {
     return ok;
   }
 
+  /// المستخدم أكّد إن الرسالة اليدوية انرسلت فعلاً.
+  Future<void> confirmManualSent(String subscriberId, String eventType) async {
+    store.log(subscriberId, CommEntry(now(), eventType, 'manual', 'manual_sent'));
+    if (reminderEventTypes.contains(eventType)) await onReminderConfirmed(subscriberId);
+    notifyListeners();
+  }
+
   /// موافقة على رسالة مراجعة لترسل عبر السيرفر (مسموح فقط بموافقة المشترك على النوع).
   Future<String?> approve(Candidate c) async {
     if (c.manualOnly) return 'هذي الرسالة يدوية فقط: موافقة المشترك ما تشمل هذا النوع';
-    if (store.emergencyStop) return 'الإيقاف الطارئ مفعّل';
-    if (!configured) return 'السيرفر غير مربوط';
+    final why = _serverBlock();
+    if (why != null) return why;
     final m = c.message;
     await _serial(() => outbox.addEnqueue(m));
     store.markHandled(m.eventId, now());
+    _watchReminder(m);
     _dropOpReview(m.eventId);
     store.log(m.subscriberId, CommEntry(now(), m.eventType,
         m.dryRun ? 'dry' : 'gateway', m.dryRun ? 'simulated_sent' : 'queued'));
     review = [for (final x in review) if (x.message.eventId != m.eventId) x];
     notifyListeners();
     unawaited(refresh(evaluate: false));
+    return null;
+  }
+
+  String? _serverBlock() {
+    if (store.emergencyStop) return 'الإيقاف الطارئ مفعّل';
+    if (store.sendMode == SendMode.off) return 'الإرسال متوقف';
+    if (!configured) return 'السيرفر غير مربوط';
+    if (unsupported != null) return unsupported;
     return null;
   }
 
@@ -603,9 +828,26 @@ class MilanoConnect extends ChangeNotifier {
   }
 
   Future<String?> cancelServer(GatewayMessage m) async {
+    if (!supports('cancel')) return 'السيرفر ما يدعم إلغاء رسالة مفردة';
     try {
       await client.cancel(m.id);
       store.log(m.subscriberId, CommEntry(now(), m.eventType, 'gateway', 'cancelled'));
+      await refresh(evaluate: false);
+      return null;
+    } on GatewayError catch (e) {
+      return e.message;
+    }
+  }
+
+  /// إعادة محاولة يدوية لرسالة ثبت فشلها فقط (unknown ما يُعاد أبداً).
+  Future<String?> retryServer(GatewayMessage m) async {
+    if (!m.status.retryable) return 'تنعاد فقط الرسائل اللي ثبت فشلها';
+    if (!supports('retry')) return 'السيرفر ما يدعم إعادة المحاولة';
+    final why = _serverBlock();
+    if (why != null) return why;
+    try {
+      await client.retry(m.id);
+      store.log(m.subscriberId, CommEntry(now(), m.eventType, 'gateway', 'retried'));
       await refresh(evaluate: false);
       return null;
     } on GatewayError catch (e) {
@@ -621,6 +863,70 @@ class MilanoConnect extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ───────── رسالة جديدة / تذكير لمشترك ─────────
+  OutgoingMessage? _oneOff(String subscriberId, String type, String text, String tag) {
+    final f = _facts[subscriberId];
+    if (f == null) return null;
+    final t = now();
+    final eventId = '$type:$subscriberId:$tag';
+    return OutgoingMessage(
+      idempotencyKey: eventId,
+      subscriberId: subscriberId,
+      phone: f.phone,
+      text: text,
+      eventType: type,
+      ruleId: 'manual',
+      eventId: eventId,
+      scheduledAt: quietAdjust(t),
+      expiresAt: t.add(const Duration(hours: 24)),
+      sourceUpdatedAt: f.sourceUpdatedAt,
+      subscriberRevision: f.revision,
+      maxDataAgeMinutes: store.rules[type]?.maxDataAgeMinutes ?? 720,
+      requiresPortalData: portalDependentEventTypes.contains(type),
+    );
+  }
+
+  /// يرسل رسالة لمشترك عبر السيرفر (تذكير أو رسالة حرة `notice`) بشرط موافقته على النوع.
+  /// التذكير يُسجَّل «آخر تذكير» فقط بعد ثبوت الإرسال من السيرفر.
+  Future<String?> sendViaServer(String subscriberId, String type, String text) async {
+    final why = _serverBlock();
+    if (why != null) return why;
+    if (store.stopped.contains(subscriberId)) return 'المراسلات موقوفة لهذا المشترك';
+    final c = store.consentOf(subscriberId);
+    if (!c.allowsAuto(type)) return 'موافقة المشترك ما تشمل هذا النوع — أرسلها يدوياً';
+    final f = _facts[subscriberId];
+    if (f == null) return 'بيانات المشترك مو محمّلة بعد — حدّث أولاً';
+    if (financialEventTypes.contains(type) && !f.identityConfirmed) {
+      return 'هوية المشترك غير مؤكدة';
+    }
+    final tag = type == 'notice'
+        ? 'n${now().millisecondsSinceEpoch}'
+        : 'm${Baghdad.dayKey(now())}'; // تذكير يدوي واحد باليوم لكل نوع
+    final m = _oneOff(subscriberId, type, text, tag);
+    if (m == null) return 'بيانات المشترك ناقصة';
+    if (store.handled.containsKey(m.eventId)) return 'انرسل نفس التذكير اليوم';
+    await _serial(() => outbox.addEnqueue(m));
+    store.markHandled(m.eventId, now());
+    _watchReminder(m);
+    store.log(subscriberId, CommEntry(now(), type, 'gateway', 'queued'));
+    notifyListeners();
+    unawaited(refresh(evaluate: false));
+    return null;
+  }
+
+  /// هل نكدر نرسل هذا النوع لهذا المشترك عبر السيرفر الآن؟ (للأزرار)
+  bool canSendViaServer(String subscriberId, String type) =>
+      _serverBlock() == null &&
+      !store.stopped.contains(subscriberId) &&
+      store.consentOf(subscriberId).allowsAuto(type);
+
+  /// فتح واتساب برسالة حرة لمشترك (يدوي — التأكيد بعدين).
+  Future<bool> openManual(String phone, String text) async {
+    final p = ReminderFlow.normalizePhone(phone);
+    if (p == null) return false;
+    return launch(Uri.https('wa.me', '/$p', {'text': text}));
+  }
+
   // ───────── التحكم ─────────
   Future<void> setSendMode(SendMode m) async {
     store.sendMode = m;
@@ -629,14 +935,17 @@ class MilanoConnect extends ChangeNotifier {
     await refresh(fetch: false);
   }
 
-  /// الإيقاف الطارئ: محلياً فوراً (يمنع أي إرسال جديد) + طلب إيقاف السيرفر إن أمكن.
-  /// يرجع رسالة خطأ السيرفر إن فشل (الإيقاف المحلي يبقى فعال).
+  /// الإيقاف الطارئ: محلياً فوراً (يمنع أي إرسال جديد) + طلب إيقاف السيرفر إن كان يدعمه.
+  /// يرجع رسالة إن ما نجح طلب السيرفر (الإيقاف المحلي يبقى فعال).
   Future<String?> setEmergency(bool on) async {
     store.emergencyStop = on;
     store.emergencyAt = on ? now() : null;
     store.save();
     notifyListeners();
     if (!configured) return null;
+    if (status != null && !supports('pause')) {
+      return 'السيرفر ما يدعم الإيقاف من التطبيق — أوقفه من برنامج الويندوز. الإيقاف المحلي فعّال.';
+    }
     try {
       if (on) {
         await client.pause('emergency_stop');
@@ -654,8 +963,25 @@ class MilanoConnect extends ChangeNotifier {
     }
   }
 
+  /// إعادة الربط: يلغي مهلة الانتظار بعد الانقطاع ويحدّث فوراً.
+  Future<void> reconnect() async {
+    client.resetBackoff();
+    for (final c in _clients.values) {
+      c.resetBackoff();
+    }
+    await refresh();
+  }
+
   void setRule(RuleConfig r) {
     store.rules = {...store.rules, r.eventType: r};
+    store.save();
+    notifyListeners();
+  }
+
+  void setQuietHours({required bool enabled, int? start, int? end}) {
+    store.quietEnabled = enabled;
+    if (start != null) store.quietStart = start;
+    if (end != null) store.quietEnd = end;
     store.save();
     notifyListeners();
   }
@@ -711,14 +1037,23 @@ class MilanoConnect extends ChangeNotifier {
         days: days, amount: amount, remainingDebt: 5000, office: office());
   }
 
-  // ───────── الربط ─────────
+  /// نص مُعبّأ لمشترك حقيقي (للإرسال الجديد من تفاصيل المشترك).
+  String renderFor(String subscriberId, String type) {
+    final f = _facts[subscriberId];
+    if (f == null) return '';
+    final days = f.expiresAt == null ? 0 : Baghdad.daysBetween(now(), f.expiresAt!);
+    return _render(type, f, days: days, remainingDebt: f.currentDebt);
+  }
+
+  // ───────── السيرفرات والربط ─────────
   /// فحص اتصال بقيم مؤقتة (ما تنحفظ). يرجع (نجاح، رسالة).
-  Future<({bool ok, String text})> testConnection(String url, String token) async {
+  Future<({bool ok, String text})> testConnection(String url, String token,
+      {String? serverId}) async {
     final u = Uri.tryParse(url.trim());
     if (u == null || !GatewayClient.isAllowedUrl(u)) {
       return (ok: false, text: 'العنوان لازم يكون https، أو http لعنوان شبكة محلية فقط');
     }
-    final t = token.trim().isEmpty ? await vault.read() : token.trim();
+    final t = token.trim().isEmpty && serverId != null ? await vault.read(serverId) : token.trim();
     if (t == null || t.isEmpty) return (ok: false, text: 'اكتب مفتاح الربط');
     final c = GatewayClient(MemoryCredentials(u, t), client: _http, now: now);
     try {
@@ -730,7 +1065,12 @@ class MilanoConnect extends ChangeNotifier {
         WaSessionState.restricted => 'واتساب مقيّد',
         WaSessionState.unknown => 'حالة واتساب غير معروفة',
       };
-      return (ok: true, text: 'الاتصال ناجح: ${s.serverName} ${s.serverVersion} — $wa');
+      final miss = [for (final c in requiredCapabilities) if (!s.supports(c)) c];
+      return (
+        ok: true,
+        text: 'الاتصال ناجح: ${s.serverName} ${s.serverVersion} — $wa'
+            '${miss.isEmpty ? '' : ' — ناقص: ${miss.join('، ')}'}'
+      );
     } on GatewayAuthFailed {
       return (ok: false, text: 'المفتاح مرفوض');
     } on GatewayError catch (e) {
@@ -738,19 +1078,101 @@ class MilanoConnect extends ChangeNotifier {
     }
   }
 
+  /// إضافة/تعديل سيرفر. أول سيرفر يصير رئيسي، والباقي احتياطي (للمراقبة فقط).
+  Future<GatewayServer> saveServer(
+      {String? id, required String name, required String url, String token = ''}) async {
+    final existing = store.servers.where((s) => s.id == id).firstOrNull;
+    final GatewayServer s;
+    if (existing != null) {
+      s = existing.copyWith(name: name.trim(), url: url.trim());
+      store.servers = [for (final x in store.servers) x.id == s.id ? s : x];
+    } else {
+      final newId = store.servers.isEmpty ? 'main' : 's${now().microsecondsSinceEpoch}';
+      s = GatewayServer(newId, name.trim().isEmpty ? 'سيرفر' : name.trim(), url.trim(),
+          store.primary == null ? 'primary' : 'backup');
+      store.servers = [...store.servers, s];
+    }
+    if (token.trim().isNotEmpty) await vault.write(s.id, token.trim());
+    _tokenSet[s.id] = ((await vault.read(s.id)) ?? '').isNotEmpty;
+    _clients.remove(s.id);
+    store.save();
+    notifyListeners();
+    return s;
+  }
+
+  /// توافق: ربط سيرفر واحد (الرئيسي).
   Future<void> saveConnection(String url, String token) async {
-    store.serverUrl = url.trim();
-    if (token.trim().isNotEmpty) await vault.write(token.trim());
-    hasToken = ((await vault.read()) ?? '').isNotEmpty;
+    final p = store.primary;
+    await saveServer(id: p?.id, name: p?.name ?? 'الحاسبة الرئيسية', url: url, token: token);
+  }
+
+  Future<void> removeServer(String id) async {
+    final wasPrimary = store.primary?.id == id;
+    store.servers = [for (final s in store.servers) if (s.id != id) s];
+    await vault.delete(id);
+    _tokenSet.remove(id);
+    _clients.remove(id);
+    serverStates.remove(id);
+    if (wasPrimary) {
+      status = null;
+      serverMessages = const [];
+      store.lastFullSyncAt = null;
+    }
     store.save();
     notifyListeners();
   }
 
   Future<void> forgetToken() async {
-    await vault.delete();
-    hasToken = false;
+    final p = store.primary;
+    if (p == null) return;
+    await vault.delete(p.id);
+    _tokenSet[p.id] = false;
     status = null;
     notifyListeners();
+  }
+
+  /// تبديل السيرفر الرئيسي يدوياً بدون إرسال مزدوج:
+  /// 1) يوقف إرسال الرئيسي القديم (pause). إذا ما استجاب، ما نكمل إلا إذا أكدت إنه طافي
+  ///    أو مفصول عن واتساب ([oldIsOff]).
+  /// 2) الرسائل اللي وصلت القديم تبقى عنده موقوفة (ما تنعاد للجديد لأن أحداثها معالَجة)،
+  ///    واللي ما وصلت (بالصندوق) تروح للجديد فقط.
+  /// 3) مزامنة كاملة للجديد. لا تحويل تلقائي أبداً.
+  /// يرجع null عند النجاح، أو 'old_unreachable'، أو رسالة خطأ.
+  Future<String?> makePrimary(String id, {bool oldIsOff = false}) async {
+    final target = store.servers.where((s) => s.id == id).firstOrNull;
+    if (target == null) return 'السيرفر غير موجود';
+    if (!hasTokenFor(id)) return 'ضيف مفتاح الربط لهذا السيرفر أولاً';
+    final old = store.primary;
+    if (old?.id == id) return null;
+    if (old != null && hasTokenFor(old.id)) {
+      client.resetBackoff(); // محاولة فعلية للقديم الآن، مو جواب المهلة السابقة
+      try {
+        final oc = client;
+        final st = await oc.status();
+        if (!st.supports('pause')) {
+          if (!oldIsOff) return 'old_unreachable';
+        } else {
+          await oc.pause('switch_primary');
+        }
+      } on GatewayError {
+        if (!oldIsOff) return 'old_unreachable';
+      }
+    }
+    store.servers = [
+      for (final s in store.servers)
+        s.id == id
+            ? s.copyWith(role: 'primary')
+            : (s.id == old?.id ? s.copyWith(role: 'backup') : s)
+    ];
+    store.lastFullSyncAt = null; // الجديد يحتاج كل المشتركين
+    status = null;
+    unsupported = null;
+    serverMessages = const [];
+    client.resetBackoff();
+    store.save();
+    notifyListeners();
+    await refresh();
+    return null;
   }
 
   // ───────── المشترك: الموافقة والإيقاف والسجل ─────────
@@ -759,19 +1181,45 @@ class MilanoConnect extends ChangeNotifier {
   List<CommEntry> commOf(String id) => store.commOf(id);
   List<Map<String, dynamic>> consentHistoryOf(String id) => store.consentHistory[id] ?? const [];
 
+  /// كل سجل التواصل (الأحدث أولاً) — لصفحة السجل العامة.
+  List<(String, CommEntry)> allComm({int limit = 400}) {
+    final out = <(String, CommEntry)>[
+      for (final e in store.comm.entries)
+        for (final c in e.value) (e.key, c)
+    ]..sort((a, b) => b.$2.at.compareTo(a.$2.at));
+    return out.length > limit ? out.sublist(0, limit) : out;
+  }
+
+  Consent _consent(String status, Set<String> types, String source) => Consent(
+      status: status,
+      types: status == 'granted' ? types : const {},
+      at: now(),
+      source: source.trim());
+
   /// تسجيل الموافقة بتاريخها ومصدرها. الرفض/الإلغاء يرسل إلغاء فوري للرسائل المعلّقة.
   Future<void> setConsent(String id, String status, Set<String> types, String source) async {
-    final c = Consent(
-        status: status,
-        types: status == 'granted' ? types : const {},
-        at: now(),
-        source: source.trim());
-    store.setConsent(id, c);
+    store.setConsent(id, _consent(status, types, source));
     if (status != 'granted') {
       _queueCancel(CancelRequest('consent:$id:${now().millisecondsSinceEpoch}', id,
           consentableEventTypes.toList(), 'consent_$status', ''));
     }
     await refresh(fetch: false);
+  }
+
+  /// موافقة جماعية (لمن سبق ووافق على إشعارات الخدمة) — تقييم ومزامنة مرة وحدة.
+  Future<int> bulkConsent(Iterable<String> ids, String status, Set<String> types, String source) async {
+    var n = 0;
+    final t = now().millisecondsSinceEpoch;
+    for (final id in ids) {
+      store.setConsent(id, _consent(status, types, source));
+      if (status != 'granted') {
+        _queueCancel(CancelRequest('consent:$id:$t', id,
+            consentableEventTypes.toList(), 'consent_$status', ''));
+      }
+      n++;
+    }
+    await refresh(fetch: false);
+    return n;
   }
 
   Future<void> setStopped(String id, bool stop) async {
@@ -787,7 +1235,7 @@ class MilanoConnect extends ChangeNotifier {
   }
 
   Future<List<GatewayMessage>> serverHistory(String id) async {
-    if (!configured) return const [];
+    if (!canUseServer) return const [];
     try {
       return (await client.messages(subscriberId: id, limit: 50)).items;
     } on GatewayError {
@@ -795,10 +1243,53 @@ class MilanoConnect extends ChangeNotifier {
     }
   }
 
+  /// آخر قيد بالسجل لنوع/أنواع معيّنة.
+  CommEntry? lastComm(String id, {Set<String>? types}) {
+    for (final e in store.commOf(id)) {
+      if (types == null || types.contains(e.eventType)) return e;
+    }
+    return null;
+  }
+
+  /// موعد التذكير القادم: أقرب رسالة قادمة له (مراجعة/سيرفر)، أو محسوب من قواعد الانتهاء المفعّلة.
+  ({DateTime at, String type})? nextReminder(String id) {
+    final t = now();
+    ({DateTime at, String type})? best;
+    void take(DateTime at, String type) {
+      if (at.isBefore(t)) return;
+      if (best == null || at.isBefore(best!.at)) best = (at: at, type: type);
+    }
+
+    for (final c in review) {
+      if (c.message.subscriberId == id) take(c.message.scheduledAt, c.message.eventType);
+    }
+    for (final m in serverMessages) {
+      if (m.subscriberId == id &&
+          (m.status == MessageStatus.scheduled || m.status == MessageStatus.queued) &&
+          m.scheduledAt != null) {
+        take(m.scheduledAt!, m.eventType);
+      }
+    }
+    final f = _facts[id];
+    final exp = f?.expiresAt;
+    if (best == null && exp != null && store.sendMode != SendMode.off) {
+      for (final (type, off) in const [
+        ('expiry3d', -3), ('expiry1d', -1), ('expiryDay', 0), ('afterExpiry', 1)
+      ]) {
+        final r = store.rules[type];
+        if (r == null || !r.enabled || r.mode == RuleMode.off) continue;
+        final day = Baghdad.dayStartUtc(exp).add(Duration(days: off));
+        take(quietAdjust(day.add(Duration(minutes: r.sendAtMinutes))), type);
+      }
+    }
+    return best;
+  }
+
   /// هل نفس الحدث راح يتولاه MILANO تلقائياً (حتى ما تنفتح نافذة واتساب يدوية مكررة)؟
   bool handlesAutomatically(String subscriberId, String eventType) {
     final r = store.rules[eventType];
     return configured &&
+        unsupported == null &&
         store.sendMode == SendMode.auto &&
         !store.emergencyStop &&
         r != null &&
@@ -839,6 +1330,7 @@ class MilanoConnect extends ChangeNotifier {
 }
 
 /// بيانات المشتركين من التطبيق كما يقرأها المحرك (قراءة فقط — ما تعدّل أي شي).
+/// كل المشتركين الحاليين والجدد يدخلون تلقائياً؛ الموافقة والإيقاف من مخزن المركز.
 List<SubscriberFacts> appFacts() {
   final a = AppState.i;
   if (a.subs.isEmpty) return const [];

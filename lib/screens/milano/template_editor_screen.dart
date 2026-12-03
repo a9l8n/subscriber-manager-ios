@@ -75,6 +75,21 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     setState(() => _dirty = true);
   }
 
+  /// تنسيق واتساب حول النص المحدد (أو علامتين فارغتين عند المؤشر).
+  void _wrap(String mark) {
+    final v = _text.value;
+    final sel = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
+    final inner = v.text.substring(sel.start, sel.end);
+    final t = v.text.replaceRange(sel.start, sel.end, '$mark$inner$mark');
+    _text.value = TextEditingValue(
+        text: t,
+        selection: TextSelection.collapsed(
+            offset: sel.start + mark.length + inner.length + (inner.isEmpty ? 0 : mark.length)));
+    setState(() => _dirty = true);
+  }
+
+  static const _emojis = ['📌', '⏳', '🔔', '💰', '✅', '🙏', '🏢', '📞', '🕘', '📍', '⚠️', '🎉'];
+
   Future<String?> _askName(String initial) async {
     final c = TextEditingController(text: initial);
     final r = await showDialog<String>(
@@ -213,7 +228,23 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
           onChanged: (_) => setState(() => _dirty = true),
           decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'نص الرسالة'),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
+        Wrap(spacing: 2, children: [
+          IconButton(tooltip: 'عريض *', icon: const Icon(Icons.format_bold_rounded), onPressed: () => _wrap('*')),
+          IconButton(tooltip: 'مائل _', icon: const Icon(Icons.format_italic_rounded), onPressed: () => _wrap('_')),
+          IconButton(
+              tooltip: 'مشطوب ~',
+              icon: const Icon(Icons.format_strikethrough_rounded),
+              onPressed: () => _wrap('~')),
+          IconButton(tooltip: 'ثابت ```', icon: const Icon(Icons.code_rounded), onPressed: () => _wrap('```')),
+          for (final e in _emojis)
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => _insert(e),
+              child: Padding(padding: const EdgeInsets.all(6), child: Text(e, style: const TextStyle(fontSize: 20))),
+            ),
+        ]),
+        const SizedBox(height: 4),
         if (chk.unknownVars.isNotEmpty)
           Text('متغيرات غير معروفة: ${chk.unknownVars.map((v) => '{$v}').join('، ')}',
               style: TextStyle(color: sc.bad, fontSize: 12.5)),

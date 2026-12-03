@@ -109,7 +109,7 @@ class MessageTemplates {
         : (open.isNotEmpty ? open : close);
     final map = <String, String>{
       'officeName': v('officeName').isEmpty
-          ? 'سما بغداد'
+          ? 'سما بغداد للانترنت'
           : v('officeName'),
       'officePhone': v('officePhone').isEmpty ? '07709797317' : v('officePhone'),
       'officeOpen': open.isEmpty ? '1 ظهرًا' : open,

@@ -9,7 +9,9 @@ class MockGateway {
   bool paused = false;
   String waState = 'connected';
   bool offline = false;
-  List<String> capabilities = ['messages', 'cancel', 'pause', 'cancel_by_subscriber'];
+  List<String> capabilities = [
+    'messages', 'cancel', 'cancel_by', 'pause', 'sync_subscribers', 'dry_run', 'retry'
+  ];
   final Map<String, Map<String, dynamic>> byKey = {};
   final List<String> sentLog = []; // ما «أُرسل» فعلاً (للتحقق من عدم التكرار)
   final Map<String, Map<String, dynamic>> subscribers = {}; // آخر مزامنة لكل مشترك
@@ -70,9 +72,10 @@ class MockGateway {
     }
     if (r.method == 'GET' && p == '/api/v1/messages') {
       final st = r.url.queryParameters['status'];
+      final sub = r.url.queryParameters['subscriberId'];
       final items = [
         for (final m in byKey.values)
-          if (st == null || m['status'] == st)
+          if ((st == null || m['status'] == st) && (sub == null || m['subscriberId'] == sub))
             {for (final e in m.entries) if (e.key != 'text' && e.key != 'phone') e.key: e.value}
       ];
       return _json(200, {'items': items, 'nextCursor': null});
@@ -84,6 +87,16 @@ class MockGateway {
       if (m['status'] != 'queued' && m['status'] != 'scheduled') return _err(409, 'not_cancellable');
       m['status'] = 'cancelled';
       return _json(200, {});
+    }
+    final retryRe = RegExp(r'^/api/v1/messages/([^/]+)/retry$').firstMatch(p);
+    if (r.method == 'POST' && retryRe != null) {
+      if (!capabilities.contains('retry')) return _err(404, 'not_found');
+      final m = byKey.values.where((m) => m['id'] == retryRe.group(1)).firstOrNull;
+      if (m == null) return _err(404, 'not_found');
+      if (m['status'] != 'failed') return _err(409, 'not_retryable');
+      m['status'] = 'queued';
+      m['attempt'] = ((m['attempt'] as int?) ?? 1) + 1;
+      return _json(200, {'id': m['id'], 'status': 'queued'});
     }
     if (r.method == 'POST' && p == '/api/v1/messages/cancel-by') {
       final b = jsonDecode(r.body) as Map;

@@ -1387,7 +1387,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             ),
             _gap(),
             // المراسلات: الموافقة وإيقاف المراسلات وسجل التواصل
-            MilanoSubscriberPanel(subscriberId: _msgId),
+            MilanoSubscriberPanel(subscriberId: _msgId, phone: sub.phone),
             _gap(),
             // 12) شبكة الإجراءات الإدارية
             BladePanel(

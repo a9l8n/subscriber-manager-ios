@@ -20,7 +20,11 @@ class MemoryOutboxStore implements OutboxStore {
 class FlushReport {
   final int done, remaining, rejected;
   final GatewayError? stoppedBy;
-  const FlushReport(this.done, this.remaining, this.rejected, this.stoppedBy);
+
+  /// رسائل انتهت صلاحيتها وهي بالصندوق: انشالت وما انرسلت (subscriberId, eventType, eventId).
+  final List<Map<String, dynamic>> expired;
+  const FlushReport(this.done, this.remaining, this.rejected, this.stoppedBy,
+      {this.expired = const []});
 }
 
 /// صندوق صادر محلي: يحفظ طلبات الإرسال والإلغاء والمزامنة عند انقطاع السيرفر ويرسلها بالترتيب لاحقاً.
@@ -92,8 +96,25 @@ class Outbox {
   /// [onConflicts]: تعارضات مراجعات المزامنة — تُحل بـ [resolveConflict] لا برفع الرقم عشوائياً.
   /// [sends] = false (الإيقاف الطارئ): تنفَّذ عمليات الإلغاء والمزامنة فقط وتبقى الرسائل بالصندوق.
   Future<FlushReport> flush(GatewayClient c,
-      {void Function(List<SyncConflict>)? onConflicts, bool sends = true}) async {
+      {void Function(List<SyncConflict>)? onConflicts, bool sends = true, DateTime? now}) async {
     final ops = await store.load();
+    // رسالة انتهت صلاحيتها قبل ما توصل السيرفر ما تنرسل أبداً (ولا تتحول يدوي)
+    final expired = <Map<String, dynamic>>[];
+    if (now != null) {
+      ops.removeWhere((o) {
+        if (o['kind'] != 'enqueue' || o['rejected'] == true) return false;
+        final m = o['message'] as Map;
+        final exp = DateTime.tryParse('${m['expiresAt']}');
+        if (exp == null || exp.isAfter(now)) return false;
+        expired.add({
+          'subscriberId': m['subscriberId'],
+          'eventType': m['eventType'],
+          'eventId': m['eventId'],
+        });
+        return true;
+      });
+      if (expired.isNotEmpty) await store.save(ops);
+    }
     var done = 0, rejected = 0;
     GatewayError? stop;
     final control = ops.where((o) => o['kind'] != 'enqueue' && o['rejected'] != true).toList();
@@ -137,9 +158,42 @@ class Outbox {
       for (final op in control) {
         await run(op);
       }
-      for (final op in sends ? sendOps : const <Map<String, dynamic>>[]) {
+      // الإرسال بدفعات حتى 200 (مو طلب لكل رسالة). إذا انرفضت دفعة (بيانات/تعارض) نعيد رسائلها
+      // واحدة واحدة حتى يتعلّم المرفوض فقط ويمشي الباقي.
+      final todo = sends ? sendOps : const <Map<String, dynamic>>[];
+      for (var i = 0; i < todo.length; i += 200) {
+        final batch = todo.sublist(i, i + 200 > todo.length ? todo.length : i + 200);
         try {
-          await run(op);
+          try {
+            await c.enqueue([
+              for (final op in batch)
+                OutgoingMessage.fromJson(Map<String, dynamic>.from(op['message'] as Map))
+            ]);
+            final ids = {for (final op in batch) op['id']};
+            ops.removeWhere((o) => ids.contains(o['id']));
+            done += batch.length;
+            await store.save(ops);
+          } on GatewayInvalid {
+            if (batch.length == 1) rethrow;
+            for (final op in batch) {
+              await run(op);
+            }
+          } on GatewayConflict {
+            if (batch.length == 1) rethrow;
+            for (final op in batch) {
+              await run(op);
+            }
+          }
+        } on GatewayInvalid catch (e) {
+          batch.single['rejected'] = true;
+          batch.single['error'] = e.message;
+          rejected++;
+          await store.save(ops);
+        } on GatewayConflict catch (e) {
+          batch.single['rejected'] = true;
+          batch.single['error'] = e.message;
+          rejected++;
+          await store.save(ops);
         } on GatewayPaused catch (e) {
           stop = e; // الإرسال موقوف: نترك الرسائل بالصندوق، والتحكم انتهى أصلاً
           break;
@@ -153,6 +207,7 @@ class Outbox {
     }
     await store.save(ops);
     return FlushReport(
-        done, ops.where((o) => o['rejected'] != true).length, rejected, stop);
+        done, ops.where((o) => o['rejected'] != true).length, rejected, stop,
+        expired: expired);
   }
 }

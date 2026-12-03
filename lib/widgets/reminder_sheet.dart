@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/subscriber.dart';
 import '../services/message_templates.dart';
+import '../services/messaging/milano_connect.dart';
 import '../services/reminder_flow.dart';
 import '../services/reminder_log.dart';
 
@@ -110,6 +111,28 @@ class _ReminderBodyState extends State<_ReminderBody> {
     });
   }
 
+  /// نوع الحدث المقابل بالنظام الجديد (MILANO Connect).
+  String get _milanoType {
+    if (_key == MessageTemplates.debtReminder) return 'debtReminder';
+    final d = widget.sub.daysLeft;
+    if (widget.sub.status == SubStatus.expired || d < 0) return 'afterExpiry';
+    return d >= 3 ? 'expiry3d' : d >= 1 ? 'expiry1d' : 'expiryDay';
+  }
+
+  bool get _milanoReady {
+    final m = MilanoConnect.i;
+    return m.ready && m.canSendViaServer(widget.sub.id, _milanoType);
+  }
+
+  /// عبر MILANO Connect: «آخر تذكير» ما يتحدث هسه — يتحدث بس لمن يثبت السيرفر الإرسال.
+  Future<void> _viaServer() async {
+    final e = await MilanoConnect.i.sendViaServer(widget.sub.id, _milanoType, _text.text);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e ?? 'انحط بطابور MILANO Connect — «آخر تذكير» يتحدث بعد ما يثبت الإرسال')));
+    if (e == null) Navigator.pop(context, false);
+  }
+
   Future<void> _confirmSent() async {
     await ReminderLog.record(widget.sub.id);
     if (mounted) Navigator.pop(context, true);
@@ -200,8 +223,18 @@ class _ReminderBodyState extends State<_ReminderBody> {
                 onPressed: blocked ? null : _open,
                 icon: const Icon(Icons.chat_rounded),
                 label: Text(blocked ? 'انذكّر اليوم' : 'افتح واتساب'),
-              )
-            else ...[
+              ),
+            if (!_launched && _milanoReady)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: OutlinedButton.icon(
+                  key: const ValueKey('reminder-milano'),
+                  onPressed: blocked ? null : _viaServer,
+                  icon: const Icon(Icons.send_rounded),
+                  label: const Text('أرسل عبر MILANO Connect'),
+                ),
+              ),
+            if (_launched) ...[
               const Text('انرسلت الرسالة فعلاً؟',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontWeight: FontWeight.w800)),

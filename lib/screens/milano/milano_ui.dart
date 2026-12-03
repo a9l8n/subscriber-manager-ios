@@ -43,6 +43,10 @@ class MilanoUi {
         'dismissed' => 'تجاهلتها من المراجعة',
         'stopped' => 'انوقفت المراسلات',
         'resumed' => 'رجعت المراسلات',
+        'expired' => 'انتهت صلاحيتها قبل الإرسال — ما انرسلت',
+        'manual_sent' => 'انرسلت يدوياً (مؤكد منك)',
+        'sent_confirmed' => 'انرسلت فعلاً (مؤكد من السيرفر)',
+        'retried' => 'إعادة محاولة',
         _ => s,
       };
 
@@ -57,6 +61,7 @@ class MilanoUi {
         SendMode.manual => 'يدوي',
         SendMode.auto => 'تلقائي',
         SendMode.dryRun => 'تجربة',
+        SendMode.off => 'متوقف',
       };
 
   static String ruleMode(RuleMode m) => switch (m) {
@@ -101,29 +106,35 @@ class MilanoCard extends StatelessWidget {
   final Color? tone;
   final List<Widget> children;
   final Widget? trailing;
+
+  /// البطاقة قابلة للضغط وتفتح التفاصيل المرتبطة.
+  final VoidCallback? onTap;
   const MilanoCard(
       {super.key,
       required this.title,
       required this.icon,
       required this.children,
       this.tone,
-      this.trailing});
+      this.trailing,
+      this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final c = tone ?? cs.primary;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outlineVariant.withOpacity(.7)),
-      ),
-      // Material شفاف: عناصر ListTile داخل البطاقة تحتاجه حتى يبين لونها وأثر الضغط
+    final radius = BorderRadius.circular(16);
+    // Material بلون السطح: عناصر ListTile داخل البطاقة وأثر الضغط يرتسمون صح (بلا ظل)
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
       child: Material(
-        type: MaterialType.transparency,
+        color: cs.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+            borderRadius: radius, side: BorderSide(color: cs.outlineVariant.withOpacity(.7))),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+        onTap: onTap,
+        child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Icon(icon, size: 20, color: c),
@@ -136,6 +147,8 @@ class MilanoCard extends StatelessWidget {
         const SizedBox(height: 8),
         ...children,
       ]),
+        ),
+        ),
       ),
     );
   }
@@ -211,7 +224,8 @@ class WhatsAppBubblePreview extends StatelessWidget {
               ),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(text.isEmpty ? '(الرسالة فارغة)' : text,
+              Text.rich(
+                  TextSpan(children: waFormat(text.isEmpty ? '(الرسالة فارغة)' : text)),
                   style: TextStyle(color: fg, fontSize: 14, height: 1.35)),
               const SizedBox(height: 4),
               Row(mainAxisAlignment: MainAxisAlignment.end, children: [
@@ -225,4 +239,27 @@ class WhatsAppBubblePreview extends StatelessWidget {
       ),
     );
   }
+}
+
+/// تنسيق واتساب للمعاينة: *عريض* _مائل_ ~مشطوب~ ```ثابت```.
+List<InlineSpan> waFormat(String text) {
+  final re = RegExp(r'```([\s\S]+?)```|\*([^*\n]+)\*|_([^_\n]+)_|~([^~\n]+)~');
+  final out = <InlineSpan>[];
+  var i = 0;
+  for (final m in re.allMatches(text)) {
+    if (m.start > i) out.add(TextSpan(text: text.substring(i, m.start)));
+    if (m.group(1) != null) {
+      out.add(TextSpan(text: m.group(1), style: const TextStyle(fontFamily: 'monospace')));
+    } else if (m.group(2) != null) {
+      out.add(TextSpan(text: m.group(2), style: const TextStyle(fontWeight: FontWeight.w800)));
+    } else if (m.group(3) != null) {
+      out.add(TextSpan(text: m.group(3), style: const TextStyle(fontStyle: FontStyle.italic)));
+    } else {
+      out.add(TextSpan(
+          text: m.group(4), style: const TextStyle(decoration: TextDecoration.lineThrough)));
+    }
+    i = m.end;
+  }
+  if (i < text.length) out.add(TextSpan(text: text.substring(i)));
+  return out;
 }

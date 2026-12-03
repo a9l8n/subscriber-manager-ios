@@ -1,17 +1,33 @@
 import 'package:flutter/material.dart';
 
+import '../screens/milano/whatsapp_center_screen.dart' show askManualSent;
+import '../services/reminder_log.dart';
+
 import '../core/semantic_colors.dart';
 import '../screens/milano/milano_ui.dart';
 import '../services/messaging/gateway_models.dart';
 import '../services/messaging/milano_catalog.dart';
 import '../services/messaging/milano_connect.dart';
+import '../services/messaging/milano_store.dart';
+import '../services/messaging/rules_engine.dart';
 import 'blade_detail.dart';
 
 /// لوحة المراسلات داخل تفاصيل المشترك: الموافقة (بتاريخها ومصدرها)، إيقاف المراسلات، و«سجل التواصل».
 class MilanoSubscriberPanel extends StatefulWidget {
   final String subscriberId;
+
+  /// رقم المشترك من شاشة التفاصيل (للإرسال اليدوي حتى لو بيانات المركز ما تحمّلت بعد).
+  final String phone;
   final MilanoConnect? controller;
-  const MilanoSubscriberPanel({super.key, required this.subscriberId, this.controller});
+
+  /// للاختبارات: «آخر تذكير» من السجل القديم (بالتطبيق: ReminderLog).
+  final DateTime? Function(String id)? lastReminderOf;
+  const MilanoSubscriberPanel(
+      {super.key,
+      required this.subscriberId,
+      this.phone = '',
+      this.controller,
+      this.lastReminderOf});
   @override
   State<MilanoSubscriberPanel> createState() => _MilanoSubscriberPanelState();
 }
@@ -39,6 +55,97 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
         _loadingServer = false;
       });
     }
+  }
+
+  Future<void> _compose() async {
+    final ctrl = TextEditingController();
+    var type = 'notice';
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) {
+          final f = m.factsOf(id);
+          final debtType = 'debtReminder';
+          final expType = () {
+            final e = f?.expiresAt;
+            if (e == null) return 'expiryDay';
+            final d = Baghdad.daysBetween(m.now(), e);
+            return d >= 3 ? 'expiry3d' : d >= 1 ? 'expiry1d' : d == 0 ? 'expiryDay' : 'afterExpiry';
+          }();
+          void pick(String t) => set(() {
+                type = t;
+                ctrl.text = t == 'notice' ? '' : m.renderFor(id, t);
+              });
+          final viaServer = m.canSendViaServer(id, type);
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(c).viewInsets.bottom),
+              child: SingleChildScrollView(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  const Text('رسالة جديدة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 6, children: [
+                    ChoiceChip(label: const Text('رسالة حرة'), selected: type == 'notice', onSelected: (_) => pick('notice')),
+                    ChoiceChip(label: const Text('تذكير دين'), selected: type == debtType, onSelected: (_) => pick(debtType)),
+                    ChoiceChip(label: const Text('تذكير اشتراك'), selected: type == expType, onSelected: (_) => pick(expType)),
+                  ]),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: ctrl,
+                    minLines: 4,
+                    maxLines: 10,
+                    onChanged: (_) => set(() {}),
+                    decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'النص'),
+                  ),
+                  const SizedBox(height: 8),
+                  WhatsAppBubblePreview(ctrl.text),
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    onPressed: ctrl.text.trim().isEmpty
+                        ? null
+                        : () async {
+                            final phone = f?.phone.isNotEmpty == true ? f!.phone : widget.phone;
+                            final ok = await m.openManual(phone, ctrl.text);
+                            if (!c.mounted) return;
+                            Navigator.pop(c);
+                            if (!ok) {
+                              _toast('ما نجح فتح واتساب أو الرقم غير صالح');
+                            } else if (mounted) {
+                              await askManualSent(context, m, id, type);
+                            }
+                          },
+                    icon: const Icon(Icons.open_in_new_rounded),
+                    label: const Text('افتح واتساب (يدوي)'),
+                  ),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    onPressed: !viaServer || ctrl.text.trim().isEmpty
+                        ? null
+                        : () async {
+                            final e = await m.sendViaServer(id, type, ctrl.text);
+                            if (!c.mounted) return;
+                            Navigator.pop(c);
+                            _toast(e ?? 'انحطت بالطابور — «انرسلت» تبين بس بعد تأكيد السيرفر');
+                          },
+                    icon: const Icon(Icons.send_rounded),
+                    label: Text(viaServer
+                        ? 'أرسل عبر MILANO Connect'
+                        : 'عبر السيرفر: يحتاج ربط وموافقة المشترك على النوع'),
+                  ),
+                ]),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    ctrl.dispose();
+  }
+
+  void _toast(String t) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
   }
 
   Future<void> _consentSheet(String status) async {
@@ -177,6 +284,8 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
               },
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
             ),
+            const Divider(),
+            ..._summary(context),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
@@ -189,6 +298,11 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
             Row(children: [
               const Expanded(
                   child: Text('سجل التواصل', style: TextStyle(fontWeight: FontWeight.w800))),
+              TextButton.icon(
+                onPressed: stopped ? null : _compose,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('رسالة جديدة'),
+              ),
               if (m.configured)
                 TextButton(
                   onPressed: _loadingServer ? null : _loadServer,
@@ -239,5 +353,39 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
         );
       },
     );
+  }
+}
+
+extension on _MilanoSubscriberPanelState {
+  List<Widget> _summary(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final last = m.lastComm(id);
+    final lastDebt = m.lastComm(id, types: const {'debtReminder', 'promiseDue'});
+    final lastSub = m.lastComm(id, types: const {'expiry3d', 'expiry1d', 'expiryDay', 'afterExpiry'});
+    final confirmed = (widget.lastReminderOf ?? ReminderLog.lastAt)(id);
+    final next = m.nextReminder(id);
+    final pending = m.review.where((c) => c.message.subscriberId == id).length +
+        m.serverMessages
+            .where((x) => x.subscriberId == id && (x.status == MessageStatus.scheduled || x.status == MessageStatus.queued || x.status == MessageStatus.held))
+            .length;
+    String fmt(CommEntry? e) => e == null
+        ? '—'
+        : '${e.eventType.isEmpty ? '' : '${MilanoCatalog.label(e.eventType)} — '}${MilanoUi.comm(e.status)} • ${MilanoUi.time(e.at)}';
+    Widget row(String l, String v) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 118, child: Text(l, style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant))),
+            Expanded(child: Text(v, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+          ]),
+        );
+    return [
+      row('آخر رسالة', fmt(last)),
+      row('آخر تذكير بالدين', fmt(lastDebt)),
+      row('آخر تذكير بالاشتراك', fmt(lastSub)),
+      row('آخر تذكير مؤكد', confirmed == null ? '—' : MilanoUi.time(confirmed.toUtc())),
+      row('حالة الإرسال', pending == 0 ? 'ماكو رسائل معلّقة' : '$pending رسالة معلّقة/مجدولة'),
+      row('التذكير القادم',
+          next == null ? '—' : '${MilanoCatalog.label(next.type)} • ${MilanoUi.time(next.at)}'),
+    ];
   }
 }

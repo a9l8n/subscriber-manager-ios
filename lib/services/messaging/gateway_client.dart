@@ -191,6 +191,16 @@ class GatewayClient {
     ], j['nextCursor']?.toString());
   }
 
+  /// إعادة محاولة يدوية لرسالة ثبت فشلها (`failed` فقط) — تُستدعى فقط إذا السيرفر يعلن capability `retry`.
+  Future<void> retry(String id) =>
+      _send('POST', '/api/v1/messages/${Uri.encodeComponent(id)}/retry');
+
+  /// «إعادة الربط»: يلغي مهلة قاطع الدائرة حتى تُجرَّب المحاولة التالية فوراً.
+  void resetBackoff() {
+    _failures = 0;
+    _openUntil = null;
+  }
+
   Future<void> cancel(String id) =>
       _send('POST', '/api/v1/messages/${Uri.encodeComponent(id)}/cancel');
 

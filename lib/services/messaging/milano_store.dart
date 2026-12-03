@@ -57,8 +57,25 @@ class FileMilanoPersistence implements MilanoPersistence {
   }
 }
 
-/// وضع الإرسال العام. الافتراضي يدوي؛ التلقائي يُفعَّل يدوياً فقط.
-enum SendMode { manual, auto, dryRun }
+/// وضع الإرسال العام. الافتراضي يدوي؛ التلقائي يُفعَّل يدوياً فقط. «متوقف» = لا تُبنى رسائل أبداً
+/// (الإلغاء والمزامنة يستمرون).
+enum SendMode { manual, auto, dryRun, off }
+
+/// سيرفر MILANO Connect Gateway (حاسبة البيت/العمل). سيرفر واحد فقط «رئيسي» يرسل فعلاً؛
+/// «الاحتياطي» للمراقبة واختبار الاتصال فقط — لا تحويل تلقائي بالمرحلة الحالية.
+class GatewayServer {
+  final String id, name, url, role; // role: primary | backup | off
+  const GatewayServer(this.id, this.name, this.url, this.role);
+  GatewayServer copyWith({String? name, String? url, String? role}) =>
+      GatewayServer(id, name ?? this.name, url ?? this.url, role ?? this.role);
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'url': url, 'role': role};
+  static GatewayServer? fromJson(Object? v) {
+    if (v is! Map || '${v['id'] ?? ''}'.isEmpty) return null;
+    final role = '${v['role']}';
+    return GatewayServer('${v['id']}', '${v['name'] ?? ''}', '${v['url'] ?? ''}',
+        const {'primary', 'backup', 'off'}.contains(role) ? role : 'off');
+  }
+}
 
 /// قيد بسجل التواصل.
 class CommEntry {
@@ -103,7 +120,32 @@ class MilanoStore {
   static const historyPerSubscriber = 20;
 
   // ── الإعدادات ──
-  String serverUrl = '';
+  List<GatewayServer> servers = [];
+
+  GatewayServer? get primary {
+    for (final s in servers) {
+      if (s.role == 'primary') return s;
+    }
+    return null;
+  }
+
+  /// عنوان السيرفر الرئيسي (توافق مع النسخة السابقة: سيرفر واحد).
+  String get serverUrl => primary?.url ?? '';
+  set serverUrl(String v) {
+    final p = primary;
+    if (p != null) {
+      servers = [for (final s in servers) s.id == p.id ? s.copyWith(url: v) : s];
+    } else {
+      servers = [...servers, GatewayServer('main', 'الحاسبة الرئيسية', v, 'primary')];
+    }
+  }
+
+  /// ساعات الهدوء العامة (بتوقيت بغداد، دقائق من منتصف الليل). الرسائل داخلها تتأجل لنهايتها.
+  bool quietEnabled = true;
+  int quietStart = 22 * 60, quietEnd = 9 * 60;
+
+  /// تذكيرات أُرسلت عبر السيرفر تنتظر تأكيد الإرسال الفعلي: eventId → subscriberId.
+  final Map<String, String> reminderWatch = {};
   SendMode sendMode = SendMode.manual;
   bool emergencyStop = false;
   DateTime? emergencyAt;
@@ -139,7 +181,29 @@ class MilanoStore {
   Future<void> load() async {
     final j = await persistence.read();
     if (j == null) return;
-    serverUrl = '${j['serverUrl'] ?? ''}';
+    final sv = j['servers'];
+    if (sv is List) {
+      servers = sv.map(GatewayServer.fromJson).whereType<GatewayServer>().toList();
+    } else if ('${j['serverUrl'] ?? ''}'.isNotEmpty) {
+      serverUrl = '${j['serverUrl']}';
+    }
+    // سيرفر رئيسي واحد فقط مهما كان الملف
+    var seen = false;
+    final fixed = <GatewayServer>[];
+    for (final s in servers) {
+      if (s.role == 'primary' && seen) {
+        fixed.add(s.copyWith(role: 'backup'));
+      } else {
+        if (s.role == 'primary') seen = true;
+        fixed.add(s);
+      }
+    }
+    servers = fixed;
+    quietEnabled = j['quietEnabled'] != false;
+    if (j['quietStart'] is num) quietStart = (j['quietStart'] as num).toInt().clamp(0, 1439);
+    if (j['quietEnd'] is num) quietEnd = (j['quietEnd'] as num).toInt().clamp(0, 1439);
+    final rw = j['reminderWatch'];
+    if (rw is Map) rw.forEach((k, v) => reminderWatch['$k'] = '$v');
     sendMode = SendMode.values
         .firstWhere((m) => m.name == j['sendMode'], orElse: () => SendMode.manual);
     emergencyStop = j['emergencyStop'] == true;
@@ -212,7 +276,11 @@ class MilanoStore {
 
   Map<String, dynamic> toJson() => {
         'v': 1,
-        'serverUrl': serverUrl,
+        'servers': [for (final s in servers) s.toJson()],
+        'quietEnabled': quietEnabled,
+        'quietStart': quietStart,
+        'quietEnd': quietEnd,
+        'reminderWatch': reminderWatch,
         'sendMode': sendMode.name,
         'emergencyStop': emergencyStop,
         if (emergencyAt != null) 'emergencyAt': emergencyAt!.toUtc().toIso8601String(),
