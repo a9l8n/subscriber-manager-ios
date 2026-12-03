@@ -136,27 +136,9 @@ function diagnose({ listening, bindError, lan, win, selfPids = [] }) {
   return issues;
 }
 
-/** Tailscale: مثبت؟ مربوط؟ الاسم والـ HTTPS (serve). */
-async function tailscaleInfo() {
-  const exe = process.platform === 'win32' ? 'C:\\Program Files\\Tailscale\\tailscale.exe' : 'tailscale';
-  const st = await run(exe, ['status', '--json'], 6000);
-  if (!st.ok) return { installed: st.code !== 'ENOENT', running: false };
-  try {
-    const j = JSON.parse(st.out);
-    const self = j.Self || {};
-    const dns = String(self.DNSName || '').replace(/\.$/, '');
-    const serve = await run(exe, ['serve', 'status', '--json'], 6000);
-    let https = false;
-    try { const sj = JSON.parse(serve.out || '{}'); https = !!(sj.TCP && (sj.TCP['443'] || sj.TCP[443]) && sj.TCP['443'].HTTPS); } catch (_) { https = /https:\/\//.test(serve.out); }
-    return { installed: true, running: j.BackendState === 'Running', dnsName: dns, ips: self.TailscaleIPs || [], https, url: dns ? `https://${dns}` : null };
-  } catch (_) {
-    return { installed: true, running: false };
-  }
-}
+/** Tailscale: يفوَّض إلى tailscale.js (Serve فقط، بدون Funnel). */
+const TS = require('./tailscale');
+async function tailscaleInfo(port = PORT) { return TS.info(port); }
+async function tailscaleServe(port = PORT) { return TS.enable(port); }
 
-async function tailscaleServe(port = PORT) {
-  const exe = process.platform === 'win32' ? 'C:\\Program Files\\Tailscale\\tailscale.exe' : 'tailscale';
-  return run(exe, ['serve', '--bg', '--https=443', `http://127.0.0.1:${port}`], 15000);
-}
-
-module.exports = { PORT, RULE_NAME, isAllowedRemote, lanAddresses, probePort, windowsChecks, isOurOldProxy, diagnose, tailscaleInfo, tailscaleServe, ps, run };
+module.exports = { PORT, RULE_NAME, isAllowedRemote, lanAddresses, probePort, windowsChecks, isOurOldProxy, diagnose, tailscaleInfo, tailscaleServe, ps, run, TS };

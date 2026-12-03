@@ -244,14 +244,24 @@ function renderLink() {
   $$('#link-diag [data-private]').forEach((b) => b.addEventListener('click', () => act(() => call('app.net.private', { alias: b.dataset.private }), 'تم')));
   $$('#link-diag [data-kill]').forEach((b) => b.addEventListener('click', () => act(() => call('app.net.killOwner', { pid: b.dataset.kill, name: b.dataset.name }), 'تم')));
   const ts = n.tailscale;
-  let h;
-  if (!ts || !ts.installed) h = '<p class="muted">حتى توصل للبوابة من برّا (مثلاً من الشغل للبيت) بشكل آمن بدون فتح منافذ بالراوتر: نصّب <b>Tailscale</b> على الحاسبة والآيفون وسجّل نفس الحساب، وبعدين ارجع هنا.</p>';
-  else if (!ts.running) h = '<p class="muted">Tailscale منصّب بس مو مسجل دخول/مو شغّال. افتحه وسجّل دخول.</p>';
-  else if (!ts.https) h = `<p class="muted">Tailscale شغّال (${esc(ts.dnsName || '')}). فعّل HTTPS حتى الآيفون يوصل بشهادة صالحة:</p><button class="btn" id="ts-serve">تفعيل HTTPS عبر Tailscale</button><p class="muted">إذا طلع خطأ: فعّل «HTTPS Certificates» من لوحة Tailscale (DNS) مرة وحدة.</p>`;
-  else h = `<div class="url"><code>${esc(ts.url)}</code><small>HTTPS بشهادة صالحة</small><button class="btn small" data-copy="${esc(ts.url)}">نسخ</button></div>`;
+  let h = '';
+  if (!ts || !ts.installed) h = '<p class="muted">للوصول من خارج البيت/الشغل بدون فتح منافذ بالراوتر: نصّب <b>Tailscale</b> على الحاسبة والآيفون وسجّل نفس الحساب، ثم اضغط «إعداد الربط البعيد».</p>';
+  else if (!ts.running) h = '<p class="muted">Tailscale منصّب لكنه غير متصل. افتحه وسجّل الدخول.</p>';
+  else if (!ts.https) h = `<p class="muted">Tailscale شغّال (${esc(ts.dnsName || '')}). الآيفون يرفض عنوان <code dir="ltr">http://100.x.x.x</code> لأسباب أمنية، لذلك نحتاج رابط HTTPS داخل شبكتك الخاصة فقط (Tailscale Serve، بدون Funnel وبدون فتح منافذ للإنترنت).</p>`;
+  else h = `<div class="url"><code>${esc(ts.url)}</code><small>HTTPS صالح · داخل Tailscale فقط · استعمله في تطبيق الآيفون</small><button class="btn small" data-copy="${esc(ts.url)}">نسخ</button></div>${ts.funnel ? '<p class="err">تحذير: Funnel مفعّل (إنترنت عام). اضغط «إعداد الربط البعيد» لإيقافه.</p>' : ''}`;
+  h += `<div class="row gap"><button class="btn" id="ts-serve">${ts && ts.https ? 'إعادة الإعداد' : 'إعداد الربط البعيد'}</button><button class="btn ghost" id="ts-check">فحص الرابط</button>${ts && ts.https ? '<button class="btn ghost" id="ts-off">إيقاف الربط البعيد</button>' : ''}</div><div id="ts-out" class="log hidden"></div>`;
   $('#link-ts').innerHTML = h;
-  const sb = $('#ts-serve'); if (sb) sb.addEventListener('click', () => act(() => call('app.tailscale.serve'), 'تفعّل'));
-  $$('#link-ts [data-copy]').forEach((b) => b.addEventListener('click', () => act(() => call('app.copy', { text: b.dataset.copy }), 'انسخ')));
+  const tsOut = (t) => { const o = $('#ts-out'); o.textContent = t; o.classList.remove('hidden'); };
+  const showRes = (r) => tsOut(r.ok
+    ? `تم. الرابط: ${r.url || ''}\n${r.verified === false ? `تنبيه: تعذّر التحقق من الجهاز نفسه (${r.verifyError}). جرّب من الآيفون.` : (r.verified ? 'تم التحقق: الرابط يرد بشهادة صالحة.' : '')}${r.note ? `\n${r.note}` : ''}`
+    : `[${r.code}] ${r.title}\n${r.fix}${r.detail ? `\n\n${r.detail}` : ''}`);
+  const sb = $('#ts-serve'); if (sb) sb.addEventListener('click', async () => { tsOut('جاري الإعداد…'); showRes(await call('app.tailscale.serve')); });
+  const cb = $('#ts-check'); if (cb) cb.addEventListener('click', async () => {
+    tsOut('جاري الفحص…');
+    const i = await call('app.tailscale.check');
+    tsOut(!i.installed ? `[${i.code}] ${i.title}\n${i.fix}` : !i.running ? `[${i.code || 'not_running'}] ${i.title || 'Tailscale غير متصل'}\n${i.fix || ''}` : `الحالة: ${i.backend}\nالاسم: ${i.dnsName}\nHTTPS Certificates: ${i.httpsCerts === null ? '؟' : i.httpsCerts ? 'مفعّل' : 'غير مفعّل'}\nServe لمنفذ البرنامج: ${i.https ? 'نعم' : 'لا'}\nFunnel: ${i.funnel ? 'مفعّل (غير آمن)' : 'معطّل'}\n${i.https ? `الرابط: ${i.url}\nالرد عبر HTTPS: ${i.verified ? 'ناجح' : `فشل (${i.verifyError})`}` : ''}`);
+  });
+  const ob = $('#ts-off'); if (ob) ob.addEventListener('click', async () => { showRes(await call('app.tailscale.off')); });  $$('#link-ts [data-copy]').forEach((b) => b.addEventListener('click', () => act(() => call('app.copy', { text: b.dataset.copy }), 'انسخ')));
 }
 
 let tokenShown = false;

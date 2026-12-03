@@ -273,9 +273,22 @@ const appCommands = {
   },
   'app.tailscale.serve': async () => {
     const N = require('../core/net');
-    const r = await N.tailscaleServe(Number(prefs().port) || 8765);
+    const r = await N.TS.enable(Number(prefs().port) || 8765);
     await call('net.diagnose').catch(() => {});
-    return r.ok ? { ok: true } : { ok: false, error: (r.err || r.out || '').slice(0, 300) };
+    return r;
+  },
+  'app.tailscale.off': async () => {
+    const N = require('../core/net');
+    const r = await N.TS.disable(Number(prefs().port) || 8765);
+    await call('net.diagnose').catch(() => {});
+    return r;
+  },
+  'app.tailscale.check': async () => {
+    const N = require('../core/net');
+    const port = Number(prefs().port) || 8765;
+    const i = await N.TS.info(port);
+    if (i.installed && i.https && i.url) { const v = await N.TS.probeHttps(i.url); i.verified = v.ok; i.verifyError = v.ok ? null : v.error; }
+    return i;
   },
   'app.backup.export': async () => {
     const b = await call('backup.create');
