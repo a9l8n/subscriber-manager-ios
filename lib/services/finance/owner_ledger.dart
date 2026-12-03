@@ -42,7 +42,7 @@ class OwnerLedger {
       if (e['voided'] == true) continue;
       final k = ownerKindOf(e['kind']);
       final a = e['amount'] is num ? (e['amount'] as num).toDouble() : double.tryParse('${e['amount']}') ?? 0;
-      if (k == null || a <= 0) continue;
+      if (k == null || !a.isFinite || a <= 0) continue;
       switch (k) {
         case OwnerKind.openingCash:
           oc += a;
@@ -73,7 +73,7 @@ class OwnerLedger {
   /// يتحقق من إدخال قبل الحفظ؛ يعيد رسالة خطأ أو null.
   static String? validate(String kind, double amount) {
     if (ownerKindOf(kind) == null) return 'نوع الحركة غير معروف';
-    if (!(amount > 0)) return 'المبلغ يجب أن يكون أكبر من صفر';
+    if (!amount.isFinite || !(amount > 0)) return 'المبلغ يجب أن يكون أكبر من صفر';
     return null;
   }
 }
