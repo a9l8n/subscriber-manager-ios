@@ -155,7 +155,9 @@ class MockGateway {
         final data = (sub?['data'] as Map?) ?? const {};
         final maxAge = (m['maxDataAgeMinutes'] as int?) ?? maxStalenessMinutes;
         final portalAt = DateTime.tryParse('${data['portalDataAsOf']}');
-        final consent = '${data['consent'] ?? 'unknown'}';
+        final consentMap = data['consent'] is Map ? data['consent'] as Map : const {};
+        final consent = '${consentMap['status'] ?? 'unknown'}';
+        final consentTypes = (consentMap['types'] as List?)?.map((e) => '$e').toSet() ?? <String>{};
         final reason = sub == null
             ? 'no_subscriber_data'
             : sub['revision'] != m['subscriberRevision']
@@ -168,12 +170,13 @@ class MockGateway {
                         ? 'stale_portal_data'
                         : data['messagingStopped'] == true
                             ? 'messaging_stopped'
-                            : consent == 'denied' ||
-                                    (m['eventType'] == 'broadcast' && consent != 'granted')
+                            : consent == 'denied'
                                 ? 'consent_denied'
-                                : '${data['phone']}' != '${m['phone']}'
-                                    ? 'phone_mismatch'
-                                    : null;
+                                : consent != 'granted' || !consentTypes.contains('${m['eventType']}')
+                                    ? 'consent_required'
+                                    : '${data['phone']}' != '${m['phone']}'
+                                        ? 'phone_mismatch'
+                                        : null;
         if (reason != null) {
           m['status'] = 'held';
           m['holdReason'] = reason;

@@ -39,8 +39,48 @@ const financialEventTypes = <String>{
   'promiseDue', 'serviceSuspended', 'serviceResumed',
 };
 
-/// رسائل عامة: تحتاج موافقة صريحة (granted).
+/// رسائل عامة: تحتاج موافقة صريحة (granted) تشمل هذا النوع.
 const broadcastEventTypes = <String>{'broadcast'};
+
+/// كل الأنواع التي يمكن أن يوافق عليها المشترك.
+const consentableEventTypes = <String>{
+  ...financialEventTypes, 'outage', 'restored', 'broadcast', 'notice',
+};
+
+/// موافقة المشترك على المراسلات: الحالة، الأنواع، التاريخ، المصدر.
+/// - granted: إرسال تلقائي مسموح فقط للأنواع المذكورة في [types].
+/// - unknown: تجهيز للمراجعة والإرسال اليدوي فقط (لا يمر عبر السيرفر).
+/// - denied: ممنوع الإرسال من النظام (ومنه إلغاء الموافقة في أي وقت).
+class Consent {
+  final String status; // granted | denied | unknown
+  final Set<String> types;
+  final DateTime? at;
+  final String source;
+
+  const Consent({this.status = 'unknown', this.types = const {}, this.at, this.source = ''});
+
+  static const unknown = Consent();
+
+  bool allowsAuto(String eventType) => status == 'granted' && types.contains(eventType);
+
+  Map<String, dynamic> toJson() => {
+        'status': status,
+        'types': types.toList()..sort(),
+        'at': at?.toUtc().toIso8601String(),
+        'source': source,
+      };
+
+  factory Consent.fromJson(Object? v) {
+    if (v is String) return Consent(status: v);
+    if (v is! Map) return unknown;
+    return Consent(
+      status: '${v['status'] ?? 'unknown'}',
+      types: {for (final t in (v['types'] is List ? v['types'] as List : const [])) '$t'},
+      at: DateTime.tryParse('${v['at']}')?.toUtc(),
+      source: '${v['source'] ?? ''}',
+    );
+  }
+}
 
 /// أحداث تعتمد على بيانات البوابة (الانتهاء/الحالة) لا على السجل المحلي وحده.
 const portalDependentEventTypes = <String>{
@@ -226,8 +266,7 @@ class SubscriberSnapshot {
   /// الدين الحالي فقط (لا الأرشيف ولا الحركات) — يُرسل عند الحاجة لقاعدة دين.
   final double? currentDebt;
 
-  /// granted | denied | unknown
-  final String consent;
+  final Consent consent;
   final bool messagingStopped;
   final bool deleted;
 
@@ -240,7 +279,7 @@ class SubscriberSnapshot {
     this.expiresAt,
     this.portalDataAsOf,
     this.currentDebt,
-    this.consent = 'unknown',
+    this.consent = Consent.unknown,
     this.messagingStopped = false,
     this.deleted = false,
   });
@@ -258,7 +297,7 @@ class SubscriberSnapshot {
             'expiresAt': expiresAt?.toUtc().toIso8601String(),
             'portalDataAsOf': portalDataAsOf?.toUtc().toIso8601String(),
             if (currentDebt != null) 'currentDebt': currentDebt,
-            'consent': consent,
+            'consent': consent.toJson(),
             'messagingStopped': messagingStopped,
           },
         };

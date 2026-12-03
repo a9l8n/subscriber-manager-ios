@@ -49,7 +49,7 @@ SubscriberSnapshot snap(int rev,
       name: 'علي',
       phone: phone,
       currentDebt: debt,
-      consent: consent,
+      consent: Consent(status: consent, types: consentableEventTypes, at: t0, source: 'المكتب'),
       messagingStopped: stopped,
     );
 
@@ -126,16 +126,26 @@ void main() {
     expect(gw.byKey['debt:p1:d1']!['holdReason'], 'phone_mismatch');
   });
 
-  test('بلا موافقة (مرفوضة) = موقوفة، والرسائل العامة تحتاج موافقة صريحة', () async {
+  test('الموافقة: مرفوضة = ممنوع، غير محددة = لا إرسال آلي، موافقة لنوع آخر = لا', () async {
     await c.syncSubscribers('b1', [snap(1, consent: 'denied')]);
     await c.enqueue([rem('debt:p1:d1')]);
     gw.deliverPending(clock);
     expect(gw.byKey['debt:p1:d1']!['holdReason'], 'consent_denied');
 
     await c.syncSubscribers('b2', [snap(2, consent: 'unknown')]);
-    await c.enqueue([rem('bc:1', rev: 2, type: 'broadcast')]);
+    await c.enqueue([rem('debt:p1:d2', rev: 2)]);
     gw.deliverPending(clock);
-    expect(gw.byKey['bc:1']!['holdReason'], 'consent_denied');
+    expect(gw.byKey['debt:p1:d2']!['holdReason'], 'consent_required');
+
+    await c.syncSubscribers('b3', [
+      SubscriberSnapshot(subscriberId: 'p1', revision: 3, sourceUpdatedAt: t0, portalDataAsOf: t0,
+          phone: '9647700000000',
+          consent: Consent(status: 'granted', types: const {'debtReminder'}, at: t0, source: 'واتساب'))
+    ]);
+    await c.enqueue([rem('bc:1', rev: 3, type: 'broadcast'), rem('debt:p1:d3', rev: 3)]);
+    gw.deliverPending(clock);
+    expect(gw.byKey['bc:1']!['holdReason'], 'consent_required');
+    expect(gw.sentLog, ['debt:p1:d3']);
   });
 
   test('استعادة الاتصال بعد عدة أيام: لا يُرسل شيء ببيانات قديمة', () async {

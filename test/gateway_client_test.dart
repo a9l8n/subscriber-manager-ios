@@ -40,7 +40,7 @@ SubscriberSnapshot snap(String id, int rev, {DateTime? at, bool stopped = false}
         sourceUpdatedAt: at ?? DateTime.utc(2026, 12, 3, 6),
         name: 'علي',
         phone: '9647700000000',
-        consent: 'granted',
+        consent: const Consent(status: 'granted', types: consentableEventTypes),
         messagingStopped: stopped);
 
 void main() {

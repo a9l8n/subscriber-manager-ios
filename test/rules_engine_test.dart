@@ -1,5 +1,6 @@
 // محرك القواعد (توقيت بغداد): الأحداث، الاستبعادات، منع التكرار، المحاكاة، السلامة المالية.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wakeel_app/services/messaging/gateway_models.dart';
 import 'package:wakeel_app/services/messaging/rules_engine.dart';
 
 final now = DateTime.utc(2026, 12, 3, 4); // 07:00 بغداد، الخميس
@@ -18,7 +19,7 @@ SubscriberFacts sub(String id,
         {DateTime? exp,
         double debt = 0,
         bool confirmed = true,
-        String consent = 'unknown',
+        String consent = 'granted',
         bool stopped = false,
         String phone = '9647700000000',
         DateTime? promise}) =>
@@ -32,7 +33,7 @@ SubscriberFacts sub(String id,
         expiresAt: exp,
         currentDebt: debt,
         identityConfirmed: confirmed,
-        consent: consent,
+        consent: Consent(status: consent, types: consentableEventTypes, at: now, source: 'المكتب'),
         messagingStopped: stopped,
         promiseAt: promise);
 
@@ -108,6 +109,22 @@ void main() {
     expect(first.message.idempotencyKey, startsWith('dry:'));
     final again = engine(handled: {first.message.eventId}).evaluate(now, [sub('a', debt: 5000)]);
     expect(again.candidates, isEmpty, reason: 'بعد إيقاف المحاكاة لا يتحول نفس الحدث لرسالة حقيقية');
+  });
+
+  test('الموافقة: غير محددة أو نوع غير موافق عليه = يدوي فقط، موافقة = تلقائي', () {
+    final unk = engine().evaluate(now, [sub('a', debt: 5000, consent: 'unknown')]).candidates.single;
+    expect(unk.manualOnly, isTrue);
+    expect(unk.needsReview, isTrue);
+    final partial = RulesEngine(rules: {'debtReminder': rule('debtReminder')}, render: r, autoSend: true)
+        .evaluate(now, [
+      SubscriberFacts(id: 'b', revision: 1, sourceUpdatedAt: now, phone: '9647700000000',
+          currentDebt: 5000, identityConfirmed: true,
+          consent: Consent(status: 'granted', types: const {'expiry1d'}, at: now, source: 'اتصال'))
+    ]).candidates.single;
+    expect(partial.manualOnly, isTrue);
+    final ok = engine().evaluate(now, [sub('c', debt: 5000)]).candidates.single;
+    expect(ok.manualOnly, isFalse);
+    expect(ok.needsReview, isFalse);
   });
 
   test('الإرسال التلقائي متوقف افتراضياً: كل الرسائل للمراجعة', () {

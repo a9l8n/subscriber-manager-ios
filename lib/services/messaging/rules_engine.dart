@@ -64,7 +64,7 @@ class SubscriberFacts {
 
   /// الربط بالعميل المحلي مؤكد (معرّف/مستخدم) — شرط للرسائل المالية.
   final bool identityConfirmed;
-  final String consent; // granted | denied | unknown
+  final Consent consent;
   final bool messagingStopped;
 
   const SubscriberFacts({
@@ -78,7 +78,7 @@ class SubscriberFacts {
     this.promiseAt,
     this.currentDebt = 0,
     this.identityConfirmed = false,
-    this.consent = 'unknown',
+    this.consent = Consent.unknown,
     this.messagingStopped = false,
   });
 }
@@ -86,7 +86,11 @@ class SubscriberFacts {
 class Candidate {
   final OutgoingMessage message;
   final bool needsReview;
-  const Candidate(this.message, this.needsReview);
+
+  /// يدوي فقط (موافقة غير محددة أو النوع غير موافق عليه): يُفتح واتساب بالنص للمراجعة،
+  /// ولا يُرسل عبر السيرفر أبداً.
+  final bool manualOnly;
+  const Candidate(this.message, this.needsReview, {this.manualOnly = false});
 }
 
 class Skip {
@@ -141,8 +145,8 @@ class RulesEngine {
 
   String? _blocker(SubscriberFacts f, String eventType) {
     if (f.messagingStopped) return 'messaging_stopped';
-    if (f.consent == 'denied') return 'consent_denied';
-    if (broadcastEventTypes.contains(eventType) && f.consent != 'granted') {
+    if (f.consent.status == 'denied') return 'consent_denied';
+    if (broadcastEventTypes.contains(eventType) && !f.consent.allowsAuto(eventType)) {
       return 'consent_required';
     }
     if (!validPhone(f.phone)) return 'invalid_phone';
@@ -218,8 +222,7 @@ class RulesEngine {
         return;
       }
       final text = render(r.templateKey, f, days: days, remainingDebt: f.currentDebt);
-      out.add(Candidate(_msg(r, f, eventId, text, w.at, w.until),
-          !autoSend || r.mode == RuleMode.review));
+      out.add(_candidate(r, f, _msg(r, f, eventId, text, w.at, w.until)));
     }
 
     for (final f in subs) {
@@ -307,9 +310,13 @@ class RulesEngine {
     final text = render(r.templateKey, f,
         days: 0, amount: amount, remainingDebt: f.currentDebt);
     return (
-      c: Candidate(_msg(r, f, eventId, text, now, now.add(const Duration(hours: 24))),
-          !autoSend || r.mode == RuleMode.review),
+      c: _candidate(r, f, _msg(r, f, eventId, text, now, now.add(const Duration(hours: 24)))),
       s: null
     );
+  }
+
+  Candidate _candidate(RuleConfig r, SubscriberFacts f, OutgoingMessage m) {
+    final manual = !f.consent.allowsAuto(r.eventType);
+    return Candidate(m, manual || !autoSend || r.mode == RuleMode.review, manualOnly: manual);
   }
 }
