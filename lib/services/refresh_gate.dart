@@ -31,6 +31,9 @@ class RefreshGate {
     return _queued ??= running.then((_) {
       _queued = null;
       return run(impl);
+    }, onError: (Object error, StackTrace stack) {
+      _queued = null;
+      return run(impl);
     });
   }
 }
