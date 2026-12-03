@@ -114,3 +114,15 @@ test('WwebjsProvider: عند فشل المتصفح يسجّل تشخيصاً ع�
     await assert.rejects(() => p.send('9647700000000', 'x'), (e) => e.code === 'not_connected');
   } finally { Module._load = orig; fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('killOrphans: Windows runs PowerShell scoped to the session dir; parses pids; classify already-running', async () => {
+  const { killOrphans, classifyError } = require('../src/providers/wa-launch');
+  let seen;
+  const pids = await killOrphans('C:\\Users\\U\\AppData\\Roaming\\MILANO Connect Gateway\\data\\wa-session', { platform: 'win32', run: async (cmd, args) => { seen = { cmd, script: args[args.length - 1] }; return { ok: true, out: '1234,5678\r\n' }; } });
+  assert.deepEqual(pids, [1234, 5678]);
+  assert.equal(seen.cmd, 'powershell.exe');
+  assert.match(seen.script, /wa-session/);
+  assert.match(seen.script, /msedge\|chrome/);
+  assert.deepEqual(await killOrphans('x', { platform: 'win32', run: async () => ({ ok: true, out: '' }) }), []);
+  assert.equal(classifyError('The browser is already running for C:\\x\\session-milano. Use a different `userDataDir`').code, 'profile_locked');
+});
