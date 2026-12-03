@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
@@ -23,7 +24,7 @@ import '../services/message_templates.dart';
 import '../services/desktop_drive_auth.dart';
 
 /// رقم النسخة المعروض (يُحدَّث مع pubspec.yaml: version).
-const _appVersion = '4.2.3';
+const _appVersion = '4.2.4';
 
 enum _ImportAction { merge, replace }
 
@@ -1485,7 +1486,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void setState(VoidCallback fn) {
     super.setState(fn);
-    _rev.value++;
+    // لا نُشعر المستمعين أثناء مرحلة البناء (يسبب خطأ ويحوّل الصفحة لرمادية)
+    final phase = WidgetsBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _rev.value++;
+      });
+    } else {
+      _rev.value++;
+    }
   }
 
   @override

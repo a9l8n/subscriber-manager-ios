@@ -38,6 +38,20 @@ Future<void> main() async {
       .init()
       .then((_) => MilanoConnect.i.attachToApp())
       .catchError((_) {}));
+  // بدل الشاشة الرمادية الصامتة (Release): اعرض نص الخطأ ليمكن تشخيصه.
+  ErrorWidget.builder = (details) => Material(
+        color: const Color(0xFFFFF4F4),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: SingleChildScrollView(
+            child: SelectableText(
+              'تعذّر عرض هذا الجزء:\n${details.exceptionAsString()}',
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(fontSize: 12, color: Color(0xFF8A1C1C)),
+            ),
+          ),
+        ),
+      );
   runApp(const WakeelApp());
 }
 
