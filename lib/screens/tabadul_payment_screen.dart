@@ -1,19 +1,27 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../services/app_state.dart';
+import '../services/card_fill_script.dart';
 import '../services/card_vault.dart';
 import '../services/ftth_api.dart';
 import '../services/local_auth.dart';
 import '../core/semantic_colors.dart';
 
 /// صفحة الدفع ببطاقة عبر «تبادل» داخل التطبيق.
-/// يمكن حفظ البطاقة محلياً (Keychain) لتعبئتها تلقائياً؛ رمز CVV لا يُحفظ أبداً ويدخله المستخدم بنفسه.
-/// تُرجع true عند الوصول لصفحة حالة الدفع، وfalse عند الإغلاق اليدوي.
+/// يمكن حفظ البطاقة محلياً (Keychain) لتعبئتها؛ رمز CVV لا يُحفظ أبداً ويدخله المستخدم بنفسه.
+///
+/// السبب الجذري لمشكلة «البطاقة ما ترجع»: التعبئة كانت مشروطة ببصمة الوجه، والبصمة ما تنطلب إلا من أيقونة
+/// صغيرة بالشريط، فمؤقت التعبئة التلقائية كان يتوقف بأول محاولة بكل صفحة دفع جديدة. وWKWebView نفسه
+/// ما يعرض بطاقات الآيفون المحفوظة (AutoFill البطاقات خاص بـ Safari)، والإطار المحمي من نطاق آخر ما ينعبّى.
+/// الحل: فحص الصفحة تلقائياً وعرض «عبّي البطاقة» بضغطة وحدة (Face ID ثم تعبئة)، وإذا الحقول محمية أو
+/// ما انلقت: الدفع بـ Safari داخل التطبيق مع بطاقات الآيفون المحفوظة (AutoFill الرسمي)، ويتذكر اختيارك.
+/// ما نضغط «دفع» أبداً بدل المستخدم.
+/// تُرجع true عند الوصول لصفحة حالة الدفع (أو بعد «تحقق» من Safari)، وfalse عند الإغلاق اليدوي.
 class TabadulPaymentScreen extends StatefulWidget {
   final String paymentUrl;
   const TabadulPaymentScreen({super.key, required this.paymentUrl});
@@ -36,8 +44,14 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
   late final Future<void> _cardsReady;
   bool _authed = false; // بصمة الوجه مرة واحدة لكل جلسة دفع
   bool _blockedFrames = false; // حقول البطاقة داخل إطار خارجي محمي
-  // ignore: unused_field
+  bool _fieldsFound = false; // حقل رقم البطاقة ظهر بالصفحة (قابل للتعبئة)
+  bool _probeDone = false; // خلصت محاولات الفحص لهذي الصفحة
+  bool _filled = false; // انعبّت البطاقة بهذي الجلسة
+  bool _inSafari = false; // الدفع انفتح بـ Safari: نوقف الصفحة الداخلية حتى ما ينكرر الدفع
   String _diag = '';
+
+  static const _prefKey = 'tabadulOpenInSafari';
+  bool get _preferSafari => AppState.i.settings[_prefKey] == true;
 
   Future<void> _loadCards() async {
     final l = await CardVault.all();
@@ -70,79 +84,40 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
     if (mounted) Navigator.of(context).pop(reached);
   }
 
-  /// يعبّي حقول البطاقة في الصفحة وفي الإطارات من نفس النطاق فقط.
-  /// الإطارات من نطاق آخر (iframe خارجي) تمنعها المتصفحات عمداً، ولا نحاول تجاوزها.
-  /// يرجع عدد الحقول المعبّأة، ويحدّث _blockedFrames/_diag.
-  Future<int> _fill({bool quiet = true, bool needAuth = false}) async {
+  /// فحص/تعبئة حقول البطاقة بالصفحة والإطارات من نفس النطاق فقط (الإطار المحمي من نطاق آخر ما نتجاوزه).
+  /// التعبئة تحتاج Face ID مرة وحدة بالجلسة، وما تلمس CVV ولا تضغط «دفع». يرجع عدد الحقول المعبّأة.
+  Future<int> _fill({bool quiet = true, bool needAuth = false, bool probeOnly = false}) async {
     await _cardsReady;
     final c = _card;
-    if (c == null) return 0;
-    if (needAuth && !await _auth()) return 0;
-    if (!_authed) return 0; // لا تعبئة بدون بصمة الوجه
-    final js = '''
-(function(NUM,MM,YY,NAME){
- function setv(el,v){
-  if(!el||el.value===v) return 0;
-  var w=el.ownerDocument.defaultView||window;
-  var proto=el.tagName==='SELECT'?w.HTMLSelectElement.prototype:w.HTMLInputElement.prototype;
-  Object.getOwnPropertyDescriptor(proto,'value').set.call(el,v);
-  ['input','change','blur'].forEach(function(t){el.dispatchEvent(new w.Event(t,{bubbles:true}));});
-  return 1;}
- function pick(el,v){
-  if(el.tagName!=='SELECT') return setv(el,v);
-  for(var i=0;i<el.options.length;i++){var o=el.options[i];
-   if(o.value===v||o.text.trim()===v||parseInt(o.value)===parseInt(v)||(v.length===2&&o.value==='20'+v)){return setv(el,o.value);}}
-  return 0;}
- function at(e){return ((e.autocomplete||'')+' '+(e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')+' '+(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('data-name')||'')).toLowerCase();}
- var st={filled:0,inputs:0,frames:0,blocked:0};
- function scan(doc,depth){
-  [].slice.call(doc.querySelectorAll('input,select')).forEach(function(e){
-   if(e.disabled||/hidden|checkbox|radio|submit|button/.test(e.type)) return;
-   st.inputs++;
-   var a=at(e);
-   if(/cc-number|card.?(number|no)|cardnumber|\\bpan\\b/.test(a)) st.filled+=setv(e,NUM);
-   else if(/cc-name|holder|name.?on.?card/.test(a)) st.filled+=NAME?setv(e,NAME):0;
-   else if(/cc-exp-month|exp.?month|expmonth|\\bmm\\b/.test(a)) st.filled+=pick(e,MM);
-   else if(/cc-exp-year|exp.?year|expyear|\\byy(yy)?\\b/.test(a)) st.filled+=pick(e,YY);
-   else if(/cc-exp|expir|\\bexp\\b/.test(a)) st.filled+=setv(e,MM+'/'+YY);
-  });
-  if(depth>3) return;
-  [].slice.call(doc.querySelectorAll('iframe,frame')).forEach(function(f){
-   st.frames++;
-   var d=null; try{d=f.contentDocument;}catch(x){d=null;}
-   if(d&&d.body) scan(d,depth+1); else st.blocked++;
-  });
- }
- try{scan(document,0);}catch(x){}
- return JSON.stringify(st);
-})(${jsonEncode(c.number)},${jsonEncode(c.month)},${jsonEncode(c.year)},${jsonEncode(c.name)})
-''';
+    if (!probeOnly) {
+      if (c == null) return 0;
+      if (needAuth && !await _auth()) return 0;
+      if (!_authed) return 0; // لا تعبئة بدون بصمة الوجه
+    }
     try {
-      final r = await _c.runJavaScriptReturningResult(js);
-      Map st;
-      try {
-        dynamic d = jsonDecode('$r');
-        if (d is String) d = jsonDecode(d);
-        st = d as Map;
-      } catch (_) {
-        return 0;
-      }
-      final n = (st['filled'] as num?)?.toInt() ?? 0;
-      final blocked = (st['blocked'] as num?)?.toInt() ?? 0;
-      final inputs = (st['inputs'] as num?)?.toInt() ?? 0;
+      final r = await _c.runJavaScriptReturningResult(probeOnly || c == null
+          ? CardFillScript.probe()
+          : CardFillScript.fill(c.number, c.month, c.year, c.name));
+      final st = CardFillScript.parse(r);
+      if (st.isEmpty) return 0;
+      final n = st['filled'] ?? 0;
+      final blocked = st['blocked'] ?? 0;
+      final number = st['number'] ?? 0;
       if (mounted) {
         setState(() {
-          _blockedFrames = n == 0 && blocked > 0;
-          _diag = 'حقول: $inputs · إطارات: ${st['frames']} · محمية: $blocked';
+          _fieldsFound = number > 0;
+          _blockedFrames = number == 0 && blocked > 0;
+          if (n > 0) _filled = true;
+          _diag = 'حقول بطاقة: ${st['fields']} · إطارات: ${st['frames']} · محمية: $blocked';
         });
       }
       if (!quiet && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(n > 0
-                ? 'تمت تعبئة البطاقة، أدخل رمز CVV بنفسك'
+                ? 'انعبّت البطاقة. دخّل CVV بنفسك واضغط دفع'
                 : blocked > 0
-                    ? 'حقول البطاقة داخل إطار محمي من نطاق آخر والتطبيق ما يكدر يعبّيها. استعمل «فتح بـ Safari» (AutoFill الرسمي) أو أدخلها يدوياً'
-                    : 'ما لقيت حقول البطاقة بالصفحة بعد. انتظر تحميلها ثم أعد المحاولة')));
+                    ? 'حقول البطاقة داخل إطار محمي من بوابة الدفع والتطبيق ما يكدر يعبّيها. ادفع بـ Safari (بطاقات الآيفون المحفوظة)'
+                    : 'ما لقيت حقول البطاقة بالصفحة بعد. انتظر تحميلها وجرّب مرة ثانية')));
       }
       return n;
     } catch (_) {
@@ -150,30 +125,63 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
     }
   }
 
+  /// بضغطة وحدة: Face ID ثم تعبئة.
+  Future<void> _fillNow() => _fill(quiet: false, needAuth: true);
+
   /// بديل رسمي: Safari داخل التطبيق (SFSafariViewController) يدعم AutoFill للبطاقات المحفوظة في iOS
   /// ويعمل مع الإطارات المحمية و3D Secure. التحقق من الدفع بعده يتم من البوابة.
   Future<void> _openSafari() async {
     final ok = await launchUrl(Uri.parse(widget.paymentUrl),
         mode: LaunchMode.inAppBrowserView);
-    if (!ok || !mounted) return;
+    if (!ok || !mounted) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('ما نجح فتح Safari، كمّل هنا')));
+      }
+      return;
+    }
+    // نفس رابط الدفع ما ينفتح بمكانين: نوقف الصفحة الداخلية حتى ما ينكرر الدفع
+    _fillTimer?.cancel();
+    setState(() => _inSafari = true);
+    unawaited(_c.loadHtmlString('<html><body></body></html>'));
+    var remember = _preferSafari;
     final done = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (d) => AlertDialog(
-        title: const Text('الدفع عبر Safari'),
-        content: const Text(
-            'أكمل الدفع في نافذة Safari ثم اضغط «تحقق». لا تعيد الدفع إذا تأخر التفعيل.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(d, false),
-              child: const Text('رجوع')),
-          FilledButton(
-              onPressed: () => Navigator.pop(d, true),
-              child: const Text('تحقق')),
-        ],
+      builder: (d) => StatefulBuilder(
+        builder: (d, setS) => AlertDialog(
+          title: const Text('الدفع عبر Safari'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text(
+                'كمّل الدفع بنافذة Safari. بطاقات الآيفون المحفوظة تطلع فوق الكيبورد (بـ Face ID). '
+                'بعد ما تخلص سكّر Safari واضغط «تحقق». لا تعيد الدفع إذا تأخر التفعيل.'),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: remember,
+              onChanged: (v) => setS(() => remember = v == true),
+              title: const Text('افتح صفحة الدفع بـ Safari كل مرة'),
+            ),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(d, false),
+                child: const Text('ما دفعت، رجّعني')),
+            FilledButton(
+                onPressed: () => Navigator.pop(d, true),
+                child: const Text('خلصت، تحقق')),
+          ],
+        ),
       ),
     );
-    if (done == true) _finish(true);
+    if (remember != _preferSafari) await AppState.i.setSetting(_prefKey, remember);
+    // «تحقق»: التطبيق يتحقق من البوابة قبل أي تسجيل، فما يتكرر التفعيل ولا الخصم.
+    if (done == true) {
+      _finish(true);
+    } else if (mounted) {
+      // ما دفع بـ Safari: نرجّع صفحة الدفع هنا
+      setState(() => _inSafari = false);
+      unawaited(_c.loadRequest(Uri.parse(widget.paymentUrl)));
+    }
   }
 
   Future<void> _manageCards() async {
@@ -236,6 +244,19 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                   await reload();
                 },
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('افتح صفحة الدفع بـ Safari مباشرة'),
+                subtitle: const Text('يستعمل بطاقات الآيفون المحفوظة (AutoFill الرسمي بـ Face ID)'),
+                value: _preferSafari,
+                onChanged: (v) async {
+                  await AppState.i.setSetting(_prefKey, v);
+                  setS(() {});
+                },
+              ),
+              if (_diag.isNotEmpty)
+                Text('فحص الصفحة: $_diag',
+                    style: TextStyle(fontSize: 11, color: Theme.of(ctx).colorScheme.onSurfaceVariant)),
             ]),
           ),
         );
@@ -332,18 +353,32 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
           if (mounted) setState(() => _progress = p);
         },
         onPageFinished: (_) {
-          // يضمن ظهور الكيبورد عند لمس حقل الإدخال
+          if (_inSafari) return;
+          // الحقول تنبني متأخرة أحياناً: نفحص كل 0.9 ثانية (10 مرات). بعد Face ID بالجلسة نعبّي مباشرة؛
+          // قبلها نفحص بس حتى يطلع زر «عبّي البطاقة»، أو بديل Safari إذا الحقول محمية/ما انلقت.
           _fillTry = 0;
+          _probeDone = false;
           _fillTimer?.cancel();
           _fillTimer =
               Timer.periodic(const Duration(milliseconds: 900), (t) async {
             await _cardsReady;
-            if (!mounted || ++_fillTry > 8 || _card == null || !_authed) {
+            if (!mounted || _inSafari) {
               t.cancel();
               return;
             }
-            if (await _fill() > 0) t.cancel();
+            if (++_fillTry > 10) {
+              t.cancel();
+              if (mounted) setState(() => _probeDone = true);
+              return;
+            }
+            if (_authed && _card != null) {
+              if (await _fill() > 0) t.cancel();
+            } else {
+              await _fill(probeOnly: true);
+              if (_fieldsFound) t.cancel();
+            }
           });
+          // يضمن ظهور الكيبورد عند لمس حقل الإدخال
           _c.runJavaScript(
               "document.addEventListener('touchend',function(e){var t=e.target.closest&&e.target.closest('input:not([type=checkbox]):not([type=radio]):not([type=button]),textarea');if(t&&document.activeElement!==t){t.focus();}},true);");
         },
@@ -362,12 +397,19 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
             return NavigationDecision.prevent;
           }
           // صفحات الدفع وبنك المصدر (3D Secure) بروتوكول آمن فقط
-          return r.url.startsWith('https://')
+          // about:blank = إيقاف الصفحة الداخلية بعد فتح Safari (حتى ما ينكرر الدفع)
+          return r.url.startsWith('https://') || r.url == 'about:blank'
               ? NavigationDecision.navigate
               : NavigationDecision.prevent;
         },
       ))
       ..loadRequest(Uri.parse(widget.paymentUrl));
+    // اختيار سابق: الدفع بـ Safari مباشرة (بطاقات الآيفون المحفوظة)
+    if (_preferSafari) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_done) _openSafari();
+      });
+    }
   }
 
   Future<void> _confirmClose() async {
@@ -407,7 +449,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 IconButton(
                   tooltip: 'تعبئة البطاقة',
                   icon: const Icon(Icons.auto_fix_high_rounded),
-                  onPressed: () => _fill(quiet: false, needAuth: true),
+                  onPressed: _fillNow,
                 ),
               IconButton(
                 tooltip: _card == null
@@ -427,7 +469,51 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
           ),
           body: Column(children: [
             if (_progress < 100) LinearProgressIndicator(value: _progress / 100),
-            if (_blockedFrames)
+            if (_inSafari)
+              Container(
+                width: double.infinity,
+                color: SemanticColors.of(context).info.withOpacity(.12),
+                padding: const EdgeInsets.all(10),
+                child: const Text('الدفع مفتوح بـ Safari. الصفحة هنا متوقفة حتى ما ينكرر الدفع.',
+                    style: TextStyle(fontSize: 12)),
+              ),
+            if (!_inSafari && _card != null && _fieldsFound && !_filled)
+              Material(
+                color: SemanticColors.of(context).ok.withOpacity(.12),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+                  child: Row(children: [
+                    const Icon(Icons.credit_card_rounded, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text('البطاقة •••• ${_card!.last4} جاهزة',
+                          textDirection: TextDirection.rtl,
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                    FilledButton.icon(
+                      key: const ValueKey('tabadul-fill'),
+                      onPressed: _fillNow,
+                      icon: const Icon(Icons.face_rounded, size: 18),
+                      label: const Text('عبّي البطاقة'),
+                    ),
+                  ]),
+                ),
+              ),
+            if (!_inSafari && !_fieldsFound && !_blockedFrames && _probeDone)
+              Container(
+                width: double.infinity,
+                color: SemanticColors.of(context).warn.withOpacity(.12),
+                padding: const EdgeInsets.all(10),
+                child: Row(children: [
+                  const Expanded(
+                    child: Text(
+                        'ما لقيت حقول البطاقة بالصفحة حتى أعبّيها. تكدر تدفع بـ Safari وتستعمل بطاقات الآيفون المحفوظة.',
+                        style: TextStyle(fontSize: 12)),
+                  ),
+                  TextButton(onPressed: _openSafari, child: const Text('فتح بـ Safari')),
+                ]),
+              ),
+            if (_blockedFrames && !_inSafari)
               Container(
                 width: double.infinity,
                 color: SemanticColors.of(context).warn.withOpacity(.15),
@@ -435,7 +521,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 child: Row(children: [
                   const Expanded(
                     child: Text(
-                        'حقول البطاقة داخل إطار محمي من بوابة الدفع، والتطبيق ما يكدر يعبّيها (حماية مقصودة).',
+                        'حقول البطاقة داخل إطار محمي من بوابة الدفع، والتطبيق ما يكدر يعبّيها (حماية مقصودة). ادفع بـ Safari وتطلع بطاقات الآيفون المحفوظة.',
                         style: TextStyle(fontSize: 12)),
                   ),
                   TextButton(
