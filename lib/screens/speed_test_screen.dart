@@ -806,7 +806,6 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   String _fmt(double? v) => v == null ? '--' : v.toStringAsFixed(1);
 
-  bool get _dk => Theme.of(context).brightness == Brightness.dark;
   Color get _bg => Theme.of(context).scaffoldBackgroundColor;
   // كل ألوان الشاشة من الثيم الحالي (الستة + الفاتح) بدل لوحة ثابتة فاتح/داكن.
   ColorScheme get _cs => Theme.of(context).colorScheme;
