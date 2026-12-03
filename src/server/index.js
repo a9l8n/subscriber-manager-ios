@@ -152,7 +152,7 @@ function watchNetwork() {
 async function runDiagnostics() {
   if (!G) return [];
   G.win = await N.windowsChecks(G.cfg.port || N.PORT).catch(() => null);
-  G.tailscale = await N.tailscaleInfo().catch(() => null);
+  G.tailscale = await N.tailscaleInfo(G.cfg.port || N.PORT).catch(() => null);
   G.diag = N.diagnose({ listening: G.listening, bindError: G.bindError, lan: G.lan, win: G.win, selfPids: [process.pid] });
   G.lastDiagAt = Date.now();
   notify();
