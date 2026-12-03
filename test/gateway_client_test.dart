@@ -9,7 +9,7 @@ import 'support/mock_gateway.dart';
 OutgoingMessage msg(String key,
     {String sub = 'p1',
     String text = 'نص',
-    String type = 'debtReminder',
+    String type = 'notice',
     Duration ttl = const Duration(hours: 24),
     bool validate = false,
     int rev = 1,
@@ -29,6 +29,7 @@ OutgoingMessage msg(String key,
     subscriberRevision: rev,
     validationRequired: validate,
     dryRun: dryRun,
+    requiresPortalData: portalDependentEventTypes.contains(type),
   );
 }
 
@@ -130,17 +131,17 @@ void main() {
 
   test('إلغاء رسائل مشترك بعد التسديد (أساسي بالعقد) + requestId يمنع التنفيذ مرتين', () async {
     await c.enqueue([
-      msg('rem1', sub: 'p1', type: 'debtReminder'),
-      msg('rem2', sub: 'p2', type: 'debtReminder'),
+      msg('rem1', sub: 'p1'),
+      msg('rem2', sub: 'p2'),
       msg('old', sub: 'p3', ttl: const Duration(minutes: 1)),
     ]);
     expect(
         await c.cancelFor(
-            requestId: 'pay:op9', subscriberId: 'p1', eventTypes: ['debtReminder'], reason: 'paid'),
+            requestId: 'pay:op9', subscriberId: 'p1', eventTypes: ['notice'], reason: 'paid'),
         1);
     expect(
         await c.cancelFor(
-            requestId: 'pay:op9', subscriberId: 'p1', eventTypes: ['debtReminder'], reason: 'paid'),
+            requestId: 'pay:op9', subscriberId: 'p1', eventTypes: ['notice'], reason: 'paid'),
         0);
     gw.deliverPending(clock.add(const Duration(hours: 1)));
     expect(gw.sentLog, ['rem2']);
@@ -198,10 +199,10 @@ void main() {
 
   test('Dry Run: تمر بكل المراحل ولا تُرسل أبداً', () async {
     await c.syncSubscribers('b1', [snap('p1', 1)]);
-    await c.enqueue([msg('d1', validate: true, rev: 1, dryRun: true)]);
+    await c.enqueue([msg('dry:d1', validate: true, rev: 1, dryRun: true)]);
     gw.deliverPending(clock);
     expect(gw.sentLog, isEmpty);
-    expect(gw.byKey['d1']!['status'], 'simulated');
+    expect(gw.byKey['dry:d1']!['status'], 'simulated');
   });
 
   test('الحالة unknown غير قابلة لإعادة المحاولة؛ failed فقط', () {

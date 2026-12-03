@@ -32,6 +32,22 @@ enum WaSessionState {
       };
 }
 
+/// أنواع الأحداث المالية/المرتبطة بالاشتراك: التحقق من الحداثة والموافقة إلزامي ولا يُتجاوز.
+const financialEventTypes = <String>{
+  'expiry3d', 'expiry1d', 'expiryDay', 'afterExpiry', 'debtReminder', 'debtAdded',
+  'debtPartial', 'debtPaid', 'archivedDebtPaid', 'renewal', 'extension', 'activation',
+  'promiseDue', 'serviceSuspended', 'serviceResumed',
+};
+
+/// رسائل عامة: تحتاج موافقة صريحة (granted).
+const broadcastEventTypes = <String>{'broadcast'};
+
+/// أحداث تعتمد على بيانات البوابة (الانتهاء/الحالة) لا على السجل المحلي وحده.
+const portalDependentEventTypes = <String>{
+  'expiry3d', 'expiry1d', 'expiryDay', 'afterExpiry', 'renewal', 'extension',
+  'activation', 'serviceSuspended', 'serviceResumed',
+};
+
 DateTime? _ts(Object? v) =>
     v == null ? null : DateTime.tryParse('$v')?.toUtc();
 Map<String, dynamic> _m(Object? v) =>
@@ -115,8 +131,15 @@ class OutgoingMessage {
   /// يجب على السيرفر التحقق من حداثة بيانات المشترك قبل الإرسال، وإيقافها عند تعذر التحقق.
   final bool validationRequired;
 
-  /// محاكاة: تمر بكل المراحل ولا تُرسل أبداً (الحالة simulated).
+  /// محاكاة: تمر بكل المراحل ولا تُرسل أبداً (الحالة simulated النهائية).
+  /// مفتاحها يبدأ بـ `dry:` فلا يمكن أن تتحول لرسالة حقيقية بنفس المفتاح.
   final bool dryRun;
+
+  /// أقصى عمر مسموح لبيانات المشترك عند الإرسال (حسب نوع القاعدة).
+  final int maxDataAgeMinutes;
+
+  /// يجب أن تكون بيانات البوابة نفسها (الانتهاء/الحالة) حديثة، لا مجرد المزامنة.
+  final bool requiresPortalData;
 
   const OutgoingMessage({
     required this.idempotencyKey,
@@ -132,7 +155,26 @@ class OutgoingMessage {
     required this.subscriberRevision,
     this.validationRequired = true,
     this.dryRun = false,
+    this.maxDataAgeMinutes = 720,
+    this.requiresPortalData = false,
   });
+
+  bool get isFinancial => financialEventTypes.contains(eventType);
+
+  /// مخالفات تمنع وضع الرسالة بالطابور (تُفحص محلياً قبل أي طلب).
+  String? get violation {
+    if (isFinancial && !validationRequired) {
+      return 'التحقق من الحداثة والموافقة إلزامي للرسائل المالية';
+    }
+    if (validationRequired && maxDataAgeMinutes <= 0) return 'حد عمر البيانات غير صالح';
+    if (dryRun != idempotencyKey.startsWith('dry:')) {
+      return 'مفتاح المحاكاة يجب أن يبدأ بـ dry: والحقيقي لا';
+    }
+    if (portalDependentEventTypes.contains(eventType) && !requiresPortalData) {
+      return 'هذا النوع يعتمد على بيانات البوابة';
+    }
+    return null;
+  }
 
   Map<String, dynamic> toJson() => {
         'idempotencyKey': idempotencyKey,
@@ -148,6 +190,8 @@ class OutgoingMessage {
         'subscriberRevision': subscriberRevision,
         'validationRequired': validationRequired,
         'dryRun': dryRun,
+        'maxDataAgeMinutes': maxDataAgeMinutes,
+        'requiresPortalData': requiresPortalData,
       };
 
   static OutgoingMessage fromJson(Map<String, dynamic> j) => OutgoingMessage(
@@ -164,6 +208,8 @@ class OutgoingMessage {
         subscriberRevision: (j['subscriberRevision'] as num).toInt(),
         validationRequired: j['validationRequired'] != false,
         dryRun: j['dryRun'] == true,
+        maxDataAgeMinutes: (j['maxDataAgeMinutes'] as num?)?.toInt() ?? 720,
+        requiresPortalData: j['requiresPortalData'] == true,
       );
 }
 
@@ -173,6 +219,9 @@ class SubscriberSnapshot {
   final int revision;
   final DateTime sourceUpdatedAt;
   final DateTime? expiresAt;
+
+  /// متى جُلبت بيانات هذا المشترك من البوابة فعلاً (قد تكون أقدم من المزامنة).
+  final DateTime? portalDataAsOf;
 
   /// الدين الحالي فقط (لا الأرشيف ولا الحركات) — يُرسل عند الحاجة لقاعدة دين.
   final double? currentDebt;
@@ -189,6 +238,7 @@ class SubscriberSnapshot {
     this.name = '',
     this.phone = '',
     this.expiresAt,
+    this.portalDataAsOf,
     this.currentDebt,
     this.consent = 'unknown',
     this.messagingStopped = false,
@@ -206,6 +256,7 @@ class SubscriberSnapshot {
             'name': name,
             'phone': phone,
             'expiresAt': expiresAt?.toUtc().toIso8601String(),
+            'portalDataAsOf': portalDataAsOf?.toUtc().toIso8601String(),
             if (currentDebt != null) 'currentDebt': currentDebt,
             'consent': consent,
             'messagingStopped': messagingStopped,
@@ -216,7 +267,24 @@ class SubscriberSnapshot {
 class SyncConflict {
   final String id, reason;
   final int serverRevision;
-  const SyncConflict(this.id, this.serverRevision, this.reason);
+  final DateTime? serverSourceUpdatedAt;
+  const SyncConflict(this.id, this.serverRevision, this.reason,
+      [this.serverSourceUpdatedAt]);
+}
+
+enum ConflictAction { resendNewer, refreshFromSource }
+
+/// حل تعارض المراجعة بلا رفع عشوائي للرقم: نقارن مصدر البيانات أولاً.
+/// - بيانات التطبيق أحدث فعلاً من نسخة السيرفر → إعادة الإرسال بمراجعة أكبر من مراجعة السيرفر.
+/// - غير ذلك (السيرفر مساوٍ أو أحدث أو وقته مجهول) → لا إرسال؛ يُحدَّث المشترك من مصدره (البوابة)
+///   ثم تُبنى لقطة جديدة.
+({ConflictAction action, int revision}) resolveConflict(
+    SubscriberSnapshot local, SyncConflict c) {
+  final server = c.serverSourceUpdatedAt;
+  if (server != null && local.sourceUpdatedAt.isAfter(server)) {
+    return (action: ConflictAction.resendNewer, revision: c.serverRevision + 1);
+  }
+  return (action: ConflictAction.refreshFromSource, revision: local.revision);
 }
 
 class SyncResult {

@@ -149,6 +149,10 @@ class GatewayClient {
     if (messages.length > 200) {
       throw const GatewayInvalid('أكثر من 200 رسالة بالدفعة');
     }
+    for (final m in messages) {
+      final v = m.violation;
+      if (v != null) throw GatewayInvalid('${m.idempotencyKey}: $v');
+    }
     final keys = messages.map((m) => m.idempotencyKey).toSet();
     if (keys.length != messages.length) {
       throw const GatewayInvalid('مفتاح منع تكرار مكرر داخل نفس الدفعة');
@@ -234,7 +238,7 @@ class GatewayClient {
       [
         for (final c in list(j['conflicts']).whereType<Map>())
           SyncConflict('${c[idKey]}', (c['serverRevision'] as num?)?.toInt() ?? 0,
-              '${c['reason'] ?? ''}')
+              '${c['reason'] ?? ''}', DateTime.tryParse('${c['serverSourceUpdatedAt']}')?.toUtc())
       ],
       j['watermark']?.toString(),
     );

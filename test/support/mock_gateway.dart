@@ -56,7 +56,9 @@ class MockGateway {
         final k = '${m['idempotencyKey']}';
         final existing = byKey[k];
         if (existing != null) {
-          if (existing['text'] != m['text']) return _err(409, 'conflict');
+          if (existing['text'] != m['text'] || existing['dryRun'] != m['dryRun']) {
+            return _err(409, 'idempotency_conflict');
+          }
           out.add({'idempotencyKey': k, 'id': existing['id'], 'result': 'duplicate', 'status': existing['status']});
           continue;
         }
@@ -106,7 +108,12 @@ class MockGateway {
         final id = '${c['subscriberId']}';
         final cur = (subscribers[id]?['revision'] as int?) ?? 0;
         if ((c['revision'] as int) <= cur) {
-          conflicts.add({'subscriberId': id, 'serverRevision': cur, 'reason': 'stale_revision'});
+          conflicts.add({
+            'subscriberId': id,
+            'serverRevision': cur,
+            'serverSourceUpdatedAt': subscribers[id]?['sourceUpdatedAt'],
+            'reason': 'stale_revision'
+          });
           continue;
         }
         subscribers[id] = Map<String, dynamic>.from(c);
@@ -145,15 +152,28 @@ class MockGateway {
       if (m['validationRequired'] != false) {
         final sub = subscribers['${m['subscriberId']}'];
         final upd = sub == null ? null : DateTime.parse('${sub['sourceUpdatedAt']}');
+        final data = (sub?['data'] as Map?) ?? const {};
+        final maxAge = (m['maxDataAgeMinutes'] as int?) ?? maxStalenessMinutes;
+        final portalAt = DateTime.tryParse('${data['portalDataAsOf']}');
+        final consent = '${data['consent'] ?? 'unknown'}';
         final reason = sub == null
             ? 'no_subscriber_data'
             : sub['revision'] != m['subscriberRevision']
                 ? 'subscriber_changed'
-                : now.difference(upd!).inMinutes > maxStalenessMinutes
+                : now.difference(upd!).inMinutes > maxAge ||
+                        now.difference(upd).inMinutes > maxStalenessMinutes
                     ? 'stale_data'
-                    : (sub['data'] as Map?)?['messagingStopped'] == true
-                        ? 'messaging_stopped'
-                        : null;
+                    : m['requiresPortalData'] == true &&
+                            (portalAt == null || now.difference(portalAt).inMinutes > maxAge)
+                        ? 'stale_portal_data'
+                        : data['messagingStopped'] == true
+                            ? 'messaging_stopped'
+                            : consent == 'denied' ||
+                                    (m['eventType'] == 'broadcast' && consent != 'granted')
+                                ? 'consent_denied'
+                                : '${data['phone']}' != '${m['phone']}'
+                                    ? 'phone_mismatch'
+                                    : null;
         if (reason != null) {
           m['status'] = 'held';
           m['holdReason'] = reason;

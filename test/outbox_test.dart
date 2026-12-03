@@ -13,7 +13,7 @@ OutgoingMessage m(String key, {String sub = 'p1', String text = 'نص'}) {
     subscriberId: sub,
     phone: '9647700000000',
     text: text,
-    eventType: 'debtReminder',
+    eventType: 'notice',
     ruleId: 'r1',
     eventId: 'e_$key',
     scheduledAt: now,
@@ -41,24 +41,24 @@ void main() {
   test('نفس المعرّف لا يُضاف مرتين', () async {
     expect(await box.addEnqueue(m('a')), isTrue);
     expect(await box.addEnqueue(m('a')), isFalse);
-    expect(await box.addCancel(requestId: 'pay:1', subscriberId: 'p1', eventTypes: ['debtReminder'], reason: 'paid'), isTrue);
-    expect(await box.addCancel(requestId: 'pay:1', subscriberId: 'p1', eventTypes: ['debtReminder'], reason: 'paid'), isFalse);
+    expect(await box.addCancel(requestId: 'pay:1', subscriberId: 'p1', eventTypes: ['notice'], reason: 'paid'), isTrue);
+    expect(await box.addCancel(requestId: 'pay:1', subscriberId: 'p1', eventTypes: ['notice'], reason: 'paid'), isFalse);
     expect((await box.pending()).length, 2);
   });
 
-  test('أثناء الانقطاع يحتفظ بكل شيء، وبعد الرجوع يرسل بالترتيب: الإلغاء بعد الإرسال الأقدم', () async {
+  test('أثناء الانقطاع يحتفظ بكل شيء، والإلغاء يحذف الإرسال المطابق الذي لم يصل', () async {
     await box.addEnqueue(m('rem'));
-    await box.addCancel(requestId: 'pay:op1', subscriberId: 'p1', eventTypes: ['debtReminder'], reason: 'paid');
+    await box.addCancel(requestId: 'pay:op1', subscriberId: 'p1', eventTypes: ['notice'], reason: 'paid');
     gw.offline = true;
     final r1 = await box.flush(c);
     expect(r1.done, 0);
-    expect(r1.remaining, 2);
+    expect(r1.remaining, 1, reason: 'الإرسال المطابق انحذف عند إضافة الإلغاء');
     expect(r1.stoppedBy, isA<GatewayOffline>());
 
     gw.offline = false;
     clock = clock.add(const Duration(minutes: 1));
     final r2 = await box.flush(c);
-    expect(r2.done, 2);
+    expect(r2.done, 1);
     expect(r2.remaining, 0);
     gw.deliverPending(clock);
     expect(gw.sentLog, isEmpty, reason: 'التذكير انلغى بعد التسديد فما ينرسل');
@@ -82,6 +82,18 @@ void main() {
     expect((await box.rejected()).single['id'], 'enq:k');
     final again = await box.flush(c);
     expect(again.done, 0);
+  });
+
+  test('الأولوية: الإلغاء والمزامنة قبل الإرسال الأقدم', () async {
+    await box.addEnqueue(m('a', sub: 'p2'));
+    await box.addSync('s1', [SubscriberSnapshot(subscriberId: 'p2', revision: 1, sourceUpdatedAt: DateTime.utc(2026, 12, 3, 6))]);
+    final order = <String>[];
+    final ops = await box.pending();
+    order.addAll(ops.map((o) => '${o['kind']}'));
+    expect(order, ['enqueue', 'sync'], reason: 'الإضافة بترتيبها');
+    await box.flush(c);
+    expect(gw.subscribers.containsKey('p2'), isTrue);
+    expect(gw.byKey.containsKey('a'), isTrue);
   });
 
   test('المصادقة المرفوضة توقف التفريغ وتحتفظ بالباقي', () async {

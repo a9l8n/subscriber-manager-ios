@@ -43,14 +43,24 @@ class Outbox {
   Future<bool> addEnqueue(OutgoingMessage m) => _add(
       {'id': 'enq:${m.idempotencyKey}', 'kind': 'enqueue', 'message': m.toJson()});
 
+  /// إلغاء رسائل مشترك. يحذف أيضاً طلبات الإرسال المطابقة التي ما زالت بالصندوق ولم تصل للسيرفر،
+  /// لأن الإلغاء يُنفَّذ قبل الإرسال بالأولوية فلا يجوز أن تصل بعده وتُرسل.
   Future<bool> addCancel({
     required String requestId,
     required String subscriberId,
     required List<String> eventTypes,
     required String reason,
     String? sourceOpId,
-  }) =>
-      _add({
+  }) async {
+    final ops = await store.load();
+    final before = ops.length;
+    ops.removeWhere((o) {
+      if (o['kind'] != 'enqueue' || o['rejected'] == true) return false;
+      final m = o['message'] as Map;
+      return m['subscriberId'] == subscriberId && eventTypes.contains(m['eventType']);
+    });
+    if (ops.length != before) await store.save(ops);
+    return _add({
         'id': 'cancel:$requestId',
         'kind': 'cancel',
         'requestId': requestId,
@@ -59,6 +69,7 @@ class Outbox {
         'reason': reason,
         if (sourceOpId != null) 'sourceOpId': sourceOpId,
       });
+  }
 
   Future<bool> addSync(String batchId, List<SubscriberSnapshot> changes) => _add({
         'id': 'sync:$batchId',
@@ -73,16 +84,21 @@ class Outbox {
   Future<List<Map<String, dynamic>>> rejected() async =>
       (await store.load()).where((o) => o['rejected'] == true).toList();
 
-  /// يرسل بالترتيب. يتوقف عند الانقطاع/المصادقة/الإيقاف ويحتفظ بالباقي.
-  /// عملية رفضها السيرفر نهائياً (بيانات غير صالحة أو تعارض) تُعلَّم «مرفوضة» للمراجعة ولا تُعاد تلقائياً.
-  /// [onConflicts]: تعارضات مراجعات المزامنة (السيرفر عنده مراجعة أحدث) — يعالجها مُرسل المزامنة.
+  /// الأولوية: الإلغاء والمزامنة (ومنها إيقاف المراسلات والموافقة) أولاً بترتيبها، ثم طلبات الإرسال.
+  /// فلا تسبق رسالةٌ قديمة إلغاءً أو تحديثاً لاحقاً لنفس المشترك.
+  /// الإيقاف الطارئ أو انقطاع جلسة واتساب يوقف طلبات الإرسال فقط؛ الإلغاء والمزامنة تستمر.
+  /// الانقطاع أو رفض المصادقة يوقف كل شيء ويحتفظ بالباقي.
+  /// الرفض النهائي (بيانات غير صالحة/تعارض) يُعلَّم «مرفوض» للمراجعة ولا يُعاد تلقائياً.
+  /// [onConflicts]: تعارضات مراجعات المزامنة — تُحل بـ [resolveConflict] لا برفع الرقم عشوائياً.
   Future<FlushReport> flush(GatewayClient c,
       {void Function(List<SyncConflict>)? onConflicts}) async {
-    var ops = await store.load();
+    final ops = await store.load();
     var done = 0, rejected = 0;
     GatewayError? stop;
-    for (final op in List.of(ops)) {
-      if (op['rejected'] == true) continue;
+    final control = ops.where((o) => o['kind'] != 'enqueue' && o['rejected'] != true).toList();
+    final sends = ops.where((o) => o['kind'] == 'enqueue' && o['rejected'] != true).toList();
+
+    Future<void> run(Map<String, dynamic> op) async {
       try {
         switch (op['kind']) {
           case 'enqueue':
@@ -112,11 +128,27 @@ class Outbox {
         op['rejected'] = true;
         op['error'] = e.message;
         rejected++;
-      } on GatewayError catch (e) {
-        stop = e; // انقطاع/مصادقة/إيقاف/جلسة: نحتفظ بالباقي بالترتيب
-        break;
       }
       await store.save(ops);
+    }
+
+    try {
+      for (final op in control) {
+        await run(op);
+      }
+      for (final op in sends) {
+        try {
+          await run(op);
+        } on GatewayPaused catch (e) {
+          stop = e; // الإرسال موقوف: نترك الرسائل بالصندوق، والتحكم انتهى أصلاً
+          break;
+        } on GatewayWaUnavailable catch (e) {
+          stop = e;
+          break;
+        }
+      }
+    } on GatewayError catch (e) {
+      stop = e; // انقطاع/مصادقة: نحتفظ بالباقي
     }
     await store.save(ops);
     return FlushReport(
