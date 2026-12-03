@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart' hide TextDirection;
 
 import 'app_state.dart';
+import 'messaging/template_engine.dart';
 
 /// قوالب رسائل واتساب: نصوص افتراضية + متغيرات + شروط، وكل قالب مربوط بمهمته.
 ///
@@ -65,7 +66,7 @@ class MessageTemplates {
       '{name} {phone} {startDate} {endDate} {days} {remaining} '
       '{debt} {amount} {subscriptionAmount} {totalDebt} {previousDebt} {addedDebt} {status} {unpaid}\n'
       'بيانات المكتب: {officeName} {officePhone} {officeOpen} {officeClose} '
-      '{officeHours} {officeAddress} {officeLocation}';
+      '{officeHours} {officeAddress} {officeLocation} {officeClosedInstructions}';
 
   /// يحوّل بيانات المكتب المكتوبة حرفياً بالقوالب القديمة إلى متغيرات
   static String upgrade(String text) => text
@@ -76,7 +77,29 @@ class MessageTemplates {
       .replaceAll('[يرجى إدخال العنوان هنا]', '{officeAddress}');
 
   /// متغيرات بيانات المكتب من الإعدادات (تُستبدل تلقائياً بكل الرسائل)
+  static const defaultOfficeClosedInstructions =
+      'في حال كان المكتب مغلقاً، يرجى تسليم المبلغ حصراً إلى أسواق قاسم.';
+
+  /// قيم بيانات المكتب الفعلية (مع القيم الاحتياطية) — تُستعمل للاستبدال ولإخفاء الفقرات الناقصة.
+  static Map<String, String> officeValues() => _officeMap();
+
   static String applyOffice(String text) {
+    final map = _officeMap();
+    var t = text;
+    // سطر متغيره فارغ (مثل الهاتف أو العنوان غير المدخل) يُحذف بدل أن يظهر فارغاً
+    map.forEach((k, val) {
+      if (val.isEmpty) {
+        t = t
+            .split('\n')
+            .where((line) => !line.contains('{$k}'))
+            .join('\n');
+      }
+    });
+    map.forEach((k, val) => t = t.replaceAll('{$k}', val));
+    return t;
+  }
+
+  static Map<String, String> _officeMap() {
     final st = AppState.i.settings;
     String v(String k) => '${st[k] ?? ''}'.trim();
     final open = v('officeOpen');
@@ -96,19 +119,12 @@ class MessageTemplates {
           ? 'قطاع 23 مقابل جامع مسلم ابن عقيل'
           : v('officeAddress'),
       'officeLocation': v('officeLocation'),
+      // تعليمات التسديد خارج الدوام (البيانات المعتمدة من المستخدم كقيمة افتراضية)
+      'officeClosedInstructions': v('officeClosedInstructions').isEmpty
+          ? defaultOfficeClosedInstructions
+          : v('officeClosedInstructions'),
     };
-    var t = text;
-    // سطر متغيره فارغ (مثل الهاتف أو العنوان غير المدخل) يُحذف بدل أن يظهر فارغاً
-    map.forEach((k, val) {
-      if (val.isEmpty) {
-        t = t
-            .split('\n')
-            .where((line) => !line.contains('{$k}'))
-            .join('\n');
-      }
-    });
-    map.forEach((k, val) => t = t.replaceAll('{$k}', val));
-    return t;
+    return map;
   }
 
   /// نص المساعدة (المتغيرات والشروط) الظاهر في نافذة التعديل
@@ -119,7 +135,8 @@ class MessageTemplates {
         '<< ... >> يظهر إذا كان التفعيل بالدين\n(( ... )) يظهر إذا استُلم المبلغ ولا يزال عليه دين',
       _ => '[[ ... ]] يظهر فقط إذا كان عليه دين',
     };
-    return 'المتغيرات: $_commonVars\n$cond';
+    return 'المتغيرات: $_commonVars\n$cond\n'
+        '[[ ... ]] اللي بيه بس بيانات المكتب أو الهاتف ينخفي إذا البيانات ناقصة.';
   }
 
   static String _n(num v) => NumberFormat('#,###', 'en').format(v);
@@ -146,11 +163,10 @@ class MessageTemplates {
     final custom = saved is Map ? '${saved[key] ?? ''}' : '';
     var t = upgrade(custom.trim().isNotEmpty ? custom : (defaults[key] ?? ''));
 
-    String cond(RegExp re, bool show) =>
-        t = t.replaceAllMapped(re, (m) => show ? (m.group(1) ?? '') : '');
-    cond(RegExp(r'\[\[(.*?)\]\]', dotAll: true), debt > 0);
-    cond(RegExp(r'<<(.*?)>>', dotAll: true), unpaid);
-    cond(RegExp(r'\(\((.*?)\)\)', dotAll: true), !unpaid && debt > 0);
+    t = TemplateEngine.applyConditions(t,
+        hasDebt: debt > 0,
+        unpaid: unpaid,
+        values: {...officeValues(), 'phone': phone});
 
     // إعدادات الإخفاء تُطبَّق هنا مركزياً على كل الرسائل
     final st = AppState.i.settings;

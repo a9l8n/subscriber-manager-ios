@@ -1,0 +1,101 @@
+// محرك القوالب v2: توافق تام مع شروط القوالب القديمة + الفقرات الاختيارية + كشف المتغيرات.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:wakeel_app/services/app_state.dart';
+import 'package:wakeel_app/services/message_templates.dart';
+import 'package:wakeel_app/services/messaging/template_engine.dart';
+
+// الشروط القديمة حرفياً (قبل v2)
+String oldConditions(String t, {required bool hasDebt, required bool unpaid}) {
+  String cond(String s, RegExp re, bool show) =>
+      s.replaceAllMapped(re, (m) => show ? (m.group(1) ?? '') : '');
+  t = cond(t, RegExp(r'\[\[(.*?)\]\]', dotAll: true), hasDebt);
+  t = cond(t, RegExp(r'<<(.*?)>>', dotAll: true), unpaid);
+  t = cond(t, RegExp(r'\(\((.*?)\)\)', dotAll: true), !unpaid && hasDebt);
+  return t;
+}
+
+const legacyCustom = [
+  'مرحبا {name}\n[[عليك دين {debt}]]\nشكراً',
+  '[[ملاحظة بلا متغيرات]]\n{name}',
+  '[[الاسم {name} والدين {totalDebt}]]',
+  '<<دين التفعيل {addedDebt}>>((الباقي {totalDebt}))',
+  'نص عادي بلا أي شرط {officeName}',
+  '[[سطر1\nسطر2 {remainingDebt}]] و [[ثاني {amount}]]',
+];
+
+void main() {
+  group('توافق القوالب القديمة', () {
+    final all = [...MessageTemplates.defaults.values, ...legacyCustom];
+    for (final hasDebt in [false, true]) {
+      for (final unpaid in [false, true]) {
+        test('debt=$hasDebt unpaid=$unpaid: نفس الناتج القديم', () {
+          for (final t in all) {
+            expect(
+                TemplateEngine.applyConditions(t,
+                    hasDebt: hasDebt, unpaid: unpaid, values: const {}),
+                oldConditions(t, hasDebt: hasDebt, unpaid: unpaid),
+                reason: t);
+          }
+        });
+      }
+    }
+  });
+
+  group('الفقرات الاختيارية', () {
+    test('فقرة بيانات مكتب فقط تظهر حسب توفر البيانات لا حسب الدين', () {
+      const t = 'أهلاً\n[[ℹ️ {officeClosedInstructions}]]\n[[📍 {officeLocation}]]';
+      final r = TemplateEngine.applyConditions(t,
+          hasDebt: false,
+          unpaid: false,
+          values: {'officeClosedInstructions': 'سلّم المبلغ لأسواق قاسم', 'officeLocation': ''});
+      expect(r, contains('{officeClosedInstructions}'));
+      expect(r, isNot(contains('{officeLocation}')));
+    });
+    test('فقرة تخلط متغير دين مع متغير مكتب تبقى بمعنى «عليه دين»', () {
+      const t = '[[الدين {debt} — اتصل {officePhone}]]';
+      expect(
+          TemplateEngine.applyConditions(t,
+              hasDebt: false, unpaid: false, values: {'officePhone': '0770'}),
+          '');
+    });
+  });
+
+  group('فحص القالب', () {
+    test('متغير غير معروف وأقواس غير متوازنة', () {
+      final c = TemplateEngine.check('أهلا {name} {nmae} [[ناقص');
+      expect(c.ok, isFalse);
+      expect(c.unknownVars, ['nmae']);
+      expect(c.issues, isNotEmpty);
+    });
+    test('كل القوالب الافتراضية سليمة', () {
+      for (final e in MessageTemplates.defaults.entries) {
+        expect(TemplateEngine.check(e.value).ok, isTrue, reason: e.key);
+      }
+    });
+  });
+
+  group('متغير تعليمات خارج الدوام', () {
+    setUp(() {
+      AppState.i.localState = {
+        'customers': [],
+        'transactions': [],
+        'closedPeriods': [],
+        'settings': <String, dynamic>{},
+      };
+    });
+    test('الافتراضي هو النص المعتمد، والمحفوظ يتقدّم عليه', () {
+      expect(MessageTemplates.applyOffice('{officeClosedInstructions}'),
+          MessageTemplates.defaultOfficeClosedInstructions);
+      (AppState.i.localState['settings'] as Map)['officeClosedInstructions'] = 'نص المستخدم';
+      expect(MessageTemplates.applyOffice('{officeClosedInstructions}'), 'نص المستخدم');
+    });
+    test('قالب المستخدم المحفوظ لا يُستبدل', () {
+      (AppState.i.localState['settings'] as Map)['messageTemplates'] = {
+        MessageTemplates.debtReminder: 'قالبي الخاص {name}'
+      };
+      final r = MessageTemplates.render(MessageTemplates.debtReminder,
+          name: 'علي', startDate: '', endDate: '', remaining: '', debt: 5000);
+      expect(r, 'قالبي الخاص علي');
+    });
+  });
+}
