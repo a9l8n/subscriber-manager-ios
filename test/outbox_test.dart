@@ -41,8 +41,9 @@ void main() {
   test('نفس المعرّف لا يُضاف مرتين', () async {
     expect(await box.addEnqueue(m('a')), isTrue);
     expect(await box.addEnqueue(m('a')), isFalse);
-    expect(await box.addCancel(requestId: 'pay:1', subscriberId: 'p1', eventTypes: ['notice'], reason: 'paid'), isTrue);
-    expect(await box.addCancel(requestId: 'pay:1', subscriberId: 'p1', eventTypes: ['notice'], reason: 'paid'), isFalse);
+    // إلغاء لنوع آخر: يختبر منع تكرار المعرّف فقط (إلغاء نفس النوع يحذف الإرسال المطابق — اختبار منفصل)
+    expect(await box.addCancel(requestId: 'pay:1', subscriberId: 'p1', eventTypes: ['debtReminder'], reason: 'paid'), isTrue);
+    expect(await box.addCancel(requestId: 'pay:1', subscriberId: 'p1', eventTypes: ['debtReminder'], reason: 'paid'), isFalse);
     expect((await box.pending()).length, 2);
   });
 

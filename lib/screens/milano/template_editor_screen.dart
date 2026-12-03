@@ -1,0 +1,255 @@
+import 'package:flutter/material.dart';
+
+import '../../core/semantic_colors.dart';
+import '../../services/messaging/milano_catalog.dart';
+import '../../services/messaging/milano_connect.dart';
+import '../../services/messaging/milano_store.dart';
+import '../../services/messaging/template_engine.dart';
+import 'milano_ui.dart';
+
+/// محرر قالب نوع حدث: نسخ متعددة، نسخ/استعادة الافتراضي، إدراج متغيرات، تحقق، ومعاينة كمحادثة واتساب.
+/// الافتراضي = قالب المستخدم القديم (إن وجد) — ما يتعدّل؛ التعديل عليه ينحفظ كنسخة جديدة.
+class TemplateEditorScreen extends StatefulWidget {
+  final MilanoConnect m;
+  final String type;
+  const TemplateEditorScreen({super.key, required this.m, required this.type});
+  @override
+  State<TemplateEditorScreen> createState() => _TemplateEditorScreenState();
+}
+
+class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
+  MilanoConnect get m => widget.m;
+  late String _selected = m.activeVariant(widget.type);
+  late final _text = TextEditingController(text: _textOf(_selected));
+  bool _dirty = false;
+
+  static const _vars = <(String, String)>[
+    ('name', 'الاسم'),
+    ('endDate', 'تاريخ الانتهاء'),
+    ('startDate', 'تاريخ البداية'),
+    ('days', 'الأيام الباقية'),
+    ('debt', 'الدين'),
+    ('amount', 'المبلغ'),
+    ('remainingDebt', 'الدين الباقي'),
+    ('subscriptionAmount', 'سعر الاشتراك'),
+    ('status', 'الحالة'),
+    ('officeName', 'اسم المكتب'),
+    ('officePhone', 'هاتف المكتب'),
+    ('officeHours', 'الدوام'),
+    ('officeAddress', 'العنوان'),
+    ('officeLocation', 'رابط الموقع'),
+    ('officeClosedInstructions', 'تعليمات خارج الدوام'),
+  ];
+
+  static const _snippets = <(String, String)>[
+    ('[[ ... ]]', '[[]]'),
+    ('{? ... ?}', '{??}'),
+    ('<< ... >>', '<<>>'),
+    ('(( ... ))', '(())'),
+  ];
+
+  String _textOf(String id) {
+    if (id == 'default') return m.defaultTemplate(widget.type);
+    for (final v in m.variantsOf(widget.type)) {
+      if (v.id == id) return v.text;
+    }
+    return m.defaultTemplate(widget.type);
+  }
+
+  String _nameOf(String id) => id == 'default'
+      ? 'الافتراضي'
+      : m.variantsOf(widget.type).where((v) => v.id == id).map((v) => v.name).firstOrNull ?? id;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _insert(String s, {int back = 0}) {
+    final v = _text.value;
+    final sel = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
+    final t = v.text.replaceRange(sel.start, sel.end, s);
+    _text.value = TextEditingValue(
+        text: t, selection: TextSelection.collapsed(offset: sel.start + s.length - back));
+    setState(() => _dirty = true);
+  }
+
+  Future<String?> _askName(String initial) async {
+    final c = TextEditingController(text: initial);
+    final r = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('اسم النسخة'),
+        content: TextField(controller: c, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('تمام')),
+        ],
+      ),
+    );
+    c.dispose();
+    return r == null || r.isEmpty ? null : r;
+  }
+
+  Future<void> _save() async {
+    final chk = TemplateEngine.check(_text.text);
+    if (chk.issues.isNotEmpty || chk.unknownVars.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('صلّح الأخطاء أولاً حتى ينحفظ القالب')));
+      return;
+    }
+    if (_selected == 'default') {
+      // الافتراضي ما يتعدّل: نحفظ التعديل كنسخة جديدة
+      final name = await _askName('نسخة ${m.variantsOf(widget.type).length + 1}');
+      if (name == null) return;
+      final id = m.newVariantId();
+      m.saveVariant(widget.type, TemplateVariant(id, name, _text.text));
+      setState(() {
+        _selected = id;
+        _dirty = false;
+      });
+    } else {
+      m.saveVariant(widget.type, TemplateVariant(_selected, _nameOf(_selected), _text.text));
+      setState(() => _dirty = false);
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('انحفظ القالب وصار هو الفعّال')));
+    }
+  }
+
+  Future<void> _clone() async {
+    final name = await _askName('نسخة من ${_nameOf(_selected)}');
+    if (name == null) return;
+    final id = m.newVariantId();
+    m.saveVariant(widget.type, TemplateVariant(id, name, _text.text), activate: false);
+    setState(() => _selected = id);
+  }
+
+  void _select(String id) {
+    setState(() {
+      _selected = id;
+      _text.text = _textOf(id);
+      _dirty = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = MilanoCatalog.byType[widget.type]!;
+    final sc = SemanticColors.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final active = m.activeVariant(widget.type);
+    final chk = TemplateEngine.check(_text.text);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('قالب: ${k.label}'),
+        actions: [
+          IconButton(tooltip: 'نسخ', icon: const Icon(Icons.copy_rounded), onPressed: _clone),
+          if (_selected != 'default')
+            IconButton(
+              tooltip: 'حذف النسخة',
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: () async {
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (d) => AlertDialog(
+                    title: Text('حذف «${_nameOf(_selected)}»؟'),
+                    content: const Text('تنحذف هذي النسخة بس. القالب الافتراضي وقوالبك القديمة تبقى.'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('لا')),
+                      FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('احذف')),
+                    ],
+                  ),
+                );
+                if (ok == true) {
+                  m.deleteVariant(widget.type, _selected);
+                  _select('default');
+                }
+              },
+            ),
+        ],
+      ),
+      body: ListView(padding: const EdgeInsets.fromLTRB(14, 10, 14, 32), children: [
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final id in ['default', ...m.variantsOf(widget.type).map((v) => v.id)])
+            ChoiceChip(
+              label: Text('${_nameOf(id)}${id == active ? ' ✓' : ''}'),
+              selected: _selected == id,
+              onSelected: (_) => _select(id),
+            ),
+        ]),
+        const SizedBox(height: 6),
+        Row(children: [
+          Expanded(
+            child: Text(
+              _selected == active ? 'هذي النسخة الفعّالة' : 'هذي النسخة غير فعّالة',
+              style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5),
+            ),
+          ),
+          if (_selected != active && !_dirty)
+            TextButton(
+              onPressed: () {
+                m.activateVariant(widget.type, _selected);
+                setState(() {});
+              },
+              child: const Text('خلّيها الفعّالة'),
+            ),
+          if (active != 'default')
+            TextButton(
+              onPressed: () {
+                m.activateVariant(widget.type, 'default');
+                _select('default');
+              },
+              child: const Text('استعادة الافتراضي'),
+            ),
+        ]),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _text,
+          minLines: 6,
+          maxLines: 14,
+          onChanged: (_) => setState(() => _dirty = true),
+          decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'نص الرسالة'),
+        ),
+        const SizedBox(height: 8),
+        if (chk.unknownVars.isNotEmpty)
+          Text('متغيرات غير معروفة: ${chk.unknownVars.map((v) => '{$v}').join('، ')}',
+              style: TextStyle(color: sc.bad, fontSize: 12.5)),
+        for (final i in chk.issues)
+          Text(i, style: TextStyle(color: sc.bad, fontSize: 12.5)),
+        const SizedBox(height: 6),
+        const Text('إدراج متغير', style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Wrap(spacing: 6, runSpacing: 4, children: [
+          for (final (v, label) in _vars)
+            ActionChip(label: Text(label), onPressed: () => _insert('{$v}')),
+        ]),
+        const SizedBox(height: 8),
+        const Text('مقاطع شرطية', style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Wrap(spacing: 6, runSpacing: 4, children: [
+          for (final (label, s) in _snippets)
+            ActionChip(label: Text(label), onPressed: () => _insert(s, back: 2)),
+        ]),
+        const SizedBox(height: 4),
+        Text(
+          '[[ ]] يظهر إذا عليه دين • << >> إذا التفعيل بالدين • (( )) إذا استُلم المبلغ وبعده عليه دين • '
+          '{? ?} فقرة تنخفي إذا متغير بيها ناقص',
+          style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: 14),
+        const Text('المعاينة (مشترك تجريبي)', style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        WhatsAppBubblePreview(m.preview(widget.type, _text.text)),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: _save,
+          icon: const Icon(Icons.save_outlined),
+          label: Text(_selected == 'default' ? 'حفظ كنسخة جديدة' : 'حفظ'),
+        ),
+      ]),
+    );
+  }
+}

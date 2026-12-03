@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -7,6 +9,7 @@ import 'core/theme.dart';
 import 'screens/auth_gate.dart';
 import 'services/app_state.dart';
 import 'services/notification_service.dart';
+import 'services/messaging/milano_connect.dart';
 
 /// نقطة دخول التحديث الخلفي (يشغّلها iOS عبر BGAppRefreshTask من AppDelegate).
 @pragma('vm:entry-point')
@@ -30,6 +33,11 @@ Future<void> main() async {
     await NotificationService.i.init();
     await NotificationService.i.requestPermission();
   } catch (_) {}
+  // مركز الواتساب: تحميل الإعدادات ومتابعة التسديد/التجديد لإرسال الإلغاء (ما يرسل شي إلا إذا مربوط ومفعّل)
+  unawaited(MilanoConnect.i
+      .init()
+      .then((_) => MilanoConnect.i.attachToApp())
+      .catchError((_) {}));
   runApp(const WakeelApp());
 }
 

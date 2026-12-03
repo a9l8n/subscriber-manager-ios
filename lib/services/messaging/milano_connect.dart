@@ -120,7 +120,7 @@ class MilanoConnect extends ChangeNotifier {
         now = now ?? (() => DateTime.now().toUtc()),
         launch = launch ?? _launchExternal,
         _http = httpClient {
-    client = GatewayClient(_StoreCredentials(store, vault), client: _http);
+    client = GatewayClient(_StoreCredentials(store, vault), client: _http, now: this.now);
     outbox = Outbox(StoreOutbox(store));
   }
 
@@ -720,7 +720,7 @@ class MilanoConnect extends ChangeNotifier {
     }
     final t = token.trim().isEmpty ? await vault.read() : token.trim();
     if (t == null || t.isEmpty) return (ok: false, text: 'اكتب مفتاح الربط');
-    final c = GatewayClient(MemoryCredentials(u, t), client: _http);
+    final c = GatewayClient(MemoryCredentials(u, t), client: _http, now: now);
     try {
       final s = await c.status();
       final wa = switch (s.whatsapp) {

@@ -6,6 +6,8 @@ import '../core/money.dart';
 import '../services/net_probe.dart' show OnuSpec;
 import '../services/smart/rx_sync.dart' show rxDeviceKey;
 import '../widgets/blade_detail.dart';
+import '../widgets/milano_subscriber_panel.dart';
+import '../services/messaging/milano_connect.dart';
 import '../core/semantic_colors.dart';
 import '../core/status_palette.dart';
 import '../services/smart/smart_engine.dart' show StatusKind;
@@ -580,7 +582,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       if (!mounted) return;
       unawaited(showSuccessCheck(context, 'تم $verb الاشتراك',
           paid: payment == RenewPayment.paid, amount: quote.price));
-      if (_notify('notifyOnRenewal')) {
+      if (_notify('notifyOnRenewal') && !_milanoAuto(const ['renewal'])) {
         await _loadFreshAfterRenewal();
         if (!mounted) return;
         final paid = payment == RenewPayment.paid;
@@ -711,7 +713,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     setState(() => sub.debt += result.amount);
     await showSuccessCheck(context, 'تم تسجيل الدين');
     if (!mounted) return;
-    if (!_notify('notifyOnDebt')) return;
+    if (!_notify('notifyOnDebt') || _milanoAuto(const ['debtAdded'])) return;
     await _openWhatsAppMessage(
       _tpl(MessageTemplates.debtAdded, amount: result.amount),
     );
@@ -897,7 +899,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       if (resume == true && mounted) await _toggleSuspension();
       if (!mounted) return;
     }
-    if (result.$3 && _notify('notifyOnPayment')) {
+    if (result.$3 && _notify('notifyOnPayment') && !_milanoAuto(const ['debtPartial', 'debtPaid'])) {
       final note = result.$2.isEmpty ? '' : '\nملاحظة: ${result.$2}';
       await _openWhatsAppMessage(
         _tpl(MessageTemplates.debtPayment, amount: result.$1) + note,
@@ -1027,6 +1029,20 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final left = s.end.difference(DateTime.now());
     if (left.isNegative) return 'منتهي';
     return '${left.inDays} يوم';
+  }
+
+  /// رسالة التأكيد يتولاها MILANO Connect تلقائياً (قاعدة تلقائية + موافقة المشترك على النوع)؟
+  /// عندها ما نفتح واتساب يدوياً حتى ما تنرسل الرسالة مرتين.
+  String get _msgId => sub.portalId.isEmpty ? sub.id : sub.portalId;
+
+  bool _milanoAuto(List<String> types) {
+    final m = MilanoConnect.i;
+    if (!m.ready || !types.any((t) => m.handlesAutomatically(_msgId, t))) return false;
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('رسالة التأكيد راح تنرسل تلقائياً عبر MILANO Connect')));
+    }
+    return true;
   }
 
   /// هل نرسل إشعار واتساب لهذا الحدث؟ (يحترم وضع «إيقاف» ومفتاح الحدث)
@@ -1369,6 +1385,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 ),
               ],
             ),
+            _gap(),
+            // المراسلات: الموافقة وإيقاف المراسلات وسجل التواصل
+            MilanoSubscriberPanel(subscriberId: _msgId),
             _gap(),
             // 12) شبكة الإجراءات الإدارية
             BladePanel(

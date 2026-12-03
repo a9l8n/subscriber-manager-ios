@@ -17,6 +17,7 @@ import 'link_panel_screen.dart';
 import 'financial_center_screen.dart';
 import 'month_archive_screen.dart';
 import 'prices_screen.dart';
+import 'milano/whatsapp_center_screen.dart';
 import '../services/message_templates.dart';
 import '../services/desktop_drive_auth.dart';
 
@@ -1013,6 +1014,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: Icons.map_outlined,
                 ),
               ]),
+              _sec('مركز الواتساب الذكي', Icons.hub_outlined, [
+                ListTile(
+                  leading: const Icon(Icons.hub_outlined),
+                  title: const Text('افتح مركز الواتساب الذكي'),
+                  subtitle: const Text(
+                      'MILANO Connect: حالة السيرفر وواتساب، الطابور، القواعد، القوالب، والإيقاف الطارئ'),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const WhatsAppCenterScreen())),
+                ),
+              ]),
               _sec('إرسال إشعارات واتساب تلقائياً', Icons.chat_outlined, [
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -1476,7 +1488,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _Grp('الاشتراك والأسعار', Icons.calendar_month_outlined, Color(0xFF2F6AE8),
         ['إعدادات الاشتراك', 'الأسعار', 'إقفال']),
     _Grp('الرسائل والتنبيهات', Icons.chat_bubble_outline_rounded,
-        Color(0xFF1E9E6A), ['إرسال إشعارات', 'بيانات المكتب', 'التنبيهات']),
+        Color(0xFF1E9E6A), ['مركز الواتساب', 'إرسال إشعارات', 'بيانات المكتب', 'التنبيهات']),
     _Grp('المظهر', Icons.palette_outlined, Color(0xFFD9922B),
         ['إعدادات العرض', 'تخصيص الشريط']),
     _Grp('الأمان والنسخ', Icons.lock_outline_rounded, Color(0xFFD64545),
