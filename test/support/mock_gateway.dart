@@ -12,6 +12,10 @@ class MockGateway {
   List<String> capabilities = ['messages', 'cancel', 'pause', 'cancel_by_subscriber'];
   final Map<String, Map<String, dynamic>> byKey = {};
   final List<String> sentLog = []; // ما «أُرسل» فعلاً (للتحقق من عدم التكرار)
+  final Map<String, Map<String, dynamic>> subscribers = {}; // آخر مزامنة لكل مشترك
+  final Set<String> cancelRequests = {};
+  final Map<String, int> docVersions = {};
+  int maxStalenessMinutes = 24 * 60;
   int requests = 0;
   int _seq = 0;
 
@@ -40,6 +44,7 @@ class MockGateway {
         'sending': {'paused': paused},
         'queue': counts,
         'capabilities': capabilities,
+        'sync': {'maxStalenessMinutes': maxStalenessMinutes},
       });
     }
     if (r.method == 'POST' && p == '/api/v1/messages') {
@@ -80,16 +85,42 @@ class MockGateway {
     }
     if (r.method == 'POST' && p == '/api/v1/messages/cancel-by') {
       final b = jsonDecode(r.body) as Map;
+      if (!cancelRequests.add('${b['requestId']}')) {
+        return _json(200, {'cancelled': 0, 'result': 'duplicate'});
+      }
       var n = 0;
       for (final m in byKey.values) {
         if (m['subscriberId'] == b['subscriberId'] &&
             (b['eventTypes'] as List).contains(m['eventType']) &&
-            (m['status'] == 'queued' || m['status'] == 'scheduled')) {
+            (m['status'] == 'queued' || m['status'] == 'scheduled' || m['status'] == 'held')) {
           m['status'] = 'cancelled';
           n++;
         }
       }
       return _json(200, {'cancelled': n});
+    }
+    if (r.method == 'POST' && p == '/api/v1/sync/subscribers') {
+      final b = jsonDecode(r.body) as Map;
+      final accepted = [], conflicts = [];
+      for (final c in (b['changes'] as List).cast<Map>()) {
+        final id = '${c['subscriberId']}';
+        final cur = (subscribers[id]?['revision'] as int?) ?? 0;
+        if ((c['revision'] as int) <= cur) {
+          conflicts.add({'subscriberId': id, 'serverRevision': cur, 'reason': 'stale_revision'});
+          continue;
+        }
+        subscribers[id] = Map<String, dynamic>.from(c);
+        accepted.add({'subscriberId': id, 'revision': c['revision']});
+      }
+      return _json(200, {'accepted': accepted, 'conflicts': conflicts, 'watermark': 'w${subscribers.length}'});
+    }
+    final docRe = RegExp(r'^/api/v1/sync/(rules|templates)$').firstMatch(p);
+    if (r.method == 'PUT' && docRe != null) {
+      final b = jsonDecode(r.body) as Map;
+      final cur = docVersions[docRe.group(1)!] ?? 0;
+      if (b['baseVersion'] != cur) return _err(409, 'version_conflict');
+      docVersions[docRe.group(1)!] = cur + 1;
+      return _json(200, {'version': cur + 1});
     }
     if (r.method == 'POST' && p == '/api/v1/control/pause') {
       paused = true;
@@ -109,6 +140,28 @@ class MockGateway {
       if (m['status'] != 'queued') continue;
       if (now.isAfter(DateTime.parse('${m['expiresAt']}'))) {
         m['status'] = 'cancelled';
+        continue;
+      }
+      if (m['validationRequired'] != false) {
+        final sub = subscribers['${m['subscriberId']}'];
+        final upd = sub == null ? null : DateTime.parse('${sub['sourceUpdatedAt']}');
+        final reason = sub == null
+            ? 'no_subscriber_data'
+            : sub['revision'] != m['subscriberRevision']
+                ? 'subscriber_changed'
+                : now.difference(upd!).inMinutes > maxStalenessMinutes
+                    ? 'stale_data'
+                    : (sub['data'] as Map?)?['messagingStopped'] == true
+                        ? 'messaging_stopped'
+                        : null;
+        if (reason != null) {
+          m['status'] = 'held';
+          m['holdReason'] = reason;
+          continue;
+        }
+      }
+      if (m['dryRun'] == true) {
+        m['status'] = 'simulated';
         continue;
       }
       sentLog.add('${m['idempotencyKey']}');

@@ -1,14 +1,18 @@
 /// نماذج عقد MILANO Connect Gateway (v1 مقترح — يُطابَق مع برنامج الويندوز قبل التفعيل).
+/// المرحلة الأولى: التطبيق يحسب القواعد ويزامن الرسائل والبيانات؛ السيرفر يدير الطابور والإرسال.
+/// هذه ليست تشغيلاً مستقلاً كاملاً.
 /// كل التواريخ UTC ISO 8601 على السلك، وتُعرض بتوقيت بغداد في الواجهة.
 enum MessageStatus {
-  scheduled, queued, sending, sent, delivered, read, failed, cancelled, unknown;
+  scheduled, queued, held, sending, sent, delivered, read, failed, cancelled,
+  simulated, unknown;
 
   static MessageStatus parse(Object? v) => MessageStatus.values.firstWhere(
       (s) => s.name == '$v',
       orElse: () => MessageStatus.unknown);
 
   /// قابلة للإلغاء من التطبيق
-  bool get cancellable => this == scheduled || this == queued;
+  /// held = موقوفة لأن بيانات المشترك قديمة أو تغيّرت (لا تُرسل حتى تُحدَّث أو تُلغى).
+  bool get cancellable => this == scheduled || this == queued || this == held;
 
   /// إعادة المحاولة اليدوية مسموحة فقط لما ثبت فشله؛ unknown لا يُعاد أبداً تلقائياً.
   bool get retryable => this == failed;
@@ -42,7 +46,16 @@ class GatewayStatus {
   final Map<MessageStatus, int> counts;
   final Set<String> capabilities;
 
+  /// آخر مزامنة بيانات استلمها السيرفر، وأحدث وقت تحديث لبيانات المشتركين لديه.
+  final DateTime? lastSyncAt, dataSourceUpdatedAt;
+
+  /// بعد هذه المدة يعتبر السيرفر بيانات المشترك قديمة ويوقف الرسائل المتأثرة.
+  final int maxStalenessMinutes;
+
   const GatewayStatus({
+    this.lastSyncAt,
+    this.dataSourceUpdatedAt,
+    this.maxStalenessMinutes = 0,
     required this.serverName,
     required this.serverVersion,
     required this.whatsapp,
@@ -58,7 +71,11 @@ class GatewayStatus {
     final server = _m(j['server']);
     final sending = _m(j['sending']);
     final queue = _m(j['queue']);
+    final sync = _m(j['sync']);
     return GatewayStatus(
+      lastSyncAt: _ts(sync['lastSyncAt']),
+      dataSourceUpdatedAt: _ts(sync['sourceUpdatedAt']),
+      maxStalenessMinutes: (sync['maxStalenessMinutes'] as num?)?.toInt() ?? 0,
       serverName: '${server['name'] ?? ''}',
       serverVersion: '${server['version'] ?? ''}',
       serverTime: _ts(server['time']),
@@ -86,7 +103,20 @@ class GatewayStatus {
 /// رسالة يضعها التطبيق بالطابور.
 class OutgoingMessage {
   final String idempotencyKey, subscriberId, phone, text, eventType;
-  final DateTime scheduledAt, expiresAt, factsAsOf;
+  final String ruleId, eventId;
+  final DateTime scheduledAt, expiresAt;
+
+  /// وقت آخر تحديث لبيانات المشترك التي بُني عليها النص (ليس صلاحية الرسالة).
+  final DateTime sourceUpdatedAt;
+
+  /// رقم مراجعة بيانات المشترك وقت البناء؛ السيرفر يوقف الرسالة (held) إذا صار عنده رقم أحدث.
+  final int subscriberRevision;
+
+  /// يجب على السيرفر التحقق من حداثة بيانات المشترك قبل الإرسال، وإيقافها عند تعذر التحقق.
+  final bool validationRequired;
+
+  /// محاكاة: تمر بكل المراحل ولا تُرسل أبداً (الحالة simulated).
+  final bool dryRun;
 
   const OutgoingMessage({
     required this.idempotencyKey,
@@ -94,9 +124,14 @@ class OutgoingMessage {
     required this.phone,
     required this.text,
     required this.eventType,
+    required this.ruleId,
+    required this.eventId,
     required this.scheduledAt,
     required this.expiresAt,
-    required this.factsAsOf,
+    required this.sourceUpdatedAt,
+    required this.subscriberRevision,
+    this.validationRequired = true,
+    this.dryRun = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -105,10 +140,90 @@ class OutgoingMessage {
         'phone': phone,
         'text': text,
         'eventType': eventType,
+        'ruleId': ruleId,
+        'eventId': eventId,
         'scheduledAt': scheduledAt.toUtc().toIso8601String(),
         'expiresAt': expiresAt.toUtc().toIso8601String(),
-        'factsAsOf': factsAsOf.toUtc().toIso8601String(),
+        'sourceUpdatedAt': sourceUpdatedAt.toUtc().toIso8601String(),
+        'subscriberRevision': subscriberRevision,
+        'validationRequired': validationRequired,
+        'dryRun': dryRun,
       };
+
+  static OutgoingMessage fromJson(Map<String, dynamic> j) => OutgoingMessage(
+        idempotencyKey: '${j['idempotencyKey']}',
+        subscriberId: '${j['subscriberId']}',
+        phone: '${j['phone']}',
+        text: '${j['text']}',
+        eventType: '${j['eventType']}',
+        ruleId: '${j['ruleId']}',
+        eventId: '${j['eventId']}',
+        scheduledAt: DateTime.parse('${j['scheduledAt']}'),
+        expiresAt: DateTime.parse('${j['expiresAt']}'),
+        sourceUpdatedAt: DateTime.parse('${j['sourceUpdatedAt']}'),
+        subscriberRevision: (j['subscriberRevision'] as num).toInt(),
+        validationRequired: j['validationRequired'] != false,
+        dryRun: j['dryRun'] == true,
+      );
+}
+
+/// بيانات المشترك الدنيا للمزامنة التفاضلية (لا بيانات مالية غير ضرورية).
+class SubscriberSnapshot {
+  final String subscriberId, name, phone;
+  final int revision;
+  final DateTime sourceUpdatedAt;
+  final DateTime? expiresAt;
+
+  /// الدين الحالي فقط (لا الأرشيف ولا الحركات) — يُرسل عند الحاجة لقاعدة دين.
+  final double? currentDebt;
+
+  /// granted | denied | unknown
+  final String consent;
+  final bool messagingStopped;
+  final bool deleted;
+
+  const SubscriberSnapshot({
+    required this.subscriberId,
+    required this.revision,
+    required this.sourceUpdatedAt,
+    this.name = '',
+    this.phone = '',
+    this.expiresAt,
+    this.currentDebt,
+    this.consent = 'unknown',
+    this.messagingStopped = false,
+    this.deleted = false,
+  });
+
+  Map<String, dynamic> toJson() => deleted
+      ? {'subscriberId': subscriberId, 'revision': revision, 'deleted': true,
+          'sourceUpdatedAt': sourceUpdatedAt.toUtc().toIso8601String()}
+      : {
+          'subscriberId': subscriberId,
+          'revision': revision,
+          'sourceUpdatedAt': sourceUpdatedAt.toUtc().toIso8601String(),
+          'data': {
+            'name': name,
+            'phone': phone,
+            'expiresAt': expiresAt?.toUtc().toIso8601String(),
+            if (currentDebt != null) 'currentDebt': currentDebt,
+            'consent': consent,
+            'messagingStopped': messagingStopped,
+          },
+        };
+}
+
+class SyncConflict {
+  final String id, reason;
+  final int serverRevision;
+  const SyncConflict(this.id, this.serverRevision, this.reason);
+}
+
+class SyncResult {
+  final List<String> accepted;
+  final List<SyncConflict> conflicts;
+  final String? watermark;
+  const SyncResult(this.accepted, this.conflicts, this.watermark);
 }
 
 enum EnqueueResult { created, duplicate }
@@ -126,9 +241,13 @@ class GatewayMessage {
   final String id, idempotencyKey, subscriberId, eventType;
   final MessageStatus status;
   final DateTime? scheduledAt, expiresAt, createdAt, updatedAt, sentAt, deliveredAt, readAt;
-  final String? errorCode, errorMessage;
+  final String? errorCode, errorMessage, holdReason;
+  final String ruleId, eventId;
 
   const GatewayMessage({
+    this.ruleId = '',
+    this.eventId = '',
+    this.holdReason,
     required this.id,
     required this.idempotencyKey,
     required this.subscriberId,
@@ -162,6 +281,9 @@ class GatewayMessage {
       readAt: _ts(j['readAt']),
       errorCode: err['code']?.toString(),
       errorMessage: err['message']?.toString(),
+      ruleId: '${j['ruleId'] ?? ''}',
+      eventId: '${j['eventId'] ?? ''}',
+      holdReason: j['holdReason']?.toString(),
     );
   }
 }

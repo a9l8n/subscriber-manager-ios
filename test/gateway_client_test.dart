@@ -6,7 +6,14 @@ import 'package:wakeel_app/services/messaging/gateway_models.dart';
 
 import 'support/mock_gateway.dart';
 
-OutgoingMessage msg(String key, {String sub = 'p1', String text = 'نص', String type = 'debtReminder', Duration ttl = const Duration(hours: 24)}) {
+OutgoingMessage msg(String key,
+    {String sub = 'p1',
+    String text = 'نص',
+    String type = 'debtReminder',
+    Duration ttl = const Duration(hours: 24),
+    bool validate = false,
+    int rev = 1,
+    bool dryRun = false}) {
   final now = DateTime.utc(2026, 12, 3, 6);
   return OutgoingMessage(
     idempotencyKey: key,
@@ -14,11 +21,26 @@ OutgoingMessage msg(String key, {String sub = 'p1', String text = 'نص', String
     phone: '9647700000000',
     text: text,
     eventType: type,
+    ruleId: 'r_$type',
+    eventId: 'e_$key',
     scheduledAt: now,
     expiresAt: now.add(ttl),
-    factsAsOf: now,
+    sourceUpdatedAt: now,
+    subscriberRevision: rev,
+    validationRequired: validate,
+    dryRun: dryRun,
   );
 }
+
+SubscriberSnapshot snap(String id, int rev, {DateTime? at, bool stopped = false}) =>
+    SubscriberSnapshot(
+        subscriberId: id,
+        revision: rev,
+        sourceUpdatedAt: at ?? DateTime.utc(2026, 12, 3, 6),
+        name: 'علي',
+        phone: '9647700000000',
+        consent: 'granted',
+        messagingStopped: stopped);
 
 void main() {
   late MockGateway gw;
@@ -106,22 +128,80 @@ void main() {
     await expectLater(c.cancel(r.last.id!), throwsA(isA<GatewayConflict>()));
   });
 
-  test('إلغاء تذكيرات مشترك بعد التسديد، والرسالة المنتهية الصلاحية لا تُرسل', () async {
-    final st = await c.status();
+  test('إلغاء رسائل مشترك بعد التسديد (أساسي بالعقد) + requestId يمنع التنفيذ مرتين', () async {
     await c.enqueue([
       msg('rem1', sub: 'p1', type: 'debtReminder'),
       msg('rem2', sub: 'p2', type: 'debtReminder'),
       msg('old', sub: 'p3', ttl: const Duration(minutes: 1)),
     ]);
-    expect(await c.cancelBySubscriber(st, 'p1', ['debtReminder'], 'paid'), 1);
+    expect(
+        await c.cancelFor(
+            requestId: 'pay:op9', subscriberId: 'p1', eventTypes: ['debtReminder'], reason: 'paid'),
+        1);
+    expect(
+        await c.cancelFor(
+            requestId: 'pay:op9', subscriberId: 'p1', eventTypes: ['debtReminder'], reason: 'paid'),
+        0);
     gw.deliverPending(clock.add(const Duration(hours: 1)));
     expect(gw.sentLog, ['rem2']);
   });
 
-  test('ميزة غير مدعومة بالسيرفر لا تُستدعى', () async {
-    gw.capabilities = ['messages'];
-    final st = await c.status();
-    await expectLater(c.cancelBySubscriber(st, 'p1', ['x'], 'r'), throwsA(isA<GatewayUnsupported>()));
+  group('التحقق من حداثة البيانات قبل الإرسال', () {
+    test('بلا بيانات مشترك متزامنة = موقوفة، لا تُرسل', () async {
+      await c.enqueue([msg('v1', validate: true)]);
+      gw.deliverPending(clock);
+      expect(gw.sentLog, isEmpty);
+      expect(gw.byKey['v1']!['status'], 'held');
+      expect(gw.byKey['v1']!['holdReason'], 'no_subscriber_data');
+    });
+    test('نفس المراجعة وحديثة = تُرسل', () async {
+      await c.syncSubscribers('b1', [snap('p1', 1)]);
+      await c.enqueue([msg('v2', validate: true, rev: 1)]);
+      gw.deliverPending(clock);
+      expect(gw.sentLog, ['v2']);
+    });
+    test('تغيّرت بيانات المشترك بعد بناء الرسالة (تسديد) = موقوفة', () async {
+      await c.syncSubscribers('b1', [snap('p1', 1)]);
+      await c.enqueue([msg('v3', validate: true, rev: 1)]);
+      await c.syncSubscribers('b2', [snap('p1', 2)]);
+      gw.deliverPending(clock);
+      expect(gw.sentLog, isEmpty);
+      expect(gw.byKey['v3']!['holdReason'], 'subscriber_changed');
+    });
+    test('بيانات أقدم من حد الحداثة = موقوفة رغم أن الرسالة ما انتهت صلاحيتها', () async {
+      gw.maxStalenessMinutes = 60;
+      await c.syncSubscribers('b1', [snap('p1', 1, at: clock.subtract(const Duration(hours: 5)))]);
+      await c.enqueue([msg('v4', validate: true, rev: 1, ttl: const Duration(days: 2))]);
+      gw.deliverPending(clock);
+      expect(gw.byKey['v4']!['holdReason'], 'stale_data');
+    });
+    test('مشترك أوقف المراسلات = موقوفة', () async {
+      await c.syncSubscribers('b1', [snap('p1', 1, stopped: true)]);
+      await c.enqueue([msg('v5', validate: true, rev: 1)]);
+      gw.deliverPending(clock);
+      expect(gw.byKey['v5']!['holdReason'], 'messaging_stopped');
+    });
+  });
+
+  test('مزامنة تفاضلية: مراجعة أقدم = تعارض، لا تُكتب', () async {
+    await c.syncSubscribers('b1', [snap('p1', 3)]);
+    final r = await c.syncSubscribers('b2', [snap('p1', 2), snap('p2', 1)]);
+    expect(r.accepted, ['p2']);
+    expect(r.conflicts.single.id, 'p1');
+    expect(r.conflicts.single.serverRevision, 3);
+  });
+
+  test('القواعد/القوالب بإصدار: تعارض إذا تغيّرت على السيرفر', () async {
+    expect(await c.putDocument('rules', 0, [{'id': 'r1'}]), 1);
+    await expectLater(c.putDocument('rules', 0, [{'id': 'r1'}]), throwsA(isA<GatewayConflict>()));
+  });
+
+  test('Dry Run: تمر بكل المراحل ولا تُرسل أبداً', () async {
+    await c.syncSubscribers('b1', [snap('p1', 1)]);
+    await c.enqueue([msg('d1', validate: true, rev: 1, dryRun: true)]);
+    gw.deliverPending(clock);
+    expect(gw.sentLog, isEmpty);
+    expect(gw.byKey['d1']!['status'], 'simulated');
   });
 
   test('الحالة unknown غير قابلة لإعادة المحاولة؛ failed فقط', () {

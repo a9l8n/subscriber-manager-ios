@@ -190,18 +190,54 @@ class GatewayClient {
   Future<void> cancel(String id) =>
       _send('POST', '/api/v1/messages/${Uri.encodeComponent(id)}/cancel');
 
-  /// إلغاء التذكيرات المعلّقة لمشترك (بعد التسديد/التجديد) — فقط إذا السيرفر يدعمها.
-  Future<int> cancelBySubscriber(GatewayStatus st, String subscriberId,
-      List<String> eventTypes, String reason) async {
-    if (!st.supports('cancel_by_subscriber')) {
-      throw const GatewayUnsupported('cancel_by_subscriber');
-    }
+  /// إلغاء الرسائل المعلّقة لمشترك (أساسي بالعقد، يُستدعى بعد كل تسديد/تجديد).
+  /// [requestId] ثابت لنفس العملية، فإعادة الطلب من الـ Outbox لا تُنفَّذ مرتين.
+  Future<int> cancelFor({
+    required String requestId,
+    required String subscriberId,
+    required List<String> eventTypes,
+    required String reason,
+    String? sourceOpId,
+  }) async {
     final j = await _send('POST', '/api/v1/messages/cancel-by', body: {
+      'requestId': requestId,
       'subscriberId': subscriberId,
       'eventTypes': eventTypes,
       'reason': reason,
+      if (sourceOpId != null) 'sourceOpId': sourceOpId,
     });
     return (j['cancelled'] as num?)?.toInt() ?? 0;
+  }
+
+  /// مزامنة تفاضلية للمشتركين: فقط ما تغيّر، برقم مراجعة لكل مشترك.
+  Future<SyncResult> syncSubscribers(String batchId, List<SubscriberSnapshot> changes) =>
+      syncSubscribersRaw(batchId, [for (final c in changes) c.toJson()]);
+
+  Future<SyncResult> syncSubscribersRaw(
+      String batchId, List<Map<String, dynamic>> changes) async {
+    final j = await _send('POST', '/api/v1/sync/subscribers',
+        body: {'batchId': batchId, 'changes': changes});
+    return _syncResult(j, 'subscriberId');
+  }
+
+  /// القواعد أو القوالب كمجموعة كاملة بإصدار؛ 409 إذا تغيّرت على السيرفر عن [baseVersion].
+  Future<int> putDocument(String kind, int baseVersion, List<Map<String, dynamic>> items) async {
+    final j = await _send('PUT', '/api/v1/sync/$kind',
+        body: {'baseVersion': baseVersion, 'items': items});
+    return (j['version'] as num?)?.toInt() ?? baseVersion + 1;
+  }
+
+  SyncResult _syncResult(Map<String, dynamic> j, String idKey) {
+    List list(Object? v) => v is List ? v : const [];
+    return SyncResult(
+      [for (final a in list(j['accepted']).whereType<Map>()) '${a[idKey]}'],
+      [
+        for (final c in list(j['conflicts']).whereType<Map>())
+          SyncConflict('${c[idKey]}', (c['serverRevision'] as num?)?.toInt() ?? 0,
+              '${c['reason'] ?? ''}')
+      ],
+      j['watermark']?.toString(),
+    );
   }
 
   Future<void> pause(String reason) =>
