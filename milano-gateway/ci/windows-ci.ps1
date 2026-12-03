@@ -169,7 +169,7 @@ Result 'data_kept_after_uninstall' (Test-Path "$data\data\gateway.db")
 
 # ---------- الحزم ----------
 Section 'Packages'
-git archive --format=zip --prefix=MILANO-Connect-Gateway-2.0.0/ -o "$root\dist\MILANO-Connect-Gateway-2.0.0-source.zip" HEAD:milano-gateway
+git archive --format=zip --prefix=MILANO-Connect-Gateway-2.0.0/ -o "$root\dist\MILANO-Connect-Gateway-2.0.0-source.zip" HEAD
 Copy-Item "$root\docs\*.md" "$root\dist\" -Force
 Copy-Item "$root\reports\*" "$root\dist\" -Force
 $results | ConvertTo-Json -Depth 5 | Out-File "$root\dist\windows-test-results.json" -Encoding utf8

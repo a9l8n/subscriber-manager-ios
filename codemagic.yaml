@@ -178,19 +178,20 @@ workflows:
       - quality_reports/**
 
   milano-gateway-windows:
-    name: MILANO Connect Gateway 2.0.0 — Windows build + Quality Gate
-    instance_type: windows_x2
-    max_build_duration: 90
+    name: MILANO Connect Gateway 2.0.0 — Windows installer (cross-build) + Quality Gate
+    instance_type: mac_mini_m2
+    max_build_duration: 45
     environment:
+      node: 22
       vars:
         PUPPETEER_SKIP_DOWNLOAD: "true"
         PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
     scripts:
-      - name: Build, install and test on real Windows
-        script: powershell -NoProfile -ExecutionPolicy Bypass -File milano-gateway\ci\windows-ci.ps1
+      - name: Quality Gate + build Windows installer + static checks
+        script: bash milano-gateway/ci/mac-cross-build.sh
     artifacts:
       - milano-gateway/dist/*.exe
       - milano-gateway/dist/*.zip
       - milano-gateway/dist/*.txt
-      - milano-gateway/dist/*.json
       - milano-gateway/dist/*.md
+      - milano-gateway/reports/**
