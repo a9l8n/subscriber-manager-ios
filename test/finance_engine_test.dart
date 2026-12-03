@@ -356,6 +356,17 @@ void main() {
       final r = FinanceMerge.mergeLists([n(), n()], [n(), n(), n()], {});
       expect(r.merged.length, 3);
     });
+    test('الأرشيف القديم بلا معرف يحتفظ بالدورات المختلفة عند الدمج', () {
+      final nov = <String, dynamic>{
+        'from': '2026-11-01', 'to': '2026-11-18',
+        'debts': [{'customerId': 'a', 'name': 'أحمد', 'debt': 100}],
+      };
+      final dec = <String, dynamic>{
+        'from': '2026-12-01', 'to': '2026-12-18',
+        'debts': [{'customerId': 'b', 'name': 'علي', 'debt': 200}],
+      };
+      expect(FinanceMerge.mergeClosed([nov], [nov, dec]).periods, [nov, dec]);
+    });
     test('الأشهر المقفلة: اختلاف الأرقام لا يُطبَّق بصمت ويُسجَّل', () {
       final r = FinanceMerge.mergeClosed(
           [{'id': 'month-2026-01', 'month': '2026-01', 'collected': 100}],
@@ -395,7 +406,7 @@ void main() {
       expect(s.contains('a@b.c'), isFalse);
       expect(FinanceBackup.verify(b), isNull);
     });
-    test('استرجاع يعيد الحالة المالية كما كانت بعد تخريبها', () {
+    test('استرجاع يعيد السجلات المفقودة ويحفظ الافتتاحي الحالي', () {
       final good = state();
       final backup = jsonDecode(jsonEncode(FinanceBackup.build(good))) as Map<String, dynamic>;
       final broken = state();
@@ -407,7 +418,7 @@ void main() {
       final eBack = eng((r.state['transactions'] as List).cast<Map>(), ((r.state['settings'] as Map)['ftthHistory'] as List).cast<Map>());
       final range = FinRange.monthOf('2026-02');
       expect(eBack.summarize(range).collected, eGood.summarize(range).collected);
-      expect(((r.state['customers'] as List).first as Map)['openingDebt'], 100);
+      expect(((r.state['customers'] as List).first as Map)['openingDebt'], 999999);
       // حقول غير مالية لم تُلمس
       expect(((r.state['customers'] as List).first as Map)['phone'], '0770');
       expect(r.missingCustomers, isEmpty);

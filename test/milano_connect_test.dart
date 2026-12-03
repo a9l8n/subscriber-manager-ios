@@ -5,6 +5,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:wakeel_app/services/app_state.dart';
+import 'package:wakeel_app/services/ftth_api.dart';
 import 'package:wakeel_app/services/messaging/gateway_models.dart';
 import 'package:wakeel_app/services/messaging/hold_reasons.dart';
 import 'package:wakeel_app/services/messaging/milano_catalog.dart';
@@ -200,6 +202,63 @@ void main() {
     expect(e.gw.subscribers['a']!['revision'], 2);
   });
 
+  test('حقل انتهاء مفقود أو تالف لا ينتج تذكير يوم الانتهاء', () async {
+    final e = Env()..enable('expiryDay');
+    final state = AppState.forTest(
+      dbName: 'expiry-fixture',
+      api: FtthApi(client: MockClient((_) async {
+        throw StateError('لا شبكة لهذا الاختبار');
+      })),
+    );
+    state.subs = [
+      {'self': {'id': 'missing'}},
+      {'self': {'id': 'invalid'}, 'expires': 'invalid'},
+      {'self': {'id': 'valid'}, 'expires': '2026-12-03T19:00:00', 'phone': '07700000000'},
+    ];
+    e.subs = appFacts(state);
+    expect(e.subs[0].expiresAt, isNull);
+    expect(e.subs[1].expiresAt, isNull);
+    expect(e.subs[2].expiresAt, DateTime.utc(2026, 12, 3, 16));
+    await e.m.refresh();
+    expect(e.gw.byKey, isEmpty);
+    expect(e.m.skipped.where((skip) => skip.reason == 'no_expiry_date'), hasLength(2));
+    expect(e.m.skipped.singleWhere((skip) => skip.subscriberId == 'valid').reason,
+        'stale_portal_data');
+  });
+
+  test('انخفاض الدين لا يرسل تأكيد قبض دون إيصال محفوظ', () async {
+    final e = Env()
+      ..enable('debtPartial')
+      ..enable('debtPaid');
+    e.consent('a', 'granted', const {'debtPartial', 'debtPaid'});
+    e.subs = [fact('a', debt: 5000)];
+    await e.m.setSendMode(SendMode.auto);
+    e.subs = [fact('a', debt: 3000)];
+    await e.m.refresh();
+    expect(e.gw.byKey, isEmpty);
+
+    e.m.notePayment('a', 'receipt-1', 3000);
+    e.subs = [fact('a')];
+    await e.m.refresh();
+    expect(e.gw.byKey.keys.single, 'debtPaid:a:receipt-1');
+    await e.m.refresh();
+    expect(e.gw.byKey, hasLength(1));
+  });
+
+  test('وضع المحاكاة يمنع تفريغ رسالة فعلية كانت معلّقة', () async {
+    final e = Env()..enable('debtReminder');
+    e.subs = [fact('a', debt: 5000)];
+    e.consent('a', 'granted');
+    e.gw.offline = true;
+    await e.m.setSendMode(SendMode.auto);
+    expect(e.store.outboxOps.where((op) => op['kind'] == 'enqueue'), hasLength(1));
+    e.gw.offline = false;
+    e.clock = e.clock.add(const Duration(minutes: 10));
+    await e.m.setSendMode(SendMode.dryRun);
+    expect(e.gw.byKey, isEmpty);
+    expect(e.store.outboxOps.where((op) => op['kind'] == 'enqueue'), hasLength(1));
+  });
+
   test('بدون ربط: ولا طلب شبكة، والمراجعة تشتغل محلياً', () async {
     final e = Env(connected: false)..enable('debtReminder');
     e.subs = [fact('a', debt: 5000)];
@@ -254,6 +313,9 @@ void main() {
     e.consent('a', 'granted', const {'debtAdded'});
     await e.m.refresh();
     e.subs = [fact('a', exp: t0.add(const Duration(days: 20)), debt: 25000)];
+    await e.m.refresh();
+    expect(e.m.review, isEmpty);
+    e.m.noteDebtCharge('a', 'charge-1', 15000);
     await e.m.refresh();
     final text = e.m.review.single.message.text;
     expect(e.m.review.single.message.eventType, 'debtAdded');

@@ -2,6 +2,8 @@
 // قواعد: الاتحاد بالمعرّف الفريد؛ الحالي يغلب عند التعارض (والقادم يُسجَّل تعارضاً)؛
 // المحذوف المعتمد (deletedOps/deletedOpIds) لا يُحيا ولا يتكرر؛ لا حذف تلقائي لشيء؛
 // حركة بلا معرّف: مضاعفات متعددة (أكبر عدد من الجانبين) لأن التشابه وحده ليس دليل تكرار.
+import 'dart:convert';
+
 import 'finance_engine.dart';
 import 'finance_time.dart';
 
@@ -150,14 +152,30 @@ class FinanceMerge {
     ];
     final by = <String, Map<String, dynamic>>{};
     final conflicts = <Map<String, dynamic>>[];
+    String periodKey(Map<String, dynamic> p) {
+      final id = '${p['id'] ?? ''}'.trim();
+      if (id.isNotEmpty) return 'id:$id';
+      if (p['summary'] is Map || p['debts'] is List) {
+        final from = '${p['from'] ?? ''}';
+        final to = '${p['to'] ?? ''}';
+        return from.isEmpty && to.isEmpty
+            ? 'legacy:${jsonEncode(p)}'
+            : 'legacy:$from|$to|${p['label'] ?? ''}';
+      }
+      final month = '${p['month'] ?? ''}'.trim();
+      return month.isEmpty ? 'record:${jsonEncode(p)}' : 'month:$month';
+    }
+
+    final periods = [...current];
     for (final p in current) {
-      by['${p['id'] ?? p['month']}'] = p;
+      by.putIfAbsent(periodKey(p), () => p);
     }
     for (final p in incoming) {
-      final k = '${p['id'] ?? p['month']}';
+      final k = periodKey(p);
       final prev = by[k];
       if (prev == null) {
         by[k] = p;
+        periods.add(p);
         continue;
       }
       final diffs = [
@@ -173,6 +191,6 @@ class FinanceMerge {
         });
       }
     }
-    return (periods: by.values.toList(), conflicts: conflicts);
+    return (periods: periods, conflicts: conflicts);
   }
 }

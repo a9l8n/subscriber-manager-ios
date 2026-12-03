@@ -176,21 +176,65 @@ void main() {
     expect((s.settings['financeMergeConflicts'] as List).any((c) => (c as Map)['kind'] == 'closedPeriod'), isTrue);
   });
 
-  test('استرجاع نسخة مالية يعيد المجاميع والأرصدة بعد عمليات لاحقة', () async {
+  test('استرجاع نسخة مالية قديمة يحفظ الحركات والأرصدة الأحدث', () async {
     final s = await _open(await _seed(_base()));
     await s.addPayment('S2', 1000);
     await s.addPayment('S1', 2000, username: 'ahmed');
     final backup = jsonDecode(jsonEncode(s.buildFinanceBackup())) as Map<String, dynamic>;
     final before = s.finance.summarize(month).collected;
-    final d1 = s.debtFor('S1', username: 'ahmed'), d2 = s.debtFor('S2');
     await s.addPayment('S2', 9999);
     await s.addDebtOp('S1', 700, opId: 'op-y');
-    expect(s.finance.summarize(month).collected, isNot(before));
+    final newest = s.finance.summarize(month).collected;
+    final d1 = s.debtFor('S1', username: 'ahmed'), d2 = s.debtFor('S2');
+    expect(newest, isNot(before));
     final missing = await s.restoreFinanceBackup(jsonEncode(backup));
     expect(missing, isEmpty);
-    expect(s.finance.summarize(month).collected, before);
+    expect(s.finance.summarize(month).collected, newest);
     expect(s.debtFor('S1', username: 'ahmed'), d1);
     expect(s.debtFor('S2'), d2);
+  });
+
+  test('تصحيح التدقيق المؤكد يُحفظ مرة واحدة مع الأصل والنسخة', () async {
+    final st = _base();
+    st['customers'] = [
+      for (final (id, portal) in [
+        ('h', '11516856'), ('f', '11517000'), ('p', '11865738'),
+      ])
+        {'id': id, 'portalSubscriptionId': portal, 'ledgerV': 1},
+    ];
+    st['transactions'] = [
+      for (final (id, customer, type, amount) in [
+        ('1', 'h', 'income', 35000), ('2', 'f', 'income', 35000),
+        ('3', 'p', 'charge', 45000), ('4', 'p', 'waiver', 10000),
+      ])
+        {'id': id, 'customerId': customer, 'type': type, 'amount': amount,
+          'createdAt': '2026-12-03T09:00:00Z', 'description': 'original'},
+    ];
+    final db = await _seed(st);
+    final s = await _open(db);
+    final confirmed = s.auditCorrectionPlan();
+    expect(confirmed.ok, isTrue);
+    final first = s.applyAuditCorrections(confirmed: confirmed);
+    final second = expectLater(
+        s.applyAuditCorrections(confirmed: confirmed), throwsStateError);
+    await first;
+    await second;
+
+    final reopened = await _open(db);
+    expect(reopened.transactions, hasLength(6));
+    final corrected = reopened.transactions.singleWhere((t) => t['id'] == '4');
+    expect(corrected['type'], 'income');
+    expect(corrected['priorDebtPayment'], isTrue);
+    final audit = reopened.settings['auditCorrections'] as Map;
+    expect((audit.values.single as Map)['original']['description'], 'original');
+    expect(reopened.auditCorrectionPlan().ok, isFalse);
+    expect(reopened.finance.summarize(FinRange.monthOf('2026-12')).priorDebtCollected,
+        10000);
+    final raw = await openDatabase('${await getDatabasesPath()}/$db');
+    final snapshots = await raw.query('app_backup_history');
+    expect(snapshots, hasLength(1));
+    final previous = jsonDecode(snapshots.single['json'] as String) as Map;
+    expect((previous['transactions'] as List).last['type'], 'waiver');
   });
 
   test('نسخة تالفة تُرفض ولا يتغير شيء', () async {

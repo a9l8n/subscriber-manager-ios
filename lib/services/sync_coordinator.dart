@@ -97,6 +97,7 @@ class SyncCoordinator with WidgetsBindingObserver {
   static const ttlFats = Duration(minutes: 10);
 
   Timer? _timer;
+  Timer? _reconnect;
   StreamSubscription<List<ConnectivityResult>>? _net;
   bool _wasOffline = false;
   bool _retrySoon = false;
@@ -149,13 +150,17 @@ class SyncCoordinator with WidgetsBindingObserver {
             results.isEmpty || results.every((r) => r == ConnectivityResult.none);
         if (offline) {
           _wasOffline = true;
+          _reconnect?.cancel();
+          _reconnect = null;
           return;
         }
         if (_wasOffline || _p.lastSyncFailed) {
           _wasOffline = false;
           SyncStats.reconnects++;
           _quiet = 0;
-          Timer(const Duration(seconds: 2), () {
+          _reconnect?.cancel();
+          _reconnect = Timer(const Duration(seconds: 2), () {
+            _reconnect = null;
             if (_started && _foreground && !diagHeld) {
               unawaited(syncPortal(force: true));
             }
@@ -170,6 +175,8 @@ class SyncCoordinator with WidgetsBindingObserver {
     _started = false;
     _timer?.cancel();
     _timer = null;
+    _reconnect?.cancel();
+    _reconnect = null;
     _net?.cancel();
     _net = null;
     WidgetsBinding.instance.removeObserver(this);

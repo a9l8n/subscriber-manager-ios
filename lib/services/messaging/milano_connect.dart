@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/subscriber.dart';
 import '../app_state.dart';
+import '../finance/finance_time.dart';
 import '../ftth_api.dart';
 import '../message_templates.dart';
 import '../reminder_flow.dart';
@@ -257,6 +258,8 @@ class MilanoConnect extends ChangeNotifier {
     if (_listening) return;
     _listening = true;
     AppState.i.addListener(_onAppChanged);
+    AppState.i.onCashReceipt = notePayment;
+    AppState.i.onDebtCharge = noteDebtCharge;
   }
 
   void _onAppChanged() {
@@ -279,7 +282,15 @@ class MilanoConnect extends ChangeNotifier {
   void dispose() {
     stopPolling();
     _appDebounce?.cancel();
-    if (_listening) AppState.i.removeListener(_onAppChanged);
+    if (_listening) {
+      AppState.i.removeListener(_onAppChanged);
+      if (AppState.i.onCashReceipt == notePayment) {
+        AppState.i.onCashReceipt = null;
+      }
+      if (AppState.i.onDebtCharge == noteDebtCharge) {
+        AppState.i.onDebtCharge = null;
+      }
+    }
     store.dispose();
     super.dispose();
   }
@@ -322,10 +333,6 @@ class MilanoConnect extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
-      final list = facts();
-      for (final f in list) {
-        _names[f.id] = f.name;
-      }
       if (configured && (fetch || status == null)) {
         try {
           status = await client.status();
@@ -344,6 +351,10 @@ class MilanoConnect extends ChangeNotifier {
           serverStates[store.primary!.id] = ServerState(error: e, checkedAt: now(), status: status);
         }
       }
+      final list = facts();
+      for (final f in list) {
+        _names[f.id] = f.name;
+      }
       final tracked = _track(list);
       if (evaluate) {
         _evaluate(tracked);
@@ -354,7 +365,13 @@ class MilanoConnect extends ChangeNotifier {
         try {
           final rep = await _serial(() => outbox.flush(client,
               onConflicts: (c) => _onConflicts(c, tracked),
-              sends: !store.emergencyStop && store.sendMode != SendMode.off,
+              canSend: (message) => !store.emergencyStop &&
+                  store.sendMode != SendMode.off &&
+                  message.dryRun == (store.sendMode == SendMode.dryRun) &&
+                  (message.ruleId == 'manual' ||
+                      _ruleEnabled(message.eventType)) &&
+                  !store.stopped.contains(message.subscriberId) &&
+                  store.consentOf(message.subscriberId).allowsAuto(message.eventType),
               now: now()));
           for (final e in rep.expired) {
             store.log('${e['subscriberId']}', CommEntry(now(), '${e['eventType']}', 'local', 'expired'));
@@ -484,16 +501,6 @@ class MilanoConnect extends ChangeNotifier {
           final x = eng.onPayment(f,
               opId: 'pay-${r.id}-r$rev', amount: oldDebt - r.currentDebt, now: t);
           _queueCancel(x.cancel);
-          if (x.confirm != null) _immediate.add(x.confirm!);
-        } else if (r.currentDebt > oldDebt + 0.5 && !renewed) {
-          // دين مضاف مستقل فقط: دين التجديد بالدين جزء من رسالة التجديد نفسها (لا رسالتين لعملية وحدة)
-          final added = r.currentDebt - oldDebt;
-          final x = eng.onOperation(f,
-              type: 'debtAdded', opId: 'debt-${r.id}-r$rev', now: t,
-              amount: added,
-              figures: OpFigures('debtAdded',
-                  amount: added, previousDebt: oldDebt, addedDebt: added));
-          if (x.c != null) _immediate.add(x.c!);
         }
         // تجديد: تاريخ الانتهاء تقدّم فعلاً → إلغاء تذكيرات الانتهاء (+ تأكيد التجديد)
         if (renewed) {
@@ -540,11 +547,47 @@ class MilanoConnect extends ChangeNotifier {
     }
     if (changed) store.save();
     _facts = {for (final f in out) f.id: f};
+    _receipts.removeWhere((_, receipt) {
+      if (t.difference(receipt.at) >= const Duration(hours: 24)) return true;
+      final f = _facts[receipt.subscriberId];
+      if (f == null) return false;
+      final result = eng.onPayment(f,
+          opId: receipt.opId, amount: receipt.amount, now: receipt.at,
+          archived: receipt.archived);
+      _queueCancel(result.cancel);
+      if (result.confirm != null) _immediate.add(result.confirm!);
+      return true;
+    });
+    _charges.removeWhere((opId, charge) {
+      if (t.difference(charge.at) >= const Duration(hours: 24)) return true;
+      final f = _facts[charge.subscriberId];
+      if (f == null) return false;
+      final result = eng.onOperation(f, type: 'debtAdded', opId: opId,
+          amount: charge.amount, now: charge.at,
+          figures: OpFigures('debtAdded', amount: charge.amount,
+              previousDebt: f.currentDebt - charge.amount, addedDebt: charge.amount));
+      if (result.c != null) _immediate.add(result.c!);
+      return true;
+    });
     return out;
   }
 
   /// رسائل التأكيد الناتجة عن آخر تتبّع (تُوجَّه بعد التقييم).
   final List<Candidate> _immediate = [];
+  final _receipts =
+      <String, ({String subscriberId, String opId, double amount, DateTime at, bool archived})>{};
+  final _charges = <String, ({String subscriberId, double amount, DateTime at})>{};
+
+  void notePayment(String subscriberId, String opId, double amount, {bool archived = false}) {
+    if (!amount.isFinite || amount <= 0 || subscriberId.isEmpty) return;
+    _receipts[opId] =
+        (subscriberId: subscriberId, opId: opId, amount: amount, at: now(), archived: archived);
+  }
+
+  void noteDebtCharge(String subscriberId, String opId, double amount) {
+    if (!amount.isFinite || amount <= 0 || subscriberId.isEmpty) return;
+    _charges[opId] = (subscriberId: subscriberId, amount: amount, at: now());
+  }
 
   void _queueCancel(CancelRequest c) {
     if (!configured) return;
@@ -861,6 +904,16 @@ class MilanoConnect extends ChangeNotifier {
     final why = _serverBlock();
     if (why != null) return why;
     final m = c.message;
+    final updated = facts().where((f) => f.id == m.subscriberId).toList();
+    if (updated.length != 1 ||
+        _fp(_withRev(updated.single, m.subscriberRevision, now())) !=
+            store.revisions[m.subscriberId]?['fp'] ||
+        !_ruleEnabled(m.eventType) ||
+        !m.expiresAt.isAfter(now()) ||
+        !store.consentOf(m.subscriberId).allowsAuto(m.eventType) ||
+        store.stopped.contains(m.subscriberId)) {
+      return 'تغيّرت أهلية الرسالة — حدّث الطابور وراجع الرسالة من جديد';
+    }
     await _serial(() => outbox.addEnqueue(m));
     store.markHandled(m.eventId, now());
     _watchReminder(m);
@@ -1038,10 +1091,16 @@ class MilanoConnect extends ChangeNotifier {
     await refresh();
   }
 
+  bool _ruleEnabled(String type) {
+    final rule = store.rules[type];
+    return rule != null && rule.enabled && rule.mode != RuleMode.off;
+  }
+
   void setRule(RuleConfig r) {
     store.rules = {...store.rules, r.eventType: r};
     store.save();
     notifyListeners();
+    unawaited(refresh(fetch: false));
   }
 
   void setQuietHours({required bool enabled, int? start, int? end}) {
@@ -1430,8 +1489,8 @@ class MilanoConnect extends ChangeNotifier {
 
 /// بيانات المشتركين من التطبيق كما يقرأها المحرك (قراءة فقط — ما تعدّل أي شي).
 /// كل المشتركين الحاليين والجدد يدخلون تلقائياً؛ الموافقة والإيقاف من مخزن المركز.
-List<SubscriberFacts> appFacts() {
-  final a = AppState.i;
+List<SubscriberFacts> appFacts([AppState? state]) {
+  final a = state ?? AppState.i;
   if (a.subs.isEmpty) return const [];
   final m = MilanoConnect._i;
   final promises = a.debtPromises;
@@ -1442,6 +1501,9 @@ List<SubscriberFacts> appFacts() {
     final s = Subscriber.fromPortal(row);
     if (s.id.isEmpty) continue;
     final p = AppState.promiseIn(promises, s.id);
+    final rawExpiry = row['expires'];
+    final expiry = rawExpiry is String ? BaghdadTime.parse(rawExpiry) : null;
+    final start = expiry == null ? null : Subscriber.periodStart(expiry);
     out.add(SubscriberFacts(
       id: s.id,
       revision: 1,
@@ -1449,8 +1511,11 @@ List<SubscriberFacts> appFacts() {
       name: s.name,
       phone: ReminderFlow.normalizePhone(s.phone) ?? '',
       portalDataAsOf: asOf,
-      expiresAt: s.end.toUtc(),
-      startAt: s.start.toUtc(),
+      expiresAt: expiry?.subtract(Baghdad.offset),
+      startAt: start == null
+          ? null
+          : DateTime.utc(start.year, start.month, start.day, start.hour, start.minute)
+              .subtract(Baghdad.offset),
       price: s.price,
       promiseAt: p == null
           ? null

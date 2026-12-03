@@ -500,10 +500,7 @@ class AppState extends ChangeNotifier {
       }
     }
     _snapshot = _stringMap(settings['ftthExpiresSnapshot']);
-    _stringMap(settings['ftthInAppRenewals']).forEach((k, v) {
-      final t = DateTime.tryParse(v);
-      if (t != null) _inAppIds.putIfAbsent(k, () => t);
-    });
+    _mergeRenewalMarkers();
     debts = _numberMap(settings['ftthDebts']);
     _loadDebtOps();
     _loadPortalBase();
@@ -623,9 +620,20 @@ class AppState extends ChangeNotifier {
     localState['settings'] = savedSettings;
     localState = _normalize(localState);
     final encoded = await compute(_encodeJson, localState);
+    await _writeState(encoded);
+    _scheduleCloudBackup();
+  }
+
+  Future<void> _writeState(String encoded, {String? backup}) async {
     final stamp = DateTime.now().toUtc().toIso8601String();
     // ذرّية: النسخة السابقة السليمة تُحفظ بنفس المعاملة قبل الكتابة، فانقطاع التطبيق لا يترك حالة تالفة بلا بديل.
     await _db!.transaction((txn) async {
+      if (backup != null) {
+        await txn.insert('app_backup_history', {
+          'json': backup,
+          'created_at': stamp,
+        });
+      }
       final old = await txn.query('app_state',
           where: 'id = ?', whereArgs: ['app'], limit: 1);
       if (old.isNotEmpty) {
@@ -643,6 +651,9 @@ class AppState extends ChangeNotifier {
           {'id': 'app', 'json': encoded, 'updated_at': stamp},
           conflictAlgorithm: ConflictAlgorithm.replace);
     });
+  }
+
+  void _scheduleCloudBackup() {
     final cloudSettings = settings;
     CloudBackupService.instance.scheduleAutoBackup(
       buildJson: () => compute(_encodeJson, exportBackup()),
@@ -1534,6 +1545,7 @@ class AppState extends ChangeNotifier {
     String? username,
     String note = '',
   }) async {
+    if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
     if (amount <= 0) return;
     // منع تسجيل نفس الواصل مرتين (ضغطة مكررة أو إعادة محاولة) خلال 5 ثوانٍ
     final opKey = 'pay|$id|$amount|$note';
@@ -1543,16 +1555,18 @@ class AppState extends ChangeNotifier {
       return;
     }
     _recentOps[opKey] = DateTime.now();
+    final opId = FinanceIds.next();
     final local = _matchConfirmed({
       'self': {'id': id},
       'username': username ?? '',
     });
     if (local == null) {
-      _logPortal(id, 'charge', amount, note);
+      _logPortal(id, 'charge', amount, note, {'opId': opId});
     } else {
-      _addTransaction(local, 'charge', amount, note);
+      _addTransaction(local, 'charge', amount, note, {'opId': opId});
     }
     await _persist();
+    onDebtCharge?.call(id, opId, amount);
     notifyListeners();
   }
 
@@ -1570,21 +1584,23 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void _chargeNow(String id, String? username, double amount, String note) {
+  void _chargeNow(String id, String? username, double amount, String note,
+      [Map<String, dynamic> extra = const {}]) {
     final local = _matchConfirmed({'self': {'id': id}, 'username': username ?? ''});
     if (local == null) {
-      _logPortal(id, 'charge', amount, note);
+      _logPortal(id, 'charge', amount, note, extra);
     } else {
-      _addTransaction(local, 'charge', amount, note);
+      _addTransaction(local, 'charge', amount, note, extra);
     }
   }
 
-  void _payNow(String id, String? username, double amount, String note) {
+  void _payNow(String id, String? username, double amount, String note,
+      [Map<String, dynamic> extra = const {}]) {
     final local = _matchConfirmed({'self': {'id': id}, 'username': username ?? ''});
     if (local == null) {
-      _logPortal(id, 'income', amount, note);
+      _logPortal(id, 'income', amount, note, extra);
     } else {
-      _addTransaction(local, 'income', amount, note);
+      _addTransaction(local, 'income', amount, note, extra);
     }
   }
 
@@ -1607,6 +1623,7 @@ class AppState extends ChangeNotifier {
     );
     notifyListeners();
     if (amount > 0 && r.applied) {
+      onDebtCharge?.call(id, opId, amount);
       logActivity('تسجيل دين',
           '${(username ?? id)} — ${amount.toStringAsFixed(0)} د.ع',
           type: NotifType.finance,
@@ -1627,19 +1644,44 @@ class AppState extends ChangeNotifier {
     required bool paid,
     required String opId,
   }) async {
-    final charge = await addDebtOp(id, amount,
-        username: username, note: chargeNote, opId: '$opId|charge');
-    if (!paid) return charge;
-    final pay = await _debtRunner.run(
-      opId: '$opId|pay',
-      amount: -amount,
-      currentDebt: () => debtFor(id, username: username),
-      apply: () => _payNow(id, username, amount, payNote ?? chargeNote),
-      persist: _persist,
-    );
+    if (!amount.isFinite || amount < 0) {
+      throw ArgumentError.value(amount, 'amount');
+    }
+    final chargeId = '$opId|charge';
+    final payId = '$opId|pay';
+    final rows = [...transactions, ...portalHistory(id)];
+    final chargeEntry = rows.where((t) => t['opId'] == chargeId).firstOrNull;
+    final previous = (_debtOps[chargeId]?['previous'] as num?)?.toDouble() ??
+        (chargeEntry?['activationPreviousDebt'] as num?)?.toDouble() ??
+        debtFor(id, username: username);
+    final deleted = settings['deletedOpIds'];
+    bool recorded(String key) =>
+        _debtRunner.has(key) ||
+        rows.any((t) => t['opId'] == key) ||
+        (deleted is List && deleted.contains(key));
+    final addCharge = !recorded(chargeId);
+    final addPayment = paid && !recorded(payId);
+    // المرحلتان تُجهّزان قبل أي انتظار وتُحفظان مع معرّفاتهما في كتابة واحدة.
+    if (addCharge) {
+      _chargeNow(id, username, amount, chargeNote, {
+        'opId': chargeId,
+        'activationPreviousDebt': previous,
+      });
+      _debtOps[chargeId] = {'previous': previous, 'added': amount};
+    }
+    if (addPayment) {
+      _payNow(id, username, amount, payNote ?? chargeNote, {'opId': payId});
+      _debtOps[payId] = {'previous': previous + amount, 'added': -amount};
+    }
+    try {
+      await _persist();
+    } catch (e) {
+      throw DebtSaveException(opId, e);
+    }
     notifyListeners();
     _debtAlertsSoon();
-    return DebtOpResult(charge.previous, amount, pay.total, charge.applied || pay.applied);
+    return DebtOpResult(
+        previous, amount, debtFor(id, username: username), addCharge || addPayment);
   }
 
 
@@ -1688,6 +1730,13 @@ class AppState extends ChangeNotifier {
     String? name,
     DateTime? endBefore,
   }) async {
+    if (id.trim().isEmpty || !amount.isFinite || amount < 0) {
+      throw StateError('بيانات التفعيل غير صالحة');
+    }
+    if (_intents.values.any((intent) =>
+        '${intent['id']}' == id && IntentStatus.isActive(_statusOf(intent)))) {
+      throw StateError('لهذا الاشتراك عملية معلّقة. راجع مركز العمليات المالية');
+    }
     _intents[opId] = {
       'id': id,
       'amount': amount,
@@ -1700,6 +1749,18 @@ class AppState extends ChangeNotifier {
       'at': DateTime.now().toUtc().toIso8601String(),
       'status': IntentStatus.pending,
     };
+    try {
+      await _persist();
+    } catch (_) {
+      _intents.remove(opId);
+      rethrow;
+    }
+  }
+
+  Future<void> confirmDebtIntent(String opId) async {
+    final intent = _intents[opId];
+    if (intent == null) throw StateError('لا توجد نية تفعيل محفوظة');
+    intent['confirmedAt'] = DateTime.now().toUtc().toIso8601String();
     await _persist();
   }
 
@@ -1791,9 +1852,9 @@ class AppState extends ChangeNotifier {
         final it = e.value;
         final id = '${it['id']}';
         final row = subs.where((r) => '${_map(r['self'])['id']}' == id).toList();
-        var proof = Proof.unknown;
+        var proof = it['confirmedAt'] != null ? Proof.confirmed : Proof.unknown;
         final prover = activationProof;
-        if (prover != null) {
+        if (proof == Proof.unknown && prover != null) {
           try {
             proof = await prover({...it, 'opId': opId});
           } catch (_) {}
@@ -1899,6 +1960,7 @@ eventKey: 'review',
     String? username,
     String note = '',
   }) async {
+    if (!target.isFinite) throw ArgumentError.value(target, 'target');
     final t = target < 0 ? 0.0 : target;
     final current = _rawDebt(id, username: username);
     final diff = t - current;
@@ -1924,6 +1986,10 @@ eventKey: 'review',
 
   final Map<String, DateTime> _recentOps = {};
 
+  void Function(String subscriberId, String opId, double amount,
+      {bool archived})? onCashReceipt;
+  void Function(String subscriberId, String opId, double amount)? onDebtCharge;
+
   Future<void> addPayment(
     String id,
     double amount, {
@@ -1931,17 +1997,21 @@ eventKey: 'review',
     String note = '',
     Map<String, dynamic> extra = const {},
   }) async {
+    if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
     if (amount <= 0) return;
     final local = _matchConfirmed({
       'self': {'id': id},
       'username': username ?? '',
     });
+    final opId = FinanceIds.next();
+    final fields = {...extra, 'opId': opId};
     if (local == null) {
-      _logPortal(id, 'income', amount, note, extra);
+      _logPortal(id, 'income', amount, note, fields);
     } else {
-      _addTransaction(local, 'income', amount, note, extra);
+      _addTransaction(local, 'income', amount, note, fields);
     }
     await _persist();
+    onCashReceipt?.call(id, opId, amount, archived: extra['archiveCycleId'] != null);
     notifyListeners();
     _debtAlertsSoon();
     await _clearPromiseIfPaid(id, username);
@@ -1964,6 +2034,9 @@ eventKey: 'review',
     String? receivedFrom,
     String? collectedBy,
   }) async {
+    if (!amount.isFinite || amount < 0) {
+      throw ArgumentError.value(amount, 'amount');
+    }
     final local = _matchConfirmed(subscription);
     final customer = _map(subscription['customer']);
     final now = DateTime.now();
@@ -2593,7 +2666,7 @@ eventKey: 'review',
     }
   }
 
-  /// معرّفات المحذوف المعتمد تُحفظ دائماً (بلا سقف 500 الخاص بنسخ deletedOps الكاملة)
+  /// معرّفات المحذوف المعتمد تُحفظ دائماً
   /// حتى لا تعود الحركة المحذوفة من نسخة قديمة عند المزامنة/الاستيراد.
   static void _addDeletedIds(
       Map<String, dynamic> saved, Iterable<Map<String, dynamic>> removed) {
@@ -2619,7 +2692,7 @@ eventKey: 'review',
         'source': source,
         'deletedAt': DateTime.now().toUtc().toIso8601String()
       });
-    saved['deletedOps'] = log.length > 500 ? log.sublist(log.length - 500) : log;
+    saved['deletedOps'] = log;
     _addDeletedIds(saved, [record]);
     localState['settings'] = saved;
   }
@@ -2698,7 +2771,7 @@ eventKey: 'review',
         for (final e in removed)
           {...e, 'deletedAt': DateTime.now().toUtc().toIso8601String()}
       ]);
-    saved['deletedOps'] = log.length > 500 ? log.sublist(log.length - 500) : log;
+    saved['deletedOps'] = log;
     _addDeletedIds(saved, removed);
     localState['settings'] = saved;
     await _persist();
@@ -2821,6 +2894,7 @@ eventKey: 'review',
     required double amount,
     String note = '',
   }) async {
+    if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
     if (amount <= 0) return;
     final now = DateTime.now();
     final records = _list(localState['transactions']);
@@ -3221,6 +3295,17 @@ eventKey: upd,
 
   final Map<String, DateTime> _inAppIds = {};
 
+  void _mergeRenewalMarkers() {
+    _stringMap(settings['ftthInAppRenewals']).forEach((id, value) {
+      final saved = DateTime.tryParse(value);
+      final current = _inAppIds[id];
+      if (saved != null && (current == null || saved.isAfter(current))) {
+        _inAppIds[id] = saved;
+      }
+    });
+  }
+
+
   /// يُستدعى بعد تجديد/تمديد نُفّذ من داخل التطبيق حتى لا يُعدّ «تفعيلاً خارجياً».
   void markInAppRenewal(String subscriptionId) {
     if (subscriptionId.isEmpty) return;
@@ -3317,6 +3402,15 @@ eventKey: expires,
     }
     await loadLocal();
     final incoming = _normalize(backup);
+    if (!merge && (customers.isNotEmpty || transactions.isNotEmpty ||
+        closedPeriods.isNotEmpty || _intents.isNotEmpty ||
+        const ['ftthHistory', 'deletedOps', 'deletedOpIds', 'ownerLedger']
+            .any((key) => settings[key] is List && (settings[key] as List).isNotEmpty) ||
+        const ['ftthDebts', 'ftthDebtBase', 'debtOps', 'ftthInAppRenewals']
+            .any((key) => _map(settings[key]).isNotEmpty))) {
+      throw const FormatException(
+          'توجد بيانات حالية. استخدم الدمج للحفاظ على السجلات والأرصدة');
+    }
     if (merge) {
       localState = _mergeState(localState, incoming);
     } else {
@@ -3339,6 +3433,7 @@ eventKey: expires,
       incoming['settings'] = incomingSettings;
       localState = incoming;
     }
+    _mergeRenewalMarkers();
     _snapshot = _stringMap(settings['ftthExpiresSnapshot']);
     debts = _numberMap(settings['ftthDebts']);
     _loadDebtOps();
@@ -3381,43 +3476,59 @@ eventKey: expires,
     final divergedBalances = <Map<String, dynamic>>[];
     final incomingList = _list(incoming['customers']);
     final currentList = _list(current['customers']);
-    final currentIds = {for (final c in currentList) identityHashCode(c)};
-    for (final customer in [...incomingList, ...currentList]) {
+    for (final customer in incomingList) {
       final key = _customerKey(customer);
-      final previous = customersByKey[key];
-      if (previous == null) {
-        customersByKey[key] = Map.from(customer);
-      } else {
-        final merged = <String, dynamic>{...customer, ...previous};
-        if (currentIds.contains(identityHashCode(customer))) {
-          for (final k in balanceKeys) {
-            // قيمة القادم تختلف عن الحالي: لا تُطبَّق بصمت ولا تُتجاهل بصمت، تُسجَّل للمراجعة.
-            if (previous.containsKey(k) && '${previous[k]}' != '${customer[k]}') {
-              divergedBalances.add({
-                'customerId': '${customer['id'] ?? ''}',
-                'field': k,
-                'kept': customer[k],
-                'incoming': previous[k]
-              });
-            }
-            if (customer.containsKey(k)) {
-              merged[k] = customer[k];
-            } else {
-              merged.remove(k);
-            }
-          }
-        }
-        customersByKey[key] = merged;
+      if (customersByKey.containsKey(key)) {
+        throw const FormatException('هوية مشترك مكررة في النسخة');
       }
-      final oldId = '${customer['id'] ?? ''}';
-      final newId = '${customersByKey[key]?['id'] ?? oldId}';
-      if (oldId.isNotEmpty && newId.isNotEmpty) idMap[oldId] = newId;
+      customersByKey[key] = customer;
+    }
+    final currentKeys = <String>{};
+    for (final customer in currentList) {
+      final key = _customerKey(customer);
+      if (!currentKeys.add(key)) {
+        throw const FormatException('هوية مشترك محلي مكررة');
+      }
+      final previous = customersByKey[key];
+      final merged = <String, dynamic>{...?previous, ...customer};
+      if (previous != null) {
+        for (final k in balanceKeys) {
+          if (previous.containsKey(k) && '${previous[k]}' != '${customer[k]}') {
+            divergedBalances.add({
+              'customerId': '${customer['id'] ?? ''}',
+              'field': k,
+              'kept': customer[k],
+              'incoming': previous[k],
+            });
+          }
+          if (!customer.containsKey(k)) merged.remove(k);
+        }
+      }
+      customersByKey[key] = merged;
+    }
+    final finalIds = <String>{};
+    for (final c in customersByKey.values) {
+      final id = '${c['id'] ?? ''}'.trim();
+      if (id.isNotEmpty && !finalIds.add(id)) {
+        throw const FormatException('رقم مشترك واحد يشير إلى هويتين مختلفتين');
+      }
+    }
+    for (final customer in incomingList) {
+      final oldId = '${customer['id'] ?? ''}'.trim();
+      final newId = '${customersByKey[_customerKey(customer)]?['id'] ?? ''}'.trim();
+      if (oldId.isEmpty || newId.isEmpty) continue;
+      if (idMap.containsKey(oldId)) {
+        throw const FormatException('رقم مشترك مكرر في النسخة');
+      }
+      idMap[oldId] = newId;
     }
     Map<String, dynamic> remap(Map<String, dynamic> source) {
-      final item = Map<String, dynamic>.from(source);
-      final customerId = '${item['customerId'] ?? ''}';
-      if (idMap.containsKey(customerId)) item['customerId'] = idMap[customerId];
-      return item;
+      final customerId = '${source['customerId'] ?? ''}';
+      final mapped = idMap[customerId];
+      if (mapped == null && customerId.isNotEmpty && finalIds.contains(customerId)) {
+        throw const FormatException('حركة واردة مرتبطة برقم مشترك دون سجل تعريف');
+      }
+      return mapped == null ? source : {...source, 'customerId': mapped};
     }
 
     final curS = _map(current['settings']);
@@ -3430,7 +3541,7 @@ eventKey: expires,
         [...idList(curS), ...idList(inS)]);
 
     final txRes = FinanceMerge.mergeLists(
-      [for (final t in _list(current['transactions'])) remap(t)],
+      _list(current['transactions']),
       [for (final t in _list(incoming['transactions'])) remap(t)],
       tomb,
     );
@@ -3447,22 +3558,25 @@ eventKey: expires,
       'ftthDebtBase',
       'ftthDebts',
       'debtMergePolicy',
-      'debtOps'
+      'debtOps',
+      'debtIntents',
+      'auditCorrections',
+      'ftthInAppRenewals',
     ]) {
       final a = _map(curS[k]);
       final b = _map(inS[k]);
       if (a.isNotEmpty || b.isNotEmpty) settings[k] = {...b, ...a};
     }
-    // سجلات المحذوف: اتحاد (الأحدث أخيراً) + معرّفات دائمة بلا سقف.
+    // سجلات المحذوف: اتحاد السجلات والمعرّفات الدائمة.
+    settings['ownerLedger'] = FinanceBackup.mergeOwnerEntries(
+        _list(curS['ownerLedger']), _list(inS['ownerLedger']));
     final seenDel = <String>{};
     final deletedOps = <Map<String, dynamic>>[];
     for (final d in [..._list(inS['deletedOps']), ..._list(curS['deletedOps'])]) {
       final k = '${d['opId'] ?? ''}|${d['id'] ?? ''}|${d['source'] ?? ''}';
       if (seenDel.add(k)) deletedOps.add(d);
     }
-    settings['deletedOps'] = deletedOps.length > 500
-        ? deletedOps.sublist(deletedOps.length - 500)
-        : deletedOps;
+    settings['deletedOps'] = deletedOps;
     final delIds = <String>{
       for (final x in [...idList(curS), ...idList(inS)]) '$x',
       for (final d in deletedOps) ...[
@@ -3874,8 +3988,10 @@ eventKey: expires,
   static Map<String, double> _numberMap(Object? value) => value is Map
       ? value.map((key, item) => MapEntry('$key', _num(item)))
       : <String, double>{};
-  static double _num(Object? value) =>
-      value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
+  static double _num(Object? value) {
+    final amount = value is num ? value.toDouble() : double.tryParse('$value');
+    return amount != null && amount.isFinite ? amount : 0;
+  }
   static String _norm(Object? value) => '$value'.trim().toLowerCase();
   // ───────── المحرك المالي الموحّد ─────────
   int _dataVersion = 0;
@@ -4093,10 +4209,12 @@ eventKey: expires,
     });
     final r = FinanceBackup.apply(localState, Map<String, dynamic>.from(decoded as Map));
     localState = r.state;
+    _mergeRenewalMarkers();
     debts = _numberMap(settings['ftthDebts']);
     _loadDebtOps();
     _loadPortalBase();
     _loadMergePolicy();
+    _loadIntents();
     await _persist();
     notifyListeners();
     return r.missingCustomers;
@@ -4112,7 +4230,9 @@ eventKey: expires,
 
   /// تسوية رصيد دائن بعد تأكيد صريح من الواجهة: يضيف استحقاقاً مقابلاً للقبض (لا يمسّ القبض).
   Future<void> settleCreditCustomer(String customerId, double amount) async {
-    if (amount <= 0) throw StateError('المبلغ يجب أن يكون أكبر من صفر');
+    if (!amount.isFinite || amount <= 0) {
+      throw StateError('المبلغ يجب أن يكون أكبر من صفر');
+    }
     final matches = customers.where((c) => '${c['id']}' == customerId);
     if (matches.isEmpty) throw StateError('الزبون غير موجود');
     final c = matches.first;
@@ -4132,45 +4252,88 @@ eventKey: expires,
 
   /// يطبّق تصحيح التدقيق مرة واحدة بعد نسخة احتياطية كاملة. لا يمسّ البوابة ولا يكتب قبضاً جديداً.
   /// يرجع الخطة المنفَّذة؛ عند أي تعارض لا يُعدَّل شيء ويرمي StateError.
-  Future<CorrectionPlan> applyAuditCorrections() async {
-    final plan = auditCorrectionPlan();
-    if (!plan.ok) {
-      throw StateError(plan.conflicts.isEmpty ? 'لا شيء للتصحيح' : plan.conflicts.join(' | '));
-    }
-    await _db!.insert('app_backup_history', {
-      'json': jsonEncode(localState),
-      'created_at': DateTime.now().toUtc().toIso8601String(),
-    });
-    final custs = customers;
-    for (final c in plan.addCharges) {
-      final cu = custs.firstWhere((x) => '${x['id']}' == '${c['customerId']}');
-      _addTransaction(cu, 'charge', (c['amount'] as num).toDouble(), '${c['note']}',
-          {'auditCorrection': auditCorrectionId});
-    }
-    final txs = _list(localState['transactions']);
-    for (final r in plan.reclassify) {
-      for (final t in txs) {
-        if ('${t['id']}' == '${r['txId']}' && t['type'] == r['from']) {
-          t['correctedFrom'] = r['from'];
-          t['correctedAt'] = DateTime.now().toUtc().toIso8601String();
-          t['type'] = r['to'];
-          t['description'] = 'قبض فعلي (كان مسجلاً إسقاطاً بالخطأ)';
-        }
+  Future<CorrectionPlan> applyAuditCorrections({
+    required CorrectionPlan confirmed,
+  }) async {
+    if (!_ready) await loadLocal();
+    final next = _persistTail.then((_) async {
+      final plan = auditCorrectionPlan();
+      if (!plan.ok) {
+        throw StateError(plan.conflicts.join(' | '));
       }
-    }
-    localState['transactions'] = txs;
-    final saved = settings;
-    final log = _map(saved['auditCorrections']);
-    log[auditCorrectionId] = {
-      'at': DateTime.now().toUtc().toIso8601String(),
-      'before': plan.before,
-      'after': plan.after,
-    };
-    saved['auditCorrections'] = log;
-    localState['settings'] = saved;
-    await _persist();
-    notifyListeners();
-    return plan;
+      Object evidence(CorrectionPlan p) =>
+          [p.addCharges, p.reclassify, p.before, p.after];
+      if (!confirmed.ok ||
+          jsonEncode(evidence(confirmed)) != jsonEncode(evidence(plan))) {
+        throw StateError('تغيّرت بيانات التصحيح. راجع المعاينة وأكّدها مجدداً');
+      }
+      final now = DateTime.now();
+      final stamp = now.toUtc().toIso8601String();
+      final correction = plan.reclassify.single;
+      final additions = [
+        for (final (index, charge) in plan.addCharges.indexed)
+          {
+            'id': '${now.microsecondsSinceEpoch + index}',
+            'opId': '$auditCorrectionId:${charge['customerId']}',
+            'customerId': charge['customerId'],
+            'type': 'charge',
+            'amount': charge['amount'],
+            'date': _date(now),
+            'createdAt': stamp,
+            'description': charge['note'],
+            'auditCorrection': auditCorrectionId,
+            'sourceReceiptId': charge['receiptId'],
+          },
+      ];
+      bool matches(Map<String, dynamic> t) =>
+          '${t['id']}' == correction['txId'] &&
+          '${t['customerId']}' == correction['customerId'] &&
+          t['type'] == correction['from'];
+      List<Map<String, dynamic>> correctedTransactions() => [
+            for (final t in transactions)
+              if (matches(t))
+                {
+                  ...t,
+                  'correctedFrom': t['type'],
+                  'correctedAt': stamp,
+                  'auditCorrection': auditCorrectionId,
+                  'type': correction['to'],
+                  'priorDebtPayment': true,
+                  'description': 'قبض فعلي (كان مسجلاً إسقاطاً بالخطأ)',
+                }
+              else
+                t,
+            ...additions,
+          ];
+      final original = transactions.singleWhere(matches);
+      Map<String, dynamic> correctedSettings() => {
+            ...settings,
+            'auditCorrections': {
+              ..._map(settings['auditCorrections']),
+              auditCorrectionId: {
+                'at': stamp,
+                'before': plan.before,
+                'after': plan.after,
+                'original': original,
+              },
+            },
+          };
+      final backup = jsonEncode(localState);
+      final updated = {
+        ...localState,
+        'transactions': correctedTransactions(),
+        'settings': correctedSettings(),
+      };
+      await _writeState(jsonEncode(updated), backup: backup);
+      localState['transactions'] = correctedTransactions();
+      localState['settings'] = correctedSettings();
+      _dataVersion++;
+      _scheduleCloudBackup();
+      notifyListeners();
+      return plan;
+    });
+    _persistTail = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return next;
   }
 
   // ───────── دفتر المالك والصندوق (settings['ownerLedger']) ─────────
@@ -4268,7 +4431,7 @@ eventKey: expires,
         .replaceAll(',', '')
         .trim();
     final v = double.tryParse(raw);
-    return v == null || v <= 0 ? 7000 : (v < 1000 ? v * 1000 : v);
+    return v == null || !v.isFinite || v <= 0 ? 7000 : (v < 1000 ? v * 1000 : v);
   }
 
   /// الراجع المسجّل فعلياً عن شهر معيّن (type = rebate، حقل rebateMonth).
@@ -4304,6 +4467,7 @@ eventKey: expires,
     required String forMonth,
     String note = '',
   }) async {
+    if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
     if (amount <= 0) return;
     final now = DateTime.now();
     final records = _list(localState['transactions']);
@@ -4439,7 +4603,8 @@ eventKey: expires,
     return {
       'activations': acts.length,
       'activationsAmount': acts.fold<double>(0, (n, t) => n + t.amount),
-      'collected': u.collected,
+      'collected': u.collected - u.priorDebtCollected,
+      'priorDebtCollected': u.priorDebtCollected,
       'expenses': u.expenses,
       'rebateReceived': u.rebateReceived,
       'archivedDebtCollected': u.archivedDebtCollected,
@@ -4479,6 +4644,7 @@ eventKey: expires,
     required double ownerPaid,
     String note = '',
   }) async {
+    _validateOwnerSettlement(ownerDue, ownerPaid);
     // منع التكرار (ضغطتان / استدعاءان متزامنان): واحد فقط يمر.
     if (_closing) throw StateError('الإقفال قيد التنفيذ');
     _closing = true;
@@ -4520,15 +4686,23 @@ eventKey: expires,
     }
   }
 
+  static void _validateOwnerSettlement(double due, double paid) {
+    if (!due.isFinite || !paid.isFinite || due < 0 || paid < 0) {
+      throw StateError('مبالغ إقفال الحساب غير صالحة');
+    }
+  }
+
   Future<void> closeMonth({
     required String month,
     required double ownerDue,
     required double ownerPaid,
     String note = '',
   }) async {
-    final periods = _list(localState['closedPeriods'])
-        .where((p) => '${p['month']}' != month)
-        .toList();
+    _validateOwnerSettlement(ownerDue, ownerPaid);
+    final periods = _list(localState['closedPeriods']);
+    if (periods.any((p) => p['id'] == 'month-$month')) {
+      throw StateError('هذا الشهر مقفل مسبقاً');
+    }
     final debtors = currentDebtors();
     periods.add({
       'id': 'month-$month',
@@ -4604,7 +4778,9 @@ eventKey: expires,
       final period = matches.first;
       final d = _list(period['debtors']).where((x) => '${x['id']}' == debtorId);
       if (d.isEmpty) throw StateError('المشترك ليس ضمن مدينـي هذه الدورة');
-      if (amount <= 0) throw StateError('المبلغ يجب أن يكون أكبر من صفر');
+      if (!amount.isFinite || amount <= 0) {
+        throw StateError('المبلغ يجب أن يكون أكبر من صفر');
+      }
       final allowed = archiveAllowed(period, debtorId);
       if (amount > allowed + 0.0001) {
         throw StateError('المبلغ أكبر من المتبقي المسموح (${allowed.round()})');

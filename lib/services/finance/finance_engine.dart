@@ -273,6 +273,11 @@ class FinanceEngine {
         raw: t is Map<String, dynamic> ? t : Map<String, dynamic>.from(t),
       );
 
+      if (!amount.isFinite) {
+        excluded.add(f);
+        issues.add(FinIssue('invalid_amount', uid, 'مبلغ غير صالح'));
+        return;
+      }
       if (tombstones.contains(uid) ||
           (rawId.isNotEmpty && tombstones.contains(rawId)) ||
           (opId.isNotEmpty && tombstones.contains(opId))) {
@@ -427,7 +432,7 @@ class FinanceEngine {
     var payments = 0.0, act = 0.0, exp = 0.0, reb = 0.0, wv = 0.0, ch = 0.0;
     var adjCh = 0.0, adjWv = 0.0, unpairedAmt = 0.0, unclAmt = 0.0;
     var pc = 0, ac = 0, dc = 0, ec = 0, unclN = 0, unpN = 0, arcN = 0;
-    var arcAmt = 0.0;
+    var arcAmt = 0.0, prior = 0.0;
     final payers = <String>{};
     final paidBySubject = <String, double>{};
     for (final t in txs) {
@@ -438,7 +443,9 @@ class FinanceEngine {
           payments += t.amount;
           pc++;
           payers.add(t.subject.isEmpty ? 'tx:${t.uid}' : t.subject);
-          if (t.subject.isEmpty || ambiguous.contains(t.subject)) {
+          if (t.raw['priorDebtPayment'] == true) {
+            prior += t.amount;
+          } else if (t.subject.isEmpty || ambiguous.contains(t.subject)) {
             unclAmt += t.amount;
             unclN++;
           } else {
@@ -472,7 +479,6 @@ class FinanceEngine {
           break;
       }
     }
-    var prior = 0.0;
     paidBySubject.forEach((s, paid) {
       final bal = _balanceBefore(s, r.from);
       if (bal > 0) prior += paid < bal ? paid : bal;

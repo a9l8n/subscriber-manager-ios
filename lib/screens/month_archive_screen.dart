@@ -51,7 +51,9 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
               const Divider(),
               Text('التفعيلات: ${summary['activations']}'),
               Text('إجمالي التفعيلات: ${_m(_n(summary['activationsAmount']))}'),
-              Text('المقبوض: ${_m(_n(summary['collected']))}'),
+              Text('مقبوض الدورة: ${_m(_n(summary['collected']))}'),
+              if (_n(summary['priorDebtCollected']) > 0)
+                Text('تحصيل دين سابق: ${_m(_n(summary['priorDebtCollected']))}'),
               Text('المصاريف: ${_m(_n(summary['expenses']))}'),
               Text('صافي التدفق النقدي: ${_m(_n(summary['netCashFlow']))}',
                   style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -232,6 +234,8 @@ class _MonthDetail extends StatelessWidget {
                       Text('التفعيلات: ${p['activations']}'),
                       Text('إجمالي التفعيلات: ${_m(_n(p['activationsAmount']))}'),
                       Text('المقبوض: ${_m(_n(p['collected']))}'),
+                      if (_n(p['priorDebtCollected']) > 0)
+                        Text('تحصيل دين سابق: ${_m(_n(p['priorDebtCollected']))}'),
                       Text('المصاريف: ${_m(expenses)}'),
                       const Divider(),
                       Text('المستحق للمالك: ${_m(due)}'),

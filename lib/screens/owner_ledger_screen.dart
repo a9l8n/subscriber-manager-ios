@@ -29,8 +29,17 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
   final _cash = TextEditingController();
   final _card = TextEditingController();
 
-  double _v(TextEditingController c) =>
-      double.tryParse(c.text.replaceAll(',', '').trim()) ?? 0;
+  double? _v(TextEditingController c) {
+    final amount = double.tryParse(c.text.replaceAll(',', '').trim());
+    return amount != null && amount.isFinite && amount >= 0 ? amount : null;
+  }
+
+  @override
+  void dispose() {
+    _cash.dispose();
+    _card.dispose();
+    super.dispose();
+  }
 
   Future<void> _add() async {
     var kind = OwnerKind.capitalIn;
@@ -74,7 +83,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
       ),
     );
     if (ok != true) return;
-    final a = double.tryParse(amount.text.replaceAll(',', '').trim()) ?? 0;
+    final a = _v(amount) ?? double.nan;
     try {
       await AppState.i.addOwnerEntry(
         kind: kind.name,
@@ -153,7 +162,11 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
         child: AlertDialog(
           title: const Text('تصحيح تدقيق (مرة واحدة)'),
           content: Text(plan.ok
-              ? 'سيُؤخذ نسخة احتياطية أولاً ثم: استحقاق 35,000 لحامد وفاضل عبد حسن (بلا قبض جديد)، وإعادة تصنيف إسقاط فليحة 10,000 إلى قبض فعلي (دينها 35,000 يبقى). لا خصم من المنظومة.'
+              ? 'سيُؤخذ نسخة احتياطية أولاً ثم: استحقاق 35,000 لحامد وفاضل عبد حسن (بلا قبض جديد)، وإعادة تصنيف إسقاط فليحة 10,000 إلى قبض فعلي (دينها 35,000 يبقى). لا خصم من المنظومة.\n\n'
+                  '${[
+                    for (final id in plan.before.keys)
+                      '$id: ${plan.before[id]} ← ${plan.after[id]}',
+                  ].join('\n')}'
               : 'لا يمكن التنفيذ: ${plan.conflicts.join(' | ')}'),
           actions: [
             TextButton(
@@ -169,7 +182,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
     );
     if (ok != true) return;
     try {
-      await AppState.i.applyAuditCorrections();
+      await AppState.i.applyAuditCorrections(confirmed: plan);
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('تم التصحيح')));
@@ -191,8 +204,10 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
           final net = st.finance.summarize(FinRange.cycle()).netCashFlow;
           final expCash = s.expectedCash(net);
           final expCard = s.expectedCard();
-          final hasCash = _cash.text.trim().isNotEmpty;
-          final hasCard = _card.text.trim().isNotEmpty;
+          final cash = _v(_cash);
+          final card = _v(_card);
+          final cashOpening = s.recordedOpenings.contains(OwnerKind.openingCash);
+          final cardOpening = s.recordedOpenings.contains(OwnerKind.openingCard);
           final entries = st.ownerEntries.reversed.toList();
           final credits = st.creditCustomers();
           return Directionality(
@@ -205,7 +220,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                   label: const Text('حركة')),
               body: ListView(padding: const EdgeInsets.all(14), children: [
                 const Text(
-                    'لا توجد أرصدة افتتاحية افتراضية: أدخلها أنت بتاريخها. أي رقم غير مُدخل يُحسب صفراً.',
+                    'أدخل الأرصدة الافتتاحية مع تاريخها لإظهار المطابقة.',
                     style: TextStyle(fontSize: 12)),
                 const SizedBox(height: 8),
                 ListTile(title: const Text('رأس مال داخل'), trailing: Text(_m(s.capitalIn))),
@@ -216,35 +231,36 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                 ListTile(title: const Text('المسحوبات'), trailing: Text(_m(s.withdrawals))),
                 ListTile(
                     title: const Text('رصيد افتتاحي منظومة (مسجّل)'),
-                    trailing: Text(_m(s.openingWallet))),
+                    trailing: Text(s.recordedOpenings.contains(OwnerKind.openingWallet)
+                        ? _m(s.openingWallet) : 'غير مسجّل')),
                 const Divider(),
                 const Text('مطابقة الصندوق',
                     style: TextStyle(fontWeight: FontWeight.w800)),
                 ListTile(
                     title: const Text('النقد المتوقع (افتتاحي + صافي التدفق + الدفتر)'),
-                    trailing: Text(_m(expCash))),
+                    trailing: Text(cashOpening ? _m(expCash) : 'الافتتاحي غير مسجّل')),
                 TextField(
                     controller: _cash,
                     keyboardType: TextInputType.number,
                     onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(labelText: 'النقد الفعلي (عددته)')),
-                if (hasCash)
+                if (cash != null && cashOpening)
                   ListTile(
                       title: const Text('الفرق (فعلي − متوقع)'),
-                      trailing: Text(_m(_v(_cash) - expCash),
+                      trailing: Text(_m(cash - expCash),
                           style: const TextStyle(fontWeight: FontWeight.w800))),
                 ListTile(
                     title: const Text('الماستر المتوقع (من الدفتر فقط)'),
-                    trailing: Text(_m(expCard))),
+                    trailing: Text(cardOpening ? _m(expCard) : 'الافتتاحي غير مسجّل')),
                 TextField(
                     controller: _card,
                     keyboardType: TextInputType.number,
                     onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(labelText: 'الماستر الفعلي')),
-                if (hasCard)
+                if (card != null && cardOpening)
                   ListTile(
                       title: const Text('الفرق (فعلي − متوقع)'),
-                      trailing: Text(_m(_v(_card) - expCard),
+                      trailing: Text(_m(card - expCard),
                           style: const TextStyle(fontWeight: FontWeight.w800))),
                 const Divider(),
                 if (AppState.i.auditCorrectionPlan().ok)

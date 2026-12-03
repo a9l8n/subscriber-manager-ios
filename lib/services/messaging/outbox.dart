@@ -96,7 +96,7 @@ class Outbox {
   /// [onConflicts]: تعارضات مراجعات المزامنة — تُحل بـ [resolveConflict] لا برفع الرقم عشوائياً.
   /// [sends] = false (الإيقاف الطارئ): تنفَّذ عمليات الإلغاء والمزامنة فقط وتبقى الرسائل بالصندوق.
   Future<FlushReport> flush(GatewayClient c,
-      {void Function(List<SyncConflict>)? onConflicts, bool sends = true, DateTime? now}) async {
+      {void Function(List<SyncConflict>)? onConflicts, bool sends = true, DateTime? now, bool Function(OutgoingMessage)? canSend}) async {
     final ops = await store.load();
     // رسالة انتهت صلاحيتها قبل ما توصل السيرفر ما تنرسل أبداً (ولا تتحول يدوي)
     final expired = <Map<String, dynamic>>[];
@@ -119,14 +119,16 @@ class Outbox {
     GatewayError? stop;
     final control = ops.where((o) => o['kind'] != 'enqueue' && o['rejected'] != true).toList();
     final sendOps = ops.where((o) => o['kind'] == 'enqueue' && o['rejected'] != true).toList();
+    OutgoingMessage messageOf(Map<String, dynamic> op) =>
+        OutgoingMessage.fromJson(Map<String, dynamic>.from(op['message'] as Map));
+    bool allowed(Map<String, dynamic> op) => canSend?.call(messageOf(op)) ?? true;
 
     Future<void> run(Map<String, dynamic> op) async {
       try {
         switch (op['kind']) {
           case 'enqueue':
-            await c.enqueue([
-              OutgoingMessage.fromJson(Map<String, dynamic>.from(op['message'] as Map))
-            ]);
+            if (!allowed(op)) return;
+            await c.enqueue([messageOf(op)]);
           case 'cancel':
             await c.cancelFor(
               requestId: '${op['requestId']}',
@@ -162,12 +164,15 @@ class Outbox {
       // واحدة واحدة حتى يتعلّم المرفوض فقط ويمشي الباقي.
       final todo = sends ? sendOps : const <Map<String, dynamic>>[];
       for (var i = 0; i < todo.length; i += 200) {
-        final batch = todo.sublist(i, i + 200 > todo.length ? todo.length : i + 200);
+        final batch = todo
+            .sublist(i, i + 200 > todo.length ? todo.length : i + 200)
+            .where(allowed)
+            .toList();
+        if (batch.isEmpty) continue;
         try {
           try {
             await c.enqueue([
-              for (final op in batch)
-                OutgoingMessage.fromJson(Map<String, dynamic>.from(op['message'] as Map))
+              for (final op in batch) messageOf(op)
             ]);
             final ids = {for (final op in batch) op['id']};
             ops.removeWhere((o) => ids.contains(o['id']));

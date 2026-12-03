@@ -5,6 +5,7 @@
 import 'dart:convert';
 
 import 'finance_engine.dart' show fnv1a;
+import 'finance_merge.dart';
 
 class FinanceBackup {
   static const String format = 'wakeel-finance-backup';
@@ -26,7 +27,7 @@ class FinanceBackup {
   }
 
   static List<Map<String, dynamic>> _list(Object? v) => v is List
-      ? [for (final x in v) if (x is Map) Map<String, dynamic>.from(scrub(x) as Map)]
+      ? [for (final x in v) if (x is Map) Map<String, dynamic>.from(x)]
       : <Map<String, dynamic>>[];
 
   static Map<String, dynamic> _map(Object? v) =>
@@ -51,6 +52,11 @@ class FinanceBackup {
     'ftthDebts',
     'debtMergePolicy',
     'rebatePerActivation',
+    'ftthInAppRenewals',
+    'ownerLedger',
+    'auditCorrections',
+    'debtIntents',
+    'debtOps',
   ];
 
   static String checksum(Map<String, dynamic> payload) {
@@ -64,8 +70,8 @@ class FinanceBackup {
   static Map<String, dynamic> build(Map<String, dynamic> state, {DateTime? now}) {
     final st = _map(state['settings']);
     final payload = <String, dynamic>{
-      'transactions': _list(state['transactions']),
-      'closedPeriods': _list(state['closedPeriods']),
+      'transactions': scrub(_list(state['transactions'])),
+      'closedPeriods': scrub(_list(state['closedPeriods'])),
       'customers': [
         for (final c in _list(state['customers']))
           {for (final f in _customerFields) if (c.containsKey(f)) f: c[f]}
@@ -105,6 +111,21 @@ class FinanceBackup {
     return null;
   }
 
+  static List<Map<String, dynamic>> mergeOwnerEntries(
+      List<Map<String, dynamic>> current,
+      List<Map<String, dynamic>> incoming) {
+    final owner = [...current];
+    final ownerIds = {for (final e in owner) '${e['id'] ?? ''}'};
+    final ownerJson = owner.map(jsonEncode).toSet();
+    for (final entry in incoming) {
+      final id = '${entry['id'] ?? ''}';
+      if (id.isEmpty ? ownerJson.add(jsonEncode(entry)) : ownerIds.add(id)) {
+        owner.add(entry);
+      }
+    }
+    return owner;
+  }
+
   /// يُرجع الحالة بعد الاسترجاع + أرقام العملاء التي لم تعد موجودة (لا تُنشأ).
   static ({Map<String, dynamic> state, List<String> missingCustomers}) apply(
       Map<String, dynamic> state, Map<String, dynamic> backup) {
@@ -112,33 +133,67 @@ class FinanceBackup {
     if (err != null) throw FormatException(err);
     final p = Map<String, dynamic>.from(backup['payload'] as Map);
     final out = Map<String, dynamic>.from(jsonDecode(jsonEncode(state)) as Map);
-    out['transactions'] = _list(p['transactions']);
-    out['closedPeriods'] = _list(p['closedPeriods']);
     final st = _map(out['settings']);
-    final bs = _map(p['settings']);
-    for (final k in _settingKeys) {
-      if (bs.containsKey(k)) {
-        st[k] = bs[k];
-      } else {
-        st.remove(k);
-      }
+    final bs = _map(scrub(p['settings']));
+    List ids(Object? value) => value is List ? value : const [];
+    final deleted = [
+      ..._list(st['deletedOps']),
+      ..._list(bs['deletedOps']),
+    ];
+    final deletedIds = {...ids(st['deletedOpIds']), ...ids(bs['deletedOpIds'])};
+    final tomb = FinanceMerge.tombstones(deleted, deletedIds);
+    final tx = FinanceMerge.mergeLists(
+        _list(out['transactions']), _list(scrub(p['transactions'])), tomb);
+    final history = FinanceMerge.mergeLists(
+        _list(st['ftthHistory']), _list(bs['ftthHistory']), tomb);
+    final periods = FinanceMerge.mergeClosed(
+        _list(out['closedPeriods']), _list(scrub(p['closedPeriods'])));
+    out['transactions'] = tx.merged;
+    out['closedPeriods'] = periods.periods;
+    st['ftthHistory'] = history.merged;
+    st['deletedOps'] = {
+      for (final entry in deleted) jsonEncode(entry): entry,
+    }.values.toList();
+    st['deletedOpIds'] = deletedIds.toList();
+    for (final key in const [
+      'ftthDebtBase', 'ftthDebts', 'debtMergePolicy',
+      'ftthInAppRenewals', 'auditCorrections', 'debtIntents', 'debtOps',
+    ]) {
+      st[key] = {..._map(bs[key]), ..._map(st[key])};
     }
+    if (bs.containsKey('rebatePerActivation')) {
+      st.putIfAbsent('rebatePerActivation', () => bs['rebatePerActivation']);
+    }
+    st['ownerLedger'] = mergeOwnerEntries(
+        _list(st['ownerLedger']), _list(bs['ownerLedger']));
+    st['financeMergeConflicts'] = [
+      ..._list(st['financeMergeConflicts']),
+      for (final c in tx.conflicts) {'kind': 'transactions', ...c},
+      for (final c in history.conflicts) {'kind': 'ftthHistory', ...c},
+      for (final c in periods.conflicts) {'kind': 'closedPeriod', ...c},
+    ];
     out['settings'] = st;
     final cust = _list(out['customers']);
-    final byId = {for (final c in cust) '${c['id']}': c};
+    final byId = <String, List<Map<String, dynamic>>>{};
+    for (final c in cust) {
+      final id = '${c['id'] ?? ''}'.trim();
+      if (id.isNotEmpty) byId.putIfAbsent(id, () => []).add(c);
+    }
     final missing = <String>[];
     for (final b in _list(p['customers'])) {
-      final c = byId['${b['id']}'];
-      if (c == null) {
-        missing.add('${b['id']}');
+      final id = '${b['id'] ?? ''}'.trim();
+      final matches = byId[id];
+      final portal = '${b['portalSubscriptionId'] ?? ''}'.trim();
+      if (matches == null || matches.length != 1 ||
+          (portal.isNotEmpty && portal != '${matches.single['portalSubscriptionId'] ?? ''}'.trim())) {
+        missing.add(id);
         continue;
       }
-      for (final f in const ['openingDebt', 'ledgerAdjust', 'ledgerV', 'debt']) {
-        if (b.containsKey(f)) {
-          c[f] = b[f];
-        } else {
-          c.remove(f);
-        }
+      final c = matches.single;
+      const balanceFields = ['openingDebt', 'ledgerAdjust', 'ledgerV', 'debt'];
+      if (balanceFields.any(c.containsKey)) continue;
+      for (final f in balanceFields) {
+        if (b.containsKey(f)) c[f] = b[f];
       }
     }
     out['customers'] = cust;

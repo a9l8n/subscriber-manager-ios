@@ -538,20 +538,25 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         name: sub.name,
         endBefore: sub.end,
       );
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _actionLoading = false);
+      await _failedDialog('تعذّر حفظ عملية $verb: $e');
+      return;
+    }
     var sent = false;
     try {
       sent = true; // بعد هذه النقطة قد تكون العملية وصلت حتى لو انقطع الرد
       if (choice.tabadul) {
         if (!await _payWithTabadul(quote)) {
-          // لم يُفعَّل الآن (إلغاء أو تأخر الشركة: يُسجَّل لاحقاً من إشعار التفعيل الخارجي)
-          await AppState.i.finishDebtIntent(opId);
+          // صفحة الدفع قد تُغلق قبل ورود التأكيد؛ تبقى النية حتى المراجعة.
           return;
         }
       } else {
         await AppState.i.api.renew(quote);
         AppState.i.markInAppRenewal(sub.portalId);
       }
+      await AppState.i.confirmDebtIntent(opId);
       // التفعيل نجح هنا. تسجيل الدين عملية مستقلة بمعرّف ثابت: إن فشل الحفظ تُعاد
       // محاولته فقط (بلا تفعيل ولا خصم ولا دين مكرر).
       if (!mounted) return;
@@ -610,7 +615,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         unawaited(AppState.i.refresh());
       }
     } on FtthApiException catch (e) {
-      sent = e.status == null; // رفض صريح من اللوحة = لم تُنفَّذ
+      sent = !const {400, 401, 403, 404, 422}.contains(e.status);
       AppState.i.logActivity(
           sent ? 'نتيجة $verb الاشتراك غير مؤكدة' : 'فشل $verb الاشتراك',
           sent

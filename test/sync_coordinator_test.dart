@@ -6,6 +6,10 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:wakeel_app/services/ftth_api.dart';
 import 'package:wakeel_app/services/notification_service.dart';
 import 'package:wakeel_app/services/sync_coordinator.dart';
 
@@ -95,6 +99,54 @@ Duration secs(int n) => Duration(seconds: n);
 
 void main() {
   setUpAll(() => TestWidgetsFlutterBinding.ensureInitialized());
+
+  group('جلسة بوابة FTTH', () {
+    setUp(() {
+      FlutterSecureStorage.setMockInitialValues({
+        'ftth_user': 'fixture-user',
+        'ftth_pass': 'fixture-password',
+      });
+    });
+
+    test('قراءات متزامنة تشترك في طلب تسجيل دخول واحد', () async {
+      final pending = Completer<http.Response>();
+      final started = Completer<void>();
+      var logins = 0;
+      final api = FtthApi(client: MockClient((request) async {
+        if (request.url.path.endsWith('/token')) {
+          if (++logins == 1) started.complete();
+          return pending.future;
+        }
+        expect(request.headers['Authorization'], 'Bearer fixture-token');
+        return http.Response('{"model":{"balance":10}}', 200);
+      }));
+
+      final wallet = Future.wait([api.walletBalance('1'), api.walletBalance('1')]);
+      await started.future;
+      pending.complete(http.Response('{"access_token":"fixture-token"}', 200));
+      expect(await wallet, [10, 10]);
+      expect(logins, 1);
+    });
+
+    test('رد تسجيل دخول قديم لا يعيد الجلسة بعد الخروج', () async {
+      final pending = Completer<http.Response>();
+      final started = Completer<void>();
+      final api = FtthApi(client: MockClient((request) {
+        expect(request.url.path, endsWith('/token'));
+        started.complete();
+        return pending.future;
+      }));
+
+      final restoring = api.restoreSession();
+      await started.future;
+      await api.logout();
+      pending.complete(http.Response('{"access_token":"old-fixture-token"}', 200));
+      expect(await restoring, isFalse);
+      expect(await api.savedUser(), isNull);
+      await expectLater(api.walletBalance('1'), throwsA(isA<FtthApiException>()));
+    });
+  });
+
   tearDown(() => NotificationService.onPayload = null);
 
   group('الفتح والجدولة', () {
@@ -210,6 +262,19 @@ void main() {
       h.c.start();
       h.net.add([ConnectivityResult.wifi]);
       h.elapse(secs(3));
+      expect(h.port.refreshCalls, 1);
+    });
+
+    sim('تذبذب الاتصال يؤخر التحديث حتى تستقر الشبكة', (h) {
+      h.c.start();
+      h.net.add([ConnectivityResult.none]);
+      h.net.add([ConnectivityResult.wifi]);
+      h.elapse(secs(1));
+      h.net.add([ConnectivityResult.none]);
+      h.elapse(secs(2));
+      expect(h.port.refreshCalls, 0);
+      h.net.add([ConnectivityResult.mobile]);
+      h.elapse(secs(2));
       expect(h.port.refreshCalls, 1);
     });
 

@@ -59,6 +59,8 @@ class FtthApi {
   final http.Client _http;
   String? _accessToken;
   DateTime? _expiresAt;
+  int _sessionRevision = 0;
+  Future<void>? _reloginFlight;
 
   FtthApi({http.Client? client}) : _http = client ?? http.Client();
 
@@ -71,6 +73,16 @@ class FtthApi {
   // ---------- المصادقة ----------
   /// تسجيل الدخول. يحفظ بيانات الدخول مشفّرة على الجهاز لإعادة الدخول تلقائياً.
   Future<void> login(String username, String password) async {
+    final revision = ++_sessionRevision;
+    _reloginFlight = null;
+    await _authenticate(username, password, revision);
+    await _storage.write(key: 'ftth_user', value: username);
+    if (revision != _sessionRevision) return;
+    await _storage.write(key: 'ftth_pass', value: password);
+  }
+
+  Future<void> _authenticate(
+      String username, String password, int revision) async {
     final res = await _http.post(
       Uri.parse('$_host/api/auth/Contractor/token'),
       headers: {
@@ -91,20 +103,36 @@ class FtthApi {
     if (j['second_factor_required'] == true) {
       throw FtthApiException('الحساب يتطلب مصادقة ثنائية (غير مدعومة بعد)');
     }
-    _accessToken = j['access_token'] as String;
+    if (revision != _sessionRevision) {
+      throw FtthApiException('تغيّرت جلسة الوكيل أثناء الطلب', 401);
+    }
+    final token = j['access_token'];
+    if (token is! String || token.isEmpty) {
+      throw FtthApiException('استجابة تسجيل الدخول ناقصة');
+    }
+    _accessToken = token;
     final secs = (j['expires_in'] as num?)?.toInt() ?? 3600;
     _expiresAt = DateTime.now().add(Duration(seconds: secs - 60));
-    await _storage.write(key: 'ftth_user', value: username);
-    await _storage.write(key: 'ftth_pass', value: password);
   }
 
-  /// إعادة الدخول من البيانات المحفوظة (لم نلتقط طلب refresh_token بعد، فنعيد الدخول).
-  Future<void> _relogin() async {
-    final u = await _storage.read(key: 'ftth_user');
-    final p = await _storage.read(key: 'ftth_pass');
-    if (u == null || p == null)
-      throw FtthApiException('ماكو بيانات دخول محفوظة');
-    await login(u, p);
+  /// طلبات الجلسة المنتهية تشترك في إعادة دخول واحدة.
+  Future<void> _relogin() {
+    final running = _reloginFlight;
+    if (running != null) return running;
+    final revision = _sessionRevision;
+    late final Future<void> flight;
+    flight = () async {
+      final u = await _storage.read(key: 'ftth_user');
+      final p = await _storage.read(key: 'ftth_pass');
+      if (revision != _sessionRevision || u == null || p == null) {
+        throw FtthApiException('ماكو بيانات دخول محفوظة', 401);
+      }
+      await _authenticate(u, p, revision);
+    }().whenComplete(() {
+      if (identical(_reloginFlight, flight)) _reloginFlight = null;
+    });
+    _reloginFlight = flight;
+    return flight;
   }
 
   /// اسم الحساب المربوط (null إذا غير مربوط)
@@ -115,7 +143,10 @@ class FtthApi {
   }
 
   Future<void> logout() async {
+    _sessionRevision++;
+    _reloginFlight = null;
     _accessToken = null;
+    _expiresAt = null;
     await _storage.delete(key: 'ftth_user');
     await _storage.delete(key: 'ftth_pass');
   }
@@ -608,6 +639,7 @@ class FtthApi {
   Future<Map<String, dynamic>> _postChange(
       RenewQuote q, Map<String, dynamic> paymentDetails) async {
     requests++;
+    final revision = _sessionRevision;
     if (_accessToken == null || (_expiresAt?.isBefore(DateTime.now()) ?? true)) {
       await _relogin();
     }
@@ -631,10 +663,20 @@ class FtthApi {
           body: body,
         )
         .timeout(const Duration(seconds: 30));
+    void checkSession() {
+      if (revision != _sessionRevision) {
+        throw FtthApiException('تغيّرت جلسة الوكيل أثناء طلب التفعيل');
+      }
+    }
+
+    checkSession();
     var res = await send();
+    checkSession();
     if (res.statusCode == 401) {
       await _relogin();
+      checkSession();
       res = await send();
+      checkSession();
     }
     if (res.statusCode != 200) {
       throw FtthApiException('رفضت اللوحة العملية', res.statusCode);

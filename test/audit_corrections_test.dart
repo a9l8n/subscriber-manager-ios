@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wakeel_app/services/finance/audit_corrections.dart';
 
 Map<String, dynamic> c(String id, String pid) =>
-    {'id': id, 'portalSubscriptionId': pid, 'ledgerAdjust': 0.0};
+    {'id': id, 'portalSubscriptionId': pid, 'ledgerAdjust': 0.0, 'ledgerV': 1};
 Map<String, dynamic> t(String id, String cid, String type, num a) =>
     {'id': id, 'customerId': cid, 'type': type, 'amount': a};
 
@@ -65,6 +65,26 @@ void main() {
     expect(plan.addCharges, isEmpty);
     expect(plan.reclassify, isEmpty);
     expect(plan.after, isEmpty);
+  });
+
+  test('رقم حركة مكرر لمشترك آخر يمنع التصحيح', () {
+    final tx = txs()..add(t('4', 'o', 'waiver', 10000));
+    final result = planAuditCorrections(
+        customers: custs(), transactions: tx, applied: {});
+    expect(result.ok, isFalse);
+    expect(result.reclassify, isEmpty);
+    expect(result.addCharges, isEmpty);
+  });
+
+  test('الرصيد الدائن المتوقع يجب أن يظهر في السجل الفعلي', () {
+    final cs = custs();
+    cs.first.remove('ledgerV');
+    expect(planAuditCorrections(
+        customers: cs, transactions: txs(), applied: {}).ok, isFalse);
+    cs.first['ledgerV'] = 1;
+    cs.first['ledgerAdjust'] = 'NaN';
+    expect(planAuditCorrections(
+        customers: cs, transactions: txs(), applied: {}).ok, isFalse);
   });
 
   test('زبون مكرر أو غائب يوقف التنفيذ', () {

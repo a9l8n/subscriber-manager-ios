@@ -39,6 +39,7 @@ class DebtOpRunner {
     required void Function() apply,
     required Future<void> Function() persist,
   }) async {
+    if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
     final rec = done[opId];
     if (rec != null) {
       try {

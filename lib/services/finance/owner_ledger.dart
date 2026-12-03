@@ -22,8 +22,9 @@ class OwnerSummary {
   final double capitalIn, capitalOut, withdrawals;
   final double openingCash, openingCard, openingWallet;
   final double cashDelta, cardDelta;
+  final Set<OwnerKind> recordedOpenings;
   const OwnerSummary(this.capitalIn, this.capitalOut, this.withdrawals,
-      this.openingCash, this.openingCard, this.openingWallet, this.cashDelta, this.cardDelta);
+      this.openingCash, this.openingCard, this.openingWallet, this.cashDelta, this.cardDelta, {this.recordedOpenings = const {}});
 
   /// رأس المال المتبقي بذمة المكتب للمالك.
   double get capitalOutstanding => capitalIn - capitalOut;
@@ -34,15 +35,22 @@ class OwnerSummary {
 }
 
 class OwnerLedger {
+  static const openingKinds = {
+    OwnerKind.openingCash, OwnerKind.openingCard, OwnerKind.openingWallet,
+  };
+
   /// entries: {id, kind, amount, date, note, voided?, toCard?}
   /// capitalIn/capitalOut/withdrawal يؤثران على النقد؛ التحويلات تنقل بين النقد والماستر.
   static OwnerSummary summarize(Iterable<Map<String, dynamic>> entries) {
     double cin = 0, cout = 0, wd = 0, oc = 0, ocd = 0, ow = 0, cash = 0, card = 0;
+    final openings = <OwnerKind>{};
     for (final e in entries) {
       if (e['voided'] == true) continue;
       final k = ownerKindOf(e['kind']);
-      final a = e['amount'] is num ? (e['amount'] as num).toDouble() : double.tryParse('${e['amount']}') ?? 0;
-      if (k == null || !a.isFinite || a <= 0) continue;
+      final a = e['amount'] is num ? (e['amount'] as num).toDouble() : double.tryParse('${e['amount']}') ?? double.nan;
+      if (k == null || !a.isFinite || a < 0 ||
+          (a == 0 && !openingKinds.contains(k))) continue;
+      if (openingKinds.contains(k)) openings.add(k);
       switch (k) {
         case OwnerKind.openingCash:
           oc += a;
@@ -67,13 +75,15 @@ class OwnerLedger {
           cash += a;
       }
     }
-    return OwnerSummary(cin, cout, wd, oc, ocd, ow, cash, card);
+    return OwnerSummary(cin, cout, wd, oc, ocd, ow, cash, card, recordedOpenings: openings);
   }
 
   /// يتحقق من إدخال قبل الحفظ؛ يعيد رسالة خطأ أو null.
   static String? validate(String kind, double amount) {
-    if (ownerKindOf(kind) == null) return 'نوع الحركة غير معروف';
-    if (!amount.isFinite || !(amount > 0)) return 'المبلغ يجب أن يكون أكبر من صفر';
+    final k = ownerKindOf(kind);
+    if (k == null) return 'نوع الحركة غير معروف';
+    if (!amount.isFinite || amount < 0 ||
+        (amount == 0 && !openingKinds.contains(k))) return 'المبلغ غير صالح';
     return null;
   }
 }

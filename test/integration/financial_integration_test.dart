@@ -145,6 +145,30 @@ void main() {
       expect(s.debtFor('S2'), 3000);
     });
 
+    test('فشل SQLite لا يحفظ نصف تفعيل مدفوع وإعادة المحاولة لا تكرر القيد', () async {
+      final name = await _seed(_legacy());
+      final s = await _open(name);
+      final raw = await openDatabase('${await getDatabasesPath()}/$name');
+      await raw.execute("""
+        CREATE TRIGGER reject_activation_save BEFORE INSERT ON app_state
+        WHEN NEW.id = 'app'
+        BEGIN SELECT RAISE(ABORT, 'fixture failure'); END
+      """);
+      Future<void> record() => s.recordActivationCharge('S2', 2500,
+          chargeNote: 'c', payNote: 'p', paid: true, opId: 'atomic-fixture');
+      await expectLater(record(), throwsException);
+      final stored = await raw.query('app_state', where: 'id = ?', whereArgs: ['app']);
+      expect(stored.single['json'], isNot(contains('atomic-fixture')));
+      await raw.execute('DROP TRIGGER reject_activation_save');
+
+      await Future.wait([record(), record()]);
+      final reopened = await _open(name);
+      expect(reopened.debtFor('S2'), 3000);
+      expect(reopened.portalHistory('S2').where((t) =>
+          '${t['opId']}'.startsWith('atomic-fixture|')).map((t) => t['type']),
+          ['charge', 'income']);
+    });
+
     test('تفعيل غير مدفوع بدين سابق: يُضاف مرة واحدة', () async {
       final db = await _seed(_legacy());
       final s = await _open(db);
@@ -193,6 +217,18 @@ void main() {
       );
       return s;
     }
+
+    test('عملية معلّقة تمنع طلب تفعيل ثانٍ بعد إعادة الفتح', () async {
+      final db = await _seed(_legacy());
+      await withIntent(db);
+      final reopened = await _open(db);
+      await expectLater(
+        reopened.beginDebtIntent(opId: 'int-2', id: 'S2',
+            amount: 2000, chargeNote: 'تفعيل', paid: false),
+        throwsStateError,
+      );
+      expect(reopened.financialIntents.single['opId'], 'int-1');
+    });
 
     test('بلا تقدّم ولا دليل: تبقى معلّقة ولا يتغيّر الدين', () async {
       final s = await withIntent(await _seed(_legacy()));

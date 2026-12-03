@@ -301,9 +301,10 @@ void main() {
       expect(s.finance.summarize(month).collected, monthBefore,
           reason: 'التقرير الشهري مستقل عن الدورة');
       final p = s.closedPeriods.single;
-      expect(p['collected'], monthBefore);
+      expect(p['collected'], 0, reason: 'الدفعتان تخصّان ديناً افتتاحياً');
+      expect(p['priorDebtCollected'], monthBefore);
+      expect(p['netCashFlow'], monthBefore, reason: 'النقد المستلم يدخل بتاريخ قبضه');
       expect((p['uids'] as List).length, txN + histN);
-      expect(p['netCashFlow'], isNotNull);
     });
 
     test('ضغطتان/استدعاءان متزامنان: إقفال واحد فقط', () async {

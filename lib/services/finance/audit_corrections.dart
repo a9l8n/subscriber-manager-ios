@@ -1,3 +1,5 @@
+import '../debt_ledger.dart';
+
 /// تصحيح محاسبي لمرة واحدة (تدقيق 03/12/2026). دالة نقية: تخطط ولا تكتب.
 /// الأهداف بمعرّف المنظومة (portalSubscriptionId):
 ///  - حامد 11516856 وفاضل عبد حسن 11517000: قبض 35,000 بلا استحقاق (رصيد −35,000) → إضافة استحقاق 35,000 فقط.
@@ -17,17 +19,17 @@ class CorrectionPlan {
 double _n(Object? v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? 0;
 
 double _bal(Map<String, dynamic> c, Iterable<Map<String, dynamic>> txs) {
-  var s = _n(c['openingDebt']) + _n(c['ledgerAdjust']);
-  for (final t in txs) {
-    final a = _n(t['amount']);
-    switch ('${t['type']}') {
-      case 'charge':
-        s += a;
-      case 'income' || 'waiver':
-        s -= a;
-    }
-  }
-  return s;
+  final entries = [
+    for (final t in txs)
+      LedgerEntry('${t['id']}', '${t['type']}', _n(t['amount'])),
+  ];
+  final opening = _n(c['openingDebt']);
+  final adjust = c['ledgerV'] == 1
+      ? _n(c['ledgerAdjust'])
+      : DebtLedger.migrationAdjust(
+          opening: opening, legacyDebt: _n(c['debt']), entries: entries);
+  return DebtLedger.customerBalance(
+      opening: opening, adjust: adjust, entries: entries);
 }
 
 CorrectionPlan planAuditCorrections({
@@ -42,9 +44,34 @@ CorrectionPlan planAuditCorrections({
   if (applied.contains(auditCorrectionId)) {
     return CorrectionPlan(const [], const [], const ['طُبّق هذا التصحيح مسبقاً'], before, after);
   }
+  final customerIds = <String, int>{};
+  final transactionIds = <String, int>{};
+  final operationIds = <String, int>{};
+  void count(Map<String, int> counts, Object? value) {
+    final key = '${value ?? ''}'.trim();
+    if (key.isNotEmpty) counts.update(key, (n) => n + 1, ifAbsent: () => 1);
+  }
+  for (final c in customers) {
+    count(customerIds, c['id']);
+  }
+  for (final t in transactions) {
+    count(transactionIds, t['id']);
+    count(operationIds, t['opId']);
+  }
+
+  bool uniqueTransaction(Map<String, dynamic> t) {
+    final op = '${t['opId'] ?? ''}'.trim();
+    return transactionIds['${t['id'] ?? ''}'.trim()] == 1 &&
+        (op.isEmpty || operationIds[op] == 1) &&
+        t['voided'] != true;
+  }
+
   Map<String, dynamic>? cust(String pid) {
     final m = customers.where((c) => '${c['portalSubscriptionId']}' == pid).toList();
-    return m.length == 1 ? m.first : null;
+    if (m.length != 1 || customerIds['${m.first['id'] ?? ''}'.trim()] != 1) {
+      return null;
+    }
+    return m.first;
   }
 
   List<Map<String, dynamic>> of(Map<String, dynamic> c) =>
@@ -60,11 +87,11 @@ CorrectionPlan planAuditCorrections({
     final inc = t.where((x) => x['type'] == 'income').toList();
     final b = _bal(c, t);
     before[pid] = b;
-    if (t.length != 1 || inc.length != 1 || _n(inc.first['amount']) != 35000 || (b + 35000).abs() > 0.5) {
+    if (t.length != 1 || inc.length != 1 || !uniqueTransaction(inc.first) || !b.isFinite || _n(inc.first['amount']) != 35000 || (b + 35000).abs() > 0.5) {
       conflicts.add('$pid: الحالة لا تطابق المدقَّق (قبض 35,000 وحيد، رصيد −35,000)');
       continue;
     }
-    charges.add({'customerId': '${c['id']}', 'amount': 35000.0, 'note': 'تصحيح تدقيق: استحقاق مفقود لتفعيل مقبوض'});
+    charges.add({'customerId': '${c['id']}', 'amount': 35000.0, 'receiptId': '${inc.first['id']}', 'note': 'تصحيح تدقيق: استحقاق مفقود لتفعيل مقبوض'});
     after[pid] = 0;
   }
 
@@ -76,13 +103,13 @@ CorrectionPlan planAuditCorrections({
     final w = t.where((x) => x['type'] == 'waiver').toList();
     final b = _bal(f, t);
     before['11865738'] = b;
-    if (w.length != 1 ||
+    if (w.length != 1 || !t.every(uniqueTransaction) || !b.isFinite ||
         _n(w.first['amount']) != 10000 ||
         t.any((x) => x['type'] == 'income') ||
         (b - 35000).abs() > 0.5) {
       conflicts.add('11865738: الحالة لا تطابق المدقَّق (إسقاط 10,000 وحيد بلا قبض، دين 35,000)');
     } else {
-      recl.add({'txId': '${w.first['id']}', 'from': 'waiver', 'to': 'income'});
+      recl.add({'txId': '${w.first['id']}', 'customerId': '${f['id']}', 'from': 'waiver', 'to': 'income'});
       after['11865738'] = b; // لا يتغير: income و waiver يطرحان نفس المبلغ
     }
   }

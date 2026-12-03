@@ -304,6 +304,13 @@ class RulesEngine {
         skipped.add(Skip(f.id, type, b));
         return;
       }
+      final portalAt = f.portalDataAsOf;
+      if (portalDependentEventTypes.contains(type) &&
+          (portalAt == null ||
+              now.difference(portalAt) > Duration(minutes: r.maxDataAgeMinutes))) {
+        skipped.add(Skip(f.id, type, 'stale_portal_data'));
+        return;
+      }
       final w = _window(r, now, sameDayOnly: sameDay);
       if (w == null) {
         skipped.add(Skip(f.id, type, 'outside_schedule'));
@@ -313,6 +320,10 @@ class RulesEngine {
       out.add(_candidate(r, f, _msg(r, f, eventId, text, w.at, w.until)));
     }
 
+    final missingExpiryRule = [
+      for (final type in const ['expiry3d', 'expiry1d', 'expiryDay', 'afterExpiry'])
+        if (rules[type]?.enabled == true && rules[type]?.mode != RuleMode.off) type,
+    ].firstOrNull;
     for (final f in subs) {
       final exp = f.expiresAt;
       if (exp != null) {
@@ -322,6 +333,8 @@ class RulesEngine {
         if (d == 1) consider(f, 'expiry1d', anchor, d);
         if (d == 0) consider(f, 'expiryDay', anchor, d);
         if (d == -1) consider(f, 'afterExpiry', anchor, d);
+      } else if (missingExpiryRule != null) {
+        skipped.add(Skip(f.id, missingExpiryRule, 'no_expiry_date'));
       }
       if (f.currentDebt > 0) {
         final r = rules['debtReminder'];
