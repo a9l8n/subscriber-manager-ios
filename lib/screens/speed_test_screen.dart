@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:share_plus/share_plus.dart';
 
+import '../core/semantic_colors.dart';
+import '../core/theme.dart';
 import '../models/subscriber.dart';
 import '../services/speed_stats.dart';
 import '../widgets/optical_radar.dart';
@@ -18,12 +20,6 @@ import '../services/sync_coordinator.dart';
 
 enum _Phase { idle, ping, sites, download, upload, done }
 
-const _blue = Color(0xFF2F6BFF);
-const _violet = Color(0xFF8B5CF6);
-const _teal = Color(0xFF14B8A6);
-const _amber = Color(0xFFF59E0B);
-const _red = Color(0xFFEF4444);
-const _green = Color(0xFF16A34A);
 
 class SpeedTestScreen extends StatefulWidget {
   const SpeedTestScreen({super.key});
@@ -798,11 +794,22 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   bool get _dk => Theme.of(context).brightness == Brightness.dark;
   Color get _bg => Theme.of(context).scaffoldBackgroundColor;
-  Color get _ink => _dk ? const Color(0xFFE8EAF0) : const Color(0xFF0F172A);
-  Color get _muted => _dk ? const Color(0xFF8A94A6) : const Color(0xFF94A3B8);
-  Color get _surf => _dk ? const Color(0xFF1B1E25) : Colors.white;
-  Color get _line => _dk ? const Color(0xFF2C313B) : const Color(0xFFE2E8F0);
-  Color get _soft => _dk ? const Color(0xFF232830) : const Color(0xFFF8FAFC);
+  // كل ألوان الشاشة من الثيم الحالي (الستة + الفاتح) بدل لوحة ثابتة فاتح/داكن.
+  ColorScheme get _cs => Theme.of(context).colorScheme;
+  SemanticColors get _sem => SemanticColors.of(context);
+  Color get _ink => _cs.onSurface;
+  Color get _muted =>
+      AppTheme.legible(_cs.onSurface.withOpacity(.62), _cs.surface, min: 3);
+  Color get _surf => _cs.surface;
+  Color get _line => _cs.outlineVariant;
+  Color get _soft => Color.alphaBlend(_cs.onSurface.withOpacity(.04), _cs.surface);
+  // دلالات القياس: جيد/تنبيه/سيئ/معلومة، وسلسلتا التحميل والرفع
+  Color get _green => _sem.ok;
+  Color get _amber => _sem.warn;
+  Color get _red => _sem.bad;
+  Color get _teal => _sem.info;
+  Color get _blue => _sem.download;
+  Color get _violet => _sem.upload;
 
   // ───────── الواجهة ─────────
   @override
@@ -1308,8 +1315,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             label: Text('إيقاف الفحص'),
             style: OutlinedButton.styleFrom(
               foregroundColor: _red,
-              backgroundColor: Color(0xFFFEE2E2),
-              side: BorderSide(color: Color(0xFFFCA5A5)),
+              backgroundColor: SemanticColors.soft(_red, _surf),
+              side: BorderSide(color: _red.withOpacity(.45)),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16)),
             ),

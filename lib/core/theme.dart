@@ -1,4 +1,5 @@
 import '../widgets/fx.dart';
+import 'semantic_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -203,8 +204,10 @@ class AppTheme {
         ),
       ),
     );
-    if (schemeOnly) return themed;
-    return themed.copyWith(
+    final withExt = themed.copyWith(
+        extensions: <ThemeExtension<dynamic>>[SemanticColors.from(scheme)]);
+    if (schemeOnly) return withExt;
+    return withExt.copyWith(
       textTheme: GoogleFonts.cairoTextTheme(themed.textTheme),
       primaryTextTheme: GoogleFonts.cairoTextTheme(themed.primaryTextTheme),
     );
