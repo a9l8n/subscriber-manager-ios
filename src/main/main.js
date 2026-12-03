@@ -97,9 +97,10 @@ function startServer() {
   });
   const token = secret('api-token', newToken);
   const backupKey = secret('backup-key', () => crypto.randomBytes(32).toString('hex'));
-  call('init', { dataDir: DATA, tokenHash: hashToken(token), backupKey, port: Number(prefs().port) || 8765 }, 60000)
+  const init = () => call('init', { dataDir: DATA, tokenHash: hashToken(token), backupKey, port: Number(prefs().port) || 8765 }, 60000)
     .then(() => { srv.ready = true; onChanged(); })
     .catch(() => {});
+  child.once('spawn', init);
 }
 
 function call(cmd, args, timeout = 20000) {

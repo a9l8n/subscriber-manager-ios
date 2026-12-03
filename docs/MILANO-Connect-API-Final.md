@@ -312,3 +312,23 @@
 
 ## 9) تحذير
 الربط عبر WhatsApp Web غير رسمي، وقد يتعرض الحساب للتقييد أو الحظر. ليس ربطاً رسمياً ولا مضموناً، ولا نستعمل أي وسيلة للتحايل على قيود واتساب.
+
+---
+
+## 🆕 10) ملحق: تنفيذ MILANO Connect Gateway 2.0.0 (Windows) — إضافات بلا تغيير بالعقد
+كل ما يلي **إضافات** متوافقة؛ ما تغيّر أي حقل أو سلوك يعتمد عليه تطبيق الآيفون 4.1.0+503.
+
+| البند | التنفيذ |
+|---|---|
+| `capabilities` المعلنة | `messages`, `cancel`, `cancel_by`, `pause`, `sync_subscribers`, `sync_rules`, `sync_templates`, `dry_run`, `retry`, `delivery_receipts`, `read_receipts` |
+| `sending.reason` | إضافة قيمتين: `real_sending_disabled` (الإرسال الحقيقي ما مفعّل من البرنامج بعد) و `backup_role` (الحاسبة احتياطية). بالحالتين `sending.paused = true` و `POST /messages` غير التجريبية → 423 `sending_paused` (التطبيق يحتفظ بالرسائل بصندوقه كالمعتاد). |
+| حقول إضافية بـ `/status` | `server.role` (`primary`/`backup`)، `sending.realSendingEnabled`، `limits.quietHours.enabled`. |
+| `GET /health` | بدون مصادقة ويرجع `{ "ok": true, "name": "MILANO Connect Gateway" }` فقط — لأداة التشخيص. |
+| الإيقاف | `paused` + السبب محفوظين بالقرص ويبقون بعد إعادة التشغيل. الرجوع يدوي (`resume` أو زر بالبرنامج بتأكيد). |
+| الاحتياطي | ما يقبل رسائل (423) وما يرسل أبداً. التحويل لـ «رئيسي» يحجز أي رسالة قديمة معلّقة (`held` / `validation_failed`) بدل ما يستأنفها. |
+| التعطل أثناء الإرسال | الحالة `sending` تنكتب قبل استدعاء واتساب؛ عند الإقلاع أي `sending` تصير `unknown` (`error.code = interrupted`) ولا تنعاد، ولا تقبل `retry`. خطأ واتساب غير مؤكد بعد بدء الإرسال → `unknown` (`uncertain`). |
+| الأخطاء المؤكدة | `not_on_whatsapp` / `not_connected` → `failed` (تقبل `retry` بعد التحقق من جديد). |
+| حجم الطلب | حد 4 MB (أكبر → 413 `invalid_request`). |
+| الحماية | `Authorization` يُقارن ببصمة SHA-256 بزمن ثابت؛ 20 محاولة خاطئة من نفس العنوان → قفل 10 دقايق (403 `auth_invalid`). الطلبات من خارج الشبكات الخاصة/Tailscale تُقطع. |
+| `eventType` غير معروف | 422 `invalid_request`. |
+| `consent` كنص قديم `"granted"` | يُقبل بالمزامنة، لكن بدون `types` فيُحجز الإرسال بـ `consent_required` (الأمان أولاً). |
