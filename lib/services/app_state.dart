@@ -725,13 +725,13 @@ class AppState extends ChangeNotifier {
 
   /// مجموع المخزنين بلا قصّ عند الصفر (للحسابات التي تحتاج الفرق الحقيقي)
   double _rawDebt(String id, {String? username}) {
-    final local = _match({'self': {'id': id}, 'username': username ?? ''});
+    final local = _matchConfirmed({'self': {'id': id}, 'username': username ?? ''});
     return _portalDebt(id) + (local == null ? 0 : _customerRaw(local));
   }
 
   /// الدين الحالي لاشتراك بوابة — من السجل المالي فقط.
   double debtFor(String id, {String? username}) {
-    final local = _match({'self': {'id': id}, 'username': username ?? ''});
+    final local = _matchConfirmed({'self': {'id': id}, 'username': username ?? ''});
     return DebtLedger.totalWithPolicy(
       portal: _portalDebt(id),
       customer: local == null ? 0 : _customerRaw(local),
@@ -1015,12 +1015,29 @@ class AppState extends ChangeNotifier {
   List<Map<String, dynamic>> get migrationRuns =>
       _list(settings['debtMigrationRuns']);
 
-  // شرط سلامة الفهرس: قائمة العملاء الخام لا تُعدَّل في مكانها؛ كل كتابة تستبدل القائمة كلها
-  // (localState['customers'] = ...). تحقّقنا من كل مواضع الكتابة الحالية. أي كود جديد يعدّل عنصراً
-  // داخل القائمة نفسها بلا استبدال يجب أن يستبدلها أو يرفع _dataVersion.
-  // فهرس بحث العملاء المحليين: يحوّل المطابقة من مسح كامل (مع نسخ عميق لكل عميل بكل استدعاء)
-  // إلى بحث بمفتاح. يُعاد بناؤه عند تغيّر القائمة الخام (كل الكتابات تستبدل القائمة كلها).
-  // النتيجة مطابقة حرفياً للمسح القديم: واحد فقط = تطابق، أكثر من واحد = غامض = null.
+  // ───────── ربط مشترك البوابة بالعميل المحلي ─────────
+  // الترتيب: local:<id> ← معرّف البوابة ← اسم المستخدم ← الاسم. تطابق واحد = عميل، أكثر = غامض = لا ربط.
+  // القيم الفارغة وnull والنص 'null' ليست مفاتيح (كان '${null}' يصير 'null' فيطابق عميلاً بلا اسم).
+  // الربط بالاسم وحده «غير مؤكد»: يُستعمل للعرض فقط، ولا تُسنَد إليه عملية مالية جديدة (_matchConfirmed).
+  // الفهرس يُبنى عند تغيّر القائمة الخام (كل الكتابات تستبدل القائمة كلها)؛ وكل تطابق يُعاد التحقق من
+  // مفتاحه قبل إرجاعه، فإن عدّل كود ما عنصراً في مكانه يُعاد البناء بدل إرجاع عميل خاطئ.
+  static String _key(Object? v) {
+    if (v == null) return '';
+    final k = '$v'.trim().toLowerCase();
+    return k == 'null' ? '' : k;
+  }
+
+  /// للمعرّفات: قص المسافات فقط مع الحفاظ على حالة الأحرف (كما كان).
+  static String _idKey(Object? v) {
+    if (v == null) return '';
+    final k = '$v'.trim();
+    return k == 'null' ? '' : k;
+  }
+
+  static String _custUserKey(Map c) => _key(c['username'] ?? c['user'] ?? c['profile']);
+  static String _custNameKey(Map c) => _key(c['name'] ?? c['firstname']);
+  static String _custPortalKey(Map c) => _idKey(c['portalSubscriptionId']);
+
   Object? _custIdxSrc;
   int _custIdxLen = -1;
   int _custIdxVer = -1;
@@ -1029,24 +1046,30 @@ class AppState extends ChangeNotifier {
   final Map<String, List<Map>> _custByUser = {};
   final Map<String, List<Map>> _custByName = {};
 
-  void _ensureCustIndex() {
+  void _ensureCustIndex({bool force = false}) {
     final raw = localState['customers'];
     final len = raw is List ? raw.length : 0;
-    if (identical(raw, _custIdxSrc) && len == _custIdxLen && _custIdxVer == _dataVersion) {
+    if (!force &&
+        identical(raw, _custIdxSrc) &&
+        len == _custIdxLen &&
+        _custIdxVer == _dataVersion) {
       return;
     }
     _custById.clear();
     _custByPortal.clear();
     _custByUser.clear();
     _custByName.clear();
+    void put(Map<String, List<Map>> m, String k, Map c) {
+      if (k.isNotEmpty) (m[k] ??= []).add(c);
+    }
+
     if (raw is List) {
       for (final c in raw) {
         if (c is! Map) continue;
-        final cm = Map<String, dynamic>.from(c);
-        (_custById['${cm['id']}'] ??= []).add(c);
-        (_custByPortal['${cm['portalSubscriptionId'] ?? ''}'.trim()] ??= []).add(c);
-        (_custByUser[_user(cm)] ??= []).add(c);
-        (_custByName[_norm(cm['name'] ?? cm['firstname'])] ??= []).add(c);
+        put(_custById, _idKey(c['id']), c);
+        put(_custByPortal, _custPortalKey(c), c);
+        put(_custByUser, _custUserKey(c), c);
+        put(_custByName, _custNameKey(c), c);
       }
     }
     _custIdxSrc = raw;
@@ -1054,39 +1077,163 @@ class AppState extends ChangeNotifier {
     _custIdxVer = _dataVersion;
   }
 
-  /// للاختبار فقط: مقارنة نتيجة الربط بالخوارزمية القديمة (المسح الكامل).
+  /// يتحقق أن العميل ما زال يحمل المفتاح الذي فُهرس به (حماية من التقادم).
+  static bool _stillKeyed(Map c, String via, String key) => switch (via) {
+        'local' => _idKey(c['id']) == key,
+        'id' => _custPortalKey(c) == key,
+        'user' => _custUserKey(c) == key,
+        _ => _custNameKey(c) == key,
+      };
+
+  /// للاختبار فقط: دمج نسختين كما يجري عند المزامنة السحابية/الاستعادة.
+  @visibleForTesting
+  static Map<String, dynamic> debugMergeState(
+          Map<String, dynamic> local, Map<String, dynamic> remote) =>
+      _mergeState(_normalize(local), _normalize(remote));
+
+  /// للاختبار فقط: نتيجة الربط للعرض (قد تكون بالاسم).
   @visibleForTesting
   Map<String, dynamic>? debugMatch(Map<String, dynamic> portal) => _match(portal);
 
-  Map<String, dynamic>? _match(Map<String, dynamic> portal) {
+  /// للاختبار فقط: الربط المؤكد المسموح للعمليات المالية.
+  @visibleForTesting
+  Map<String, dynamic>? debugMatchConfirmed(Map<String, dynamic> portal) =>
+      _matchConfirmed(portal);
+
+  /// طريقة الربط: local | id | user | name | ambiguous | none.
+  ({Map<String, dynamic>? c, String via}) _matchKind(Map<String, dynamic> portal,
+      [bool retried = false]) {
     _ensureCustIndex();
+    ({Map<String, dynamic>? c, String via})? res;
+    String? keyUsed;
+    String? viaUsed;
+    ({Map<String, dynamic>? c, String via}) hit(Map c, String via, String key) {
+      keyUsed = key;
+      viaUsed = via;
+      return (c: Map<String, dynamic>.from(c), via: via);
+    }
+
     final id =
-        '${_map(portal['self'])['id'] ?? portal['portalSubscriptionId'] ?? ''}'
-            .trim();
+        _idKey(_map(portal['self'])['id'] ?? portal['portalSubscriptionId']);
     // عميل محلي بلا اشتراك بوابة: معرّفه 'local:<id>' (من قائمة المدينين). نصل إليه مباشرة،
     // وإلا سُجّل الواصل بمخزن البوابة تحت معرّف وهمي ولا ينقص دين العميل.
     if (id.startsWith('local:')) {
-      final hit = _custById[id.substring(6)] ?? const <Map>[];
-      if (hit.length == 1) return Map<String, dynamic>.from(hit.first);
+      final cid = _idKey(id.substring(6));
+      final h = cid.isEmpty ? const <Map>[] : (_custById[cid] ?? const <Map>[]);
+      if (h.length == 1) res = hit(h.first, 'local', cid);
     }
-    if (id.isNotEmpty) {
+    if (res == null && id.isNotEmpty) {
       final sameId = _custByPortal[id] ?? const <Map>[];
-      if (sameId.length == 1) return Map<String, dynamic>.from(sameId.first);
-      if (sameId.length > 1) return null;
+      if (sameId.length == 1) res = hit(sameId.first, 'id', id);
+      if (sameId.length > 1) return (c: null, via: 'ambiguous');
     }
-    final user = _norm(portal['username']);
-    if (user.isNotEmpty) {
-      final sameUser = _custByUser[user] ?? const <Map>[];
-      if (sameUser.length == 1) return Map<String, dynamic>.from(sameUser.first);
-      if (sameUser.length > 1) return null;
+    if (res == null) {
+      final user = _key(portal['username']);
+      if (user.isNotEmpty) {
+        final sameUser = _custByUser[user] ?? const <Map>[];
+        if (sameUser.length == 1) res = hit(sameUser.first, 'user', user);
+        if (sameUser.length > 1) return (c: null, via: 'ambiguous');
+      }
     }
-    final portalName = _norm(
-        _map(portal['customer'])['displayValue'] ?? portal['customerName']);
-    if (portalName.isEmpty) return null;
-    final sameName = _custByName[portalName] ?? const <Map>[];
-    return sameName.length == 1
-        ? Map<String, dynamic>.from(sameName.first)
-        : null;
+    if (res == null) {
+      final name = _key(
+          _map(portal['customer'])['displayValue'] ?? portal['customerName']);
+      if (name.isEmpty) return (c: null, via: 'none');
+      final sameName = _custByName[name] ?? const <Map>[];
+      if (sameName.length == 1) res = hit(sameName.first, 'name', name);
+      if (sameName.length > 1) return (c: null, via: 'ambiguous');
+    }
+    if (res == null) return (c: null, via: 'none');
+    // حماية التقادم: لو تغيّر مفتاح العنصر في مكانه نعيد البناء ونعيد البحث مرة واحدة.
+    if (!_stillKeyed(res.c!, viaUsed!, keyUsed!)) {
+      if (retried) return (c: null, via: 'none');
+      _ensureCustIndex(force: true);
+      return _matchKind(portal, true);
+    }
+    // فحص كامل كل 256 استعلاماً في وضع التطوير/الاختبار فقط (لا كلفة بالإصدار النهائي).
+    assert(++_custFreshTick % 256 != 1 || _custIndexFresh(),
+        'فهرس العملاء متقادم: عُدّل عنصر في مكانه بلا استبدال القائمة');
+    return res;
+  }
+
+  int _custFreshTick = 0;
+
+  /// فحص كامل (وضع التطوير والاختبارات فقط عبر assert): الفهرس يطابق القائمة الحالية.
+  bool _custIndexFresh() {
+    final raw = localState['customers'];
+    if (raw is! List) return _custByPortal.isEmpty;
+    var n = 0;
+    for (final c in raw) {
+      if (c is! Map) continue;
+      final k = _custPortalKey(c);
+      if (k.isNotEmpty && !(_custByPortal[k]?.any((x) => identical(x, c)) ?? false)) {
+        return false;
+      }
+      final u = _custUserKey(c);
+      if (u.isNotEmpty && !(_custByUser[u]?.any((x) => identical(x, c)) ?? false)) {
+        return false;
+      }
+      final nm = _custNameKey(c);
+      if (nm.isNotEmpty && !(_custByName[nm]?.any((x) => identical(x, c)) ?? false)) {
+        return false;
+      }
+      n++;
+    }
+    var indexed = 0;
+    for (final l in _custByName.values) {
+      indexed += l.length;
+    }
+    // كل عنصر مفهرس بالاسم يجب أن يكون موجوداً بالقائمة
+    return indexed <= n;
+  }
+
+  /// ربط للعرض والقراءة (يشمل الاسم وحده).
+  Map<String, dynamic>? _match(Map<String, dynamic> portal) => _matchKind(portal).c;
+
+  /// ربط مؤكد للعمليات المالية: معرّف أو اسم مستخدم أو local:. الاسم وحده لا يكفي.
+  Map<String, dynamic>? _matchConfirmed(Map<String, dynamic> portal) {
+    final m = _matchKind(portal);
+    return m.via == 'name' ? null : m.c;
+  }
+
+  /// حالات ربط تحتاج مراجعة يدوية — للعرض فقط، لا تعدّل أي رصيد ولا تعيد الربط.
+  List<({String id, String name, String reason})> get identityReview {
+    final out = <({String id, String name, String reason})>[];
+    for (final row in subs) {
+      final id = '${_map(row['self'])['id'] ?? ''}';
+      final name = '${_map(row['customer'])['displayValue'] ?? ''}';
+      final m = _matchKind(row);
+      if (m.via == 'name') {
+        out.add((
+          id: id,
+          name: name,
+          reason: 'مربوط بالاسم فقط: يظهر مع العميل المحلي، والعمليات المالية الجديدة تُسجَّل على الاشتراك نفسه.'
+        ));
+      } else if (m.via == 'ambiguous') {
+        out.add((
+          id: id,
+          name: name,
+          reason: 'أكثر من عميل محلي بنفس المعرّف أو المستخدم أو الاسم: ماكو ربط تلقائي.'
+        ));
+      }
+    }
+    // عملاء بلا أي مفتاح هوية ولهم حركات: كان خلل null القديم قد يربطهم بمشترك بلا اسم
+    final tx = transactions;
+    for (final c in customers) {
+      if (_custPortalKey(c).isNotEmpty ||
+          _custUserKey(c).isNotEmpty ||
+          _custNameKey(c).isNotEmpty) {
+        continue;
+      }
+      final cid = '${c['id'] ?? ''}';
+      if (cid.isEmpty || !tx.any((t) => '${t['customerId'] ?? ''}' == cid)) continue;
+      out.add((
+        id: 'local:$cid',
+        name: '',
+        reason: 'عميل محلي بلا اسم ولا مستخدم ولا معرّف بوابة وله حركات: راجع لمن يعود.'
+      ));
+    }
+    return out;
   }
 
   void _sync(Map<String, dynamic> portal, Map<String, dynamic> local) {
@@ -1371,7 +1518,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     _recentOps[opKey] = DateTime.now();
-    final local = _match({
+    final local = _matchConfirmed({
       'self': {'id': id},
       'username': username ?? '',
     });
@@ -1399,7 +1546,7 @@ class AppState extends ChangeNotifier {
   }
 
   void _chargeNow(String id, String? username, double amount, String note) {
-    final local = _match({'self': {'id': id}, 'username': username ?? ''});
+    final local = _matchConfirmed({'self': {'id': id}, 'username': username ?? ''});
     if (local == null) {
       _logPortal(id, 'charge', amount, note);
     } else {
@@ -1408,7 +1555,7 @@ class AppState extends ChangeNotifier {
   }
 
   void _payNow(String id, String? username, double amount, String note) {
-    final local = _match({'self': {'id': id}, 'username': username ?? ''});
+    final local = _matchConfirmed({'self': {'id': id}, 'username': username ?? ''});
     if (local == null) {
       _logPortal(id, 'income', amount, note);
     } else {
@@ -1682,7 +1829,7 @@ eventKey: 'review',
 
   /// يحذف بيانات المشترك المحلية وسجل معاملاته (لا يمس اشتراك البوابة).
   Future<void> deleteSubscriberData(String id, {String? username}) async {
-    final local = _match({
+    final local = _matchConfirmed({
       'self': {'id': id},
       'username': username ?? '',
     });
@@ -1718,7 +1865,7 @@ eventKey: 'review',
     final t = target < 0 ? 0.0 : target;
     final current = _rawDebt(id, username: username);
     final diff = t - current;
-    final local = _match({
+    final local = _matchConfirmed({
       'self': {'id': id},
       'username': username ?? '',
     });
@@ -1748,7 +1895,7 @@ eventKey: 'review',
     Map<String, dynamic> extra = const {},
   }) async {
     if (amount <= 0) return;
-    final local = _match({
+    final local = _matchConfirmed({
       'self': {'id': id},
       'username': username ?? '',
     });
@@ -1780,7 +1927,7 @@ eventKey: 'review',
     String? receivedFrom,
     String? collectedBy,
   }) async {
-    final local = _match(subscription);
+    final local = _matchConfirmed(subscription);
     final customer = _map(subscription['customer']);
     final now = DateTime.now();
     final id = '${_map(subscription['self'])['id'] ?? ''}';
@@ -2544,10 +2691,10 @@ eventKey: 'review',
         return '${row['username'] ?? ''}'.trim();
       }
     }
-    final name = _norm(local?['name'] ?? t['customerName']);
+    final name = _key(local?['name'] ?? t['customerName']);
     if (name.isNotEmpty) {
       final hit = subs
-          .where((r) => _norm(_map(r['customer'])['displayValue']) == name)
+          .where((r) => _key(_map(r['customer'])['displayValue']) == name)
           .toList();
       if (hit.length == 1) return '${hit.first['username'] ?? ''}'.trim();
     }
@@ -3562,12 +3709,14 @@ eventKey: expires,
     return double.tryParse(text) ?? 0;
   }
 
+  // مفتاح هوية العميل للاستيراد ودمج النسخ. null/فارغ/'null' ليست مفاتيح: كان عميل بلا مستخدم يأخذ
+  // 'user:null' فيندمج كل العملاء بلا مستخدم بعميل واحد وتُحوَّل حركاتهم إليه عند دمج النسخ.
   static String _customerKey(Map<String, dynamic> c) {
-    final portalId = '${c['portalSubscriptionId'] ?? ''}'.trim();
+    final portalId = _custPortalKey(c);
     if (portalId.isNotEmpty) return 'portal:$portalId';
-    final user = _user(c);
+    final user = _custUserKey(c);
     if (user.isNotEmpty) return 'user:$user';
-    final phone = '${c['phone'] ?? c['line'] ?? ''}'.trim();
+    final phone = _idKey(c['phone'] ?? c['line']);
     if (phone.isNotEmpty) return 'phone:$phone';
     return 'id:${c['id'] ?? c['name'] ?? jsonEncode(c)}';
   }
@@ -3613,8 +3762,6 @@ eventKey: expires,
   static double _num(Object? value) =>
       value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
   static String _norm(Object? value) => '$value'.trim().toLowerCase();
-  static String _user(Map<String, dynamic> c) =>
-      _norm(c['username'] ?? c['user'] ?? c['profile']);
   // ───────── المحرك المالي الموحّد ─────────
   int _dataVersion = 0;
   FinanceEngine? _finEngine;

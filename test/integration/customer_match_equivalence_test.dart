@@ -1,5 +1,6 @@
 // تطابق ربط مشترك البوابة بالعميل المحلي: الفهرس الجديد مقابل الخوارزمية القديمة (المسح الكامل)
-// منسوخة حرفياً من الكود قبل 49660ef. يغطي: معرّفات مكررة، حالات غامضة، local:، مسافات وحالة أحرف،
+// منسوخة من الكود قبل 49660ef مع تصحيح واحد مقصود فقط: null/فارغ/'null' ليست مفاتيح هوية
+// (كان '${null}' يصير 'null' فيطابق عميلاً بلا اسم). قواعد الصحة المستقلة في customer_match_rules_test. يغطي: معرّفات مكررة، حالات غامضة، local:، مسافات وحالة أحرف،
 // قيم فارغة/null، عناصر غير Map، واستبدال القائمة والحذف والإضافة والاستيراد عبر الدوال العامة.
 @Tags(['integration'])
 library;
@@ -18,7 +19,18 @@ import 'package:wakeel_app/services/ftth_api.dart';
 // ───── الخوارزمية القديمة حرفياً ─────
 Map<String, dynamic> _m(Object? v) =>
     v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
-String _norm(Object? value) => '$value'.trim().toLowerCase();
+String _norm(Object? value) {
+  if (value == null) return '';
+  final k = '$value'.trim().toLowerCase();
+  return k == 'null' ? '' : k;
+}
+
+String _ik(Object? value) {
+  if (value == null) return '';
+  final k = '$value'.trim();
+  return k == 'null' ? '' : k;
+}
+
 String _user(Map<String, dynamic> c) =>
     _norm(c['username'] ?? c['user'] ?? c['profile']);
 List<Map<String, dynamic>> _list(Object? value) => value is List
@@ -27,17 +39,17 @@ List<Map<String, dynamic>> _list(Object? value) => value is List
 
 Map<String, dynamic>? oldMatch(
     List<Map<String, dynamic>> customers, Map<String, dynamic> portal) {
-  final id =
-      '${_m(portal['self'])['id'] ?? portal['portalSubscriptionId'] ?? ''}'
-          .trim();
+  final id = _ik(_m(portal['self'])['id'] ?? portal['portalSubscriptionId']);
   if (id.startsWith('local:')) {
-    final cid = id.substring(6);
-    final hit = customers.where((c) => '${c['id']}' == cid).toList();
+    final cid = _ik(id.substring(6));
+    final hit = cid.isEmpty
+        ? <Map<String, dynamic>>[]
+        : customers.where((c) => _ik(c['id']) == cid).toList();
     if (hit.length == 1) return hit.first;
   }
   if (id.isNotEmpty) {
     final sameId = customers
-        .where((c) => '${c['portalSubscriptionId'] ?? ''}'.trim() == id)
+        .where((c) => _ik(c['portalSubscriptionId']) == id)
         .toList();
     if (sameId.length == 1) return sameId.first;
     if (sameId.length > 1) return null;
@@ -54,6 +66,7 @@ Map<String, dynamic>? oldMatch(
   final sameName = customers
       .where((c) => _norm(c['name'] ?? c['firstname']) == portalName)
       .toList();
+  if (sameName.isEmpty) return null;
   return sameName.length == 1 ? sameName.first : null;
 }
 

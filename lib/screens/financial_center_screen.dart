@@ -82,6 +82,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                 e['status'] == IntentStatus.dismissed)
             .toList();
         final rows = s.reconciliationRows;
+        final idReview = s.identityReview;
         final changed = rows.where((r) => r.changed).length;
         return Directionality(
           textDirection: TextDirection.rtl,
@@ -150,6 +151,24 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                             },
                     ),
                   ),
+                ],
+                if (idReview.isNotEmpty) ...[
+                  _head('ربط هوية يحتاج مراجعة (${idReview.length})'),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                        'للعرض فقط: ما تغيّر أي رصيد ولا انعاد أي ربط. العمليات المالية الجديدة لهذي الحالات تنسجل على اشتراك البوابة نفسه.',
+                        style: TextStyle(fontSize: 12)),
+                  ),
+                  for (final r in idReview.take(100))
+                    Card(
+                      child: ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.help_outline_rounded),
+                        title: Text(r.name.isEmpty ? r.id : r.name),
+                        subtitle: Text(r.reason),
+                      ),
+                    ),
                 ],
                 _head('تقرير مطابقة الديون (${rows.length} · تغيّر $changed)'),
                 if (rows.isEmpty) _empty('لا فروقات سُجّلت عند ترحيل الديون'),
