@@ -137,7 +137,7 @@ class MonthArchiveScreen extends StatelessWidget {
                       for (final p in periods)
                         Card(
                           child: ListTile(
-                            title: Text(p['cycleFrom'] != null ? 'دورة ${_dm(p['cycleFrom'])} ← ${_dm(p['cycleTo'])}' : 'شهر ${p['month']}',
+                            title: Text(p['legacy'] == true ? '${p['label'] ?? 'شهر ${p['month']}'} (سجل قديم/تجريبي)' : p['cycleFrom'] != null ? 'دورة ${_dm(p['cycleFrom'])} ← ${_dm(p['cycleTo'])}' : 'شهر ${p['month']}',
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w800)),
                             subtitle: Builder(builder: (_) {
@@ -187,7 +187,7 @@ class _MonthDetail extends StatelessWidget {
           final viaArchive = AppState.i.archivedPaid(key, id);
           final now = AppState.i.archiveAllowed(p, id);
           remainingTotal += now;
-          final settled = now <= 0;
+          final settled = p['legacy'] != true && now <= 0;
           rows.add(ListTile(
             dense: true,
             leading: Icon(
@@ -201,7 +201,10 @@ class _MonthDetail extends StatelessWidget {
                 ? const Text('مسدّد',
                     style: TextStyle(
                         fontWeight: FontWeight.w800, color: Color(0xFF1F9D63)))
-                : Row(mainAxisSize: MainAxisSize.min, children: [
+                : p['legacy'] == true
+                    ? Text(_m(snap),
+                        style: const TextStyle(fontWeight: FontWeight.w800))
+                    : Row(mainAxisSize: MainAxisSize.min, children: [
                     Text(_m(now),
                         style: const TextStyle(
                             fontWeight: FontWeight.w800, color: Color(0xFFD93A3A))),

@@ -5,7 +5,9 @@ import 'notification_plan.dart';
 import 'reconciliation.dart';
 import 'refresh_gate.dart';
 import 'debt_ops.dart';
+import 'finance/closed_period_compat.dart';
 import 'finance/finance_backup.dart';
+import 'finance/owner_ledger.dart';
 import 'finance/finance_engine.dart';
 import 'finance/finance_ids.dart';
 import 'finance/finance_merge.dart';
@@ -1857,6 +1859,18 @@ eventKey: 'review',
     });
     if (local != null) {
       final cid = '${local['id'] ?? ''}';
+      // لا حذف صامت: تُؤرشف حركات الزبون وسجله بـ deletedOps قبل إزالتها.
+      for (final t in transactions.where((t) => '${t['customerId'] ?? ''}' == cid)) {
+        _archiveDeleted(Map<String, dynamic>.from(t), 'subscriber_delete');
+      }
+      _archiveDeleted({
+        'id': 'customer:$cid',
+        'type': 'customer_record',
+        'customerId': cid,
+        'customerName': '${local['name'] ?? ''}',
+        'portalSubscriptionId': '${local['portalSubscriptionId'] ?? ''}',
+        'amount': 0,
+      }, 'subscriber_delete');
       localState['customers'] =
           customers.where((c) => '${c['id'] ?? ''}' != cid).toList();
       localState['transactions'] = transactions
@@ -4088,8 +4102,62 @@ eventKey: expires,
   }
 
   // ───────── إقفال الشهر والأرشيف ─────────
+  /// زبائن برصيد دائن (قبض بلا استحقاق مقابل). للمراجعة فقط: لا يُعدَّل شيء تلقائياً.
+  List<Map<String, dynamic>> creditCustomers() => [
+        for (final c in customers)
+          if (_customerRaw(c) < -0.5)
+            {'id': '${c['id']}', 'name': '${c['name'] ?? ''}', 'credit': -_customerRaw(c)}
+      ];
+
+  // ───────── دفتر المالك والصندوق (settings['ownerLedger']) ─────────
+  List<Map<String, dynamic>> get ownerEntries => _list(settings['ownerLedger']);
+
+  OwnerSummary get ownerSummary => OwnerLedger.summarize(ownerEntries);
+
+  Future<void> addOwnerEntry({
+    required String kind,
+    required double amount,
+    required String date,
+    String note = '',
+  }) async {
+    final err = OwnerLedger.validate(kind, amount);
+    if (err != null) throw StateError(err);
+    final saved = settings;
+    final list = _list(saved['ownerLedger'])
+      ..add({
+        'id': 'own_${DateTime.now().microsecondsSinceEpoch}',
+        'kind': kind,
+        'amount': amount,
+        'date': date,
+        'note': note.trim(),
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+      });
+    saved['ownerLedger'] = list;
+    localState['settings'] = saved;
+    await _persist();
+    notifyListeners();
+  }
+
+  /// إلغاء (void) لا حذف: تبقى الحركة ظاهرة بالسجل.
+  Future<void> voidOwnerEntry(String id, String reason) async {
+    final saved = settings;
+    final list = _list(saved['ownerLedger']);
+    for (final e in list) {
+      if ('${e['id']}' == id) {
+        e['voided'] = true;
+        e['voidReason'] = reason.trim();
+        e['voidedAt'] = DateTime.now().toUtc().toIso8601String();
+      }
+    }
+    saved['ownerLedger'] = list;
+    localState['settings'] = saved;
+    await _persist();
+    notifyListeners();
+  }
+
+  /// للعرض فقط: المخطط القديم يُحوَّل دون تعديل المخزَّن (انظر closed_period_compat.dart).
   List<Map<String, dynamic>> get closedPeriods =>
-      _list(localState['closedPeriods'])
+      [for (final p in _list(localState['closedPeriods'])) normalizeClosedPeriod(p)]
         ..sort((a, b) => '${b['month']}'.compareTo('${a['month']}'));
 
   static String monthKey(DateTime d) =>
