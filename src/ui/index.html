@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>MILANO Connect Gateway</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><img src="assets/icon.png" alt=""><div><b>MILANO Connect</b><small>Gateway <span id="ver"></span></small></div></div>
+    <nav id="nav">
+      <button data-page="home" class="on"><span class="ic">⌂</span>الرئيسية</button>
+      <button data-page="wa"><span class="ic">◉</span>واتساب<i class="dot" id="nav-wa"></i></button>
+      <button data-page="msgs"><span class="ic">✉</span>الرسائل</button>
+      <button data-page="subs"><span class="ic">☰</span>المشتركين</button>
+      <button data-page="link"><span class="ic">⇄</span>الربط<i class="dot" id="nav-link"></i></button>
+      <button data-page="set"><span class="ic">⚙</span>الإعدادات</button>
+    </nav>
+    <div class="side-foot">
+      <button id="btn-stop" class="stop">⏹ إيقاف طارئ</button>
+      <button id="btn-resume" class="resume hidden">▶ استئناف الإرسال</button>
+    </div>
+  </aside>
+
+  <main>
+    <div id="banner" class="banner hidden"></div>
+
+    <!-- الرئيسية -->
+    <section id="page-home" class="page">
+      <h1>الرئيسية</h1>
+      <div class="cards" id="home-cards"></div>
+      <div class="grid2">
+        <div class="panel"><h2>شنو يحتاج انتباه</h2><div id="home-issues"></div></div>
+        <div class="panel"><h2>الطابور</h2><div id="home-queue" class="queue"></div></div>
+      </div>
+      <div class="panel"><h2>معلومات التشغيل</h2><div id="home-run" class="kv"></div></div>
+    </section>
+
+    <!-- واتساب -->
+    <section id="page-wa" class="page hidden">
+      <h1>واتساب</h1>
+      <div class="grid2">
+        <div class="panel">
+          <h2>حالة الرقم</h2>
+          <div id="wa-state" class="big-state"></div>
+          <div id="wa-detail" class="muted"></div>
+          <div class="row gap">
+            <button id="wa-restart" class="btn">إعادة تشغيل الاتصال</button>
+            <button id="wa-relink" class="btn ghost danger">فصل وربط رقم جديد</button>
+          </div>
+        </div>
+        <div class="panel center">
+          <h2>الربط بـ QR</h2>
+          <div id="wa-qr" class="qr"></div>
+          <ol class="steps" id="wa-steps">
+            <li>افتح واتساب بالموبايل اللي بيه رقم المكتب.</li>
+            <li>اضغط ⋮ أو الإعدادات ← <b>الأجهزة المرتبطة</b> ← <b>ربط جهاز</b>.</li>
+            <li>وجّه الكاميرا على الرمز. الجلسة تنحفظ وما تحتاج تعيدها كل مرة.</li>
+          </ol>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>رسالة تجربة لرقمك</h2>
+        <p class="muted">رسالة حقيقية من الرقم المربوط، تروح بس للرقم اللي تكتبه أنت (رقمك). ما تخص المشتركين وما تمر بالطابور.</p>
+        <div class="row gap">
+          <input id="wa-test-phone" inputmode="numeric" placeholder="مثلاً 9647701234567" dir="ltr">
+          <button id="wa-test" class="btn">ابعث تجربة</button>
+        </div>
+        <div id="wa-test-out" class="muted"></div>
+      </div>
+      <div class="note warn">واتساب ويب (whatsapp-web.js) طريقة <b>غير رسمية</b>: ممكن تتعطل إذا واتساب غيّر صفحته، وممكن يقيّد الرقم إذا انرسلت رسائل مزعجة. البرنامج يرسل بس للموافقين وبحدود محافظة، وما يستعمل أي تحايل. البديل الرسمي (WhatsApp Business API) مدعوم بتصميم البرنامج مستقبلاً.</div>
+    </section>
+
+    <!-- الرسائل -->
+    <section id="page-msgs" class="page hidden">
+      <h1>الرسائل</h1>
+      <div class="chips" id="msg-chips"></div>
+      <div class="row gap"><input id="msg-search" placeholder="بحث: رقم المشترك، الهاتف، النوع، النص…"><span id="msg-total" class="muted"></span></div>
+      <div class="table-wrap"><table class="tbl" id="msg-table"><thead><tr><th>آخر تحديث</th><th>المشترك</th><th>النوع</th><th>الحالة</th><th>السبب / الملاحظة</th><th></th></tr></thead><tbody></tbody></table></div>
+      <div class="pager"><button id="msg-prev" class="btn ghost">السابق</button><span id="msg-page"></span><button id="msg-next" class="btn ghost">التالي</button></div>
+    </section>
+
+    <!-- المشتركين -->
+    <section id="page-subs" class="page hidden">
+      <h1>المشتركين (من مزامنة الآيفون)</h1>
+      <p class="muted">هاي نسخة مختصرة يرسلها تطبيق الآيفون حتى البوابة تتحقق قبل كل رسالة. التعديل يصير بالتطبيق فقط.</p>
+      <div class="row gap"><input id="sub-search" placeholder="بحث بالاسم أو الرقم أو المعرّف…"><span id="sub-total" class="muted"></span></div>
+      <div class="table-wrap"><table class="tbl" id="sub-table"><thead><tr><th>الاسم</th><th>المعرّف</th><th>الهاتف</th><th>الانتهاء</th><th>الموافقة</th><th>المراسلات</th><th>آخر تحديث بالمصدر</th></tr></thead><tbody></tbody></table></div>
+      <div class="pager"><button id="sub-prev" class="btn ghost">السابق</button><span id="sub-page"></span><button id="sub-next" class="btn ghost">التالي</button></div>
+    </section>
+
+    <!-- الربط -->
+    <section id="page-link" class="page hidden">
+      <h1>الربط ويه الآيفون</h1>
+      <div class="grid2">
+        <div class="panel">
+          <h2>عنوان البوابة</h2>
+          <div id="link-urls"></div>
+          <p class="muted">بتطبيق الآيفون: الإعدادات ← MILANO Connect ← السيرفرات ← أضف سيرفر، والصق العنوان والمفتاح.</p>
+        </div>
+        <div class="panel">
+          <h2>مفتاح الربط</h2>
+          <div class="token" id="link-token">••••••••••••••••••••••••</div>
+          <div class="row gap">
+            <button id="tok-show" class="btn ghost">إظهار</button>
+            <button id="tok-copy" class="btn">نسخ المفتاح</button>
+            <button id="tok-rotate" class="btn ghost danger">تغيير المفتاح</button>
+          </div>
+          <p class="muted">المفتاح محفوظ بحماية ويندوز (DPAPI) لهذا الحساب فقط. النسخ يمسح الحافظة بعد دقيقتين.</p>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>فحص الاتصال</h2>
+        <div id="link-diag"></div>
+        <div class="row gap"><button id="diag-run" class="btn">افحص هسه</button><button id="net-fix" class="btn ghost">إصلاح الشبكة</button></div>
+      </div>
+      <div class="panel">
+        <h2>من برّا البيت/الشغل (Tailscale HTTPS)</h2>
+        <div id="link-ts"></div>
+      </div>
+    </section>
+
+    <!-- الإعدادات -->
+    <section id="page-set" class="page hidden">
+      <h1>الإعدادات</h1>
+      <div class="grid2">
+        <div class="panel">
+          <h2>الإرسال</h2>
+          <label class="switch"><input type="checkbox" id="set-real"><span></span>الإرسال الحقيقي للمشتركين</label>
+          <p class="muted" id="set-real-note"></p>
+          <label class="switch"><input type="checkbox" id="set-dry"><span></span>وضع التجربة (كل شي يصير «تجربة» وما ينرسل)</label>
+          <div class="field"><span>دور هاي الحاسبة</span>
+            <div class="seg" id="set-role"><button data-v="primary">رئيسي (يرسل)</button><button data-v="backup">احتياطي (مراقبة فقط)</button></div>
+          </div>
+          <div class="field"><span>ساعات الهدوء (بغداد)</span>
+            <div class="row gap"><label class="switch small"><input type="checkbox" id="set-quiet-on"><span></span>مفعّلة</label>
+            من <input id="set-quiet-s" type="time" value="22:00"> لـ <input id="set-quiet-e" type="time" value="09:00"></div>
+          </div>
+          <div class="field"><span>الحد الأعلى</span>
+            <div class="row gap"><input id="set-pm" type="number" min="1" max="20" class="num"> بالدقيقة <input id="set-ph" type="number" min="1" max="600" class="num"> بالساعة</div>
+          </div>
+          <div class="field"><span>أقصى عمر لبيانات المشترك (دقيقة)</span><input id="set-stale" type="number" min="10" max="10080" class="num"></div>
+          <button id="set-save" class="btn">حفظ</button> <span id="set-saved" class="muted"></span>
+        </div>
+        <div class="panel">
+          <h2>التشغيل</h2>
+          <label class="switch"><input type="checkbox" id="set-auto"><span></span>يشتغل تلقائياً بعد تسجيل الدخول لويندوز</label>
+          <div class="field"><span>المظهر</span><div class="seg" id="set-theme"><button data-v="dark">داكن</button><button data-v="light">فاتح</button></div></div>
+          <div class="note">
+            <b>مهم:</b> البوابة تشتغل بعد ما تسجّل دخول لحسابك بويندوز (مو قبلها). إذا الحاسبة نامت (Sleep/Hibernate) أو انطفت، الإرسال يتوقف والرسائل تبقى محفوظة وتكمل لما ترجع تشتغل. حتى تشتغل طول الوقت: إعدادات ويندوز ← الطاقة ← «عدم السكون أبداً» وهي على الشاحن.
+          </div>
+          <h2>النسخ الاحتياطي</h2>
+          <p class="muted">نسخة تلقائية مشفّرة كل يوم (آخر 14). <span id="set-lastbk"></span></p>
+          <div class="row gap"><button id="bk-export" class="btn">حفظ نسخة الآن…</button><button id="bk-restore" class="btn ghost">استرجاع نسخة…</button></div>
+          <h2>السجل</h2>
+          <div class="row gap"><button id="log-open" class="btn ghost">فتح مجلد السجل</button><button id="log-show" class="btn ghost">عرض آخر الأحداث</button></div>
+          <div id="log-list" class="log hidden"></div>
+          <h2>حول البرنامج</h2>
+          <div id="about" class="kv"></div>
+          <button id="app-quit" class="btn ghost danger">خروج كامل</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="drawer" class="drawer hidden"><div class="drawer-box"><button class="x" id="drawer-x">✕</button><div id="drawer-body"></div></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="ui.js"></script>
+</body>
+</html>
