@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Provider, SendError } = require('./base');
 
-const { listBrowsers, STRATEGIES, classifyError, cleanStaleLocks, probeLaunch, writeDiagnostics } = require('./wa-launch');
+const { listBrowsers, STRATEGIES, classifyError, cleanStaleLocks, killOrphans, probeLaunch, writeDiagnostics } = require('./wa-launch');
 
 function findBrowser() { return listBrowsers()[0] || null; }
 
@@ -21,6 +21,9 @@ class WwebjsProvider extends Provider {
     this.browserList = browsers;
     this.diag = null;
     this.watchdog = null;
+    this.lockRetries = 0;
+    this.orphanRun = null;
+    this.platform = undefined;
     this.dataDir = dataDir;
     this.log = log;
     this.qrToDataUrl = qrToDataUrl;
@@ -58,6 +61,8 @@ class WwebjsProvider extends Provider {
     const { Client, LocalAuth } = lib;
     this.setState('disconnected', { detail: 'جاري فحص المتصفح وتشغيل واتساب ويب…' });
     const sessionDir = path.join(this.dataDir, 'wa-session');
+    const killed = await killOrphans(sessionDir, { run: this.orphanRun, platform: this.platform }).catch(() => []);
+    if (killed.length) { this.log('warn', `killed orphan browser processes holding the WhatsApp session: ${killed.join(',')}`); await new Promise((r) => setTimeout(r, 1500)); }
     const removed = cleanStaleLocks(sessionDir);
     if (removed.length) this.log('info', `removed stale browser locks: ${removed.join(',')}`);
     if (!this.chosen) {
@@ -96,7 +101,7 @@ class WwebjsProvider extends Provider {
     client.on('qr', async (qr) => {
       this.retry = 0;
       clearTimeout(this.watchdog);
-      this.diag = null;
+      this.diag = null; this.lockRetries = 0;
       this.setState('qr_required', { detail: 'امسح رمز QR من واتساب بالموبايل: الأجهزة المرتبطة ← ربط جهاز' });
       try { this.qr = this.qrToDataUrl ? await this.qrToDataUrl(qr) : null; } catch (_) { this.qr = null; }
       this.emit('qr', this.qr);
@@ -109,7 +114,7 @@ class WwebjsProvider extends Provider {
     client.on('ready', () => {
       this.retry = 0;
       clearTimeout(this.watchdog);
-      this.diag = null;
+      this.diag = null; this.lockRetries = 0;
       const user = client.info && client.info.wid ? client.info.wid.user : null;
       this.setState('connected', { account: user, detail: null });
       this.log('info', 'whatsapp ready');
@@ -140,6 +145,14 @@ class WwebjsProvider extends Provider {
       this._fail('initialize', e, { browser: ch.exe, version: ch.version, strategy: ch.strategy.name });
       this.setState('disconnected', { detail: `تعذر تشغيل واتساب ويب: ${this.diag.title}. ${this.diag.fix}` });
       this.chosen = null; // يعاد فحص المتصفح بالمحاولة القادمة
+      if (this.diag.code === 'profile_locked' && this.lockRetries < 3 && !this.stopped) {
+        // متصفح يتيم ماسك الجلسة: _init التالي يقتله وينظف الأقفال؛ نعيد خلال ثوانٍ لا بعد 5 دقائق
+        this.lockRetries += 1;
+        this.log('warn', `profile locked by an old browser; retrying now (${this.lockRetries}/3)`);
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => { if (!this.stopped) this._init().catch(() => {}); }, 2500);
+        return;
+      }
       this._scheduleReconnect();
     }
   }
@@ -191,6 +204,7 @@ class WwebjsProvider extends Provider {
     clearTimeout(this.watchdog);
     try { if (this.client) await this.client.destroy(); } catch (_) { /* ignore */ }
     this.client = null;
+    await killOrphans(path.join(this.dataDir, 'wa-session'), { run: this.orphanRun, platform: this.platform }).catch(() => []);
   }
 
   /** فصل الربط ومسح الجلسة، ثم QR جديد. */
