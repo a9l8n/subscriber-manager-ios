@@ -1,6 +1,7 @@
 // واجهة مركز الواتساب: كل التبويبات ومحرر القوالب ولوحة المشترك تنعرض بلا أخطاء (بدون ربط وبدون شبكة).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:wakeel_app/screens/milano/whatsapp_center_screen.dart';
 import 'package:wakeel_app/services/messaging/gateway_models.dart';
 import 'package:wakeel_app/services/messaging/milano_connect.dart';
@@ -38,6 +39,9 @@ Widget app(Widget home) => MaterialApp(
     );
 
 void main() {
+  // نفس تهيئة التطبيق (main.dart) لبيانات تنسيق التاريخ
+  setUpAll(() => initializeDateFormatting('ar'));
+
   testWidgets('كل تبويبات المركز تنعرض، والطابور يبيّن رسالة المراجعة اليدوية', (t) async {
     bigScreen(t);
     final m = controller();

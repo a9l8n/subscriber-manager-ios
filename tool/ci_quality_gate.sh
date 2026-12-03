@@ -78,6 +78,8 @@ if [ $FAIL -ne 0 ]; then
   for st in analyze tests_critical; do
     if grep -q "^FAIL  $st" "$SUMMARY" 2>/dev/null; then
       echo "---------- [$st] تفاصيل الفشل (مكررة بالنهاية) ----------"
+      echo "-- أسماء الاختبارات الفاشلة --"
+      grep -E "^[0-9:]+ \+[0-9]+ -[0-9]+: .*\[E\]$" "$REPORT_DIR/$st.log" | sed -E 's/^[0-9:]+ \+[0-9]+ -[0-9]+: //' | cut -c1-200 | sort -u | head -20
       grep -E "^ *(error|warning) •" "$REPORT_DIR/$st.log" | cut -c1-300 | head -15
       grep -n -A14 "EXCEPTION CAUGHT\|^[0-9:]* *+[0-9]* *-[0-9]*: .*\[E\]" "$REPORT_DIR/$st.log" | cut -c1-240 | head -40
     fi
