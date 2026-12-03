@@ -12,6 +12,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/ftth_api.dart';
+import 'package:wakeel_app/services/notif_detector.dart';
 import 'package:wakeel_app/services/notification_center.dart';
 
 int _n = 0;
@@ -79,6 +80,26 @@ void main() {
     await s.setSubscriptionSuspended('p1', false, logName: '');
     expect(c.items.length, 2);
     expect(c.items.first.title, 'تم استئناف اشتراك');
+  });
+
+  test('استئناف يدوي مؤكد ثم مزامنة: إشعار واحد للعملية (بلا «رجعوا شغّالين» مكرر)', () async {
+    final s = await _open(settings: {
+      'suspendedSubscriptionIds': ['p1'],
+      'notifSnapshot': {
+        'p1': {'n': 'علي', 'a': true, 's': true, 'o': false}
+      },
+    });
+    await s.setSubscriptionSuspended('p1', false, logName: 'علي');
+    expect(s.notifications.items, hasLength(1));
+    expect(s.notifications.items.first.title, 'تم استئناف اشتراك');
+    final snap = s.settings['notifSnapshot'] as Map;
+    expect((snap['p1'] as Map)['s'], isFalse, reason: 'الأساس تحدّث بالعملية المؤكدة');
+    final prev = {'p1': SubSnap.fromJson('p1', snap['p1'])!};
+    final events = ChangeDetector.diff(
+        prev: prev,
+        cur: [const SubSnap(id: 'p1', name: 'علي', suspended: false, online: false)],
+        now: DateTime.now());
+    expect(events.where((e) => e.type == NotifType.suspended), isEmpty);
   });
 
   test('تحديث الحالة من المزامنة (بلا logName) لا يسجّل شيئاً', () async {

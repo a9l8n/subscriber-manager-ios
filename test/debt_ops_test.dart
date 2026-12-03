@@ -1,5 +1,6 @@
 // اختبارات عمليات الدين ورسالة واتساب: flutter test test/debt_ops_test.dart
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/debt_ops.dart';
 import 'package:wakeel_app/services/message_templates.dart';
 
@@ -181,26 +182,51 @@ void main() {
           amount: 35000,
           subscriptionAmount: 35000,
           unpaid: unpaid,
+          paidAmount: unpaid ? 0 : 35000,
         );
 
-    test('تفعيل بدين 35,000: السابق والمضاف والإجمالي وليس صفراً', () {
+    test('تفعيل بدين 35,000: المبلغ الواصل صفر والإجمالي وليس صفراً', () {
       final t = render(res: const DebtOpResult(0, 35000, 35000, true));
-      expect(t, contains('الدين السابق: 0'));
-      expect(t, contains('35,000'));
-      expect(t, contains('إجمالي الدين: 35,000'));
-      expect(t, isNot(contains('إجمالي الدين: 0')));
+      expect(t, contains('مبلغ الاشتراك: 35,000 د.ع'));
+      expect(t, contains('المبلغ الواصل: 0 د.ع'));
+      expect(t, contains('المبلغ المتبقي بذمتكم: 35,000 د.ع'));
+      expect(t, isNot(contains('بذمتكم: 0 ')));
     });
 
     test('مع دين سابق 10,000 يصبح الإجمالي 45,000', () {
       final t = render(res: const DebtOpResult(10000, 35000, 45000, true));
-      expect(t, contains('الدين السابق: 10,000'));
-      expect(t, contains('إجمالي الدين: 45,000'));
+      expect(t, contains('المبلغ الواصل: 0 د.ع'));
+      expect(t, contains('المبلغ المتبقي بذمتكم: 45,000 د.ع'));
     });
 
     test('{totalDebt} دين المشترك وليس مجموع ديون كل المشتركين', () {
       final t = MessageTemplates.render(MessageTemplates.debtAdded,
           name: 'م', startDate: 'a', endDate: 'b', remaining: 'c', debt: 5000, amount: 5000);
-      expect(t, contains('الدين الكلي : 5,000'));
+      expect(t, contains('المبلغ المضاف: 5,000 د.ع'));
+      expect(t, contains('إجمالي المبلغ المستحق: 5,000 د.ع'));
+    });
+
+    test('القالب القديم المخصّص يحتفظ بمعناه (الدين السابق والإجمالي)', () {
+      AppState.i.localState = {
+        'customers': [],
+        'transactions': [],
+        'closedPeriods': [],
+        'settings': <String, dynamic>{
+          'messageTemplates': {
+            MessageTemplates.subscriptionRenewal:
+                MessageTemplates.legacyDefaults[MessageTemplates.subscriptionRenewal],
+          },
+        },
+      };
+      final t = render(res: const DebtOpResult(10000, 35000, 45000, true));
+      expect(t, contains('الدين السابق: 10,000'));
+      expect(t, contains('إجمالي الدين: 45,000'));
+      AppState.i.localState = {
+        'customers': [],
+        'transactions': [],
+        'closedPeriods': [],
+        'settings': <String, dynamic>{},
+      };
     });
   });
 }

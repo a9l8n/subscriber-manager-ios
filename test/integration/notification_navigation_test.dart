@@ -208,6 +208,8 @@ void main() {
         type: NotifType.offline);
     await _showApp(t);
 
+    await t.tap(find.byKey(const ValueKey('inbox-categories')));
+    await t.pumpAndSettle();
     await t.tap(find.widgetWithText(ChoiceChip, NotifType.finance.label));
     await t.pumpAndSettle();
     expect(find.text('إشعار انقطاع'), findsNothing);

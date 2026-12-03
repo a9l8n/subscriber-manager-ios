@@ -9,6 +9,7 @@ import '../../services/messaging/hold_reasons.dart';
 import '../../services/messaging/milano_catalog.dart';
 import '../../services/messaging/milano_connect.dart';
 import '../../services/messaging/milano_store.dart';
+import '../../services/messaging/payment_methods.dart';
 import '../../services/messaging/rules_engine.dart';
 import '../../services/messaging/template_engine.dart';
 import '../subscriber_detail_screen.dart';
@@ -1199,6 +1200,24 @@ class _TemplatesTab extends StatelessWidget {
         style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
       ),
       const SizedBox(height: 8),
+      Row(children: [
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: () => adoptOfficialTemplates(context, m),
+            icon: const Icon(Icons.verified_outlined, size: 18),
+            label: const Text('اعتماد القوالب الرسمية'),
+          ),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
+          onPressed: MessageTemplates.backups().isEmpty
+              ? null
+              : () => restorePreviousTemplates(context, m),
+          icon: const Icon(Icons.restore_rounded, size: 18),
+          label: const Text('استعادة السابقة'),
+        ),
+      ]),
+      const SizedBox(height: 8),
       for (final k in MilanoCatalog.kinds)
         Builder(builder: (context) {
           final active = m.activeVariant(k.type);
@@ -1286,9 +1305,122 @@ class _OfficeTab extends StatelessWidget {
                 onTap: () => _edit(context, key, label, '${st[key] ?? ''}'),
               ),
             ),
+          const SizedBox(height: 14),
+          const Text('طرق الدفع',
+              key: ValueKey('payment-methods-title'),
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+          const SizedBox(height: 4),
+          Text(
+            'تعليمات دفع تظهر بالرسائل اللي بيها مستحقات فقط (مو بتأكيد التسديد الكامل ولا بالأعطال). '
+            'الطريقة المعطلة أو اللي بلا رقم ما تظهر. للعرض فقط: ما ينحفظ CVV ولا رقم سري ولا بيانات دخول مصرفية.',
+            style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 6),
+          _payCard(context, st, 'ماستر كارد Mastercard', Icons.credit_card_rounded,
+              PaymentMethods.mcOn, PaymentMethods.mcNumber, PaymentMethods.mcName,
+              'رقم أو معرّف استلام التحويل', 'اسم صاحب الحساب (اختياري)'),
+          _payCard(context, st, 'زين كاش ZainCash', Icons.account_balance_wallet_outlined,
+              PaymentMethods.zcOn, PaymentMethods.zcNumber, PaymentMethods.zcName,
+              'رقم المحفظة', 'اسم صاحب المحفظة (اختياري)'),
+          Card(
+            margin: const EdgeInsets.only(bottom: 6),
+            child: SwitchListTile(
+              secondary: const Icon(Icons.payments_outlined),
+              title: const Text('الدفع النقدي'),
+              subtitle: const Text('التسديد مباشرةً في المكتب خلال أوقات الدوام، '
+                  'ومع تعليمات خارج الدوام إذا المكتب مغلق.'),
+              value: st[PaymentMethods.cashOn] != false,
+              onChanged: (v) => AppState.i.setSetting(PaymentMethods.cashOn, v),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text('معاينة قسم طرق الدفع', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          Builder(builder: (_) {
+            final block = PaymentMethods.block(shown, template: '');
+            return block.isEmpty
+                ? Text('ماكو طريقة دفع مفعّلة ومكتملة، فالقسم ما يظهر بالرسائل.',
+                    style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant))
+                : WhatsAppBubblePreview(block);
+          }),
         ]);
       },
     );
+  }
+
+  Widget _payCard(BuildContext context, Map<String, dynamic> st, String title, IconData icon,
+      String onKey, String numberKey, String nameKey, String numberLabel, String nameLabel) {
+    final cs = Theme.of(context).colorScheme;
+    final on = st[onKey] != false;
+    final number = '${st[numberKey] ?? ''}'.trim();
+    final name = '${st[nameKey] ?? ''}'.trim();
+    return Card(
+      margin: const EdgeInsets.only(bottom: 6),
+      child: Column(children: [
+        SwitchListTile(
+          secondary: Icon(icon),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(!on
+              ? 'معطّلة — ما تظهر بالرسائل'
+              : number.isEmpty
+                  ? 'غير مكتملة: أضف الرقم حتى تظهر'
+                  : 'مفعّلة وتظهر بالرسائل'),
+          value: on,
+          onChanged: (v) => AppState.i.setSetting(onKey, v),
+        ),
+        ListTile(
+          dense: true,
+          title: Text(numberLabel),
+          subtitle: Text(number.isEmpty ? 'غير محدد' : number,
+              style: TextStyle(color: number.isEmpty ? cs.onSurfaceVariant : null)),
+          trailing: const Icon(Icons.edit_outlined, size: 20),
+          onTap: () => _edit(context, numberKey, numberLabel, number),
+        ),
+        ListTile(
+          dense: true,
+          title: Text(nameLabel),
+          subtitle: Text(name.isEmpty ? 'غير محدد' : name),
+          trailing: const Icon(Icons.edit_outlined, size: 20),
+          onTap: () => _edit(context, nameKey, nameLabel, name),
+        ),
+      ]),
+    );
+  }
+}
+
+/// اعتماد القوالب الرسمية للكل (يدوي وتلقائي) بعد حفظ نسخة احتياطية من القوالب المخصّصة.
+Future<void> adoptOfficialTemplates(BuildContext context, MilanoConnect m) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: const Text('اعتماد القوالب الرسمية؟'),
+      content: const Text(
+          'كل الرسائل (اليدوية والتلقائية) راح تستعمل القوالب الرسمية الجديدة. قوالبك المخصّصة تنحفظ '
+          'نسخة احتياطية وتكدر ترجعها بأي وقت من «استعادة السابقة». نسخ MILANO المحفوظة ما تنحذف. '
+          'الرسائل القديمة ما تنرسل من جديد.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('اعتماد')),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  final active = m.resetActiveTemplates();
+  await MessageTemplates.adoptOfficial(extra: {'milanoActive': active});
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم اعتماد القوالب الرسمية (نسختك السابقة محفوظة)')));
+  }
+}
+
+/// استعادة آخر نسخة من القوالب قبل اعتماد القوالب الرسمية.
+Future<void> restorePreviousTemplates(BuildContext context, MilanoConnect m) async {
+  final b = await MessageTemplates.restoreLastBackup();
+  final active = b?['milanoActive'];
+  if (active is Map) m.restoreActiveTemplates(Map<String, dynamic>.from(active));
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(b == null ? 'ماكو نسخة محفوظة' : 'رجعت قوالبك السابقة')));
   }
 }
 

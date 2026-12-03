@@ -179,6 +179,26 @@ class Evaluation {
 typedef Renderer = String Function(String templateKey, SubscriberFacts f,
     {required int days, double amount, double remainingDebt});
 
+/// أرقام عملية مؤكدة لرسالة تأكيد (تفعيل/تجديد/تمديد/تسديد/دين). null = غير معروف (لا صفر وهمي).
+class OpFigures {
+  final String eventType;
+  final double amount;
+  final double? paidAmount, subscriptionAmount, previousDebt, addedDebt;
+  final bool unpaid;
+  const OpFigures(this.eventType,
+      {this.amount = 0,
+      this.paidAmount,
+      this.subscriptionAmount,
+      this.previousDebt,
+      this.addedDebt,
+      this.unpaid = false});
+}
+
+/// يبني رسالة عملية بأرقامها. [missingData] = القالب يحتاج رقماً مالياً غير متوفر
+/// (فالرسالة تروح للمراجعة اليدوية ولا تنرسل تلقائياً).
+typedef OpRenderer = ({String text, bool missingData}) Function(
+    String templateKey, SubscriberFacts f, OpFigures figures);
+
 /// محرك القواعد (المرحلة الأولى: يعمل بالتطبيق). نقي بلا حالة — يُختبر مباشرة.
 ///
 /// ضمانات:
@@ -194,12 +214,16 @@ class RulesEngine {
   final bool dryRun;
   final Renderer render;
 
+  /// بناء رسائل العمليات بأرقامها المؤكدة (اختياري؛ بدونه تُبنى بـ [render]).
+  final OpRenderer? renderOp;
+
   /// معرّفات الأحداث المعالَجة سابقاً (مرسلة أو محاكاة أو ملغاة يدوياً).
   final Set<String> handledEventIds;
 
   const RulesEngine({
     required this.rules,
     required this.render,
+    this.renderOp,
     this.autoSend = false,
     this.dryRun = false,
     this.handledEventIds = const {},
@@ -328,7 +352,8 @@ class RulesEngine {
     final type = archived
         ? 'archivedDebtPaid'
         : (f.currentDebt <= 0 ? 'debtPaid' : 'debtPartial');
-    final m = _opMessage(f, type, opId, now, amount);
+    final m = _opMessage(f, type, opId, now, amount,
+        OpFigures(type, amount: amount, paidAmount: amount, previousDebt: f.currentDebt + amount));
     return (cancel: cancel, confirm: m.c, skipped: m.s);
   }
 
@@ -338,17 +363,23 @@ class RulesEngine {
     required String opId,
     required DateTime now,
     String type = 'renewal', // renewal | extension | activation
+    OpFigures? figures,
   }) {
     final cancel = CancelRequest('cancel:renew:$opId', f.id,
         const ['expiry3d', 'expiry1d', 'expiryDay', 'afterExpiry'], 'renewed', opId);
-    final m = _opMessage(f, type, opId, now, 0);
+    // بلا أرقام عملية مؤكدة: المبلغ الواصل غير معروف (ما نخمّنه من الدين)
+    final m = _opMessage(f, type, opId, now, 0, figures ?? OpFigures(type));
     return (cancel: cancel, confirm: m.c, skipped: m.s);
   }
 
   /// إضافة دين (بعد الحفظ فعلاً)، أو قطع/استئناف الخدمة بعد تأكيد البوابة.
   ({Candidate? c, Skip? s}) onOperation(SubscriberFacts f,
-          {required String type, required String opId, required DateTime now, double amount = 0}) =>
-      _opMessage(f, type, opId, now, amount);
+          {required String type,
+          required String opId,
+          required DateTime now,
+          double amount = 0,
+          OpFigures? figures}) =>
+      _opMessage(f, type, opId, now, amount, figures ?? OpFigures(type, amount: amount));
 
   /// رسائل جماعية: عطل جماعي مؤكد (outage)، رجوع الخدمة (restored)، أو رسالة عامة (broadcast،
   /// للموافقين صراحةً فقط). [batchId] ثابت فلا تتكرر لنفس الحدث.
@@ -363,18 +394,28 @@ class RulesEngine {
     return Evaluation(out, skipped);
   }
 
-  ({Candidate? c, Skip? s}) _opMessage(
-      SubscriberFacts f, String type, String opId, DateTime now, double amount) {
+  ({Candidate? c, Skip? s}) _opMessage(SubscriberFacts f, String type, String opId,
+      DateTime now, double amount, [OpFigures? figures]) {
     final r = rules[type];
     if (r == null || !r.enabled || r.mode == RuleMode.off) return (c: null, s: null);
     final eventId = '$type:${f.id}:$opId';
     if (handledEventIds.contains(eventId)) return (c: null, s: null);
     final b = _blocker(f, type);
     if (b != null) return (c: null, s: Skip(f.id, type, b));
-    final text = render(r.templateKey, f,
-        days: 0, amount: amount, remainingDebt: f.currentDebt);
+    final op = renderOp;
+    var missing = false;
+    final String text;
+    if (op != null) {
+      final res = op(r.templateKey, f, figures ?? OpFigures(type, amount: amount));
+      text = res.text;
+      missing = res.missingData;
+    } else {
+      text = render(r.templateKey, f, days: 0, amount: amount, remainingDebt: f.currentDebt);
+    }
+    final c = _candidate(r, f, _msg(r, f, eventId, text, now, now.add(const Duration(hours: 24))));
+    // بيانات مالية أساسية ناقصة: ما تنرسل تلقائياً أبداً — للمراجعة اليدوية فقط
     return (
-      c: _candidate(r, f, _msg(r, f, eventId, text, now, now.add(const Duration(hours: 24)))),
+      c: missing ? Candidate(c.message, true, manualOnly: c.manualOnly) : c,
       s: null
     );
   }

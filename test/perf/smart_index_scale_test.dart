@@ -32,7 +32,7 @@ void main() {
         'settings': <String, dynamic>{},
       };
       s.subs = [for (var i = 0; i < n; i++) _row(i)];
-      s.rxApplied({}); // يزيد revision فلا يُعاد فهرس الحجم السابق
+      s.markDataChanged(); // يزيد revision فلا يُعاد فهرس الحجم السابق
 
       final sw = Stopwatch()..start();
       final idx = SmartIndex.of(s);

@@ -61,6 +61,8 @@ class ChangeEvent {
     required this.title,
     required this.body,
     required this.key,
+    this.bucket = '',
+    this.ids = const [],
   });
 
   final NotifType type;
@@ -70,6 +72,51 @@ class ChangeEvent {
 
   /// مفتاح ثابت للحدث لمنع تكراره عبر المزامنات.
   final String key;
+
+  /// نوع الحدث نفسه (مثلاً «قرّب ينتهي اشتراكهم») + المشتركون المعنيون: لمنع تكرار نفس
+  /// المشتركين بنفس اليوم حتى لو تغيّر عدد المجموعة بين مزامنة وأخرى.
+  final String bucket;
+  final List<String> ids;
+}
+
+/// مرشّح «مرة لكل مشترك بنفس اليوم» لكل نوع حدث: يمنع تكرار إشعار الديون/قرب الانتهاء/الإشارة
+/// عند كل مزامنة حتى لو تغيّر عدد المجموعة. الحالة قابلة للحفظ (تنجو من إعادة التشغيل).
+class SeenToday {
+  SeenToday(this.day, Map<String, Set<String>> seen) : _seen = seen;
+
+  final String day;
+  final Map<String, Set<String>> _seen;
+
+  factory SeenToday.load(Object? raw, String day) {
+    final m = <String, Set<String>>{};
+    if (raw is Map && raw['d'] == day && raw['b'] is Map) {
+      (raw['b'] as Map).forEach((k, v) {
+        if (v is List) m['$k'] = {for (final x in v) '$x'};
+      });
+    }
+    return SeenToday(day, m);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'd': day,
+        'b': {for (final e in _seen.entries) e.key: e.value.toList()..sort()},
+      };
+
+  /// يرجع الأحداث الجديدة فقط (فيها مشترك واحد على الأقل ما انبلّغ عنه اليوم بنفس النوع).
+  List<ChangeEvent> filter(List<ChangeEvent> events) {
+    final out = <ChangeEvent>[];
+    for (final e in events) {
+      if (e.bucket.isEmpty || e.ids.isEmpty) {
+        out.add(e);
+        continue;
+      }
+      final s = _seen.putIfAbsent(e.bucket, () => <String>{});
+      if (e.ids.every(s.contains)) continue;
+      s.addAll(e.ids);
+      out.add(e);
+    }
+    return out;
+  }
 }
 
 /// محرك اكتشاف التغييرات بين لقطتين (بلا شبكة ولا Flutter، فيُختبر بدقة).
@@ -78,6 +125,8 @@ class ChangeDetector {
 
   /// أقل عدد مشتركين بنفس الحدث ليُجمَّع بإشعار واحد.
   static const groupMin = 2;
+
+  static String dayKey(DateTime d) => _day(d);
 
   static String _day(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -105,6 +154,8 @@ class ChangeDetector {
           title: '${list.length} مشتركين $what',
           body: _names(list.map((e) => e.name).toList()),
           key: '${type.name}|g|$day|${ids.length}|${ids.first}',
+          bucket: '${type.name}:$what',
+          ids: ids,
         ));
       } else {
         final s = list.first;
@@ -114,6 +165,8 @@ class ChangeDetector {
           title: '${s.name.isEmpty ? 'مشترك' : s.name} $what',
           body: 'اضغط لفتح بطاقته',
           key: '${type.name}|${s.id}|${stamp(s)}',
+          bucket: '${type.name}:$what',
+          ids: [s.id],
         ));
       }
     }
@@ -162,6 +215,8 @@ class ChangeDetector {
           title: '${ids.length} مشتركين $what',
           body: _names(ids.map((i) => m[i] ?? '').toList()),
           key: '${type.name}|g|$day|${ids.length}|${ids.first}',
+          bucket: '${type.name}:$what',
+          ids: ids,
         ));
       } else {
         final id = ids.first;
@@ -172,6 +227,8 @@ class ChangeDetector {
           title: '${n.isEmpty ? 'مشترك' : n} $what',
           body: 'اضغط لفتح بطاقته',
           key: '${type.name}|$id|$day',
+          bucket: '${type.name}:$what',
+          ids: [id],
         ));
       }
     }

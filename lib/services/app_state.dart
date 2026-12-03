@@ -194,6 +194,9 @@ class AppState extends ChangeNotifier {
     _detectingNotif = true;
     try {
       final now = DateTime.now();
+      final saved = _map(settings['notifSnapshot']);
+      // حدود الإشارة الضعيفة + هامش رجوع (Hysteresis) حتى ما تتذبذب الحالة حول الحد
+      const weakLimit = OpticalSignal.sensitivityDbm + OpticalSignal.weakMargin;
       final cur = <SubSnap>[];
       for (final row in subs) {
         final id = '${_map(row['self'])['id'] ?? ''}';
@@ -207,6 +210,15 @@ class AppState extends ChangeNotifier {
         final susp = subscriptionSuspended(id);
         final rx = SignalCache.of('${row['username'] ?? ''}')?.rxDbm;
         final lvl = OpticalSignal.classify(rx);
+        final prevW = _map(saved[id])['w'] == true;
+        final isWeak = lvl == OpticalLevel.weak || lvl == OpticalLevel.bad;
+        // بلا قراءة: تبقى الحالة السابقة (القراءة المفقودة مو «رجعت طبيعية» ولا «ضعيفة»).
+        // كانت ضعيفة: ما ترجع طبيعية إلا بتحسن واضح (+1 dB فوق الحد).
+        final weak = rx == null
+            ? prevW
+            : prevW
+                ? (isWeak || rx < weakLimit + 1.0)
+                : isWeak;
         cur.add(SubSnap(
           id: id,
           name: name,
@@ -215,11 +227,10 @@ class AppState extends ChangeNotifier {
           nearEnd: nearEnd,
           suspended: susp,
           online: row['hasActiveSession'] == true && !susp,
-          weak: lvl == OpticalLevel.weak || lvl == OpticalLevel.bad,
+          weak: weak,
           expiresIso: '${row['expires'] ?? ''}',
         ));
       }
-      final saved = _map(settings['notifSnapshot']);
       final prev = saved.isEmpty
           ? null
           : {
@@ -242,12 +253,15 @@ class AppState extends ChangeNotifier {
         days: NotificationPlan.overdueDays(settings['debtOverdueDays']),
         now: now,
       );
-      final events = ChangeDetector.diff(
+      // مرة لكل مشترك بنفس النوع باليوم: لا تكرار للديون/قرب الانتهاء/الإشارة عند كل مزامنة
+      final seen = SeenToday.load(settings['notifSeenToday'], ChangeDetector.dayKey(now));
+      final events = seen.filter(ChangeDetector.diff(
           prev: prev,
           cur: cur,
           now: now,
           promisesDue: promisesDue,
-          overdue: overdue);
+          overdue: overdue));
+      if (events.isNotEmpty) await setSetting('notifSeenToday', seen.toJson());
       for (final e in events) {
         await _emit(
           ('chg:${e.key}').hashCode & 0x7fffffff,
@@ -502,6 +516,7 @@ class AppState extends ChangeNotifier {
     SignalCache.load(settings['signalCache']);
     SignalCache.onTrend = _onRxTrend;
     _loadRxTried();
+    await _loadRxRow();
     if (settings['zoneScanV'] != 2) {
       zoneCache.clear();
       final sv = settings;
@@ -2184,15 +2199,61 @@ eventKey: 'review',
     });
   }
 
-  /// يحفظ تقدم الطابور (من حُوولوا ومتى) ليستأنف من مكان التوقف بعد أي انقطاع/إعادة تشغيل.
-  Future<void> _saveRxProgress() {
-    final saved = settings;
-    saved['rxTried'] = {
-      for (final e in _rxTried.entries) e.key: e.value.millisecondsSinceEpoch
+  /// يحفظ تقدم الطابور (من حُوولوا ومتى) والقراءات ليستأنف من مكان التوقف بعد أي انقطاع/إعادة تشغيل.
+  ///
+  /// سبب اللاگ سابقاً: كان كل حفظ هنا (كل 25 قراءة) يعيد ترميز وكتابة حالة التطبيق كاملة
+  /// (المشتركين والحركات والإعدادات) مع نسخة احتياطية سحابية. هسه القراءات بصف مستقل صغير
+  /// بقاعدة البيانات، فالحفظ ما يلمس البيانات المالية ولا يطلق نسخة احتياطية.
+  Future<void> _saveRxProgress() async {
+    final db = _db;
+    if (db == null) return;
+    final data = {
+      'rxTried': {
+        for (final e in _rxTried.entries) e.key: e.value.millisecondsSinceEpoch
+      },
+      'signalCache': SignalCache.export(),
     };
-    saved['signalCache'] = SignalCache.export();
-    localState['settings'] = saved;
-    return _persist();
+    try {
+      final encoded = jsonEncode(data);
+      await db.insert(
+          'app_state',
+          {
+            'id': 'rx',
+            'json': encoded,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    } catch (_) {}
+  }
+
+  Timer? _rxSaveSoon;
+
+  /// حفظ مؤجَّل للقراءات (قراءة من صفحة مشترك مثلاً) بلا إعادة كتابة حالة التطبيق.
+  void persistRxSoon() {
+    _rxSaveSoon?.cancel();
+    _rxSaveSoon = Timer(const Duration(seconds: 2), () => unawaited(_saveRxProgress()));
+  }
+
+  /// يقرأ صف القراءات المستقل (إن وُجد) فوق النسخة القديمة المحفوظة بالإعدادات.
+  Future<void> _loadRxRow() async {
+    final db = _db;
+    if (db == null) return;
+    try {
+      final rows =
+          await db.query('app_state', where: 'id = ?', whereArgs: ['rx'], limit: 1);
+      if (rows.isEmpty) return;
+      final d = jsonDecode('${rows.first['json']}');
+      if (d is! Map) return;
+      if (d['signalCache'] != null) SignalCache.load(d['signalCache']);
+      final m = d['rxTried'];
+      if (m is Map) {
+        final cut = DateTime.now().subtract(const Duration(hours: 48));
+        m.forEach((k, v) {
+          final t = v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
+          if (t != null && t.isAfter(cut)) _rxTried['$k'] = t;
+        });
+      }
+    } catch (_) {}
   }
 
   Future<RxFetchOutcome> _rxFetch(RxTarget t) async {
@@ -2234,14 +2295,26 @@ eventKey: 'review',
     rxApplied(users);
   }
 
-  /// وصلت قراءة جديدة: نحدّث الصفوف المتأثرة فقط ثم نُعلم الواجهات (بلا إعادة بناء الجميع).
+  /// وصلت قراءة جديدة: نحدّث الصفوف المتأثرة فقط ثم نُعلم واجهات الإشارة فقط.
+  ///
+  /// لا نستدعي notifyListeners هنا: ذاك يزيد revision فيعيد بناء الفهرس الذكي لكل المشتركين
+  /// ويعيد حساب الديون والإحصائيات ويطلق مزامنة MILANO وكل تبويبات الواجهة — مع كل دفعة قراءات
+  /// (كل ~0.8 ثانية أثناء المزامنة). هذا كان السبب الرئيسي للتقطيع.
   int rxRevision = 0;
 
+  /// نبضة خاصة بقراءات الإشارة (قائمة المشتركين تسمعها لتحديث المؤشرات والفلاتر المعتمدة عليها).
+  final ValueNotifier<int> rxTick = ValueNotifier<int>(0);
+
   void rxApplied(Set<String> users) {
-    SmartIndex.applySignals(this, users);
+    if (users.isEmpty) return;
+    final n = SmartIndex.applySignals(this, users);
+    if (n == 0) return;
     rxRevision++;
-    notifyListeners();
+    rxTick.value = rxRevision;
   }
+
+  /// تغيّرت بيانات التطبيق فعلاً (للاختبارات وللاستدعاءات الخارجية الصريحة).
+  void markDataChanged() => notifyListeners();
 
   /// يشغّل جولة مزامنة (آمن لاستدعائه مراراً: جولة واحدة فقط بنفس الوقت).
   Future<RxSyncProgress> syncRx({Set<String>? visible}) async {
@@ -2282,8 +2355,17 @@ eventKey: 'review',
   void cancelRxSync() => _rxQueue?.cancel();
 
   /// تدهور/تحسن مؤكد بالإشارة: إشعار واحد لكل حلقة، والرابط يفتح المشترك المعني.
+  /// فترة تهدئة لتنبيهات اتجاه الإشارة لكل مشترك (تمنع سيل الإشعارات عند التذبذب).
+  final Map<String, DateTime> _rxTrendLast = {};
+  static const Duration rxTrendCooldown = Duration(hours: 6);
+
   void _onRxTrend(TrendEvent e) {
     if (!deferredChecksEnabled) return;
+    final cdKey = '${e.username}|${e.kind.name}';
+    final last = _rxTrendLast[cdKey];
+    final nowT = DateTime.now();
+    if (last != null && nowT.difference(last) < rxTrendCooldown) return;
+    _rxTrendLast[cdKey] = nowT;
     for (final row in subs) {
       if ('${row['username'] ?? ''}'.trim().toLowerCase() != e.username) {
         continue;
@@ -2482,6 +2564,17 @@ eventKey: 'review',
           link: NotifLink(NotifKind.subscriber, subscriptionId),
           eventKey:
               'susp:$subscriptionId:${suspended ? 1 : 0}:${DateTime.now().millisecondsSinceEpoch ~/ 60000}');
+      // نفس العملية مؤكدة من البوابة: نحدّث لقطة الأساس حتى ما يطلع إشعار ثاني «رجعوا شغّالين»
+      // لنفس الاستئناف عند المزامنة التالية (العمليات المستقلة تبقى تُكتشف عادي).
+      final snap = settings['notifSnapshot'];
+      if (snap is Map && snap[subscriptionId] is Map) {
+        final next = Map<String, dynamic>.from(snap);
+        next[subscriptionId] = {
+          ...Map<String, dynamic>.from(snap[subscriptionId] as Map),
+          's': suspended,
+        };
+        await setSetting('notifSnapshot', next);
+      }
     }
   }
 

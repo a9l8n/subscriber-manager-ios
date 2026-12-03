@@ -134,4 +134,44 @@ void main() {
     expect(e.map((x) => x.title), containsAll(['علي رجعوا متصلين', 'سعد رجعت إشارتهم طبيعية']));
     expect(ChangeDetector.diff(prev: m(cur), cur: cur, now: now), isEmpty);
   });
+
+  test('مرة لكل مشترك باليوم: المجموعة المتغيرة ما تكرر نفس المشتركين، وتنجو من إعادة التشغيل', () {
+    final seen = SeenToday.load(null, '2026-12-03');
+    ChangeEvent ev(List<String> ids) => ChangeEvent(
+        type: NotifType.overdue,
+        link: NotifLink(NotifKind.group, 'overdue:2026-12-03', refs: ids),
+        title: '${ids.length} مشتركين مرّ على دينهم',
+        body: '',
+        key: 'overdue|g|${ids.length}|${ids.first}',
+        bucket: 'overdue:x',
+        ids: ids);
+    expect(seen.filter([ev(['1', '2'])]), hasLength(1));
+    expect(seen.filter([ev(['1', '2'])]), isEmpty, reason: 'نفس المشتركين بنفس اليوم');
+    expect(seen.filter([ev(['1'])]), isEmpty, reason: 'نقص العدد ما يعني حدث جديد');
+    expect(seen.filter([ev(['1', '2', '3'])]), hasLength(1), reason: 'مشترك جديد');
+    final again = SeenToday.load(seen.toJson(), '2026-12-03');
+    expect(again.filter([ev(['1', '2', '3'])]), isEmpty, reason: 'بعد إعادة التشغيل');
+    final tomorrow = SeenToday.load(seen.toJson(), '2026-12-04');
+    expect(tomorrow.filter([ev(['1'])]), hasLength(1), reason: 'يوم جديد');
+    // حدث بلا مجموعة/معرّفات يمر كما هو
+    expect(
+        seen.filter([
+          const ChangeEvent(
+              type: NotifType.sync,
+              link: NotifLink(NotifKind.issue, 'x'),
+              title: 't',
+              body: '',
+              key: 'k')
+        ]),
+        hasLength(1));
+  });
+
+  test('الكاشف يعطي كل حدث نوعه ومشتركيه لمنع التكرار', () {
+    final now = DateTime(2026, 12, 3, 10);
+    const a = SubSnap(id: '1', name: 'علي', nearEnd: false);
+    const b = SubSnap(id: '1', name: 'علي', nearEnd: true);
+    final e = ChangeDetector.diff(prev: {'1': a}, cur: [b], now: now);
+    expect(e.single.ids, ['1']);
+    expect(e.single.bucket, contains('nearEnd'));
+  });
 }

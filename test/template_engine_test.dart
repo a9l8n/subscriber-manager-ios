@@ -27,7 +27,8 @@ const legacyCustom = [
 
 void main() {
   group('توافق القوالب القديمة', () {
-    final all = [...MessageTemplates.defaults.values, ...legacyCustom];
+    // القوالب الافتراضية السابقة + المخصّصة القديمة (بلا {? ?}): نفس الناتج القديم حرفياً
+    final all = [...MessageTemplates.legacyDefaults.values, ...legacyCustom];
     for (final hasDebt in [false, true]) {
       for (final unpaid in [false, true]) {
         test('debt=$hasDebt unpaid=$unpaid: نفس الناتج القديم', () {
@@ -79,6 +80,14 @@ void main() {
     test('كل القوالب الافتراضية سليمة', () {
       for (final e in MessageTemplates.defaults.entries) {
         expect(TemplateEngine.check(e.value).ok, isTrue, reason: e.key);
+      }
+      for (final e in MessageTemplates.legacyDefaults.entries) {
+        expect(TemplateEngine.check(e.value).ok, isTrue, reason: 'legacy ${e.key}');
+      }
+    });
+    test('كل متغير معروف له شرح عربي بالمحرر', () {
+      for (final v in TemplateEngine.knownVars) {
+        expect(TemplateEngine.varHelp[v], isNotNull, reason: v);
       }
     });
   });

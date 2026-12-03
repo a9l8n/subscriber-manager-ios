@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -444,8 +443,11 @@ class FtthApi {
         deviceKey: deviceKey,
         persist: persistNow
             ? (map) {
+                // قراءة مفردة (صفحة المشترك): حفظ خفيف للقراءات + تحديث مؤشر هذا المشترك فقط،
+                // بلا إعادة كتابة حالة التطبيق ولا إعادة بناء كل الواجهات.
                 try {
-                  unawaited(AppState.i.setSetting('signalCache', map));
+                  AppState.i.persistRxSoon();
+                  AppState.i.rxApplied({username});
                 } catch (_) {}
               }
             : null);

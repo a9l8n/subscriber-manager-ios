@@ -13,10 +13,68 @@ class TemplateEngine {
   static const knownVars = <String>{
     'name', 'phone', 'startDate', 'endDate', 'days', 'remaining', 'debt',
     'remainingDebt', 'amount', 'subscriptionAmount', 'totalDebt',
-    'previousDebt', 'addedDebt', 'status', 'unpaid',
+    'previousDebt', 'addedDebt', 'status', 'unpaid', 'paidAmount', 'promiseDate',
     'officeName', 'officePhone', 'officeOpen', 'officeClose', 'officeHours',
     'officeAddress', 'officeLocation', 'officeClosedInstructions',
+    'paymentMethods', 'mastercardNumber', 'mastercardName', 'zainCashNumber', 'zainCashName',
   };
+
+  /// شرح عربي لكل متغير (يظهر بمحرر القوالب).
+  static const varHelp = <String, String>{
+    'name': 'اسم المشترك',
+    'phone': 'رقم هاتف المشترك',
+    'startDate': 'تاريخ التفعيل (بداية الاشتراك)',
+    'endDate': 'تاريخ انتهاء الاشتراك',
+    'days': 'عدد الأيام الباقية',
+    'remaining': 'المدة المتبقية (مثلاً 12 يوم، أو منتهي)',
+    'status': 'حالة الاشتراك (فعال / منتهي)',
+    'subscriptionAmount': 'سعر الاشتراك الحقيقي',
+    'paidAmount': 'المبلغ المستلم فعلاً بهذه العملية (صفر إذا بالدين أو تمديد مجاني)',
+    'totalDebt': 'إجمالي الدين المتبقي بذمة المشترك بعد العملية',
+    'debt': 'الدين الحالي (نفس قيمة إجمالي الدين — للقوالب القديمة)',
+    'remainingDebt': 'الدين الباقي بعد التسديد (للقوالب القديمة)',
+    'previousDebt': 'الدين قبل العملية',
+    'addedDebt': 'المبلغ اللي انضاف للدين بهذه العملية',
+    'amount': 'مبلغ العملية حسب نوعها (المضاف للدين، المسدَّد، سعر التجديد بالقوالب القديمة)',
+    'unpaid': 'المبلغ غير المستلم بالتفعيل بالدين (مو المبلغ الواصل)',
+    'promiseDate': 'تاريخ موعد التسديد المتفق عليه',
+    'officeName': 'اسم المكتب',
+    'officePhone': 'هاتف المكتب',
+    'officeOpen': 'بداية الدوام',
+    'officeClose': 'نهاية الدوام',
+    'officeHours': 'أوقات الدوام',
+    'officeAddress': 'عنوان المكتب',
+    'officeLocation': 'رابط موقع المكتب على الخريطة',
+    'officeClosedInstructions': 'تعليمات الدفع عند إغلاق المكتب',
+    'paymentMethods': 'قسم طرق الدفع المفعّلة (يظهر بس عند وجود مستحقات أو حاجة للتجديد)',
+    'mastercardNumber': 'معرّف/رقم استلام التحويل بماستر كارد',
+    'mastercardName': 'اسم صاحب حساب ماستر كارد',
+    'zainCashNumber': 'رقم محفظة زين كاش',
+    'zainCashName': 'اسم صاحب محفظة زين كاش',
+  };
+
+  /// تعبئة كاملة موحّدة (للرسائل اليدوية والتلقائية): الشروط، ثم حذف أي سطر بيه متغير معروف
+  /// قيمته غير متوفرة (لا صفر وهمي ولا متغير ظاهر)، ثم الاستبدال والتنظيف.
+  static String fill(
+    String template, {
+    required Map<String, String> values,
+    required bool hasDebt,
+    required bool unpaid,
+  }) {
+    var t = applyConditions(template, hasDebt: hasDebt, unpaid: unpaid, values: values);
+    t = t
+        .split('\n')
+        .where((line) => varsIn(line).every(
+            (v) => !knownVars.contains(v) || (values[v] ?? '').trim().isNotEmpty))
+        .join('\n');
+    values.forEach((k, v) => t = t.replaceAll('{$k}', v));
+    return t
+        .split('\n')
+        .map((l) => l.trimRight())
+        .join('\n')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+  }
 
   static final _varRe = RegExp(r'\{([A-Za-z_][A-Za-z0-9_]*)\}');
   static final _optionalRe = RegExp(r'\{\?(.*?)\?\}', dotAll: true);

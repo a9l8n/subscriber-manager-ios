@@ -201,6 +201,10 @@ void main() {
       expect(find.text('تذكرة ١'), findsOneWidget);
       expect(find.text('انتهى اشتراك علي'), findsNothing);
       await tester.tap(find.text('الكل'));
+      await tester.pump();
+      // التصنيفات التفصيلية داخل زر «التصنيفات» (الفلاتر الأساسية بسطر أفقي واحد)
+      await tester.tap(find.byKey(const ValueKey('inbox-categories')));
+      await tester.pump();
       await tester.tap(find.text(NotifType.expired.label));
       await tester.pump();
       expect(find.text('تذكرة ١'), findsNothing);

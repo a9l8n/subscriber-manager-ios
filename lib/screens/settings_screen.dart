@@ -18,11 +18,12 @@ import 'financial_center_screen.dart';
 import 'month_archive_screen.dart';
 import 'prices_screen.dart';
 import 'milano/whatsapp_center_screen.dart';
+import '../services/messaging/milano_connect.dart';
 import '../services/message_templates.dart';
 import '../services/desktop_drive_auth.dart';
 
 /// رقم النسخة المعروض (يُحدَّث مع pubspec.yaml: version).
-const _appVersion = '4.1.0';
+const _appVersion = '4.2.0';
 
 enum _ImportAction { merge, replace }
 
@@ -752,7 +753,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final templates =
         saved is Map ? Map<String, dynamic>.from(saved) : <String, dynamic>{};
     final controller = TextEditingController(
-      text: MessageTemplates.upgrade('${templates[key] ?? defaultText}'),
+      text: MessageTemplates.textFor(key, settings),
     );
     final result = await showDialog<String>(
       context: context,
@@ -760,27 +761,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: Text('نص رسالة $title'),
         content: SizedBox(
           width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                MessageTemplates.help(key),
-                textAlign: TextAlign.right,
-                style: const TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: controller,
-                minLines: 5,
-                maxLines: 9,
-                textAlign: TextAlign.right,
-                decoration: const InputDecoration(
-                  labelText: 'نص الرسالة',
-                  border: OutlineInputBorder(),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: controller,
+                  minLines: 5,
+                  maxLines: 9,
+                  textAlign: TextAlign.right,
+                  decoration: const InputDecoration(
+                    labelText: 'نص الرسالة',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 10),
+                const Text('المعاينة (مشترك تجريبي)',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                const SizedBox(height: 4),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: controller,
+                  builder: (context, v, _) => Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(MessageTemplates.preview(key, v.text),
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontSize: 12.5)),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  MessageTemplates.help(key),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
@@ -1105,33 +1126,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   settings['notifyOnRenewal'] != false,
                 ),
                 const Divider(),
-                for (final template in const [
-                  (
-                    MessageTemplates.expiryReminder,
-                    'رسالة تذكير انتهاء الاشتراك',
-                    'يُرسل عند الضغط على الجرس في بطاقة المشترك'
+                ListTile(
+                  leading: const Icon(Icons.verified_outlined),
+                  title: const Text('اعتماد القوالب الرسمية', textAlign: TextAlign.right),
+                  subtitle: const Text(
+                      'يطبّق القوالب الرسمية على كل الرسائل بعد حفظ نسخة من قوالبك (تكدر ترجعها)',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 11)),
+                  onTap: () => adoptOfficialTemplates(context, MilanoConnect.i),
+                ),
+                if (MessageTemplates.backups().isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.restore_rounded),
+                    title: const Text('استعادة القوالب السابقة', textAlign: TextAlign.right),
+                    onTap: () => restorePreviousTemplates(context, MilanoConnect.i),
                   ),
-                  (
-                    MessageTemplates.debtReminder,
-                    'رسالة تذكير الدين',
-                    'يُرسل عند الضغط على بطاقة الدين البنفسجية'
-                  ),
-                  (
-                    MessageTemplates.debtPayment,
-                    'رسالة تسديد الدين',
-                    'تُرسل بعد تسجيل دفعة من الدين'
-                  ),
-                  (
-                    MessageTemplates.debtAdded,
-                    'رسالة إضافة الدين',
-                    'تُرسل بعد إضافة دين على المشترك'
-                  ),
-                  (
-                    MessageTemplates.subscriptionRenewal,
-                    'رسالة تجديد الاشتراك',
-                    'تُرسل بعد التجديد أو التفعيل'
-                  ),
-                ])
+                for (final template in MessageTemplates.all)
                   ListTile(
                     title: Text(template.$2, textAlign: TextAlign.right),
                     subtitle: Text(template.$3,

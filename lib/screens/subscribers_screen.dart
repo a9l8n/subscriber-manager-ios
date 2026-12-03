@@ -337,9 +337,13 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
 
   // ------------------------------------------------------------------ بناء
 
+  /// بيانات التطبيق + نبضة قراءات الإشارة فقط (القراءة الجديدة تحدّث المؤشرات والفلاتر
+  /// المعتمدة على الإشارة بلا إعادة بناء الفهرس ولا إعادة حساب الديون).
+  late final Listenable _listen = Listenable.merge([_state, _state.rxTick]);
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: _state,
+        listenable: _listen,
         builder: (context, _) {
           final state = _state;
           final view = _view(state);

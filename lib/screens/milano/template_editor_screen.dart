@@ -28,11 +28,20 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     ('endDate', 'تاريخ الانتهاء'),
     ('startDate', 'تاريخ البداية'),
     ('days', 'الأيام الباقية'),
-    ('debt', 'الدين'),
-    ('amount', 'المبلغ'),
-    ('remainingDebt', 'الدين الباقي'),
     ('subscriptionAmount', 'سعر الاشتراك'),
+    ('paidAmount', 'المبلغ الواصل'),
+    ('totalDebt', 'إجمالي الدين'),
+    ('previousDebt', 'الدين السابق'),
+    ('addedDebt', 'الدين المضاف'),
+    ('amount', 'مبلغ العملية'),
+    ('debt', 'الدين'),
+    ('remainingDebt', 'الدين الباقي'),
+    ('promiseDate', 'موعد التسديد'),
+    ('remaining', 'المدة المتبقية'),
     ('status', 'الحالة'),
+    ('paymentMethods', 'طرق الدفع'),
+    ('mastercardNumber', 'ماستر كارد'),
+    ('zainCashNumber', 'زين كاش'),
     ('officeName', 'اسم المكتب'),
     ('officePhone', 'هاتف المكتب'),
     ('officeHours', 'الدوام'),
@@ -255,8 +264,18 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
         const SizedBox(height: 4),
         Wrap(spacing: 6, runSpacing: 4, children: [
           for (final (v, label) in _vars)
-            ActionChip(label: Text(label), onPressed: () => _insert('{$v}')),
+            ActionChip(
+                label: Text(label),
+                tooltip: TemplateEngine.varHelp[v],
+                onPressed: () => _insert('{$v}')),
         ]),
+        const SizedBox(height: 4),
+        Text(
+          '{paidAmount} المبلغ المستلم فعلاً (صفر بالدين) • {totalDebt} الدين الباقي بعد العملية • '
+          '{subscriptionAmount} سعر الاشتراك • {paymentMethods} طرق الدفع (تظهر بس عند وجود مستحقات). '
+          'السطر اللي متغيره غير متوفر ينخفي بدل صفر وهمي.',
+          style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+        ),
         const SizedBox(height: 8),
         const Text('مقاطع شرطية', style: TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),

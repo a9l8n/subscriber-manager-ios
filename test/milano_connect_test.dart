@@ -229,6 +229,38 @@ void main() {
     expect(m2.review.single.message.eventType, 'renewal');
   });
 
+  test('تجديد بالدين: رسالة تجديد وحدة بأرقام العملية المؤكدة (بلا رسالة إضافة دين مكررة)', () async {
+    final e = Env()
+      ..enable('renewal', mode: RuleMode.review)
+      ..enable('debtAdded', mode: RuleMode.review);
+    final exp = t0.add(const Duration(days: 2));
+    e.subs = [fact('a', exp: exp, debt: 10000)];
+    e.consent('a', 'granted', const {'renewal', 'debtAdded'});
+    await e.m.refresh();
+    e.m.noteOperation('a',
+        type: 'renewal', paidAmount: 0, subscriptionAmount: 35000, previousDebt: 10000, addedDebt: 35000);
+    e.subs = [fact('a', exp: exp.add(const Duration(days: 30)), debt: 45000)];
+    await e.m.refresh();
+    expect(e.m.review.map((c) => c.message.eventType).toList(), ['renewal']);
+    final text = e.m.review.single.message.text;
+    expect(text, contains('▪️ مبلغ الاشتراك: 35,000 د.ع'));
+    expect(text, contains('▪️ المبلغ الواصل: 0 د.ع'));
+    expect(text, contains('▪️ المبلغ المتبقي بذمتكم: 45,000 د.ع'));
+  });
+
+  test('دين مضاف مستقل (بلا تجديد) يبقى رسالة إضافة دين بأرقامها', () async {
+    final e = Env()..enable('debtAdded', mode: RuleMode.review);
+    e.subs = [fact('a', exp: t0.add(const Duration(days: 20)), debt: 10000)];
+    e.consent('a', 'granted', const {'debtAdded'});
+    await e.m.refresh();
+    e.subs = [fact('a', exp: t0.add(const Duration(days: 20)), debt: 25000)];
+    await e.m.refresh();
+    final text = e.m.review.single.message.text;
+    expect(e.m.review.single.message.eventType, 'debtAdded');
+    expect(text, contains('▪️ المبلغ المضاف: 15,000 د.ع'));
+    expect(text, contains('▪️ إجمالي المبلغ المستحق: 25,000 د.ع'));
+  });
+
   test('الحفظ المحلي: كل الإعدادات ترجع، والمفتاح ما ينحفظ بالملف', () async {
     final e = Env()..enable('debtReminder');
     e.consent('a', 'granted');

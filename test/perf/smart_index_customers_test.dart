@@ -44,7 +44,7 @@ void main() {
         },
       };
       s.subs = [for (var i = 0; i < n; i++) _row(i)];
-      s.rxApplied({});
+      s.markDataChanged();
 
       final sw = Stopwatch()..start();
       final idx = SmartIndex.of(s);

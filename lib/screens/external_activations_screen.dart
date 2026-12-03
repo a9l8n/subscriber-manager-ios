@@ -229,8 +229,12 @@ class ExternalActivationsScreen extends StatelessWidget {
     if (phone.startsWith('0')) phone = '964${phone.substring(1)}';
     if (phone.length < 8) return;
     String d(DateTime x) => DateFormat('yyyy/MM/dd', 'en').format(x);
+    // سعر الاشتراك الحقيقي (السعر المحلي للباقة)، والمبلغ الواصل الفعلي: صفر بالدين
+    final price = item['localPrice'] is num && (item['localPrice'] as num) > 0
+        ? (item['localPrice'] as num).toDouble()
+        : sub.price;
     final text = MessageTemplates.render(
-      MessageTemplates.subscriptionRenewal,
+      MessageTemplates.externalActivation,
       name: sub.name,
       phone: sub.phone,
       startDate: d(sub.periodBegin),
@@ -243,8 +247,10 @@ class ExternalActivationsScreen extends StatelessWidget {
       previousDebt: debtRes?.previous,
       addedDebt: debtRes?.added,
       amount: amount,
-      subscriptionAmount: amount > 0 ? amount : sub.price,
+      subscriptionAmount: price,
       unpaid: debt,
+      paidAmount: debt ? 0 : amount,
+      eventType: 'activation',
     );
     await launchUrl(
       Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'),

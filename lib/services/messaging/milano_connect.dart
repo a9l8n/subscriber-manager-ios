@@ -476,22 +476,34 @@ class MilanoConnect extends ChangeNotifier {
           'exp': r.expiresAt?.toIso8601String(), 'debt': r.currentDebt,
         };
         if (configured) changes.add(_snap(f));
+        final exp = r.expiresAt;
+        final renewed =
+            oldExp != null && exp != null && exp.isAfter(oldExp.add(const Duration(hours: 1)));
         // تسديد: الدين نزل → إلغاء تذكيرات الدين المعلّقة (+ تأكيد إن كانت قاعدته مفعّلة)
         if (r.currentDebt < oldDebt - 0.5) {
           final x = eng.onPayment(f,
               opId: 'pay-${r.id}-r$rev', amount: oldDebt - r.currentDebt, now: t);
           _queueCancel(x.cancel);
           if (x.confirm != null) _immediate.add(x.confirm!);
-        } else if (r.currentDebt > oldDebt + 0.5) {
+        } else if (r.currentDebt > oldDebt + 0.5 && !renewed) {
+          // دين مضاف مستقل فقط: دين التجديد بالدين جزء من رسالة التجديد نفسها (لا رسالتين لعملية وحدة)
+          final added = r.currentDebt - oldDebt;
           final x = eng.onOperation(f,
               type: 'debtAdded', opId: 'debt-${r.id}-r$rev', now: t,
-              amount: r.currentDebt - oldDebt);
+              amount: added,
+              figures: OpFigures('debtAdded',
+                  amount: added, previousDebt: oldDebt, addedDebt: added));
           if (x.c != null) _immediate.add(x.c!);
         }
         // تجديد: تاريخ الانتهاء تقدّم فعلاً → إلغاء تذكيرات الانتهاء (+ تأكيد التجديد)
-        final exp = r.expiresAt;
-        if (oldExp != null && exp != null && exp.isAfter(oldExp.add(const Duration(hours: 1)))) {
-          final x = eng.onRenewal(f, opId: 'renew-${r.id}-${Baghdad.dayKey(exp)}', now: t);
+        if (renewed) {
+          final op = _ops.remove(r.id);
+          final known = op != null && t.difference(op.at).inHours < 6 ? op : null;
+          final x = eng.onRenewal(f,
+              opId: 'renew-${r.id}-${Baghdad.dayKey(exp!)}',
+              now: t,
+              type: known?.type ?? 'renewal',
+              figures: known?.figures);
           _queueCancel(x.cancel);
           if (x.confirm != null) _immediate.add(x.confirm!);
         }
@@ -567,6 +579,7 @@ class MilanoConnect extends ChangeNotifier {
   RulesEngine _engine() => RulesEngine(
         rules: store.rules,
         render: _render,
+        renderOp: _renderOp,
         autoSend: store.sendMode == SendMode.auto && !store.emergencyStop,
         dryRun: store.sendMode == SendMode.dryRun,
         handledEventIds: store.handled.keys.toSet(),
@@ -575,7 +588,55 @@ class MilanoConnect extends ChangeNotifier {
   String _render(String key, SubscriberFacts f,
           {required int days, double amount = 0, double remainingDebt = 0}) =>
       MilanoCatalog.render(store.templateText(key, legacy: legacyTemplates()), f,
-          days: days, amount: amount, remainingDebt: remainingDebt, office: office());
+          days: days,
+          amount: amount,
+          remainingDebt: remainingDebt,
+          office: office(),
+          eventType: key);
+
+  /// رسالة عملية بأرقامها المؤكدة. القالب اللي يحتاج المبلغ الواصل وهو غير معروف = بيانات ناقصة
+  /// (تروح للمراجعة اليدوية، ما تنرسل تلقائياً).
+  ({String text, bool missingData}) _renderOp(String key, SubscriberFacts f, OpFigures x) {
+    final tpl = store.templateText(key, legacy: legacyTemplates());
+    final missing = (tpl.contains('{paidAmount}') && x.paidAmount == null) ||
+        (tpl.contains('{subscriptionAmount}') && (x.subscriptionAmount ?? f.price) <= 0);
+    final text = MilanoCatalog.render(tpl, f,
+        days: 0,
+        amount: x.amount,
+        remainingDebt: f.currentDebt,
+        office: office(),
+        eventType: x.eventType,
+        paidAmount: x.paidAmount,
+        subscriptionAmount: x.subscriptionAmount,
+        previousDebt: x.previousDebt,
+        addedDebt: x.addedDebt,
+        unpaid: x.unpaid);
+    return (text: text, missingData: missing);
+  }
+
+  /// أرقام آخر عملية مؤكدة نفّذها التطبيق لكل مشترك (تفعيل/تجديد/تمديد): تُستعمل لرسالة التأكيد
+  /// التلقائية بدل تخمين المبلغ الواصل من تغيّر الدين. بالذاكرة فقط وتنتهي بعد 6 ساعات.
+  final Map<String, ({String type, OpFigures figures, DateTime at})> _ops = {};
+
+  void noteOperation(String subscriberId,
+      {required String type,
+      required double paidAmount,
+      required double subscriptionAmount,
+      double? previousDebt,
+      double? addedDebt}) {
+    if (subscriberId.isEmpty) return;
+    _ops[subscriberId] = (
+      type: type,
+      figures: OpFigures(type,
+          amount: subscriptionAmount,
+          paidAmount: paidAmount,
+          subscriptionAmount: subscriptionAmount,
+          previousDebt: previousDebt,
+          addedDebt: addedDebt,
+          unpaid: paidAmount <= 0 && subscriptionAmount > 0),
+      at: now(),
+    );
+  }
 
   void _evaluate(List<SubscriberFacts> list) {
     if (store.sendMode == SendMode.off) {
@@ -1009,6 +1070,28 @@ class MilanoConnect extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// اعتماد القوالب الرسمية: كل الأنواع ترجع للقالب الافتراضي (النسخ المحفوظة تبقى ولا تنحذف).
+  /// يرجع الاختيارات السابقة حتى تنحفظ ضمن النسخة الاحتياطية.
+  Map<String, String> resetActiveTemplates() {
+    final before = Map<String, String>.from(store.activeTemplate);
+    store.activeTemplate.clear();
+    store.save();
+    notifyListeners();
+    return before;
+  }
+
+  /// استعادة اختيارات القوالب السابقة (من النسخة الاحتياطية) — النسخ غير الموجودة تُتجاهل.
+  void restoreActiveTemplates(Map<String, dynamic> saved) {
+    saved.forEach((type, id) {
+      final v = '$id';
+      if (v == 'default' || variantsOf(type).any((x) => x.id == v)) {
+        store.activeTemplate[type] = v;
+      }
+    });
+    store.save();
+    notifyListeners();
+  }
+
   void activateVariant(String type, String id) {
     store.activeTemplate[type] = id;
     store.save();
@@ -1033,8 +1116,19 @@ class MilanoConnect extends ChangeNotifier {
       _ => 0,
     };
     final amount = k?.group == 'الديون' || type == 'renewal' ? 10000.0 : 0.0;
+    // معاينة بأرقام تجريبية واضحة: تفعيل/تجديد/تمديد واصل بسعر الاشتراك، وتسديد 10,000
+    final paid = switch (type) {
+      'renewal' || 'extension' || 'activation' => 35000.0,
+      'debtPartial' || 'debtPaid' || 'archivedDebtPaid' => 10000.0,
+      _ => null,
+    };
     return MilanoCatalog.render(text, MilanoCatalog.sample(now()),
-        days: days, amount: amount, remainingDebt: 5000, office: office());
+        days: days,
+        amount: amount,
+        remainingDebt: 5000,
+        office: office(),
+        eventType: type,
+        paidAmount: paid);
   }
 
   /// نص مُعبّأ لمشترك حقيقي (للإرسال الجديد من تفاصيل المشترك).

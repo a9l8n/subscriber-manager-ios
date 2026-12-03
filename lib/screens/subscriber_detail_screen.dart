@@ -582,16 +582,29 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       if (!mounted) return;
       unawaited(showSuccessCheck(context, 'تم $verb الاشتراك',
           paid: payment == RenewPayment.paid, amount: quote.price));
-      if (_notify('notifyOnRenewal') && !_milanoAuto(const ['renewal'])) {
+      final paid = payment == RenewPayment.paid;
+      // بيانات العملية المؤكدة لرسالة MILANO التلقائية (المبلغ الواصل الحقيقي، لا تخمين من الدين)
+      MilanoConnect.i.noteOperation(_msgId,
+          type: extend ? 'extension' : 'renewal',
+          paidAmount: paid ? quote.price : 0,
+          subscriptionAmount: quote.price,
+          previousDebt: debtRes.previous,
+          addedDebt: paid ? 0 : quote.price);
+      if (_notify('notifyOnRenewal') &&
+          !_milanoAuto([extend ? 'extension' : 'renewal'])) {
         await _loadFreshAfterRenewal();
         if (!mounted) return;
-        final paid = payment == RenewPayment.paid;
         await _openWhatsAppMessage(_tpl(
-          MessageTemplates.subscriptionRenewal,
+          extend
+              ? MessageTemplates.subscriptionExtension
+              : MessageTemplates.subscriptionRenewal,
           subscriptionAmount: quote.price,
           amount: quote.price,
           unpaid: !paid,
           res: debtRes,
+          // المبلغ المستلم فعلاً: سعر الاشتراك بالواصل، وصفر بالدين أو التمديد المجاني
+          paidAmount: paid ? quote.price : 0,
+          eventType: extend ? 'extension' : 'renewal',
         ));
       } else {
         unawaited(AppState.i.refresh());
@@ -714,8 +727,11 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     await showSuccessCheck(context, 'تم تسجيل الدين');
     if (!mounted) return;
     if (!_notify('notifyOnDebt') || _milanoAuto(const ['debtAdded'])) return;
+    final after = AppState.i.debtFor(_msgId, username: sub.username);
     await _openWhatsAppMessage(
-      _tpl(MessageTemplates.debtAdded, amount: result.amount),
+      _tpl(MessageTemplates.debtAdded,
+          amount: result.amount,
+          res: DebtOpResult(after - result.amount, result.amount, after, true)),
     );
   }
 
@@ -902,7 +918,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (result.$3 && _notify('notifyOnPayment') && !_milanoAuto(const ['debtPartial', 'debtPaid'])) {
       final note = result.$2.isEmpty ? '' : '\nملاحظة: ${result.$2}';
       await _openWhatsAppMessage(
-        _tpl(MessageTemplates.debtPayment, amount: result.$1) + note,
+        _tpl(MessageTemplates.debtPayment,
+                amount: result.$1, paidAmount: result.$1) +
+            note,
       );
     }
   }
@@ -965,6 +983,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     double? subscriptionAmount,
     bool unpaid = false,
     DebtOpResult? res,
+    double? paidAmount,
+    String? eventType,
   }) {
     // دين المشترك الآن من البيانات المحلية (أو من نتيجة العملية بعد حفظها)، لا من نسخة قديمة
     final live = res?.total ??
@@ -986,6 +1006,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         amount: amount,
         subscriptionAmount: subscriptionAmount ?? sub.price,
         unpaid: unpaid,
+        paidAmount: paidAmount,
+        eventType: eventType,
       );
   }
 
