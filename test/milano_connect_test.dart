@@ -475,8 +475,14 @@ void main() {
 
   test('التبديل بين حاسبتين: ولا رسالة تنرسل مرتين', () async {
     final a = MockGateway(), b = MockGateway();
-    final router = MockClient((req) async => http.Response.fromStream(
-        await (req.url.host == 'home.ts.net' ? a.client : b.client).send(req)));
+    // موجّه: كل حاسبة خادم وهمي مستقل (نسخة جديدة من الطلب لكل خادم)
+    final router = MockClient((req) async {
+      final copy = http.Request(req.method, req.url)
+        ..headers.addAll(req.headers)
+        ..bodyBytes = req.bodyBytes;
+      return http.Response.fromStream(
+          await (req.url.host == 'home.ts.net' ? a.client : b.client).send(copy));
+    });
     final e = Env(connected: false, client: router)..enable('debtReminder');
     await e.m.saveServer(name: 'البيت', url: 'https://home.ts.net', token: 'secret');
     await e.m.saveServer(name: 'العمل', url: 'https://work.ts.net', token: 'secret');
