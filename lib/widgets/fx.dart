@@ -109,14 +109,16 @@ Future<void> showSuccessCheck(BuildContext context, String message,
     Sfx.paid();
     _showMoneyRain(context, message);
   }
-  await showDialog<void>(
+  // سبب الشاشة السوداء سابقاً: كان كل «بناء» للنافذة يجدول pop متأخر، وإذا انفتح واتساب
+  // (التطبيق بالخلفية والحركات متوقفة) تنفّذ أكثر من pop فتنشال الشاشات تحت النافذة حتى الجذر.
+  // هسه مؤقت واحد فقط، ويشيل نافذته هي بالضبط وما يلمس أي شاشة ثانية.
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final route = DialogRoute<void>(
     context: context,
     barrierColor: Colors.black38,
-    builder: (ctx) {
-      Future<void>.delayed(const Duration(milliseconds: 1600), () {
-        if (ctx.mounted) Navigator.of(ctx).pop();
-      });
-      return Dialog(
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    themes: InheritedTheme.capture(from: context, to: navigator.context),
+    builder: (ctx) => Dialog(
         backgroundColor: Theme.of(ctx).colorScheme.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         child: Padding(
@@ -145,9 +147,19 @@ Future<void> showSuccessCheck(BuildContext context, String message,
                     const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           ]),
         ),
-      );
-    },
+      ),
   );
+  final closed = navigator.push(route);
+  await Future.any([
+    closed,
+    Future<void>.delayed(const Duration(milliseconds: 1600)),
+  ]);
+  if (!route.isActive) return; // انسكرت بلمسة المستخدم
+  if (route.isCurrent) {
+    navigator.pop(); // هي اللي فوق: نسكرها بحركتها العادية
+  } else {
+    navigator.removeRoute(route); // انفتح شي فوقها: نشيلها هي بس
+  }
 }
 
 class _CheckPainter extends CustomPainter {
