@@ -11,6 +11,7 @@ class NotificationService {
 
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _ready = false;
+  bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
 
   /// يُستدعى عند الضغط على أي إشعار؛ المزامنة تربط نفسها هنا.
   static void Function(String? payload)? onPayload;
@@ -108,14 +109,13 @@ class NotificationService {
   /// وآخر تنبيه يوم الانتهاء نفسه. (آيفون يسمح بـ 64 تنبيه معلّق كحد أقصى.)
   Future<void> scheduleExpiry(List<({String name, DateTime end})> subs,
       {int leadDays = 1}) async {
-    // Inno Setup has no MSIX identity. Avoid stale reminders that Windows
-    // may be unable to remove when subscriber or financial data changes.
-    if (defaultTargetPlatform == TargetPlatform.windows) return;
     await init();
     // نلغي المجدولة فقط (لا cancelAll) حتى لا تُمسح إشعارات وصلت فعلاً
     // مثل «تفعيل خارجي» وعطل الفات والتذاكر قبل أن تقرأها.
     for (final r in await _plugin.pendingNotificationRequests()) {
-      await _plugin.cancel(r.id);
+      if (!_windows || (r.id >= 1 && r.id <= 30)) {
+        await _plugin.cancel(r.id);
+      }
     }
     final now = tz.TZDateTime.now(tz.local);
     final upcoming = <({String name, tz.TZDateTime at, bool today})>[];
@@ -173,12 +173,10 @@ class NotificationService {
   }
 
   Future<void> scheduleDigest(List<DateTime> ends) async {
-    // Inno Setup has no MSIX identity. Avoid stale reminders that Windows
-    // may be unable to remove when subscriber or financial data changes.
-    if (defaultTargetPlatform == TargetPlatform.windows) return;
     await init();
     final now = tz.TZDateTime.now(tz.local);
     for (var i = 0; i < 7; i++) {
+      if (_windows) await _plugin.cancel(100 + i);
       final day = DateTime(now.year, now.month, now.day).add(Duration(days: i));
       final at = tz.TZDateTime(tz.local, day.year, day.month, day.day, 8, 30);
       if (!at.isAfter(now)) continue;
@@ -213,13 +211,11 @@ class NotificationService {
 
   /// تذكير يوم 18 من كل شهر (الساعة 10 صباحاً): سجّل راجع الشركة.
   Future<void> scheduleRebateReminder() async {
-    // Inno Setup has no MSIX identity. Avoid stale reminders that Windows
-    // may be unable to remove when subscriber or financial data changes.
-    if (defaultTargetPlatform == TargetPlatform.windows) return;
     await init();
     final now = tz.TZDateTime.now(tz.local);
     var at = tz.TZDateTime(tz.local, now.year, now.month, 18, 10);
     if (!at.isAfter(now)) at = tz.TZDateTime(tz.local, now.year, now.month + 1, 18, 10);
+    if (_windows) await _plugin.cancel(300);
     await _plugin.zonedSchedule(
       300,
       'راجع الشركة',
@@ -229,16 +225,14 @@ class NotificationService {
       payload: 'sync:portal',
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
 
-      matchDateTimeComponents: DateTimeComponents.dayOfMonthAndTime,
+      matchDateTimeComponents:
+          _windows ? null : DateTimeComponents.dayOfMonthAndTime,
     );
   }
 
   /// تنبيه مرور مدة الدين (7/10/15 يوم) — الساعة 10 صباحاً
   Future<void> scheduleDebtOverdue(
       List<({String name, DateTime day})> list, int days) async {
-    // Inno Setup has no MSIX identity. Avoid stale reminders that Windows
-    // may be unable to remove when subscriber or financial data changes.
-    if (defaultTargetPlatform == TargetPlatform.windows) return;
     await init();
     for (var k = 600; k < 612; k++) {
       await _plugin.cancel(k);
@@ -264,9 +258,6 @@ class NotificationService {
   /// تذكير يوم وعد التسديد (الساعة 10 صباحاً).
   Future<void> scheduleDebtPromises(
       List<({String name, DateTime day})> list) async {
-    // Inno Setup has no MSIX identity. Avoid stale reminders that Windows
-    // may be unable to remove when subscriber or financial data changes.
-    if (defaultTargetPlatform == TargetPlatform.windows) return;
     await init();
     for (var k = 400; k < 412; k++) {
       await _plugin.cancel(k);
@@ -291,6 +282,14 @@ class NotificationService {
 
   Future<void> cancelAll() async {
     await init();
+    if (_windows) {
+      // An unpackaged Inno install has no delivered history API. Cancel pending
+      // toasts by tag without attempting to clear delivered toast history.
+      for (final request in await _plugin.pendingNotificationRequests()) {
+        await _plugin.cancel(request.id);
+      }
+      return;
+    }
     await _plugin.cancelAll();
   }
 }
