@@ -1,3 +1,4 @@
+import 'reminder_eligibility.dart';
 import '../../core/arabic_count.dart';
 import '../../core/optical_signal.dart';
 import '../../models/subscriber.dart';
@@ -242,8 +243,8 @@ class SmartEngine {
 
   static SmartVerdict evaluate(SmartInput s,
       {SmartRules rules = SmartRules.defaults}) {
-    final expired = s.status == SubStatus.expired;
-    final nearEnd = s.status == SubStatus.nearEnd;
+    final expired = s.status == SubStatus.expired || s.hoursLeft < 0;
+    final nearEnd = !expired && s.status == SubStatus.nearEnd;
     final hasDebt = s.debt > 0;
     final today = _day(s.now);
     final promiseDue = hasDebt &&
@@ -265,7 +266,8 @@ class SmartEngine {
     final reminded = s.lastReminder != null &&
         s.now.difference(s.lastReminder!).inDays < rules.reminderGapDays;
     final needsReminder =
-        (nearEnd || expired || overdueDebt) && !reminded && !s.suspended;
+        (ReminderEligibility.expiry(expired: expired, nearEnd: nearEnd) ||
+            ReminderEligibility.debt(s.debt)) && !reminded && !s.suspended;
 
     final present = <StatusKind>{
       if (expired) StatusKind.expired,

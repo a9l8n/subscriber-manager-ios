@@ -137,16 +137,21 @@ class SmartIndex {
     final favs = favoritesOf(state);
     final prices = state.settings['prices'];
     final ctx = _Ctx(state.suspendedIdSet(), state.debtPromises);
-    final rows = <SmartRow>[
-      for (final raw in state.subs)
-        _row(state, raw, now, rules, favs, prices, ctx)
-    ];
+    final rows = <SmartRow>[];
+    final seen = <String>{};
+    for (final raw in state.subs) {
+      final self = raw['self'];
+      final id = self is Map ? '${self['id'] ?? ''}'.trim() : '';
+      if (id.isNotEmpty && !seen.add(id)) continue;
+      rows.add(_row(state, raw, now, rules, favs, prices, ctx));
+    }
     return SmartIndex(rows, rules, key);
   }
 
   static SmartRow _row(AppState state, Map<String, dynamic> raw, DateTime now,
       SmartRules rules, Set<String> favs, Object? prices, _Ctx ctx) {
-    final selfId = '${(raw['self'] as Map?)?['id'] ?? ''}';
+    final self = raw['self'];
+    final selfId = self is Map ? '${self['id'] ?? ''}' : '';
     final s = Subscriber.fromPortal(
       raw,
       suspended: ctx.suspended.contains(selfId),
@@ -195,16 +200,19 @@ class SmartIndex {
     if (c == null || !identical(_owner, state) || usernames.isEmpty) return 0;
     final want = {for (final u in usernames) u.trim().toLowerCase()};
     final now = DateTime.now();
-    final favs = favoritesOf(state);
-    final prices = state.settings['prices'];
-    final ctx = _Ctx(state.suspendedIdSet(), state.debtPromises);
     var n = 0;
     final rows = <SmartRow>[
       for (final r in c.rows)
         if (want.contains(r.sub.username.trim().toLowerCase()))
           () {
             n++;
-            return _row(state, r.sub.raw, now, c.rules, favs, prices, ctx);
+            final signal = SignalCache.of(r.sub.username);
+            final input = SmartInput.fromSubscriber(r.sub, now: now,
+                promiseDay: r.promiseDay, lastReminder: r.lastReminder,
+                rxDbm: signal?.rxDbm, signalAt: signal?.at, ontStatus: signal?.status ?? '');
+            final verdict = SmartEngine.evaluate(input, rules: c.rules);
+            return SmartRow(r.sub, verdict, r.favorite, r.haystack, r.phoneDigits,
+                r.lastReminder, r.promiseDay, signal?.rxDbm);
           }()
         else
           r

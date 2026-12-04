@@ -1,3 +1,6 @@
+import '../core/app_version.dart';
+import 'milano/whatsapp_center_screen.dart' show adoptOfficialTemplates, restorePreviousTemplates;
+import '../services/messaging/operation_delivery.dart';
 import '../widgets/smart_amount_field.dart';
 import '../core/theme.dart';
 import 'dart:convert';
@@ -18,13 +21,11 @@ import 'link_panel_screen.dart';
 import 'financial_center_screen.dart';
 import 'month_archive_screen.dart';
 import 'prices_screen.dart';
-import 'milano/whatsapp_center_screen.dart';
 import '../services/messaging/milano_connect.dart';
 import '../services/message_templates.dart';
 import '../services/desktop_drive_auth.dart';
 
 /// رقم النسخة المعروض (يُحدَّث مع pubspec.yaml: version).
-const _appVersion = '4.2.8';
 
 enum _ImportAction { merge, replace }
 
@@ -47,11 +48,15 @@ class _Grp {
 
 class SettingsScreen extends StatefulWidget {
   final VoidCallback onLocalLogout;
+  final bool messagingOnly;
+  final String? initialGroup;
   final List<({String title, IconData icon, VoidCallback onTap})> tools;
   const SettingsScreen({
     super.key,
     required this.onLocalLogout,
     this.tools = const [],
+    this.messagingOnly = false,
+    this.initialGroup,
   });
 
   @override
@@ -65,7 +70,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _checkICloud();
+    if (!widget.messagingOnly) _checkICloud();
   }
 
   Future<void> _checkICloud() async {
@@ -1044,17 +1049,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: Icons.map_outlined,
                 ),
               ]),
-              _sec('مركز الواتساب الذكي', Icons.hub_outlined, [
-                ListTile(
-                  leading: const Icon(Icons.hub_outlined),
-                  title: const Text('افتح مركز الواتساب الذكي'),
-                  subtitle: const Text(
-                      'MILANO Connect: حالة السيرفر وواتساب، الطابور، القواعد، القوالب، والإيقاف الطارئ'),
-                  trailing: const Icon(Icons.chevron_left_rounded),
-                  onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const WhatsAppCenterScreen())),
-                ),
-              ]),
               _sec('إرسال إشعارات واتساب تلقائياً', Icons.chat_outlined, [
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -1066,15 +1060,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 RadioListTile<String>(
                   value: 'manual',
                   groupValue: settings['whatsappMode'] ?? 'manual',
-                  onChanged: (value) => _toggle('whatsappMode', value),
+                  onChanged: (value) async {
+                    await _toggle('mobileManualMessaging', null);
+                    await _toggle('whatsappMode', value);
+                  },
                   title: const Text('يدوي — فتح واتساب للإرسال'),
                   subtitle: const Text('تراجع الرسالة وتضغط إرسال بنفسك'),
                 ),
                 RadioListTile<String>(
                   value: 'off',
                   groupValue: settings['whatsappMode'] ?? 'manual',
-                  onChanged: (value) => _toggle('whatsappMode', value),
+                  onChanged: (value) async {
+                    await _toggle('mobileManualMessaging', null);
+                    await _toggle('whatsappMode', value);
+                  },
                   title: const Text('إيقاف إشعارات واتساب'),
+                ),
+                _switchTile(
+                  'الإرسال اليدوي من الموبايل',
+                  'فتح تطبيق الواتساب بعد تسجيل العمليات لإرسال الرسائل يدوياً من الهاتف',
+                  'mobileManualMessaging',
+                  opensPhoneForOperation(settings),
+                ),
+                ListTile(
+                  title: const Text('طريقة إرسال رسائل العمليات'),
+                  subtitle: Text(switch (operationDelivery(settings)) {
+                    OperationDelivery.gateway => 'إرسال عبر MILANO Connect',
+                    OperationDelivery.off => 'متوقفة وفق الإعداد المحفوظ',
+                    _ => 'إرسال يدوي من الهاتف',
+                  }),
                 ),
                 const Divider(),
                 _switchTile(
@@ -1470,7 +1484,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
                 ListTile(
                   title: Text('إدارة المشتركين'),
-                  subtitle: Text('الإصدار $_appVersion'),
+                  subtitle: Text('الإصدار $appVersion'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
@@ -1515,8 +1529,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   static const _groups = <_Grp>[
     _Grp('الاشتراك والأسعار', Icons.calendar_month_outlined, Color(0xFF2F6AE8),
         ['إعدادات الاشتراك', 'الأسعار', 'إقفال']),
-    _Grp('الرسائل والتنبيهات', Icons.chat_bubble_outline_rounded,
-        Color(0xFF1E9E6A), ['مركز الواتساب', 'إرسال إشعارات', 'بيانات المكتب', 'التنبيهات']),
+    _Grp('تنبيهات النظام', Icons.notifications_outlined, Color(0xFF1E9E6A), ['التنبيهات']),
     _Grp('المظهر', Icons.palette_outlined, Color(0xFFD9922B),
         ['إعدادات العرض', 'تخصيص الشريط']),
     _Grp('الأمان والنسخ', Icons.lock_outline_rounded, Color(0xFFD64545),
@@ -1536,9 +1549,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return st['subscriptionPeriod'] == 'calendarMonth'
             ? 'نظام الشهر'
             : '30 يوم ثابت';
-      case 'الرسائل والتنبيهات':
-        final m = st['whatsappMode'] ?? 'manual';
-        return 'واتساب: ${m == 'off' ? 'متوقف' : m == 'manual' ? 'يدوي' : 'تلقائي'}';
       case 'المظهر':
         return st['themeMode'] == 'dark' ? 'الوضع الداكن' : 'الوضع الفاتح';
       case 'الأمان والنسخ':
@@ -1548,7 +1558,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case 'النانو':
         return 'إعدادات الأجهزة';
       default:
-        return 'النسخة $_appVersion';
+        return 'النسخة $appVersion';
     }
   }
 
@@ -1599,7 +1609,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Text(
                   problem
                       ? (AppState.i.error ?? cloud.lastError ?? '')
-                      : 'البوابة متصلة · النسخة $_appVersion',
+                      : 'البوابة متصلة · النسخة $appVersion',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: color)),
@@ -1661,10 +1671,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(children: [
             row('الوضع الداكن', st['themeMode'] == 'dark',
                 (v) => _toggle('themeMode', v ? 'dark' : 'light')),
-            row('إخفاء الوقت برسائل واتساب', st['hideTimeInWhatsApp'] == true,
-                (v) => _toggle('hideTimeInWhatsApp', v)),
-            row('إخفاء الساعات برسائل واتساب', st['hideHoursInWhatsApp'] == true,
-                (v) => _toggle('hideHoursInWhatsApp', v)),
           ]),
         ),
       ),
@@ -1786,10 +1792,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
         builder: (context, _) {
           final settings = AppState.i.settings;
           final all = _allSections(settings, _plans());
+          bool isMessaging(_Sec section) => section.title.startsWith('إرسال إشعارات') ||
+              section.title.startsWith('بيانات المكتب');
+          if (widget.messagingOnly) {
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 40),
+              children: [for (final section in all.where(isMessaging))
+                _sectionCard(section, expanded: true)],
+            );
+          }
+          final initial = _groups.where((group) => group.title == widget.initialGroup).firstOrNull;
+          if (initial != null) {
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 40),
+              children: [for (final section in _secsOf(all, initial)) _sectionCard(section, expanded: true)],
+            );
+          }
           final q = _query;
           final results = q.isEmpty
               ? const <_Sec>[]
-              : all.where((s) => s.title.contains(q)).toList();
+              : all.where((s) => !isMessaging(s) && s.title.contains(q)).toList();
           return ListView(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 128),
             children: [

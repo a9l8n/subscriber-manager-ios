@@ -1,3 +1,5 @@
+import '../services/smart/debt_service_policy.dart';
+import '../services/messaging/operation_delivery.dart';
 import '../services/notification_center.dart' show NotifType, NotifLink, NotifKind;
 import '../services/debt_ops.dart';
 import '../services/finance/finance_ids.dart';
@@ -315,6 +317,12 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     setState(() => _actionLoading = true);
     var actionSent = false;
     try {
+      final saved = AppState.i.settings[debtServiceStops];
+      if (saved is Map && saved.containsKey(sub.portalId)) {
+        final stops = Map<String, dynamic>.from(saved)..remove(sub.portalId);
+        await AppState.i.setSetting(debtServiceStops, stops);
+        if (!mounted) return;
+      }
       if (shouldSuspend) {
         await AppState.i.api.suspendSubscription(sub.portalId);
       } else {
@@ -1121,6 +1129,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   String get _msgId => sub.portalId.isEmpty ? sub.id : sub.portalId;
 
   bool _milanoAuto(List<String> types) {
+    if (operationDelivery(AppState.i.settings) != OperationDelivery.legacy) return false;
     final m = MilanoConnect.i;
     if (!m.ready || !types.any((t) => m.handlesAutomatically(_msgId, t))) return false;
     if (mounted) {
@@ -1133,7 +1142,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   /// هل نرسل إشعار واتساب لهذا الحدث؟ (يحترم وضع «إيقاف» ومفتاح الحدث)
   bool _notify(String key, {bool dflt = true}) {
     final s = AppState.i.settings;
-    if (s['whatsappMode'] == 'off') return false;
+    if (!opensPhoneForOperation(s)) return false;
     final v = s[key];
     return v is bool ? v : dflt;
   }

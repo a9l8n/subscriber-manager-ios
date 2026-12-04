@@ -1,3 +1,4 @@
+import '../smart/reminder_eligibility.dart';
 import 'gateway_models.dart';
 
 /// توقيت بغداد ثابت UTC+3 (العراق بلا توقيت صيفي).
@@ -323,33 +324,40 @@ class RulesEngine {
         skipped.add(Skip(f.id, type, 'outside_schedule'));
         return;
       }
+      final deadline = const {'expiry3d','expiry1d','expiryDay'}.contains(type) && f.expiresAt != null && f.expiresAt!.isBefore(w.until)
+          ? f.expiresAt! : w.until;
+      if (!w.at.isBefore(deadline)) {
+        skipped.add(Skip(f.id, type, 'outside_schedule'));
+        return;
+      }
       final text = render(r.templateKey, f, days: days, remainingDebt: f.currentDebt);
-      (ahead == 0 ? out : forecast).add(_candidate(r, f, _msg(r, f, eventId, text, w.at, w.until)));
+      (ahead == 0 ? out : forecast).add(_candidate(r, f, _msg(r, f, eventId, text, w.at, deadline)));
     }
 
     final missingExpiryRule = [
-      for (final type in const ['expiry3d', 'expiry1d', 'expiryDay', 'afterExpiry'])
+      for (final type in const ['expiry3d', 'expiry1d', 'expiryDay'])
         if (rules[type]?.enabled == true && rules[type]?.mode != RuleMode.off) type,
     ].firstOrNull;
     for (final f in subs) {
       final exp = f.expiresAt;
-      if (exp != null) {
+      if (exp != null && ReminderEligibility.expiry(
+          expired: !exp.isAfter(now), nearEnd: true)) {
         final d = Baghdad.daysBetween(now, exp);
         final anchor = Baghdad.dayKey(exp); // التجديد يغيّر المرساة
         for (final (type, offset) in const [
-          ('expiry3d', 3), ('expiry1d', 1), ('expiryDay', 0), ('afterExpiry', -1),
+          ('expiry3d', 3), ('expiry1d', 1), ('expiryDay', 0),
         ]) {
           final ahead = d - offset;
           if (ahead == 0 || (preview && ahead > 0 && ahead <= 7)) {
             consider(f, type, anchor, offset, ahead: ahead);
           }
         }
-      } else if (missingExpiryRule != null) {
+      } else if (exp == null && missingExpiryRule != null) {
         skipped.add(Skip(f.id, missingExpiryRule, 'no_expiry_date'));
       }
       if (f.currentDebt > 0) {
         final r = rules['debtReminder'];
-        if (r != null && f.currentDebt >= r.minDebt) {
+        if (r != null && ReminderEligibility.debt(f.currentDebt, minimum: r.minDebt)) {
           final slot = now.millisecondsSinceEpoch ~/ (r.dedupeHours * 3600000);
           consider(f, 'debtReminder', 'w$slot', 0, sameDay: false);
         }

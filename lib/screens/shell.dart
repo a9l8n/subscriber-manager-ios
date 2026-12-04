@@ -1,3 +1,9 @@
+import '../core/app_version.dart';
+import '../services/smart/reminder_eligibility.dart';
+import 'debt_control_screen.dart';
+import '../services/messaging/milano_connect.dart';
+import 'milano/whatsapp_center_screen.dart';
+import '../services/messaging/operation_delivery.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -2289,13 +2295,11 @@ List<Map<String, dynamic>> _whatsappRecipients() {
     final legacy = item['_legacy'] is Map
         ? Map<String, dynamic>.from(item['_legacy'] as Map)
         : <String, dynamic>{};
-    final end = DateTime.tryParse('${item['expires'] ?? ''}')?.toLocal();
-    final days = end == null
-        ? null
-        : DateTime(end.year, end.month, end.day)
-            .difference(DateTime(
-                DateTime.now().year, DateTime.now().month, DateTime.now().day))
-            .inDays;
+    final now = BaghdadTime.nowWall();
+    final end = BaghdadTime.parse(item['expires']);
+    final days = end == null ? null : BaghdadTime.startOfDay(end)
+        .difference(BaghdadTime.startOfDay(now)).inDays;
+    final expired = item['status'] == 'Expired' || (end != null && !end.isAfter(now));
     final id =
         '${item['self'] is Map ? (item['self'] as Map)['id'] ?? item['username'] : item['username']}';
     rows.add({
@@ -2317,9 +2321,9 @@ List<Map<String, dynamic>> _whatsappRecipients() {
       'subscriptionAmount': item['localPrice'] ?? legacy['price'] ?? 0,
       'remaining': days,
       'debt': state.debtFor(id, username: '${item['username'] ?? ''}'),
-      'status': item['status'] == 'Expired'
+      'status': expired
           ? 'منتهية'
-          : days != null && days >= 0 && days <= 3
+          : end == null ? 'غير معروف' : days != null && days >= 0 && days <= 3
               ? 'قريبة'
               : 'فعالة',
       'manual': false
@@ -2705,6 +2709,7 @@ List<double> revenueByDay(int days) => AppState.i.finance.collectedByDay(days);
 /// الفئة (تبويب) التي تُعرض فيها كل قسم تذكير
 String reminderSectionSegment(String key) => switch (key) {
       'soon1' || 'soon' => 'قريبة',
+      'eligible' => 'الكل',
       'expired' || 'expiredDebt' => 'منتهية',
       _ => 'دين',
     };
@@ -2717,6 +2722,14 @@ bool _remindedToday(Map<String, dynamic> item) {
   return at.year == now.year && at.month == now.month && at.day == now.day;
 }
 
+bool _expiryReminderEligible(Map<String, dynamic> item) =>
+    item['manual'] != true && ReminderEligibility.expiry(
+      expired: item['status'] == 'منتهية', nearEnd: item['status'] == 'قريبة',
+    );
+
+bool _debtReminderEligible(Map<String, dynamic> item) =>
+    ReminderEligibility.debt(_localAmount(item['debt']));
+
 /// مشتركو كل قسم من أقسام التذكير
 List<Map<String, dynamic>> reminderSectionItems(String key) =>
     _whatsappRecipients().where((item) {
@@ -2725,11 +2738,12 @@ List<Map<String, dynamic>> reminderSectionItems(String key) =>
       final d = days is num ? days.toInt() : null;
       final debt = _localAmount(item['debt']);
       return switch (key) {
-        'soon1' => item['status'] == 'قريبة' && d != null && d <= 1,
-        'soon' => item['status'] == 'قريبة',
-        'expired' => item['status'] == 'منتهية',
+        'soon1' => _expiryReminderEligible(item) && d != null && d <= 1,
+        'soon' => _expiryReminderEligible(item),
+        'eligible' => _expiryReminderEligible(item) || _debtReminderEligible(item),
+        'expired' => false,
         'expiredDebt' => item['status'] == 'منتهية' && debt > 0,
-        'debt' => debt > 0,
+        'debt' => _debtReminderEligible(item),
         _ => false,
       };
     }).toList();
@@ -2742,41 +2756,12 @@ class ReminderSectionsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final sections = [
-      (
-        'soon1',
-        'ينتهي اليوم أو باچر',
-        'الأولى بالتذكير قبل ما ينقطع الإنترنت',
-        Icons.alarm_rounded,
-        SemanticColors.of(context).warn
-      ),
-      (
-        'soon',
-        'قريب الانتهاء',
-        'ينتهي اشتراكهم خلال 3 أيام',
-        Icons.hourglass_bottom_rounded,
-        SemanticColors.of(context).warn
-      ),
-      (
-        'expiredDebt',
-        'منتهي وعليه دين',
-        'انقطعوا وعليهم مبلغ: تجديد وتسديد',
-        Icons.priority_high_rounded,
-        SemanticColors.of(context).bad
-      ),
-      (
-        'expired',
-        'منتهية اشتراكاتهم',
-        'كل من انتهى اشتراكه ولم يجدد',
-        Icons.event_busy_rounded,
-        SemanticColors.of(context).bad
-      ),
-      (
-        'debt',
-        'عليهم ديون',
-        'تذكير بتسديد الدين',
-        Icons.credit_card_rounded,
-        Color(0xFF6C6CF0)
-      ),
+      ('soon', 'قرب انتهاء الاشتراك', 'الاشتراكات السارية القريبة من الانتهاء',
+        Icons.hourglass_bottom_rounded, SemanticColors.of(context).warn),
+      ('debt', 'تذكير المديونين', 'المبالغ المتبقية فعلاً',
+        Icons.credit_card_rounded, cs.primary),
+      ('eligible', 'جميع المؤهلين', 'قرب الانتهاء أو دين متبقٍ',
+        Icons.notifications_active_outlined, cs.primary),
     ];
     return Scaffold(
       appBar: AppBar(title: const Text('تذكير واتساب'), centerTitle: true),
@@ -2980,8 +2965,10 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
       return;
     }
     if (manual) await AppState.i.setSetting(_templateKey, _message.text);
+    if (!mounted) return;
     final eligible = _whatsappRecipients()
-        .where((item) => _selected.contains('${item['id']}'))
+        .where((item) => _selected.contains('${item['id']}') &&
+            (manual || _eligibleReminder(item)))
         .toList();
     if (eligible.isEmpty) {
       ScaffoldMessenger.of(context)
@@ -3010,6 +2997,13 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
     await _openRun();
   }
 
+  bool _eligibleReminder(Map<String, dynamic> item) => !_remindedToday(item) &&
+      switch (_segment) {
+        'قريبة' => _expiryReminderEligible(item),
+        'دين' || 'منتهية' => _debtReminderEligible(item),
+        _ => _expiryReminderEligible(item) || _debtReminderEligible(item),
+      };
+
   Map<String, dynamic>? _runPerson() {
     if (_runIdx >= _run.length) return null;
     final id = _run[_runIdx];
@@ -3026,7 +3020,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
     if (mounted) setState(() {});
   }
 
-  /// يفتح واتساب للمشترك الحالي؛ وعند الرجوع للبرنامج يُسجَّل مُذكَّر وينتقل للتالي
+  /// يفتح المحادثة. يسجَّل التذكير بعد تأكيد المستخدم عند الرجوع.
   Future<void> _openRun() async {
     if (_opening) return;
     _opening = true;
@@ -3035,7 +3029,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
         final person = _runPerson();
         final phone =
             person == null ? '' : _whatsappNumber('${person['phone'] ?? ''}');
-        if (person == null || phone.isEmpty) {
+        if (person == null || phone.isEmpty || (_segment != 'يدوي' && !_eligibleReminder(person))) {
           _runIdx++;
           continue;
         }
@@ -3071,7 +3065,20 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
     _awaitingReturn = false;
     () async {
       final person = _runPerson();
-      if (person != null) {
+      if (person != null && mounted) {
+        final sent = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
+          title: const Text('هل أرسلت الرسالة في واتساب؟'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('لا')),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('نعم، أرسلتها')),
+          ],
+        ));
+        if (!mounted) return;
+        if (sent != true) {
+          _stopRun();
+          setState(() {});
+          return;
+        }
         final logValue = AppState.i.settings['whatsappLog'];
         final log = logValue is List
             ? logValue
@@ -3097,8 +3104,9 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
     }();
   }
 
-  String _messageFor(Map<String, dynamic> item) =>
-      _renderBulk(_templateFor, _message.text, item);
+  String _messageFor(Map<String, dynamic> item) => _renderBulk(
+      (_segment == 'الكل' || _segment == 'منتهية') && _debtReminderEligible(item)
+          ? MessageTemplates.debtReminder : _templateFor, _message.text, item);
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -3781,8 +3789,6 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
       return;
     }
     await launchUrl(uri, mode: LaunchMode.externalApplication);
-    // فتح واتساب للمشترك = ذُكِّر، حتى لو لم يضغط «تم الإرسال»
-    await ReminderLog.record('${person['id']}');
     if (mounted) setState(() {});
   }
 
@@ -4051,11 +4057,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                       const DebtorsScreen(mode: DebtorsMode.payment))),
               HubTile(
                   icon: Icons.receipt_long_rounded,
-                  title: 'المدينون',
-                  subtitle: 'قائمة الديون والتذكير',
+                  title: 'إدارة المديونين',
+                  subtitle: 'الديون والخدمة والاستثناءات',
                   badge: c.debtors,
-                  onTap: () => _open(
-                      const DebtorsScreen(mode: DebtorsMode.reminder))),
+                  onTap: () => _open(const DebtControlScreen())),
               HubTile(
                   icon: Icons.attach_money_rounded,
                   title: 'الأرباح',
@@ -4261,228 +4266,78 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   Widget _drawer(BuildContext context) {
-    final savedAgentName =
-        '${AppState.i.settings['agentDisplayName'] ?? ''}'.trim();
-    final username = savedAgentName.isEmpty
-        ? LocalAuthService.instance.username ?? 'الوكيل'
-        : savedAgentName;
-    final now = DateTime.now();
-    final greeting = now.hour < 12 ? 'صباح الخير' : 'مساء الخير';
-    final greetingIcon =
-        now.hour < 12 ? Icons.wb_sunny_rounded : Icons.nightlight_round;
-    final total = NumberFormat.decimalPattern('en').format(AppState.i.total);
-    final debt = NumberFormat('#,##0', 'en').format(AppState.i.totalDebt);
-    return Drawer(
-      child: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            Container(
-              height: 232,
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color.lerp(Theme.of(context).colorScheme.primary, Colors.black, .35)!,
-                    Theme.of(context).colorScheme.primary
-                  ],
-                ),
-              ),
-              child: Stack(
-                children: [
-                  Positioned(
-                    left: -22,
-                    top: -24,
-                    child: Container(
-                      width: 115,
-                      height: 115,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white.withOpacity(.06),
-                      ),
-                    ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              username,
-                              maxLines: 2,
-                              softWrap: true,
-                              overflow: TextOverflow.visible,
-                              textAlign: TextAlign.right,
-                              textDirection: ui.TextDirection.rtl,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          const Icon(Icons.verified_rounded,
-                              color: Color(0xFF8EC9FF), size: 21),
-                          IconButton(
-                            tooltip: 'تعديل اسم الوكيل',
-                            onPressed: () => _editAgentName(context, username),
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints.tightFor(
-                                width: 34, height: 34),
-                            padding: EdgeInsets.zero,
-                            icon: const Icon(Icons.edit_rounded,
-                                color: Colors.white, size: 18),
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            tooltip: AppState.i.settings['themeMode'] == 'dark'
-                                ? 'إطفاء الوضع الداكن'
-                                : 'تشغيل الوضع الداكن',
-                            onPressed: () => AppState.i.setSetting(
-                              'themeMode',
-                              AppState.i.settings['themeMode'] == 'dark'
-                                  ? 'light'
-                                  : 'dark',
-                            ),
-                            icon: Icon(
-                              AppState.i.settings['themeMode'] == 'dark'
-                                  ? Icons.light_mode_rounded
-                                  : Icons.dark_mode_rounded,
-                              color: Colors.white,
-                              size: 21,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Text(greeting,
-                              style: const TextStyle(
-                                  color: Colors.white, fontSize: 18)),
-                          const SizedBox(width: 8),
-                          Icon(greetingIcon,
-                              color: const Color(0xFFFFDD54), size: 24),
-                        ],
-                      ),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.all(13),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(.12),
-                          borderRadius: BorderRadius.circular(18),
-                          border:
-                              Border.all(color: Colors.white.withOpacity(.22)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.start,
-                              children: [
-                                const Icon(Icons.groups_outlined,
-                                    color: Colors.white, size: 19),
-                                const SizedBox(width: 8),
-                                Text('عدد المشتركين: $total',
-                                    style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700)),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.start,
-                              children: [
-                                const Icon(
-                                    Icons.account_balance_wallet_outlined,
-                                    color: Colors.white,
-                                    size: 19),
-                                const SizedBox(width: 8),
-                                Text('إجمالي الديون: $debt د.ع',
-                                    style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700)),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            _drawerTile(
-                'حسابي', Icons.person_outline_rounded, const Color(0xFF9C41B5),
-                () {
-              Navigator.pop(context);
-              _showAccount(context);
-            }),
-            _drawerTile('ربط حساب المشروع الوطني', Icons.link_rounded,
-                const Color(0xFF119D85), () {
-              Navigator.pop(context);
-              Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const LinkPanelScreen()));
-            }),
-            _drawerTile('الفاتات', Icons.cell_tower_rounded,
-                const Color(0xFF3288E9), () {
-              Navigator.pop(context);
-              Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const FatMapScreen()));
-            }),
-            _drawerTile('الصيانة', Icons.build_circle_outlined,
-                SemanticColors.of(context).warn, () {
-              Navigator.pop(context);
-              Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const TicketsScreen()));
-            }),
-            _drawerTile('قسم الواتساب', Icons.chat_bubble_outline_rounded,
-                const Color(0xFF21B77A), () {
-              Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const WhatsAppSectionScreen(),
-                ),
-              );
-            }),
-            _drawerTile('سجل العمليات المحلية', Icons.receipt_long_rounded,
-                const Color(0xFF45A75D), () {
-              Navigator.pop(context);
-              _showHistory(context);
-            }),
-            _drawerTile(
-                'الأرباح', Icons.attach_money_rounded, const Color(0xFFF0A51B),
-                () {
-              Navigator.pop(context);
-              _showFinance(context, expensesOnly: false);
-            }),
-            _drawerTile('سجل المصروفات', Icons.account_balance_wallet_outlined,
-                const Color(0xFFE64D57), () {
-              Navigator.pop(context);
-              _showFinance(context, expensesOnly: true);
-            }),
-            _drawerTile(
-                'الملاحظات', Icons.note_alt_outlined, const Color(0xFF9745B5),
-                () {
-              Navigator.pop(context);
-              _showNotes(context);
-            }),
-            _drawerTile('الإعدادات', Icons.settings_rounded,
-                const Color(0xFF5B6B7B), () {
-              Navigator.pop(context);
-              _selectTab(4);
-            }),
-          ],
-        ),
-      ),
+    final state = AppState.i;
+    final gateway = MilanoConnect.i;
+    final colors = Theme.of(context).colorScheme;
+    final office = '${state.settings['agentDisplayName'] ?? ''}'.trim();
+    final name = office.isEmpty ? 'المكتب' : office;
+    final format = DateFormat('dd/MM HH:mm', 'en');
+    String checked(DateTime? at) => at == null ? '' : ' · ${format.format(at.toLocal())}';
+    Widget title(String text) => Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 2),
+      child: Text(text, style: TextStyle(color: colors.primary, fontWeight: FontWeight.bold)),
     );
+    Widget item(String label, IconData icon, WidgetBuilder open) =>
+      _drawerTile(label, icon, colors.primary, () {
+        final navigator = Navigator.of(context);
+        navigator.pop();
+        navigator.push(MaterialPageRoute<void>(builder: open));
+      });
+    return Drawer(child: SafeArea(child: ListView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        ListTile(
+          title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: const Text('MILANO FTTH Manager'),
+          onTap: () => _editAgentName(context, name),
+          trailing: IconButton(
+            tooltip: 'تبديل الوضع الليلي والنهاري',
+            icon: const Icon(Icons.brightness_6_outlined),
+            onPressed: () => state.setSetting('themeMode',
+              Theme.of(context).brightness == Brightness.dark ? 'light' : 'dark'),
+          ),
+        ),
+        ListenableBuilder(listenable: Listenable.merge([state, gateway]), builder: (context, _) {
+          final portal = state.partnerId == null ? 'غير مربوط'
+              : state.lastSyncFailed ? 'غير متصل'
+              : state.lastRefreshAt == null ? 'غير معروف' : 'متصل';
+          final server = !gateway.ready ? 'غير معروف'
+              : !gateway.configured ? 'غير مربوط'
+              : gateway.lastError != null ? 'غير متصل'
+              : gateway.statusAt == null ? 'غير معروف' : 'متصل';
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('المشروع الوطني · $portal${checked(state.lastRefreshAt)}'),
+              Text('MILANO Connect · $server${checked(gateway.statusAt)}'),
+            ]),
+          );
+        }),
+        title('إدارة العمل'),
+        item('مركز الواتساب', Icons.chat_bubble_outline, (_) => const WhatsAppCenterScreen()),
+        item('الفاتات FAT', Icons.cell_tower, (_) => const FatMapScreen()),
+        item('الصيانة', Icons.build_outlined, (_) => const TicketsScreen()),
+        _drawerTile('الملاحظات', Icons.note_alt_outlined, colors.primary, () {
+          Navigator.pop(context);
+          _showNotes(context);
+        }),
+        title('الإدارة المالية'),
+        item('دفتر المالك والصندوق', Icons.account_balance_outlined, (_) => const OwnerLedgerScreen()),
+        item('الأرباح والراجع', Icons.attach_money, (_) => const ProfitStatsScreen()),
+        item('سجل المصروفات', Icons.account_balance_wallet_outlined, (_) => const ExpenseLedgerScreen()),
+        item('سجل العمليات المحلية', Icons.receipt_long_outlined, (_) => const OperationsLogScreen()),
+        title('النظام'),
+        item('ربط حساب المشروع الوطني', Icons.link, (_) => const LinkPanelScreen()),
+        _drawerTile('الإعدادات', Icons.settings_outlined, colors.primary, () {
+          Navigator.pop(context);
+          _selectTab(4);
+        }),
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
+          child: Text('الإصدار $appVersion', style: TextStyle(color: colors.onSurfaceVariant)),
+        ),
+      ],
+    )));
   }
 
   List<({String title, IconData icon, VoidCallback onTap})> _settingsTools(
@@ -4611,23 +4466,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     }
   }
 
-  void _showAccount(BuildContext context) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const AccountStatsScreen()),
-    );
-  }
 
-  void _showFinance(BuildContext context, {required bool expensesOnly}) {
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => expensesOnly
-            ? const ExpenseLedgerScreen()
-            : const ProfitStatsScreen(),
-      ),
-    );
-  }
+
+
 
   void _showNotes(BuildContext context) {
     Navigator.push<void>(
@@ -4862,12 +4703,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         onTap: onTap,
       );
 
-  void _showHistory(BuildContext context) {
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => const OperationsLogScreen()),
-    );
-  }
+
 }
 
 /// شاشة المديونين: تذكير واتساب أو تسجيل واصل جماعي (فقط لمن عليهم دين).
@@ -5034,8 +4870,12 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
       _all.removeWhere(rows.contains);
       _selected.clear();
     });
-    if (_openMessageAfterPay) {
-      await _startQueue(rows);
+    if (_openMessageAfterPay && opensPhoneForOperation(AppState.i.settings)) {
+      final route = operationDelivery(AppState.i.settings);
+      final manualRows = route == OperationDelivery.legacy
+          ? rows.where((row) => !MilanoConnect.i.handlesAutomatically('${row['id']}', 'debtPaid')).toList()
+          : rows;
+      if (manualRows.isNotEmpty) await _startQueue(manualRows);
       // مشترك واحد: بعد فتح واتساب نرجع للقائمة مباشرة (بدل البقاء هنا)
       if (mounted && rows.length == 1) Navigator.of(context).maybePop();
     } else {

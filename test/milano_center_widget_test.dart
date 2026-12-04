@@ -61,6 +61,33 @@ void main() {
     await t.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('الرجوع من طابور مركز الواتساب 30 مرة ثم فتح الإعدادات من المركز', (t) async {
+    bigScreen(t);
+    final m = controller();
+    await t.pumpWidget(app(Builder(builder: (context) => Scaffold(body: TextButton(
+      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => WhatsAppCenterScreen(controller: m, initialTab: CenterTab.queue))),
+      child: const Text('فتح الطابور'),
+    )))));
+    for (var i = 0; i < 30; i++) {
+      await t.tap(find.text('فتح الطابور'));
+      await t.pumpAndSettle();
+      expect(find.text('الطابور'), findsOneWidget);
+      if (i == 0) {
+        await t.tap(find.byTooltip('إعدادات الرسائل والتنبيهات'));
+        await t.pumpAndSettle();
+        expect(find.text('الإرسال اليدوي من الموبايل'), findsOneWidget);
+        await t.pageBack();
+        await t.pumpAndSettle();
+      }
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    }
+    await t.pumpWidget(const SizedBox());
+    m.dispose();
+  });
+
   testWidgets('محرر القوالب: معاينة كمحادثة واتساب وتنبيه المتغير الغلط', (t) async {
     bigScreen(t);
     final m = controller();

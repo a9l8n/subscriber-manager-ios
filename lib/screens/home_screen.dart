@@ -1,16 +1,13 @@
+import 'debt_control_screen.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../core/arabic_count.dart';
 import '../services/app_state.dart';
-import '../services/ftth_api.dart';
 import '../core/status_palette.dart';
 import '../core/theme.dart';
 import '../services/smart/smart_engine.dart';
-import '../core/optical_signal.dart';
-import '../services/smart/signal_cache.dart';
 import '../services/smart/smart_index.dart';
 import 'link_panel_screen.dart';
 import 'speed_test_screen.dart';
@@ -297,45 +294,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
 
 
-  int get _overdueDays {
-    final v = AppState.i.settings['debtOverdueDays'];
-    return v is int && (v == 7 || v == 10 || v == 15) ? v : 10;
-  }
-
-  /// مديونون مربوطون بالبوابة، غير معلّقين، مرّ على دينهم عدد الأيام المحدد.
-  /// سطر توضيح بطاقة الإشارة الضعيفة: يذكر عمر القراءات ويربط بحالة مزامنة الباور.
-  String _weakNote() {
-    final st = AppState.i;
-    var old = 0;
-    for (final r in SmartIndex.of(st).rows) {
-      if (!r.verdict.weakSignal) continue;
-      final at = SignalCache.of(r.sub.username)?.at;
-      final age = OpticalSignal.ageOf(at);
-      if (age == ReadingAge.old || age == ReadingAge.needsRefresh) old++;
-    }
-    final syncing = st.rxSync.running;
-    final base = 'حسب آخر قراءة محفوظة';
-    if (old > 0) {
-      return syncing
-          ? '$base · $old قراءة قديمة، دا نحدّثها'
-          : '$base · $old قراءة قديمة تحتاج تحديث';
-    }
-    return syncing ? '$base · دا نحدّث الباور' : '$base من المشروع الوطني';
-  }
-
-  List<Map<String, dynamic>> _overdueRows(AppState state) {
-    final now = DateTime.now();
-    final n = _overdueDays;
-    return _recentRows(state, paid: false, limit: 0).where((r) {
-      final pid = '${r['portalId']}';
-      if (pid.isEmpty || state.subscriptionSuspended(pid)) return false;
-      return now.difference(r['date'] as DateTime).inDays >= n;
-    }).toList();
-  }
-
   Widget _attentionSection() {
     final cs = Theme.of(context).colorScheme;
-    final b = _brief ?? homeBriefing();
     Widget row(IconData icon, Color tint, int? count, String title, String sub,
             VoidCallback onTap, {Widget? extra, bool pulse = false}) =>
         PressScale(
@@ -351,23 +311,14 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
     final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    var promisesDue = 0;
-    AppState.i.debtPromises.forEach((k, v) {
-      if (v is Map) {
-        final d = DateTime.tryParse('${v['d']}');
-        if (d != null && !DateTime(d.year, d.month, d.day).isAfter(today)) {
-          promisesDue++;
-        }
-      }
-    });
-    final od = _overdueDays;
-    final overdue = _overdueRows(AppState.i);
     final rebateDue = now.day >= 17 && !AppState.i.rebateHandledThisMonth();
     final pend = AppState.i.pendingExternal.length;
     final reviewOps = AppState.i.reviewIntentCount;
     final activeOps = AppState.i.pendingDebtIntentCount;
-    final sc = SmartIndex.of(AppState.i).counts();
+    final index = SmartIndex.of(AppState.i);
+    final sc = index.counts();
+    final networkCount = index.rows.where((row) =>
+        row.verdict.weakSignal || row.verdict.offline).length;
     Color tint(StatusKind k) => StatusPalette.of(cs, k).fg;
     final rows = <Widget>[
       if (sc.expired > 0)
@@ -379,56 +330,14 @@ class _HomeScreenState extends State<HomeScreen> {
             sc.needReminder, 'مشتركين يحتاجون تذكير',
             'حدّد وأرسل التذكيرات من القائمة',
             () => _openSubscribers(filter: 'remind')),
-      if (sc.weakSignal > 0)
-        row(Icons.network_check_rounded, tint(StatusKind.technical),
-            sc.weakSignal, 'إشارة ضوئية ضعيفة',
-            _weakNote(),
-            () => _openSubscribers(filter: 'weak')),
-      if (sc.offline > 0)
-        row(Icons.wifi_off_rounded, tint(StatusKind.suspended), sc.offline,
-            'مشتركين غير متصلين', 'اشتراكهم ساري',
-            () => _openSubscribers(filter: 'offline')),
-      if (b.soon > 0)
-        row(Icons.schedule_rounded, SemanticColors.of(context).warn, b.soon,
-            'تنتهي اليوم أو باچر', 'أرسل التذكير من واتساب',
-            () => _push(const ReminderSectionsScreen()), pulse: true),
-      if (b.expiredDebt > 0)
-        row(Icons.event_busy_rounded, const Color(0xFFD64545), b.expiredDebt,
-            'منتهي وعليه دين', 'يحتاج تجديد أو تسديد',
-            () => _push(const ReminderSectionsScreen()), pulse: true),
-      if (promisesDue > 0)
-        row(Icons.event_available_rounded, _blue, promisesDue,
-            'وعد تسديد حان موعده', 'ذكّرهم أو سجّل واصلهم',
-            () => _openSubscribers(debtsOnly: true)),
-      if (overdue.isNotEmpty)
-        row(Icons.hourglass_bottom_rounded, const Color(0xFFD64545),
-            overdue.length, 'مرّ على دينهم ${ArabicCount.days(od)} ولا سدّدوا',
-            'اضغط لتعليقهم أو استثناء اللي تريده',
-            () => _push(_FullRecentScreen(
-                  title: 'مرّ على دينهم $od أيام',
-                  color: SemanticColors.of(context).bad,
-                  showPhone: true,
-                  rows: overdue,
-                )),
-            pulse: true,
-            extra: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () => AppState.i.setSetting(
-                  'debtOverdueDays', od == 7 ? 10 : (od == 10 ? 15 : 7)),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: cs.primary.withOpacity(.12),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: cs.primary.withOpacity(.5)),
-                ),
-                child: Text('$od أيام',
-                    style: TextStyle(
-                        color: cs.primary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800)),
-              ),
-            )),
+      if (sc.debtors > 0)
+        row(Icons.account_balance_wallet_outlined, tint(StatusKind.debt), sc.debtors,
+            'المديونون', '${NumberFormat.decimalPattern('en').format(sc.debtTotal)} د.ع',
+            () => _push(const DebtControlScreen())),
+      if (networkCount > 0)
+        row(Icons.network_check_rounded, tint(StatusKind.technical), networkCount,
+            'مشاكل الشبكة', 'الإشارة الضعيفة والانقطاع',
+            () => _openSubscribers(filter: 'network')),
       if (pend > 0)
         row(Icons.public_rounded, _blue, pend, 'تفعيل خارجي ينتظر مراجعتك',
             '', () => _push(const ExternalActivationsScreen())),
@@ -533,66 +442,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     return null;
   }
-
-  List<Map<String, dynamic>> _recentRows(AppState state,
-      {required bool paid, int limit = 5}) {
-    final txs = state.transactions.where((t) {
-      final type = _txType(t);
-      final amount = double.tryParse('${t['amount'] ?? 0}') ?? 0;
-      if (amount <= 0) return false;
-      return paid ? type == 'income' : type == 'charge';
-    }).toList()
-      ..sort((a, b) => _activationDate(b).compareTo(_activationDate(a)));
-    final rows = <Map<String, dynamic>>[];
-    final seen = <String>{};
-    for (final t in txs) {
-      final customer = _customerOf(state, t);
-      final key = '${t['customerId'] ?? ''}';
-      if (!paid) {
-        // الديون: فقط المشتركين اللي بعدهم دين غير مسدد، مرة وحدة لكل مشترك.
-        if (customer == null || key.isEmpty || !seen.add(key)) continue;
-        double debt = 0;
-        for (final x in state.transactions) {
-          if ('${x['customerId'] ?? ''}' != key) continue;
-          final a = double.tryParse('${x['amount'] ?? 0}') ?? 0;
-          final ty = _txType(x);
-          if (ty == 'charge') debt += a;
-          if (ty == 'income') debt -= a;
-        }
-        if (debt <= 0) continue;
-      }
-      final pid = '${customer?['portalSubscriptionId'] ?? ''}'.trim();
-      var pcid = '';
-      if (pid.isNotEmpty) {
-        for (final item in state.subs) {
-          final self = item['self'];
-          if ('${self is Map ? self['id'] ?? '' : ''}' == pid) {
-            final c = item['customer'];
-            pcid = '${c is Map ? c['id'] ?? '' : ''}';
-            break;
-          }
-        }
-      }
-      rows.add({
-        'portalId': pid,
-        'portalCustomerId': pcid,
-        'name': _eventText([
-          customer?['name'],
-          t['customerName'],
-          t['subscriberName'],
-          t['name'],
-        ]),
-        'phone': _eventText([customer?['phone']]),
-        'amount': double.tryParse('${t['amount'] ?? 0}') ?? 0,
-        'date': _activationDate(t),
-      });
-      if (limit > 0 && rows.length >= limit) break;
-    }
-    return rows;
-  }
-
-
-
 
   // ───────────────────────── الرئيسية الجديدة (Smart Agent Dashboard) ─────────────────────────
 
@@ -811,7 +660,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       size: 20, color: cs.onSurfaceVariant),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text('ابحث عن مشترك أو رقم…',
+                    child: Text('ابحث عن أي شي بالتطبيق…',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1635,362 +1484,4 @@ class _HomeScreenState extends State<HomeScreen> {
 
 
 
-}
-
-
-class _FullRecentScreen extends StatelessWidget {
-  final String title;
-  final Color color;
-  final bool showPhone;
-  final List<Map<String, dynamic>> rows;
-  const _FullRecentScreen({
-    required this.title,
-    required this.color,
-    required this.showPhone,
-    required this.rows,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final total =
-        rows.fold<double>(0, (n, r) => n + ((r['amount'] as num?)?.toDouble() ?? 0));
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('$title (${rows.length})'),
-        actions: [
-          if (showPhone && rows.isNotEmpty) ...[
-            IconButton(
-              tooltip: 'استئناف الكل',
-              onPressed: () => _bulkSuspend(context, rows, suspend: false),
-              icon: const Icon(Icons.play_circle_outline_rounded),
-            ),
-            IconButton(
-              tooltip: 'تعليق الكل',
-              onPressed: () => _bulkSuspend(context, rows),
-              icon: const Icon(Icons.pause_circle_outline_rounded),
-            ),
-          ],
-        ],
-      ),
-      body: rows.isEmpty
-          ? const Center(child: Text('ماكو بيانات بعد'))
-          : ListView(
-              padding: const EdgeInsets.all(12),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    'المجموع: ${NumberFormat('#,##0', 'en').format(total)} د.ع',
-                    style: TextStyle(
-                        color: color, fontWeight: FontWeight.w900),
-                  ),
-                ),
-                for (final r in rows)
-                  Card(
-                    child: ListTile(
-                      title: Text(
-                        '${r['name']}'.isEmpty ? 'غير معروف' : '${r['name']}',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      subtitle: Text(
-                        [
-                          if (showPhone && '${r['phone']}'.isNotEmpty)
-                            '${r['phone']}',
-                          DateFormat('yyyy/MM/dd · h:mm a', 'en')
-                              .format(r['date'] as DateTime)
-                              .replaceAll('AM', 'ص')
-                              .replaceAll('PM', 'م'),
-                        ].join(' · '),
-                        style: TextStyle(
-                            color: scheme.onSurfaceVariant, fontSize: 11),
-                      ),
-                      trailing: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            '${NumberFormat('#,##0', 'en').format(r['amount'])} د.ع',
-                            style: TextStyle(
-                                color: color, fontWeight: FontWeight.w900),
-                          ),
-                          if (showPhone && '${r['portalId']}'.isNotEmpty)
-                            _SuspendChip(
-                              portalId: '${r['portalId']}',
-                              customerId: '${r['portalCustomerId']}',
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-    );
-  }
-}
-
-
-/// زر تعليق/استئناف الاشتراك مباشرة من قائمة المديونين.
-class _SuspendChip extends StatefulWidget {
-  final String portalId, customerId;
-  const _SuspendChip({required this.portalId, required this.customerId});
-
-  @override
-  State<_SuspendChip> createState() => _SuspendChipState();
-}
-
-class _SuspendChipState extends State<_SuspendChip> {
-  bool _busy = false;
-  late bool _suspended = AppState.i.subscriptionSuspended(widget.portalId);
-
-  Future<void> _toggle() async {
-    if (_busy) return;
-    final suspend = !_suspended;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(suspend ? 'تعليق الاشتراك؟' : 'استئناف الاشتراك؟'),
-        content: Text(suspend
-            ? 'راح ينرسل طلب تعليق الاشتراك لبوابة المشروع الوطني.'
-            : 'راح ينرسل طلب استئناف الاشتراك لبوابة المشروع الوطني.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(suspend ? 'تعليق' : 'استئناف')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    setState(() => _busy = true);
-    String msg;
-    try {
-      final api = AppState.i.api;
-      if (suspend) {
-        await api.suspendSubscription(widget.portalId);
-      } else {
-        await api.unsuspendSubscription(widget.portalId);
-      }
-      final verified =
-          await api.subscriptionSuspended(widget.portalId, widget.customerId);
-      if (verified == null) {
-        msg = 'وصل الطلب للبوابة، لكن ما نجح تأكيد الحالة.';
-      } else {
-        await AppState.i
-            .setSubscriptionSuspended(widget.portalId, verified, logName: '');
-        if (mounted) setState(() => _suspended = verified);
-        msg = verified == suspend
-            ? (verified ? 'تم تعليق الاشتراك' : 'تم استئناف الاشتراك')
-            : 'حالة البوابة بعد الطلب: ${verified ? 'معلّق' : 'مستأنف'}';
-      }
-    } catch (_) {
-      msg = 'ما نجح تنفيذ الطلب. تأكد من اتصال البوابة وجرّب مرة ثانية.';
-    }
-    if (mounted) {
-      setState(() => _busy = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(msg)));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final c = _suspended ? const Color(0xFF1E9E6A) : const Color(0xFFD64545);
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: _toggle,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: _busy
-            ? SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2, color: cs.primary))
-            : Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                decoration: BoxDecoration(
-                  color: c.withOpacity(.14),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: c.withOpacity(.7)),
-                ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(
-                      _suspended
-                          ? Icons.play_arrow_rounded
-                          : Icons.pause_rounded,
-                      size: 16,
-                      color: c),
-                  const SizedBox(width: 4),
-                  Text(_suspended ? 'استئناف' : 'تعليق',
-                      style: TextStyle(
-                          color: c,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800)),
-                ]),
-              ),
-      ),
-    );
-  }
-}
-
-
-/// تعليق كل المديونين دفعة وحدة (مع تأكيد واضح واستثناء أصحاب وعد التسديد).
-Future<void> _bulkSuspend(
-    BuildContext context, List<Map<String, dynamic>> rows,
-    {bool suspend = true}) async {
-  final st = AppState.i;
-  final today = DateTime.now();
-  final day = DateTime(today.year, today.month, today.day);
-  final seen = <String>{};
-  final all = <Map<String, dynamic>>[];
-  var linkedOnly = 0;
-  for (final r in rows) {
-    final pid = '${r['portalId']}';
-    if (pid.isEmpty) continue;
-    linkedOnly++;
-    if (!seen.add(pid) || st.subscriptionSuspended(pid) == suspend) continue;
-    all.add(r);
-  }
-  bool hasLivePromise(Map<String, dynamic> r) {
-    final d = st.promiseFor('${r['portalId']}');
-    return d != null && DateTime(d.year, d.month, d.day).isAfter(day);
-  }
-
-  // المستثنون: يبدأ بأصحاب وعد التسديد الساري عند التعليق، وتكدر تعدّل يدوياً
-  final excluded = <String>{
-    if (suspend)
-      for (final r in all)
-        if (hasLivePromise(r)) '${r['portalId']}',
-  };
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
-      final n = all.where((r) => !excluded.contains('${r['portalId']}')).length;
-      return AlertDialog(
-        title: Text(suspend ? 'تعليق المديونين' : 'استئناف المعلّقين'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(
-                suspend
-                    ? 'ألغِ التحديد عن من تريد استثناءه. المحدد سيُرسل طلب تعليقه إلى بوابة المشروع الوطني ويُقطع عنه الخدمة.'
-                    : 'ألغِ التحديد عن من تريد استثناءه. المحدد سيُرسل طلب استئنافه إلى البوابة وترجع له الخدمة.',
-                style: const TextStyle(fontSize: 13)),
-            if (suspend)
-              Text('أصحاب وعد التسديد الساري مستثنون تلقائياً.',
-                  style: const TextStyle(fontSize: 12)),
-            const SizedBox(height: 6),
-            if (all.isEmpty)
-              const Padding(
-                  padding: EdgeInsets.all(12), child: Text('ماكو مشتركين مناسبين.'))
-            else
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 300),
-                child: ListView(shrinkWrap: true, children: [
-                  for (final r in all)
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      value: !excluded.contains('${r['portalId']}'),
-                      onChanged: (v) => setS(() {
-                        if (v == true) {
-                          excluded.remove('${r['portalId']}');
-                        } else {
-                          excluded.add('${r['portalId']}');
-                        }
-                      }),
-                      title: Text('${r['name']}'.isEmpty ? 'غير معروف' : '${r['name']}',
-                          style: const TextStyle(fontSize: 13.5)),
-                      subtitle: Text(
-                          '${NumberFormat('#,##0', 'en').format(r['amount'])} د.ع'
-                          '${suspend && hasLivePromise(r) ? ' · وعد تسديد' : ''}',
-                          style: const TextStyle(fontSize: 11.5)),
-                    ),
-                ]),
-              ),
-            if (linkedOnly < rows.length)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                    '${rows.length - linkedOnly} غير مربوطين بالبوابة وسيُتخطّون.',
-                    style: const TextStyle(fontSize: 12)),
-              ),
-          ]),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء')),
-          FilledButton(
-              onPressed: n == 0 ? null : () => Navigator.pop(ctx, true),
-              child: Text(suspend ? 'تعليق $n' : 'استئناف $n')),
-        ],
-      );
-    }),
-  );
-  if (confirmed != true || !context.mounted) return;
-  final targets =
-      all.where((r) => !excluded.contains('${r['portalId']}')).toList();
-  final progress = ValueNotifier<int>(0);
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => AlertDialog(
-      title: Text(suspend ? 'دا يعلّق…' : 'دا يرجّع…'),
-      content: ValueListenableBuilder<int>(
-        valueListenable: progress,
-        builder: (_, v, __) => Column(mainAxisSize: MainAxisSize.min, children: [
-          LinearProgressIndicator(value: targets.isEmpty ? 1 : v / targets.length),
-          const SizedBox(height: 10),
-          Text('$v من ${targets.length}'),
-        ]),
-      ),
-    ),
-  );
-  var ok = 0, failed = 0;
-  var sessionExpired = false;
-  for (final r in targets) {
-    final pid = '${r['portalId']}';
-    try {
-      if (suspend) {
-        await st.api.suspendSubscription(pid);
-      } else {
-        await st.api.unsuspendSubscription(pid);
-      }
-      final v = await st.api.subscriptionSuspended(pid, '${r['portalCustomerId']}');
-      if (v == suspend) {
-        await st.setSubscriptionSuspended(pid, suspend, logName: '');
-        ok++;
-      } else {
-        failed++;
-      }
-    } catch (e) {
-      failed++;
-      if (e is FtthApiException && e.status == 401) {
-        sessionExpired = true;
-      }
-    }
-    progress.value++;
-    if (sessionExpired) break;
-    await Future<void>.delayed(const Duration(milliseconds: 250));
-  }
-  if (!context.mounted) return;
-  Navigator.of(context, rootNavigator: true).pop();
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(suspend ? 'انتهى التعليق' : 'انتهى الاستئناف'),
-      content: Text('${suspend ? 'تم تعليق' : 'تم استئناف'} $ok · فشل $failed'
-          '${sessionExpired ? '\nانتهت جلسة البوابة، أعد ربط حساب الوكيل.' : ''}'),
-      actions: [
-        FilledButton(
-            onPressed: () => Navigator.pop(ctx), child: const Text('تمام')),
-      ],
-    ),
-  );
-  if (context.mounted) Navigator.pop(context);
 }

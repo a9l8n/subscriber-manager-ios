@@ -20,6 +20,7 @@ class SmartGroups {
     SmartGroup('remind', 'يحتاجون تذكيراً', (s, v, f) => v.needsReminder),
     SmartGroup('overdue', 'ديون متأخرة', (s, v, f) => v.overdueDebt),
     SmartGroup('promise', 'وعود تسديد اليوم', (s, v, f) => v.promiseDue),
+    SmartGroup('network', 'مشاكل الشبكة', (s, v, f) => v.offline || v.weakSignal),
     SmartGroup('weak', 'إشارة ضعيفة', (s, v, f) => v.weakSignal),
     SmartGroup('offline', 'غير متصلين', (s, v, f) => v.offline),
     SmartGroup('suspended', 'خدمة مقطوعة', (s, v, f) => s.suspended),

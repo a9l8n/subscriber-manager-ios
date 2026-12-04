@@ -1,3 +1,4 @@
+import '../settings_screen.dart';
 import 'package:flutter/material.dart';
 
 import '../../widgets/smart_amount_field.dart';
@@ -48,18 +49,17 @@ class WhatsAppCenterScreen extends StatefulWidget {
   State<WhatsAppCenterScreen> createState() => _WhatsAppCenterScreenState();
 }
 
-/// فلتر الطابور المطلوب عند الانتقال من بطاقة بالحالة.
-final queueFilterRequest = ValueNotifier<String?>(null);
-
 class _WhatsAppCenterScreenState extends State<WhatsAppCenterScreen> {
+  final queueFilterRequest = ValueNotifier<String?>(null);
   late final MilanoConnect m = widget.controller ?? MilanoConnect.i;
 
   @override
   void initState() {
     super.initState();
     m.init().then((_) {
+      if (!mounted) return;
       if (widget.controller == null) m.attachToApp();
-      if (mounted) m.refresh();
+      m.refresh();
     });
     m.startPolling();
   }
@@ -67,6 +67,7 @@ class _WhatsAppCenterScreenState extends State<WhatsAppCenterScreen> {
   @override
   void dispose() {
     m.stopPolling();
+    queueFilterRequest.dispose();
     super.dispose();
   }
 
@@ -79,6 +80,16 @@ class _WhatsAppCenterScreenState extends State<WhatsAppCenterScreen> {
         appBar: AppBar(
           title: const Text('مركز الواتساب الذكي'),
           actions: [
+            IconButton(
+              tooltip: 'إعدادات الرسائل والتنبيهات',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => Scaffold(
+                  appBar: AppBar(title: const Text('إعدادات الرسائل والتنبيهات')),
+                  body: SettingsScreen(messagingOnly: true, onLocalLogout: () {}),
+                ),
+              )),
+            ),
             IconButton(
               tooltip: 'الموافقات',
               icon: const Icon(Icons.how_to_reg_outlined),
@@ -118,8 +129,8 @@ class _WhatsAppCenterScreenState extends State<WhatsAppCenterScreen> {
                 _EmergencyBar(m),
                 Expanded(
                   child: TabBarView(children: [
-                    _StatusTab(m),
-                    _QueueTab(m),
+                    _StatusTab(m, queueFilterRequest),
+                    _QueueTab(m, queueFilterRequest),
                     _LogTab(m),
                     _RulesTab(m),
                     _TemplatesTab(m),
@@ -136,8 +147,7 @@ class _WhatsAppCenterScreenState extends State<WhatsAppCenterScreen> {
   }
 }
 
-void _go(BuildContext context, int tab, {String? queueFilter}) {
-  if (queueFilter != null) queueFilterRequest.value = queueFilter;
+void _go(BuildContext context, int tab) {
   DefaultTabController.maybeOf(context)?.animateTo(tab);
 }
 
@@ -216,7 +226,8 @@ class _EmergencyBar extends StatelessWidget {
 // ───────────────────────── الحالة ─────────────────────────
 class _StatusTab extends StatelessWidget {
   final MilanoConnect m;
-  const _StatusTab(this.m);
+  final ValueNotifier<String?> queueFilterRequest;
+  const _StatusTab(this.m, this.queueFilterRequest);
 
   Future<void> _mode(BuildContext context, SendMode v) async {
     if (v == SendMode.auto) {
@@ -375,21 +386,21 @@ class _StatusTab extends StatelessWidget {
         Row(children: [
           Expanded(
               child: _StatTile('تنتظر مراجعتك', '$review', sc.info,
-                  () => _go(context, CenterTab.queue, queueFilter: 'review'))),
+                  () { queueFilterRequest.value = 'review'; _go(context, CenterTab.queue); })),
           const SizedBox(width: 8),
           Expanded(
               child: _StatTile('يدوية فقط', '$manual', manual > 0 ? sc.warn : sc.info,
-                  () => _go(context, CenterTab.queue, queueFilter: 'attention'))),
+                  () { queueFilterRequest.value = 'attention'; _go(context, CenterTab.queue); })),
         ]),
         const SizedBox(height: 8),
         Row(children: [
           Expanded(
               child: _StatTile('محجوزة', '$held', held > 0 ? sc.warn : sc.info,
-                  () => _go(context, CenterTab.queue, queueFilter: 'held'))),
+                  () { queueFilterRequest.value = 'held'; _go(context, CenterTab.queue); })),
           const SizedBox(width: 8),
           Expanded(
               child: _StatTile('موقوفة لبيانات قديمة', '$stale', stale > 0 ? sc.warn : sc.info,
-                  () => _go(context, CenterTab.queue, queueFilter: 'held'))),
+                  () { queueFilterRequest.value = 'held'; _go(context, CenterTab.queue); })),
         ]),
         const SizedBox(height: 8),
         if (s != null)
@@ -398,7 +409,7 @@ class _StatusTab extends StatelessWidget {
               ActionChip(
                 label: Text('${MilanoUi.status(e.key)}: ${e.value}'),
                 labelStyle: TextStyle(color: MilanoUi.statusColor(context, e.key)),
-                onPressed: () => _go(context, CenterTab.queue, queueFilter: e.key.name),
+                onPressed: () { queueFilterRequest.value = e.key.name; _go(context, CenterTab.queue); },
               ),
           ]),
         const SizedBox(height: 10),
@@ -511,12 +522,17 @@ class _StatTile extends StatelessWidget {
 // ───────────────────────── الطابور ─────────────────────────
 class _QueueTab extends StatefulWidget {
   final MilanoConnect m;
-  const _QueueTab(this.m);
+  final ValueNotifier<String?> queueFilterRequest;
+  const _QueueTab(this.m, this.queueFilterRequest);
   @override
   State<_QueueTab> createState() => _QueueTabState();
 }
 
-class _QueueTabState extends State<_QueueTab> {
+class _QueueTabState extends State<_QueueTab> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  ValueNotifier<String?> get queueFilterRequest => widget.queueFilterRequest;
   /// upcoming | attention | review | sent | all | <اسم حالة>
   String f = 'upcoming';
   String type = '';
@@ -527,7 +543,7 @@ class _QueueTabState extends State<_QueueTab> {
   @override
   void initState() {
     super.initState();
-    _take();
+    f = queueFilterRequest.value ?? f;
     queueFilterRequest.addListener(_take);
   }
 
@@ -572,6 +588,7 @@ class _QueueTabState extends State<_QueueTab> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final queue = m.queue;
     final items = queue.where(_match).toList();
     final next = queue.where((q) => q.at?.isAfter(m.now()) == true &&
@@ -663,6 +680,8 @@ class _QueueTabState extends State<_QueueTab> {
         child: RefreshIndicator(
           onRefresh: () => m.refresh(),
           child: ListView.builder(
+            key: const PageStorageKey<String>('milano-message-queue'),
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
             itemCount: items.length + 1 + (showSkips ? skips.length : 0),
             itemBuilder: (context, i) {
@@ -670,7 +689,11 @@ class _QueueTabState extends State<_QueueTab> {
                 return items.isEmpty
                     ? Padding(
                         padding: const EdgeInsets.all(16),
-                        child: Text(m.mode == SendMode.off
+                        child: Text(m.busy
+                            ? 'جارٍ تحديث الطابور…'
+                            : m.lastError != null
+                              ? 'تعذّر تحديث الطابور. اسحب لإعادة المحاولة.'
+                              : m.mode == SendMode.off
                             ? 'وضع الإرسال متوقف.'
                             : m.evaluatedSubscribers == 0
                               ? 'لم تتوفر بيانات مشتركين للفحص.'

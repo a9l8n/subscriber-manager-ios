@@ -1,3 +1,4 @@
+import 'debt_control_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -135,6 +136,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         _mode = _Mode.priority;
       case 'remind':
       case 'weak':
+      case 'network':
+      case 'renew':
       case 'overdue':
       case 'promise':
       case 'suspended':
@@ -266,7 +269,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   /// عدّاد كل فلتر يُحسب مع تطبيق الفلاتر الأخرى، فيطابق عدد الصفوف الذي يظهر عند الضغط عليه.
   _View _view(AppState state) {
     final t = DateTime.now();
-    final key = '${state.revision}|${state.rxRevision}|${t.day}|${_search.text}|${_conn.index}|'
+    final key = '${state.revision}|${_rxAffectsView ? state.rxRevision : 0}|${t.day}|${_search.text}|${_conn.index}|'
         '${_sub.index}|$_debtOnly|${_mode.index}|${_period.index}|'
         '${_sort.index}|$_groupId|${widget.onlyIds?.length}';
     if (key == _viewKey) return _viewCache;
@@ -340,10 +343,13 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   /// بيانات التطبيق + نبضة قراءات الإشارة فقط (القراءة الجديدة تحدّث المؤشرات والفلاتر
   /// المعتمدة على الإشارة بلا إعادة بناء الفهرس ولا إعادة حساب الديون).
   late final Listenable _listen = Listenable.merge([_state, _state.rxTick]);
+  bool get _rxAffectsView => _mode == _Mode.network || _mode == _Mode.priority ||
+      _groupId == 'weak' || _groupId == 'network' ||
+      SmartQuery.parse(_search.text).hasStructured;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: _listen,
+        listenable: _rxAffectsView ? _listen : _state,
         builder: (context, _) {
           final state = _state;
           final view = _view(state);
@@ -379,7 +385,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               },
               itemBuilder: (context, i) => KeyedSubtree(
                 key: ValueKey<String>(items[i].sub.id),
-                child: RepaintBoundary(child: _card(context, items[i])),
+                child: RepaintBoundary(child: _SignalSubscriberCard(
+                  state: state, row: items[i], builder: (context, row) => _card(context, row),
+                )),
               ),
             );
           }
@@ -510,9 +518,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
           ]),
         ),
-        square(Icons.search_rounded, 'بحث', () {
-          _searchFocus.requestFocus();
-        }),
+        square(Icons.sync_rounded, 'مزامنة', syncing ? null : state.refresh),
         const SizedBox(width: 6),
         square(Icons.tune_rounded, 'فلاتر متقدمة', _advancedFilters,
             dot: _period != _Period.all || _groupId != null),
@@ -572,27 +578,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             style: const TextStyle(fontSize: 12)),
       ],
       const SizedBox(height: 10),
-      _modeBar(view),
-      const SizedBox(height: 8),
       Row(children: [
-        _connPill('الكل', total, _Conn.all, null),
-        const SizedBox(width: 6),
-        _connPill('متصل', view.connCount[_Conn.online.index], _Conn.online,
-            StatusKind.active),
-        const SizedBox(width: 6),
-        _connPill('غير متصل', view.connCount[_Conn.offline.index],
-            _Conn.offline, StatusKind.suspended),
-        if (view.connCount[_Conn.unknown.index] > 0) ...[
-          const SizedBox(width: 6),
-          _connPill('غير محدد', view.connCount[_Conn.unknown.index],
-              _Conn.unknown, null),
-        ],
-      ]),
-      const SizedBox(height: 8),
-      Row(children: [
-        _statTile('ساري', view.subCount[_SubF.active.index], StatusKind.active,
-            () => setState(() => _sub = _sub == _SubF.active ? _SubF.all : _SubF.active),
-            _sub == _SubF.active),
+        _statTile('الكل', total, StatusKind.active, () => setState(() {
+          _sub = _SubF.all;
+          _debtOnly = widget.debtsOnly;
+        }), _sub == _SubF.all && !_debtOnly),
         _statTile(
             'قرب الانتهاء',
             view.subCount[_SubF.nearEnd.index],
@@ -611,7 +601,6 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             () => setState(() => _debtOnly = !_debtOnly), _debtOnly),
       ]),
       const SizedBox(height: 8),
-      _groupsBar(),
       if (state.pendingExternal.isNotEmpty) ...[
         const SizedBox(height: 8),
         _externalBanner(state),
@@ -620,7 +609,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     ]);
   }
 
-  Widget _modeBar(_View view) {
+  Widget _modeBar(_View view, void Function(VoidCallback) change) {
     final cs = Theme.of(context).colorScheme;
     return SizedBox(
       height: 36,
@@ -647,7 +636,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 side: BorderSide(
                     color: _mode == m ? cs.primary : cs.outlineVariant),
                 onSelected: (_) {
-                  setState(() => _mode = m);
+                  change(() => _mode = m);
                   _savePrefs();
                 },
               ),
@@ -657,7 +646,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     );
   }
 
-  Widget _groupsBar() {
+  Widget _groupsBar(void Function(VoidCallback) change) {
     final cs = Theme.of(context).colorScheme;
     final custom = SmartGroups.customFrom(_state.settings['smartGroups']);
     Widget chip(SmartGroup g) => Padding(
@@ -672,7 +661,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                   ? null
                   : Icon(Icons.bookmark_rounded, size: 15, color: cs.primary),
               label: Text(g.name, style: const TextStyle(fontSize: 12)),
-              onSelected: (v) => setState(() => _groupId = v ? g.id : null),
+              onSelected: (v) => change(() => _groupId = v ? g.id : null),
             ),
           ),
         );
@@ -694,51 +683,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     );
   }
 
-  Widget _connPill(String label, int count, _Conn value, StatusKind? kind) {
-    final cs = Theme.of(context).colorScheme;
-    final selected = _conn == value;
-    final fg = selected ? cs.onPrimary : cs.onSurface;
-    final dot = kind == null
-        ? null
-        : AppTheme.legible(StatusPalette.of(cs, kind).bar, cs.surface);
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: () => setState(() => _conn = value),
-        child: Container(
-          height: 38,
-          decoration: BoxDecoration(
-            color: selected ? cs.primary : cs.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-                color: selected ? cs.primary : cs.outlineVariant, width: 1),
-          ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (dot != null) ...[
-                Container(
-                    width: 8,
-                    height: 8,
-                    decoration:
-                        BoxDecoration(color: dot, shape: BoxShape.circle)),
-                const SizedBox(width: 5),
-              ],
-              Text(label,
-                  style: TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w700, color: fg)),
-              const SizedBox(width: 6),
-              Text('$count',
-                  style: TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w900, color: fg)),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
 
-  /// بطاقة إحصاء قابلة للضغط. الضغط مرة ثانية يلغي الفلتر.
   Widget _statTile(String label, int count, StatusKind kind,
       VoidCallback onTap, bool selected) {
     final cs = Theme.of(context).colorScheme;
@@ -922,8 +867,25 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
 
   /// «دز تذكير»: نافذة التذكير (قالب، تعديل، واتساب، ثم تأكيد الإرسال). لا تسجيل بمجرد فتح واتساب.
   Future<bool> _sendTemplate(Subscriber item, String key) async {
+    bool eligible(String template) {
+      if (template == MessageTemplates.debtReminder) {
+        return _state.debtFor(item.portalId.isEmpty ? item.id : item.portalId,
+            username: item.username) > 0;
+      }
+      final live = SmartIndex.of(_state).rows
+          .where((row) => row.sub.id == item.id).firstOrNull?.sub;
+      final verified = _state.lastRefreshAt;
+      return live != null && live.status == SubStatus.nearEnd && live.end.isAfter(DateTime.now()) &&
+          verified != null && !_state.lastSyncFailed &&
+          DateTime.now().difference(verified) < const Duration(hours: 6);
+    }
+    if (!eligible(key)) {
+      _toast('أهلية التذكير تغيّرت. تحقق من الاستحقاق والبيانات الحالية');
+      return false;
+    }
     final sent = await showReminderSheet(context,
-        sub: item, templateKey: key, ensurePhone: () => _ensurePhone(item));
+        sub: item, templateKey: key, ensurePhone: () => _ensurePhone(item),
+        stillEligible: eligible);
     if (sent && mounted) {
       _toast('تم تسجيل التذكير');
       setState(() {});
@@ -956,12 +918,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     ));
   }
 
-  String _reminderTemplate(SmartRow r) {
-    final expired = r.sub.status == SubStatus.expired;
-    return r.sub.debt > 0 && !expired
-        ? MessageTemplates.debtReminder
-        : MessageTemplates.expiryReminder;
-  }
+  String _reminderTemplate(SmartRow r) => reminderTemplateFor(r.sub);
 
   /// ينفّذ الإجراء الذكي المقترح (كل مسار يمرّ بنوافذ التأكيد الحالية، لا تنفيذ تلقائي).
   void _runSmartAction(SmartRow r) {
@@ -1018,9 +975,10 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final s = r.sub;
     final v = r.verdict;
     final tone = StatusPalette.of(cs, v.primary);
+    final background = _detailed ? tone.bg : cs.surface;
     final narrow = MediaQuery.sizeOf(context).width < 390;
     final checked = _selected.contains(s.id);
-    Color on(Color c) => AppTheme.legible(c, tone.bg);
+    Color on(Color c) => AppTheme.legible(c, background);
     final muted = on(cs.onSurfaceVariant);
     final conn = StatusPalette.connection(cs, online: r.online);
     final connColor = on(r.online ? conn.fg : cs.onSurfaceVariant);
@@ -1028,7 +986,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         ? 'مقطوع'
         : r.online
             ? 'متصل'
-            : 'غير متصل';
+            : s.panelId == null ? 'اتصال غير محدد' : 'غير متصل';
     final hasDebt = s.debt > 0;
     final debtTone = StatusPalette.of(cs, StatusKind.debt);
     final debtColor = on(debtTone.fg);
@@ -1077,10 +1035,10 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               'دين ${fmt.format(s.debt)} د.ع', debtColor,
               onTap: showBadge
                   ? () => _sendTemplate(s, MessageTemplates.debtReminder)
-                  : null)
-        else if (_detailed)
-          chip(Icons.check_circle_outline_rounded, 'ماكو دين',
-              on(StatusPalette.of(cs, StatusKind.active).fg)),
+                  : null),
+      if (r.rxDbm case final double rx)
+        chip(Icons.network_check_rounded, 'RX ${rx.toStringAsFixed(1)} dBm',
+            on(StatusPalette.of(cs, StatusKind.technical).fg)),
       if (fat.isNotEmpty) chip(Icons.hub_outlined, fat, muted),
       if (v.needsReminder)
         chip(Icons.notifications_active_outlined, 'دز تذكير',
@@ -1088,7 +1046,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             onTap: () => _sendTemplate(s, _reminderTemplate(r)))
       else if (_detailed && r.lastReminder != null)
         chip(Icons.done_all_rounded, ReminderLog.label(s.id), muted),
-      if (v.technicalNote != null)
+      if (_detailed && v.technicalNote != null)
         chip(Icons.network_check_rounded, v.technicalNote!,
             on(StatusPalette.of(cs, StatusKind.technical).fg)),
     ];
@@ -1204,7 +1162,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                     style: TextStyle(fontSize: 11, color: muted)),
               ),
           ],
-          if (_detailed || v.primary != StatusKind.active)
+          if (_detailed)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Row(children: [
@@ -1240,7 +1198,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final card = Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: tone.bg,
+        color: background,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: BorderSide(
@@ -1261,7 +1219,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           onLongPress: _selecting ? null : () => _actionsSheet(r),
           child: Stack(children: [
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(14, 9, 4, 9),
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 4, 5),
               child: body,
             ),
             PositionedDirectional(
@@ -1280,7 +1238,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       confirmDismiss: (dir) async {
         if (dir == DismissDirection.startToEnd) {
           _openDetail(s, renew: true);
-        } else {
+        } else if (r.verdict.needsReminder) {
           _sendTemplate(s, _reminderTemplate(r));
         }
         return false;
@@ -1523,6 +1481,26 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                     const Text('فلاتر متقدمة',
                         style:
                             TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                    _modeBar(_view(_state), change),
+                    _groupsBar(change),
+                    Wrap(spacing: 8, children: [
+                      for (final (value, label) in [
+                        (_Conn.all, 'كل حالات الاتصال'),
+                        (_Conn.online, 'متصل'),
+                        (_Conn.offline, 'غير متصل'),
+                        (_Conn.unknown, 'غير محدد'),
+                      ])
+                        ChoiceChip(label: Text(label), selected: _conn == value,
+                          onSelected: (_) => change(() => _conn = value)),
+                      FilterChip(label: const Text('الاشتراكات السارية'),
+                        selected: _sub == _SubF.active,
+                        onSelected: (on) => change(() => _sub = on ? _SubF.active : _SubF.all)),
+                    ]),
+                    ListTile(title: const Text('إدارة المديونين'),
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DebtControlScreen()));
+                      }),
                     const SizedBox(height: 12),
                     Text('مدة الاشتراك المتبقية',
                         style: TextStyle(color: cs.onSurfaceVariant)),
@@ -1867,10 +1845,15 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   }
 
   Future<void> _bulkReminders(_View view) async {
-    final picked = [
-      for (final r in view.items)
-        if (_selected.contains(r.sub.id)) r
+    final candidates = [
+      for (final row in view.items)
+        if (_selected.contains(row.sub.id) && row.verdict.needsReminder) row,
     ];
+    var filter = 'all';
+    if (candidates.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لا يوجد مؤهلون للتذكير ضمن المحددين')));
+      return;
+    }
     final done = <String>{};
     await showModalBottomSheet<void>(
       context: context,
@@ -1878,6 +1861,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       isScrollControlled: true,
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, setS) {
+          final picked = candidates.where((row) => switch (filter) {
+            'expiry' => row.sub.status == SubStatus.nearEnd && row.sub.end.isAfter(DateTime.now()),
+            'debt' => row.sub.debt > 0,
+            _ => true,
+          }).toList();
           final cs = Theme.of(sheetContext).colorScheme;
           return SafeArea(
             child: ConstrainedBox(
@@ -1900,6 +1888,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                       style: TextStyle(
                           fontSize: 12, color: cs.onSurfaceVariant)),
                 ),
+                Wrap(spacing: 4, children: [
+                  for (final (id, label) in [('all','جميع المؤهلين'), ('expiry','قرب انتهاء الاشتراك'), ('debt','تذكير المديونين')])
+                    ChoiceChip(label: Text(label), selected: filter == id,
+                      onSelected: (_) => setS(() => filter = id)),
+                ]),
                 Flexible(
                   child: ListView(shrinkWrap: true, children: [
                     for (final r in picked)
@@ -1924,8 +1917,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                               ? null
                               : () async {
                                   final ok = await _sendTemplate(
-                                      r.sub, _reminderTemplate(r));
-                                  if (ok) setS(() => done.add(r.sub.id));
+                                      r.sub, filter == 'expiry' ? MessageTemplates.expiryReminder : _reminderTemplate(r));
+                                  if (ok && sheetContext.mounted) setS(() => done.add(r.sub.id));
                                 },
                           child: Text(done.contains(r.sub.id) ? 'تم' : 'فتح واتساب'),
                         ),
@@ -1942,6 +1935,53 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
 }
 
 /// نتيجة الفلترة المخزّنة: الصفوف المعروضة + أعداد الإحصائيات.
+/// RX notifications change only the visible card whose source received a reading.
+class _SignalSubscriberCard extends StatefulWidget {
+  const _SignalSubscriberCard({required this.state, required this.row, required this.builder});
+  final AppState state;
+  final SmartRow row;
+  final Widget Function(BuildContext, SmartRow) builder;
+
+  @override
+  State<_SignalSubscriberCard> createState() => _SignalSubscriberCardState();
+}
+
+class _SignalSubscriberCardState extends State<_SignalSubscriberCard> {
+  late SmartRow row = widget.row;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.state.rxTick.addListener(_onReading);
+  }
+
+  void _onReading() {
+    if (!widget.state.rxChangedUsers.contains(row.sub.username.trim().toLowerCase())) return;
+    final updated = SmartIndex.of(widget.state).rows
+        .where((value) => value.sub.id == row.sub.id).firstOrNull;
+    if (updated != null && !identical(updated, row)) setState(() => row = updated);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SignalSubscriberCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.state, widget.state)) {
+      oldWidget.state.rxTick.removeListener(_onReading);
+      widget.state.rxTick.addListener(_onReading);
+    }
+    if (!identical(oldWidget.row, widget.row)) row = widget.row;
+  }
+
+  @override
+  void dispose() {
+    widget.state.rxTick.removeListener(_onReading);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, row);
+}
+
 class _View {
   final List<SmartRow> items;
   final List<int> connCount; // بترتيب _Conn

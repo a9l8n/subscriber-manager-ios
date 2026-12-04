@@ -52,7 +52,7 @@ class TaskCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: Row(children: [
                 // يمين: الأيقونة
                 SizedBox(
@@ -61,8 +61,8 @@ class TaskCard extends StatelessWidget {
                     alignment: AlignmentDirectional.centerStart,
                     child: Stack(clipBehavior: Clip.none, children: [
                       Container(
-                        width: 42,
-                        height: 42,
+                        width: 36,
+                        height: 36,
                         decoration: BoxDecoration(
                             color: tint.withOpacity(.14),
                             borderRadius: BorderRadius.circular(12)),

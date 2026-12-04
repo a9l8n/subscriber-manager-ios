@@ -1,6 +1,22 @@
+import 'subscribers_screen.dart';
+import 'debt_control_screen.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
+import '../services/smart/arabic_text.dart';
+import 'financial_center_screen.dart';
+import 'insights_screens.dart';
+import 'link_panel_screen.dart';
+import 'milano/whatsapp_center_screen.dart';
+import 'month_archive_screen.dart';
+import 'notification_center_screen.dart';
+import 'owner_ledger_screen.dart';
+import 'settings_screen.dart';
+import 'shell.dart';
+import 'speed_test_screen.dart';
+import 'tickets_screen.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import 'subscriber_detail_screen.dart';
@@ -29,26 +45,179 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   @override
   void dispose() {
     AppState.i.removeListener(_onState);
+    _debounce?.cancel();
     _c.dispose();
     super.dispose();
   }
 
-  static String _norm(String s) {
-    const ar = '٠١٢٣٤٥٦٧٨٩';
-    var t = s.toLowerCase();
-    for (var i = 0; i < 10; i++) {
-      t = t.replaceAll(ar[i], '$i');
-    }
-    return t
-        .replaceAll(RegExp('[أإآ]'), 'ا')
-        .replaceAll('ى', 'ي')
-        .replaceAll('ة', 'ه')
-        .replaceAll(RegExp(r'[ً-ْ]'), '')
-        .trim();
+  Timer? _debounce;
+  String _query = '';
+  final _index = Expando<({String text, String normalized})>();
+
+  List<String> get _recent {
+    final raw = AppState.i.settings['smartSearchRoutes'];
+    return raw is List ? raw.whereType<String>().toList() : [];
   }
 
+  Future<void> _saveHistory(List<String> routes) async {
+    try {
+      await AppState.i.setSetting('smartSearchRoutes', routes);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذّر حفظ سجل البحث المحلي')),
+        );
+      }
+    }
+  }
+
+  void _openDestination(String title, WidgetBuilder builder) {
+    final recent =
+        [title, ..._recent.where((item) => item != title)].take(8).toList();
+    unawaited(_saveHistory(recent));
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: builder));
+  }
+
+  static String _norm(String s) => ArabicText.normalize(s);
+
+  List<({String title, String path, String keywords, WidgetBuilder open})>
+      _destinations() => [
+            (
+              title: 'دفتر المالك والصندوق',
+              path: 'المالية',
+              keywords: 'فلوس حساب نقد رصيد مطابقة',
+              open: (_) => const OwnerLedgerScreen()
+            ),
+            (
+              title: 'إدارة المديونين',
+              path: 'المالية / الخدمة',
+              keywords: 'دين قطع النت استئناف استثناء',
+              open: (_) => const DebtControlScreen()
+            ),
+            (
+              title: 'تسجيل تسديد',
+              path: 'المالية / الإجراءات',
+              keywords: 'واصل قبض دين',
+              open: (_) => const DebtorsScreen(mode: DebtorsMode.payment)
+            ),
+            (
+              title: 'مركز العمليات المالية',
+              path: 'المالية',
+              keywords: 'فلوس دين تدقيق',
+              open: (_) => const FinancialCenterScreen()
+            ),
+            (
+              title: 'الأرباح والراجع',
+              path: 'المالية',
+              keywords: 'فلوس راجع',
+              open: (_) => const ProfitStatsScreen()
+            ),
+            (
+              title: 'المصروفات',
+              path: 'المالية',
+              keywords: 'فلوس ايجار رواتب',
+              open: (_) => const ExpenseLedgerScreen()
+            ),
+            (
+              title: 'أرشيف الشهور',
+              path: 'المالية / السجلات',
+              keywords: 'قديم دين اغلاق',
+              open: (_) => const MonthArchiveScreen()
+            ),
+            for (final (title, tab, terms) in [
+              ('طابور الواتساب', CenterTab.queue, 'رسائل تذكير مجدولة'),
+              ('سجل الرسائل', CenterTab.log, 'مرسلة واتساب'),
+              ('قواعد الإرسال', CenterTab.rules, 'تذكير واتساب'),
+              ('قوالب الواتساب', CenterTab.templates, 'نص قوالب رسائل'),
+              ('ربط MILANO Connect', CenterTab.servers, 'سيرفر خادم gateway'),
+            ])
+              (
+                title: title,
+                path: 'مركز الواتساب',
+                keywords: terms,
+                open: (_) => WhatsAppCenterScreen(initialTab: tab)
+              ),
+            (
+              title: 'إعدادات الرسائل والتنبيهات',
+              path: 'مركز الواتساب / الإعدادات',
+              keywords: 'ارسال يدوي موبايل واتساب',
+              open: (_) => Scaffold(
+                  appBar:
+                      AppBar(title: const Text('إعدادات الرسائل والتنبيهات')),
+                  body:
+                      SettingsScreen(messagingOnly: true, onLocalLogout: () {}))
+            ),
+            (
+              title: 'ربط حساب المشروع الوطني',
+              path: 'الإعدادات',
+              keywords: 'بوابة ftth',
+              open: (_) => const LinkPanelScreen()
+            ),
+            (
+              title: 'فحص السرعة',
+              path: 'الشبكة',
+              keywords: 'نت تحميل رفع',
+              open: (_) => const SpeedTestScreen()
+            ),
+            (
+              title: 'الفاتات FAT',
+              path: 'الشبكة',
+              keywords: 'باور اشارة ضوئية',
+              open: (_) => const FatMapScreen()
+            ),
+            (
+              title: 'الصيانة',
+              path: 'الإجراءات',
+              keywords: 'تذاكر عطل مشكلة',
+              open: (_) => const TicketsScreen()
+            ),
+            (
+              title: 'الإشعارات',
+              path: 'السجلات',
+              keywords: 'تنبيهات',
+              open: (_) => const NotificationCenterScreen()
+            ),
+            (
+              title: 'الاشتراكات المنتهية',
+              path: 'المشتركون',
+              keywords: 'مخلصين تجديد انتهى',
+              open: (_) => const SubscribersScreen(initialFilter: 'expired')
+            ),
+            for (final (name, path, terms) in [
+              ('المظهر', 'الإعدادات / المظهر', 'ثيم لون داكن فاتح'),
+              (
+                'الأمان والنسخ',
+                'الإعدادات / النسخ والاستعادة',
+                'نسخة باك اب نسخة احتياطية استعادة'
+              ),
+              (
+                'الاشتراك والأسعار',
+                'الإعدادات / الاشتراك والأسعار',
+                'سعر تكلفة باقة'
+              ),
+            ])
+              (
+                title: name,
+                path: path,
+                keywords: terms,
+                open: (_) => Scaffold(
+                    appBar: AppBar(title: Text(name)),
+                    body: SettingsScreen(
+                        initialGroup: name, onLocalLogout: () {}))
+              ),
+            (
+              title: 'الإعدادات',
+              path: 'النظام',
+              keywords: 'مظهر ثيم لون نسخة نسخ استعادة',
+              open: (_) => Scaffold(
+                  appBar: AppBar(title: const Text('الإعدادات')),
+                  body: SettingsScreen(onLocalLogout: () {}))
+            ),
+          ];
+
   Subscriber _toSub(Map<String, dynamic> row, AppState st) {
-    final id = '${(row['self'] as Map?)?['id'] ?? ''}';
+    final self = row['self'];
+    final id = self is Map ? '${self['id'] ?? ''}' : '';
     final item = Subscriber.fromPortal(
       row,
       suspended: st.subscriptionSuspended(id),
@@ -68,29 +237,43 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   @override
   Widget build(BuildContext context) {
     final st = AppState.i;
-    final q = _norm(_c.text);
+    final q = _query;
+    final words = q.split(' ');
+    final history = _recent;
+    final routes = _destinations();
+    final recentRoutes = [
+      for (final title in history)
+        for (final route in routes)
+          if (route.title == title) route
+    ];
+    final destinations = q.isEmpty
+        ? <({String title, String path, String keywords, WidgetBuilder open})>[]
+        : routes
+            .where((item) => words.every(
+                _norm('${item.title} ${item.path} ${item.keywords}').contains))
+            .toList();
     final subs = <Subscriber>[];
     final txs = <Map<String, dynamic>>[];
     if (q.isNotEmpty) {
-      final words = q.split(RegExp(r'\s+'));
-      final fatQ = RegExp(r'^(?:fat|فات)\s*0*(\d+)$').firstMatch(q);
       for (final row in st.subs) {
-        final sub = _toSub(row, st);
-        if (fatQ != null) {
-          if (st.fatMatches('${(row['self'] as Map?)?['id'] ?? ''}',
-              fatQ.group(1)!)) {
-            subs.add(sub);
-          }
-          continue;
-        }
-        final hay = _norm('${sub.name} ${sub.phone} ${sub.username} ${st.fatFor('${(row['self'] as Map?)?['id'] ?? ''}')} '
-            '${sub.deviceName} ${sub.ip} ${sub.planType} ${sub.debt.toStringAsFixed(0)} '
-            '${sub.price.toStringAsFixed(0)} ${row.toString()}');
-        if (words.every(hay.contains)) subs.add(sub);
+        final self = row['self'];
+        final id = self is Map ? '${self['id'] ?? ''}' : '${row['id'] ?? ''}';
+        final customer = row['customer'];
+        final name = customer is Map ? customer['displayValue'] : row['name'];
+        final info = st.deviceInfoFor(id);
+        final text =
+            '$id $name ${row['username'] ?? ''} ${row['localPhone'] ?? ''} '
+            '${customer is Map ? customer['phoneNumber'] ?? customer['phone'] ?? '' : ''} '
+            '${row['ipAddress'] ?? row['ip'] ?? ''} ${row['macAddress'] ?? row['mac'] ?? ''} ${st.fatLabel(id)} ${info.fdt}';
+        final entry = _index[row];
+        final hay = entry?.text == text ? entry!.normalized : _norm(text);
+        _index[row] = (text: text, normalized: hay);
+        if (words.every(hay.contains)) subs.add(_toSub(row, st));
         if (subs.length >= 200) break;
       }
       for (final t in st.transactions.reversed) {
-        final hay = _norm('${t['customerName'] ?? ''} ${t['description'] ?? ''} '
+        final hay = _norm(
+            '${t['customerName'] ?? ''} ${t['description'] ?? ''} '
             '${t['username'] ?? ''} ${t['amount'] ?? ''} ${t['category'] ?? ''} '
             '${t['receivedFrom'] ?? ''}');
         if (words.every(hay.contains)) txs.add(t);
@@ -106,13 +289,13 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
           controller: _c,
           autofocus: true,
           onChanged: (v) {
-            if (RegExp(r'^\s*(fat|فات)', caseSensitive: false).hasMatch(v)) {
-              AppState.i.loadFats();
-            }
-            setState(() {});
+            _debounce?.cancel();
+            _debounce = Timer(const Duration(milliseconds: 150), () {
+              if (mounted) setState(() => _query = _norm(v));
+            });
           },
           decoration: InputDecoration(
-            hintText: 'ابحث عن أي شي: اسم، يوزر، رقم، باقة، مبلغ…',
+            hintText: 'ابحث عن أي شي بالتطبيق…',
             border: InputBorder.none,
             suffixIcon: _c.text.isEmpty
                 ? null
@@ -131,12 +314,31 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
             )
           : null,
       body: q.isEmpty
-          ? const Center(child: Text('اكتب أي كلمة للبحث بكل التطبيق'))
-          : subs.isEmpty && txs.isEmpty
+          ? recentRoutes.isEmpty
+              ? const Center(child: Text('اكتب أي كلمة للبحث بكل التطبيق'))
+              : ListView(children: [
+                  ListTile(
+                      title: const Text('الوجهات الأخيرة'),
+                      trailing: TextButton(
+                          onPressed: () => _saveHistory([]),
+                          child: const Text('مسح'))),
+                  for (final item in recentRoutes)
+                    ListTile(
+                        title: Text(item.title),
+                        subtitle: Text(item.path),
+                        onTap: () => _openDestination(item.title, item.open)),
+                ])
+          : subs.isEmpty && txs.isEmpty && destinations.isEmpty
               ? const Center(child: Text('ما لقيت نتيجة'))
               : ListView(
                   padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
                   children: [
+                    for (final item in destinations)
+                      ListTile(
+                          title: Text(item.title),
+                          subtitle: Text(item.path),
+                          trailing: const Icon(Icons.chevron_left),
+                          onTap: () => _openDestination(item.title, item.open)),
                     if (subs.isNotEmpty) ...[
                       Text('المشتركون (${subs.length})',
                           style: const TextStyle(
@@ -165,7 +367,8 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                                   Text('دين ${money.format(s.debt)}',
                                       style: TextStyle(
                                           fontSize: 12,
-                                          color: SemanticColors.of(context).bad)),
+                                          color:
+                                              SemanticColors.of(context).bad)),
                               ],
                             ),
                             onTap: () => Navigator.of(context).push(

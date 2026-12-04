@@ -252,13 +252,19 @@ void main() {
   testWidgets('أوضاع مساحة العمل: الأولوية تضم من يحتاج متابعة فقط', (tester) async {
     final s = await open(tester);
     await show(tester, s, _theme(AppTheme.palettes.first), const Size(430, 932));
+    await tester.tap(find.byTooltip('فلاتر متقدمة'));
+    await tester.pumpAndSettle();
     expect(find.text('الأولوية 3'), findsOneWidget);
     await tester.tap(find.text('الأولوية 3'));
-    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(find.byType(Dismissible), findsNWidgets(3));
     expect(find.text('أحمد جاسم'), findsNothing);
-    await tester.tap(find.text('الكل').first);
-    await tester.pump();
+    await tester.tap(find.byTooltip('فلاتر متقدمة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'الكل').first);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(find.byType(Dismissible), findsNWidgets(4));
   });
 

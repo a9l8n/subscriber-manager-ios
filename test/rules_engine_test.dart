@@ -72,7 +72,18 @@ void main() {
     expect(handled.forecast.where((c) => c.message.eventType == 'expiry1d'), isEmpty);
   });
 
-  test('أيام الانتهاء بتوقيت بغداد: 3 أيام، يوم، يوم الانتهاء، بعده', () {
+  test('ثلاثة مشتركين قريبون من الانتهاء وثلاثون منتهياً', () {
+    final result = engine().evaluate(now, [
+      for (var i = 0; i < 30; i++)
+        sub('expired-$i', exp: now.subtract(Duration(days: i + 1))),
+      for (var i = 0; i < 3; i++)
+        sub('eligible-$i', exp: now.add(const Duration(days: 1))),
+    ]);
+    expect(result.candidates.map((item) => item.message.subscriberId),
+        unorderedEquals(['eligible-0', 'eligible-1', 'eligible-2']));
+  });
+
+  test('أيام الانتهاء بتوقيت بغداد: 3 أيام، يوم، يوم الانتهاء، واستبعاد المنتهي', () {
     DateTime exp(int days) => now.add(Duration(days: days));
     final e = engine().evaluate(now, [
       sub('a', exp: exp(3)),
@@ -82,7 +93,7 @@ void main() {
       sub('e', exp: exp(10)),
     ]);
     final types = {for (final c in e.candidates) c.message.subscriberId: c.message.eventType};
-    expect(types, {'a': 'expiry3d', 'b': 'expiry1d', 'c': 'expiryDay', 'd': 'afterExpiry'});
+    expect(types, {'a': 'expiry3d', 'b': 'expiry1d', 'c': 'expiryDay'});
     for (final c in e.candidates) {
       expect(c.message.requiresPortalData, isTrue);
       expect(c.message.validationRequired, isTrue);

@@ -269,6 +269,8 @@ void main() {
 
     expect(find.textContaining('من الإشعار: 3 من 3 مشترك'), findsOneWidget,
         reason: 'كل مشتركي الإشعار ظاهرون (الوضع «الكل») رغم الوضع المحفوظ');
+    await t.tap(find.byTooltip('فلاتر متقدمة'));
+    await t.pumpAndSettle();
     // كل أعداد أوضاع العرض ضمن نطاق الإشعار (≤ 3) لا ضمن كل المشتركين
     final chips = find.byType(ChoiceChip);
     for (final w in t.widgetList<ChoiceChip>(chips)) {
@@ -285,7 +287,7 @@ void main() {
     await t.tap(find
         .descendant(
             of: find.byType(ChoiceChip),
-            matching: find.textContaining('الاشتراكات'))
+            matching: find.textContaining(RegExp(r'^الاشتراكات \d+$')))
         .first);
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await t.pump();

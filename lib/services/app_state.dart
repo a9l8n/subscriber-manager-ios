@@ -2617,11 +2617,13 @@ eventKey: 'review',
 
   /// نبضة خاصة بقراءات الإشارة (قائمة المشتركين تسمعها لتحديث المؤشرات والفلاتر المعتمدة عليها).
   final ValueNotifier<int> rxTick = ValueNotifier<int>(0);
+  Set<String> rxChangedUsers = const {};
 
   void rxApplied(Set<String> users) {
     if (users.isEmpty) return;
     final n = SmartIndex.applySignals(this, users);
     if (n == 0) return;
+    rxChangedUsers = {for (final user in users) user.trim().toLowerCase()};
     rxRevision++;
     rxTick.value = rxRevision;
   }

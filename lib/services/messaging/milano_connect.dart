@@ -1,3 +1,4 @@
+import 'operation_delivery.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -439,6 +440,7 @@ class MilanoConnect extends ChangeNotifier {
                   message.dryRun == (store.sendMode == SendMode.dryRun) &&
                   (message.ruleId == 'manual' ||
                       _ruleEnabled(message.eventType)) &&
+                  _reminderStillEligible(message.subscriberId, message.eventType) &&
                   !store.stopped.contains(message.subscriberId) &&
                   store.consentOf(message.subscriberId).allowsAuto(message.eventType),
               now: now()));
@@ -593,7 +595,7 @@ class MilanoConnect extends ChangeNotifier {
               type: known?.type ?? 'renewal',
               figures: known?.figures);
           _queueCancel(x.cancel);
-          if (x.confirm != null) _immediate.add(x.confirm!);
+          if (x.confirm != null && !_phoneOperations) _immediate.add(x.confirm!);
         }
         out.add(f);
       } else {
@@ -634,7 +636,7 @@ class MilanoConnect extends ChangeNotifier {
           opId: receipt.opId, amount: receipt.amount, now: receipt.at,
           archived: receipt.archived);
       _queueCancel(result.cancel);
-      if (result.confirm != null) _immediate.add(result.confirm!);
+      if (result.confirm != null && !_phoneOperations) _immediate.add(result.confirm!);
       return true;
     });
     _charges.removeWhere((opId, charge) {
@@ -645,7 +647,7 @@ class MilanoConnect extends ChangeNotifier {
           amount: charge.amount, now: charge.at,
           figures: OpFigures('debtAdded', amount: charge.amount,
               previousDebt: f.currentDebt - charge.amount, addedDebt: charge.amount));
-      if (result.c != null) _immediate.add(result.c!);
+      if (result.c != null && !_phoneOperations) _immediate.add(result.c!);
       return true;
     });
     return out;
@@ -667,6 +669,9 @@ class MilanoConnect extends ChangeNotifier {
     if (!amount.isFinite || amount <= 0 || subscriberId.isEmpty) return;
     _charges[opId] = (subscriberId: subscriberId, amount: amount, at: now());
   }
+
+  bool get _phoneOperations =>
+      _listening && operationDelivery(AppState.i.settings) == OperationDelivery.phone;
 
   void _queueCancel(CancelRequest c) {
     if (!configured) return;
@@ -893,6 +898,10 @@ class MilanoConnect extends ChangeNotifier {
 
     for (final c0 in cs) {
       final m0 = c0.message;
+      if (ops && _phoneOperations) {
+        _dropOpReview(m0.eventId);
+        continue;
+      }
       if (store.handled.containsKey(m0.eventId)) {
         if (ops) _dropOpReview(m0.eventId);
         continue;
@@ -1091,6 +1100,12 @@ class MilanoConnect extends ChangeNotifier {
     final t = now();
     final eventId = '$type:$subscriberId:$tag';
     final dryRun = store.sendMode == SendMode.dryRun;
+    final schedule = quietAdjust(t);
+    final usualExpiry = t.add(const Duration(hours: 24));
+    final expiry = f.expiresAt;
+    final deadline = const {'expiry3d','expiry1d','expiryDay'}.contains(type) &&
+        expiry != null && expiry.isBefore(usualExpiry) ? expiry : usualExpiry;
+    if (!schedule.isBefore(deadline)) return null;
     return OutgoingMessage(
       dryRun: dryRun,
       idempotencyKey: dryRun ? 'dry:$eventId' : eventId,
@@ -1100,8 +1115,8 @@ class MilanoConnect extends ChangeNotifier {
       eventType: type,
       ruleId: 'manual',
       eventId: eventId,
-      scheduledAt: quietAdjust(t),
-      expiresAt: t.add(const Duration(hours: 24)),
+      scheduledAt: schedule,
+      expiresAt: deadline,
       sourceUpdatedAt: f.sourceUpdatedAt,
       subscriberRevision: f.revision,
       maxDataAgeMinutes: store.rules[type]?.maxDataAgeMinutes ?? 720,
@@ -1119,6 +1134,7 @@ class MilanoConnect extends ChangeNotifier {
     if (!c.allowsAuto(type)) return 'موافقة المشترك ما تشمل هذا النوع — أرسلها يدوياً';
     final f = _facts[subscriberId];
     if (f == null) return 'بيانات المشترك مو محمّلة بعد — حدّث أولاً';
+    if (!_reminderStillEligible(subscriberId, type)) return 'التذكير لم يعد مؤهلاً';
     if (financialEventTypes.contains(type) && !f.identityConfirmed) {
       return 'هوية المشترك غير مؤكدة';
     }
@@ -1140,6 +1156,7 @@ class MilanoConnect extends ChangeNotifier {
   /// هل نكدر نرسل هذا النوع لهذا المشترك عبر السيرفر الآن؟ (للأزرار)
   bool canSendViaServer(String subscriberId, String type) =>
       _serverBlock() == null &&
+      _reminderStillEligible(subscriberId, type) &&
       !store.stopped.contains(subscriberId) &&
       store.consentOf(subscriberId).allowsAuto(type);
 
@@ -1193,6 +1210,17 @@ class MilanoConnect extends ChangeNotifier {
       c.resetBackoff();
     }
     await refresh();
+  }
+
+  bool _reminderStillEligible(String id, String type) {
+    final facts = _facts[id];
+    return switch (type) {
+      'afterExpiry' => false,
+      'expiry3d' || 'expiry1d' || 'expiryDay' =>
+        facts?.expiresAt?.isAfter(now()) == true,
+      'debtReminder' || 'promiseDue' => (facts?.currentDebt ?? 0) > 0,
+      _ => true,
+    };
   }
 
   bool _ruleEnabled(String type) {
@@ -1537,9 +1565,9 @@ class MilanoConnect extends ChangeNotifier {
     }
     final f = _facts[id];
     final exp = f?.expiresAt;
-    if (best == null && exp != null && store.sendMode != SendMode.off) {
+    if (best == null && exp != null && exp.isAfter(now()) && store.sendMode != SendMode.off) {
       for (final (type, off) in const [
-        ('expiry3d', -3), ('expiry1d', -1), ('expiryDay', 0), ('afterExpiry', 1)
+        ('expiry3d', -3), ('expiry1d', -1), ('expiryDay', 0)
       ]) {
         final r = store.rules[type];
         if (r == null || !r.enabled || r.mode == RuleMode.off) continue;

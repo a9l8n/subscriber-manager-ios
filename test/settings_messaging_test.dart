@@ -6,7 +6,7 @@ import 'package:wakeel_app/core/theme.dart';
 import 'package:wakeel_app/screens/settings_screen.dart';
 
 void main() {
-  testWidgets('تفتح إعدادات الرسائل والتنبيهات على iPhone', (tester) async {
+  testWidgets('تبقى تنبيهات النظام في الإعدادات على iPhone', (tester) async {
     tester.view.physicalSize = const Size(1290, 2796);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -24,12 +24,12 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    final group = find.text('الرسائل والتنبيهات');
+    final group = find.text('تنبيهات النظام');
     await tester.ensureVisible(group);
     await tester.tap(group);
     await tester.pumpAndSettle();
 
-    expect(find.text('افتح مركز الواتساب الذكي'), findsOneWidget);
+    expect(find.text('إعدادات الرسائل والتنبيهات'), findsNothing);
     final notificationThreshold = find.text('عدد المنقطعين لإطلاق التنبيه');
     await tester.scrollUntilVisible(notificationThreshold, 300);
     expect(notificationThreshold, findsOneWidget);

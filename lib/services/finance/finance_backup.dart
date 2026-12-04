@@ -62,6 +62,7 @@ class FinanceBackup {
     'auditCorrections',
     'debtIntents',
     'debtOps',
+    'debtServiceExceptions',
   ];
 
   static String checksum(Map<String, dynamic> payload) {
@@ -162,7 +163,7 @@ class FinanceBackup {
     st['deletedOpIds'] = deletedIds.toList();
     for (final key in const [
       'ftthDebtBase', 'ftthDebts', 'debtMergePolicy',
-      'ftthInAppRenewals', 'auditCorrections', 'debtIntents', 'debtOps',
+      'ftthInAppRenewals', 'auditCorrections', 'debtIntents', 'debtOps', 'debtServiceExceptions',
     ]) {
       st[key] = {..._map(bs[key]), ..._map(st[key])};
     }

@@ -18,6 +18,7 @@ Future<bool> showReminderSheet(
   String? templateKey,
   Future<void> Function()? ensurePhone,
   DateTime? now,
+  bool Function(String template)? stillEligible,
 }) async {
   if (ensurePhone != null) await ensurePhone();
   if (!context.mounted) return false;
@@ -42,23 +43,31 @@ Future<bool> showReminderSheet(
     isScrollControlled: true,
     showDragHandle: true,
     builder: (c) => _ReminderBody(
-        sub: sub, phone: phone, templateKey: templateKey, now: now),
+        sub: sub,
+        phone: phone,
+        templateKey: templateKey,
+        now: now,
+        stillEligible: stillEligible),
   );
   return res == true;
 }
 
-String reminderTemplateFor(Subscriber s) =>
-    s.debt > 0 && s.status != SubStatus.expired
-        ? MessageTemplates.debtReminder
-        : MessageTemplates.expiryReminder;
+String reminderTemplateFor(Subscriber s) => s.debt > 0
+    ? MessageTemplates.debtReminder
+    : MessageTemplates.expiryReminder;
 
 class _ReminderBody extends StatefulWidget {
   const _ReminderBody(
-      {required this.sub, required this.phone, this.templateKey, this.now});
+      {required this.sub,
+      required this.phone,
+      this.templateKey,
+      this.now,
+      this.stillEligible});
   final Subscriber sub;
   final String phone;
   final String? templateKey;
   final DateTime? now;
+  final bool Function(String template)? stillEligible;
 
   @override
   State<_ReminderBody> createState() => _ReminderBodyState();
@@ -100,6 +109,10 @@ class _ReminderBodyState extends State<_ReminderBody> {
   }
 
   Future<void> _open() async {
+    if (widget.stillEligible?.call(_key) == false) {
+      setState(() => _error = 'أهلية التذكير تغيّرت. ارجع وحدّث البيانات.');
+      return;
+    }
     final ok = await launchUrl(
       Uri.https('wa.me', '/${widget.phone}', {'text': _text.text}),
       mode: LaunchMode.externalApplication,
@@ -116,7 +129,11 @@ class _ReminderBodyState extends State<_ReminderBody> {
     if (_key == MessageTemplates.debtReminder) return 'debtReminder';
     final d = widget.sub.daysLeft;
     if (widget.sub.status == SubStatus.expired || d < 0) return 'afterExpiry';
-    return d >= 3 ? 'expiry3d' : d >= 1 ? 'expiry1d' : 'expiryDay';
+    return d >= 3
+        ? 'expiry3d'
+        : d >= 1
+            ? 'expiry1d'
+            : 'expiryDay';
   }
 
   bool get _milanoReady {
@@ -126,10 +143,12 @@ class _ReminderBodyState extends State<_ReminderBody> {
 
   /// عبر MILANO Connect: «آخر تذكير» ما يتحدث هسه — يتحدث بس لمن يثبت السيرفر الإرسال.
   Future<void> _viaServer() async {
-    final e = await MilanoConnect.i.sendViaServer(widget.sub.id, _milanoType, _text.text);
+    final e = await MilanoConnect.i
+        .sendViaServer(widget.sub.id, _milanoType, _text.text);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(e ?? 'انحط بطابور MILANO Connect — «آخر تذكير» يتحدث بعد ما يثبت الإرسال')));
+        content: Text(e ??
+            'انحط بطابور MILANO Connect — «آخر تذكير» يتحدث بعد ما يثبت الإرسال')));
     if (e == null) Navigator.pop(context, false);
   }
 
@@ -192,7 +211,8 @@ class _ReminderBodyState extends State<_ReminderBody> {
               maxLines: 9,
               enabled: !_launched,
               decoration: const InputDecoration(
-                  border: OutlineInputBorder(), labelText: 'نص الرسالة (تكدر تعدّله)'),
+                  border: OutlineInputBorder(),
+                  labelText: 'نص الرسالة (تكدر تعدّله)'),
             ),
             if (today)
               Padding(
@@ -206,9 +226,8 @@ class _ReminderBodyState extends State<_ReminderBody> {
                   Switch(
                       key: const ValueKey('reminder-force'),
                       value: _force,
-                      onChanged: _launched
-                          ? null
-                          : (v) => setState(() => _force = v)),
+                      onChanged:
+                          _launched ? null : (v) => setState(() => _force = v)),
                 ]),
               ),
             if (_error != null)
