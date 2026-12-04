@@ -1,3 +1,4 @@
+import '../widgets/transition_dialog.dart';
 import '../core/app_version.dart';
 import '../services/smart/reminder_eligibility.dart';
 import 'debt_control_screen.dart';
@@ -322,9 +323,9 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
 }
 
 class NotesScreen extends StatefulWidget {
-  const NotesScreen({super.key, required this.onNavigate});
+  const NotesScreen({super.key, this.onNavigate});
 
-  final ValueChanged<int> onNavigate;
+  final ValueChanged<int>? onNavigate;
 
   @override
   State<NotesScreen> createState() => _NotesScreenState();
@@ -589,7 +590,7 @@ class _NotesScreenState extends State<NotesScreen> {
           onPressed: () => _editNote(),
           child: const Icon(Icons.note_add_rounded, size: 28),
         ),
-        bottomNavigationBar: _notesBottomBar(),
+        bottomNavigationBar: widget.onNavigate == null ? null : _notesBottomBar(),
       );
 
   Widget _emptyState() => Center(
@@ -715,7 +716,7 @@ class _NotesScreenState extends State<NotesScreen> {
   Widget _notesBottomBar() => GlassNavBar(
         order: GlassNavBar.savedOrder(),
         selected: -1,
-        onSelect: widget.onNavigate,
+        onSelect: (index) => widget.onNavigate?.call(index),
       );
 }
 
@@ -4142,6 +4143,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   Widget _pageFor(int index) => switch (index) {
         0 => HomeScreen(
+            globalSearch: GlobalSearchScreen(settingsTools: _settingsTools(context)),
             onOpenSubscribers: (debtsOnly, filter, sort) =>
                 _showSubscribersTab(
                     debtsOnly: debtsOnly, filter: filter, sort: sort),
@@ -4258,7 +4260,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           tile(Icons.people_alt_rounded, 'بحث عن مشترك',
               'ابحث وافتح بطاقته', cs.primary, () {
             Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => const GlobalSearchScreen()));
+                builder: (_) => GlobalSearchScreen(settingsTools: _settingsTools(context))));
           }),
         ]),
       ),
@@ -4340,7 +4342,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     )));
   }
 
-  List<({String title, IconData icon, VoidCallback onTap})> _settingsTools(
+  List<SettingsTool> _settingsTools(
           BuildContext context) =>
       [
         (
@@ -4404,7 +4406,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   Future<void> _editAgentName(BuildContext context, String currentName) async {
     final controller = TextEditingController(text: currentName);
-    final result = await showDialog<String>(
+    final result = await showDialogThroughTransition<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('تعديل اسم المستخدم'),

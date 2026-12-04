@@ -77,8 +77,11 @@ class SubscribersScreen extends StatefulWidget {
     this.debtsOnly = false,
     this.initialFilter,
     this.initialSort,
+    this.openAdvancedFilters = false,
     this.onNavigate,
   });
+  final bool openAdvancedFilters;
+
   @override
   State<SubscribersScreen> createState() => _SubscribersScreenState();
 }
@@ -105,6 +108,13 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   void initState() {
     super.initState();
     _debtOnly = widget.debtsOnly;
+    if (widget.openAdvancedFilters) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+          _advancedFilters();
+        }
+      });
+    }
     final ui = _state.settings['subscribersUi'];
     if (ui is Map) {
       _detailed = ui['card'] == 'detailed';

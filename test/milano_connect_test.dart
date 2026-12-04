@@ -15,6 +15,8 @@ import 'package:wakeel_app/services/messaging/milano_connect.dart';
 import 'package:wakeel_app/services/messaging/milano_store.dart';
 import 'package:wakeel_app/services/messaging/rules_engine.dart';
 
+import 'package:wakeel_app/services/messaging/operation_delivery.dart';
+
 import 'support/mock_gateway.dart';
 
 final t0 = DateTime.utc(2026, 12, 3, 7); // 10:00 بغداد، الخميس
@@ -27,6 +29,7 @@ class Env {
   List<SubscriberFacts> subs = [];
   DateTime clock = t0.add(const Duration(minutes: 5));
   final launched = <Uri>[];
+  OperationDelivery delivery = OperationDelivery.legacy;
   final confirmed = <String>[];
   late final MilanoConnect m;
 
@@ -39,6 +42,7 @@ class Env {
       store: store,
       vault: vault,
       facts: () => subs,
+      delivery: () => delivery,
       now: () => clock,
       launch: (u) async {
         launched.add(u);
@@ -79,6 +83,79 @@ SubscriberFacts fact(String id,
     );
 
 void main() {
+  for (final type in [
+    'activation', 'renewal', 'extension', 'debtAdded', 'debtPartial',
+    'debtPaid', 'archivedDebtPaid', 'serviceSuspended', 'serviceResumed',
+  ]) {
+    for (final route in [OperationDelivery.phone, OperationDelivery.gateway]) {
+      test('$type uses ${route.name} without duplicate Gateway acceptance', () async {
+        final e = Env()..delivery = route;
+        addTearDown(e.m.dispose);
+        e.enable(type);
+        e.consent('a', 'granted', {type});
+        final expiry = t0.add(const Duration(days: 1));
+        e.subs = [fact('a', debt: 10000, exp: expiry)];
+        await e.m.setSendMode(SendMode.auto);
+        switch (type) {
+          case 'activation' || 'renewal' || 'extension':
+            e.m.noteOperation('a', type: type, paidAmount: 35000,
+                subscriptionAmount: 35000);
+            e.subs = [fact('a', debt: 10000,
+                exp: expiry.add(const Duration(days: 30)))];
+          case 'debtAdded':
+            e.subs = [fact('a', debt: 15000, exp: expiry)];
+            e.m.noteDebtCharge('a', 'op', 5000);
+          case 'debtPartial' || 'debtPaid' || 'archivedDebtPaid':
+            e.subs = [fact('a', debt: type == 'debtPaid' ? 0 : 5000, exp: expiry)];
+            e.m.notePayment('a', 'op', 5000, archived: type == 'archivedDebtPaid');
+          case 'serviceSuspended' || 'serviceResumed':
+            e.m.noteServiceChange('a', 'op', type == 'serviceSuspended');
+        }
+        await e.m.refresh();
+        await e.m.refresh();
+        expect(e.launched, isEmpty);
+        if (route == OperationDelivery.phone) {
+          expect(e.gw.byKey, isEmpty);
+        } else {
+          final message = e.gw.byKey.values.single;
+          expect(message['eventType'], type);
+          expect(message['status'], 'queued');
+        }
+      });
+    }
+  }
+
+  test('dispose while Gateway status is pending', () async {
+    final response = Completer<http.Response>();
+    final requested = Completer<void>();
+    final e = Env(client: MockClient((_) {
+      if (!requested.isCompleted) requested.complete();
+      return response.future;
+    }));
+    final refresh = e.m.refresh();
+    await requested.future;
+    e.m.dispose();
+    response.complete(http.Response('{}', 503));
+    await refresh;
+    expect(e.m.busy, isFalse);
+  });
+
+  test('dispose while an explicit sync waits for source data', () async {
+    final requested = Completer<void>();
+    final source = Completer<void>();
+    final e = Env();
+    final sync = e.m.syncNow(refreshSource: () {
+      requested.complete();
+      return source.future;
+    });
+    await requested.future;
+    e.m.dispose();
+    source.complete();
+    await sync;
+    expect(e.m.synchronizing, isFalse);
+    expect(e.gw.requests, 0);
+  });
+
   test('المزامنة المشتركة تثبت وقت القبول وتعيد إرسال البيانات عند طلب مزامنة كاملة', () async {
     final e = Env();
     final unblock = Completer<void>();

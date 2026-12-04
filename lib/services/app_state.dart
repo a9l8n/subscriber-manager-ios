@@ -2129,6 +2129,7 @@ eventKey: 'review',
   void Function(String subscriberId, String opId, double amount,
       {bool archived})? onCashReceipt;
   void Function(String subscriberId, String opId, double amount)? onDebtCharge;
+  void Function(String subscriberId, String opId, bool suspended)? onConfirmedServiceChange;
 
   Future<void> addPayment(
     String id,
@@ -2842,6 +2843,7 @@ eventKey: 'review',
     String subscriptionId,
     bool suspended, {
     String? logName,
+    String? confirmedOperationId,
   }) async {
     final was = subscriptionSuspended(subscriptionId);
     final stored = settings['suspendedSubscriptionIds'];
@@ -2861,6 +2863,9 @@ eventKey: 'review',
     await setSetting('suspendedSubscriptionIds', ids.toList()..sort());
     final given = logName;
     if (given != null && was != suspended) {
+      if (confirmedOperationId != null) {
+        onConfirmedServiceChange?.call(subscriptionId, confirmedOperationId, suspended);
+      }
       var who = given;
       if (who.isEmpty) {
         for (final row in subs) {

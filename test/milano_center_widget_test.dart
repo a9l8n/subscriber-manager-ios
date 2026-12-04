@@ -88,6 +88,22 @@ void main() {
     m.dispose();
   });
 
+  testWidgets('إغلاق محرر بيانات المكتب أثناء خروج نافذة التحرير', (t) async {
+    bigScreen(t);
+    final m = controller();
+    addTearDown(m.dispose);
+    await t.pumpWidget(app(WhatsAppCenterScreen(controller: m, initialTab: CenterTab.office)));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('اسم المكتب').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('إلغاء'));
+    await t.pump(const Duration(milliseconds: 25));
+    expect(t.takeException(), isNull);
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('محرر القوالب: معاينة كمحادثة واتساب وتنبيه المتغير الغلط', (t) async {
     bigScreen(t);
     final m = controller();

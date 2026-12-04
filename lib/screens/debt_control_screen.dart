@@ -234,7 +234,8 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
             };
           }
           await _state.setSetting(debtServiceStops, stops);
-          await _state.setSubscriptionSuspended(id, !resume, logName: sub.name);
+          await _state.setSubscriptionSuspended(id, !resume,
+              logName: sub.name, confirmedOperationId: opId);
           await finishIntent();
           done++;
         } catch (_) {

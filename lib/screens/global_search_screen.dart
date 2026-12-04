@@ -1,3 +1,8 @@
+import '../services/messaging/milano_catalog.dart';
+import 'external_activations_screen.dart';
+import 'finance_audit_screen.dart';
+import 'ops_log_screen.dart';
+import 'prices_screen.dart';
 import 'subscribers_screen.dart';
 import 'debt_control_screen.dart';
 import 'dart:async';
@@ -22,9 +27,27 @@ import '../services/app_state.dart';
 import 'subscriber_detail_screen.dart';
 import '../core/semantic_colors.dart';
 
+// Search only public labels and aliases, never stored setting values.
+const _settingsSections = [
+  ('إعدادات الاشتراك', 'الإعدادات', 'نظام 30 يوم ثابت نظام الشهر مدة'),
+  ('إعدادات العرض', 'الإعدادات / المظهر', 'ثيم لون الوضع الداكن رقم على أيقونة التطبيق إظهار الدين في البطاقات التاريخ والوقت شارة تذكير الدين راجع الشركة عن كل مشترك مفعّل'),
+  ('تخصيص الشريط السفلي', 'الإعدادات / المظهر', 'تنقل ترتيب تبويبات المالية الشبكة'),
+  ('الأسعار', 'الإعدادات / الاشتراك', 'السعر الافتراضي لكل الباقات تكلفة'),
+  ('بيانات المكتب (تدخل الرسائل تلقائياً)', 'مركز الواتساب / الإعدادات', 'اسم رقم وقت فتح إغلاق المكتب الموقع العنوان الخريطة'),
+  ('إرسال إشعارات واتساب تلقائياً', 'مركز الواتساب / الإعدادات', 'الإرسال اليدوي من الموبايل طريقة إرسال رسائل العمليات عند إضافة دين عند تسديد الدين تجديد تمديد إخفاء الوقت الساعات اعتماد القوالب الرسمية استعادة القوالب السابقة'),
+  ('إعدادات النانو', 'الإعدادات / الشبكة', 'Nano باور إظهار معلومات الإشارة المتوفرة ربط أجهزة'),
+  ('التنبيهات', 'الإعدادات / إشعارات الجهاز', 'تذكير قرب انتهاء الاشتراك تنبيه عطل الفات عدد المنقطعين تذكير الديون المسجلة'),
+  ('إقفال الحساب والأرشيف', 'الإعدادات / المالية', 'إقفال الحساب نهاية الدورة أرشيف الشهور'),
+  ('الأمان', 'الإعدادات / النظام', 'قفل التطبيق ببصمة الوجه اطلب البصمة بعد غياب Face ID'),
+  ('النسخ والاستعادة', 'الإعدادات / الأمان والنسخ', 'نسخة احتياطية باك اب رفع نسخة حفظ استعادة نسخ سابقة Google Drive iCloud ويندوز'),
+  ('معلومات التطبيق', 'الإعدادات / النظام', 'إصدار تطوير تخزين'),
+];
+
 /// بحث شامل: المشتركون (الاسم، اليوزر، الهاتف، الباقة، الجهاز، IP …) والحركات المالية.
 class GlobalSearchScreen extends StatefulWidget {
-  const GlobalSearchScreen({super.key});
+  const GlobalSearchScreen({super.key, this.settingsTools = const []});
+
+  final List<SettingsTool> settingsTools;
   @override
   State<GlobalSearchScreen> createState() => _GlobalSearchScreenState();
 }
@@ -128,8 +151,10 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
               ('طابور الواتساب', CenterTab.queue, 'رسائل تذكير مجدولة'),
               ('سجل الرسائل', CenterTab.log, 'مرسلة واتساب'),
               ('قواعد الإرسال', CenterTab.rules, 'تذكير واتساب'),
-              ('قوالب الواتساب', CenterTab.templates, 'نص قوالب رسائل'),
-              ('ربط MILANO Connect', CenterTab.servers, 'سيرفر خادم gateway'),
+              ('قوالب الواتساب', CenterTab.templates, 'نص قوالب رسائل ${MilanoCatalog.kinds.map((kind) => kind.label).join(' ')}'),
+              ('ربط MILANO Connect', CenterTab.servers, 'سيرفر خادم gateway اساسي احتياطي اتصال Tailscale LAN'),
+              ('حالة الواتساب', CenterTab.status, 'ايقاف طارئ وضع مراجعة تجربة مزامنة فحص القواعد'),
+              ('المكتب وقنوات الدفع', CenterTab.office, 'رقم مكتب ماستر زين كاش طرق دفع'),
             ])
               (
                 title: title,
@@ -183,27 +208,38 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
               keywords: 'مخلصين تجديد انتهى',
               open: (_) => const SubscribersScreen(initialFilter: 'expired')
             ),
-            for (final (name, path, terms) in [
-              ('المظهر', 'الإعدادات / المظهر', 'ثيم لون داكن فاتح'),
+            for (final (section, path, terms) in _settingsSections)
               (
-                'الأمان والنسخ',
-                'الإعدادات / النسخ والاستعادة',
-                'نسخة باك اب نسخة احتياطية استعادة'
-              ),
-              (
-                'الاشتراك والأسعار',
-                'الإعدادات / الاشتراك والأسعار',
-                'سعر تكلفة باقة'
-              ),
-            ])
-              (
-                title: name,
+                title: section == 'إعدادات العرض' ? 'المظهر' : section,
                 path: path,
                 keywords: terms,
                 open: (_) => Scaffold(
-                    appBar: AppBar(title: Text(name)),
+                    appBar: AppBar(title: Text(section == 'إعدادات العرض' ? 'المظهر' : 'الإعدادات')),
                     body: SettingsScreen(
-                        initialGroup: name, onLocalLogout: () {}))
+                        initialSection: section, onLocalLogout: () {}))
+              ),
+            for (final (title, path, terms, page) in <(String, String, String, WidgetBuilder)>[
+              ('الملاحظات', 'الإجراءات', 'ملاحظة كتابة', (_) => const NotesScreen()),
+              ('التقارير', 'السجلات', 'إحصائيات أعداد الاشتراكات', (_) => const ReportScreen()),
+              ('تدقيق المالية', 'المالية', 'تصحيحات محاسبة رصيد', (_) => const FinanceAuditScreen()),
+              ('سجل العمليات المحلية', 'السجلات', 'عمليات قبض تفعيل تمديد', (_) => const OperationsLogScreen()),
+              ('سجل عمليات البوابة', 'السجلات', 'المشروع الوطني عمليات', (_) => const OpsLogScreen()),
+              ('التفعيلات الخارجية', 'المالية / السجلات', 'تفعيل خارجي انتظار مراجعة', (_) => const ExternalActivationsScreen()),
+              ('تعديل الأسعار', 'الإعدادات / الأسعار', 'أسعار الباقات تكلفة تعديل سعر', (_) => const PricesScreen()),
+              ('التذكيرات الذكية', 'المشتركون', 'تذكير قرب انتهاء مديون مؤهل', (_) => const ReminderSectionsScreen()),
+              ('المجموعات المحفوظة', 'المشتركون / الفلاتر المتقدمة', 'مجموعة فلتر ترتيب', (_) => const SubscribersScreen(openAdvancedFilters: true)),
+            ])
+              (title: title, path: path, keywords: terms, open: page),
+            for (final tool in widget.settingsTools)
+              (
+                title: tool.title,
+                path: 'الإعدادات / أدوات ومعلومات',
+                keywords: tool.title.contains('إكسل') ? 'excel ملف جدول' : '',
+                open: (_) => Scaffold(
+                  appBar: AppBar(title: const Text('أدوات ومعلومات')),
+                  body: SettingsScreen(initialTool: tool.title,
+                    tools: widget.settingsTools, onLocalLogout: () {}),
+                ),
               ),
             (
               title: 'الإعدادات',
@@ -211,7 +247,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
               keywords: 'مظهر ثيم لون نسخة نسخ استعادة',
               open: (_) => Scaffold(
                   appBar: AppBar(title: const Text('الإعدادات')),
-                  body: SettingsScreen(onLocalLogout: () {}))
+                  body: SettingsScreen(tools: widget.settingsTools, onLocalLogout: () {}))
             ),
           ];
 

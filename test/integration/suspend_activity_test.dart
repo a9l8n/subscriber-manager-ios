@@ -102,6 +102,20 @@ void main() {
     expect(events.where((e) => e.type == NotifType.suspended), isEmpty);
   });
 
+  test('تأكيد خدمة واحد لكل عملية فعلية ولا رسائل من المزامنة', () async {
+    final s = await _open();
+    final events = <(String, String, bool)>[];
+    s.onConfirmedServiceChange = (id, operationId, stopped) {
+      events.add((id, operationId, stopped));
+    };
+    await s.setSubscriptionSuspended('p1', true);
+    await s.setSubscriptionSuspended('p1', false, logName: 'علي');
+    await s.setSubscriptionSuspended('p1', true, logName: 'علي', confirmedOperationId: 'stop');
+    await s.setSubscriptionSuspended('p1', true, logName: 'علي', confirmedOperationId: 'stop');
+    await s.setSubscriptionSuspended('p1', false, logName: 'علي', confirmedOperationId: 'resume');
+    expect(events, [('p1', 'stop', true), ('p1', 'resume', false)]);
+  });
+
   test('تحديث الحالة من المزامنة (بلا logName) لا يسجّل شيئاً', () async {
     final s = await _open();
     await s.setSubscriptionSuspended('p1', true);

@@ -1,3 +1,4 @@
+import '../widgets/transition_dialog.dart';
 import '../core/app_version.dart';
 import 'milano/whatsapp_center_screen.dart' show adoptOfficialTemplates, restorePreviousTemplates;
 import '../services/messaging/operation_delivery.dart';
@@ -46,17 +47,23 @@ class _Grp {
   const _Grp(this.title, this.icon, this.color, this.prefixes);
 }
 
+typedef SettingsTool = ({String title, IconData icon, VoidCallback onTap});
+
 class SettingsScreen extends StatefulWidget {
   final VoidCallback onLocalLogout;
   final bool messagingOnly;
   final String? initialGroup;
-  final List<({String title, IconData icon, VoidCallback onTap})> tools;
+  final String? initialSection;
+  final List<SettingsTool> tools;
+  final String? initialTool;
   const SettingsScreen({
     super.key,
     required this.onLocalLogout,
     this.tools = const [],
     this.messagingOnly = false,
     this.initialGroup,
+    this.initialSection,
+    this.initialTool,
   });
 
   @override
@@ -79,10 +86,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _editDesktopClient() async {
-    final id = TextEditingController(
-        text: await DesktopDriveAuth.instance.savedClientId());
+    final savedClientId = await DesktopDriveAuth.instance.savedClientId();
+    if (!mounted) return;
+    final id = TextEditingController(text: savedClientId);
     final secret = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showDialogThroughTransition<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('بيانات Google للويندوز'),
@@ -611,7 +619,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final controller = TextEditingController(
       text: '${AppState.i.settings[key] ?? initial}',
     );
-    final value = await showDialog<String>(
+    final value = await showDialogThroughTransition<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(title),
@@ -635,7 +643,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     controller.dispose();
-    if (value != null) await _toggle(key, value.trim());
+    if (value != null && mounted) await _toggle(key, value.trim());
   }
 
   static const _defaultKey = '__default__';
@@ -758,7 +766,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final controller = TextEditingController(
       text: MessageTemplates.textFor(key, settings),
     );
-    final result = await showDialog<String>(
+    final result = await showDialogThroughTransition<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('نص رسالة $title'),
@@ -824,7 +832,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     controller.dispose();
-    if (result != null) {
+    if (result != null && mounted) {
       templates[key] = result;
       await _toggle('messageTemplates', templates);
     }
@@ -1794,6 +1802,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
           final all = _allSections(settings, _plans());
           bool isMessaging(_Sec section) => section.title.startsWith('إرسال إشعارات') ||
               section.title.startsWith('بيانات المكتب');
+          final toolTitle = widget.initialTool;
+          if (toolTitle != null) {
+            return ListView(
+              children: [
+                for (final tool in widget.tools.where((item) => item.title == toolTitle))
+                  ListTile(
+                    selected: true,
+                    leading: Icon(tool.icon),
+                    title: Text(tool.title),
+                    onTap: tool.onTap,
+                  ),
+              ],
+            );
+          }
+          final sectionTitle = widget.initialSection;
+          if (sectionTitle != null) {
+            final matching = all.where((section) => section.title == sectionTitle);
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 40),
+              children: [
+                if (matching.isEmpty)
+                  const ListTile(title: Text('هذا الإعداد غير متاح على هذا الجهاز')),
+                for (final section in matching)
+                  _sectionCard(section, expanded: true),
+              ],
+            );
+          }
           if (widget.messagingOnly) {
             return ListView(
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 40),

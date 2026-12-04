@@ -149,6 +149,8 @@ class MilanoConnect extends ChangeNotifier {
   /// يُستدعى بعد التأكيد الفعلي لتذكير (إرسال مؤكد من السيرفر أو تأكيد المستخدم بعد الإرسال اليدوي).
   final Future<void> Function(String subscriberId) onReminderConfirmed;
   final http.Client? _http;
+  final OperationDelivery Function() _operationDelivery;
+  bool _disposed = false;
 
   late final GatewayClient _unconfiguredClient =
       GatewayClient(MemoryCredentials(), client: _http, now: now);
@@ -165,12 +167,14 @@ class MilanoConnect extends ChangeNotifier {
     Future<bool> Function(Uri)? launch,
     Future<void> Function(String)? onReminderConfirmed,
     http.Client? httpClient,
+    OperationDelivery Function()? delivery,
   })  : office = office ?? (() => const {}),
         legacyTemplates = legacyTemplates ?? (() => null),
         now = now ?? (() => DateTime.now().toUtc()),
         launch = launch ?? _launchExternal,
         onReminderConfirmed = onReminderConfirmed ?? ((_) async {}),
-        _http = httpClient {
+        _http = httpClient,
+        _operationDelivery = delivery ?? (() => OperationDelivery.legacy) {
     outbox = Outbox(StoreOutbox(store));
   }
 
@@ -184,6 +188,7 @@ class MilanoConnect extends ChangeNotifier {
         store: MilanoStore(FileMilanoPersistence()),
         vault: SecureTokenVault(),
         facts: appFacts,
+        delivery: () => operationDelivery(AppState.i.settings),
         office: MessageTemplates.officeValues,
         legacyTemplates: () {
           final v = AppState.i.settings['messageTemplates'];
@@ -259,21 +264,26 @@ class MilanoConnect extends ChangeNotifier {
 
   Future<void> _init() async {
     await store.load();
+    if (_disposed) return;
     for (final s in store.servers) {
-      _tokenSet[s.id] = ((await vault.read(s.id)) ?? '').isNotEmpty;
+      final token = await vault.read(s.id);
+      if (_disposed) return;
+      _tokenSet[s.id] = (token ?? '').isNotEmpty;
     }
     await _countOutbox();
+    if (_disposed) return;
     ready = true;
     notifyListeners();
   }
 
   /// يتابع تغيّرات بيانات التطبيق (تسديد، تجديد، تعديل رقم…) ويرسل الإلغاء/المزامنة بسرعة.
   void attachToApp() {
-    if (_listening) return;
+    if (_disposed || _listening) return;
     _listening = true;
     AppState.i.addListener(_onAppChanged);
     AppState.i.onCashReceipt = notePayment;
     AppState.i.onDebtCharge = noteDebtCharge;
+    AppState.i.onConfirmedServiceChange = noteServiceChange;
     _onAppChanged();
   }
 
@@ -294,6 +304,7 @@ class MilanoConnect extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     stopPolling();
     _appDebounce?.cancel();
     if (_listening) {
@@ -303,6 +314,9 @@ class MilanoConnect extends ChangeNotifier {
       }
       if (AppState.i.onDebtCharge == noteDebtCharge) {
         AppState.i.onDebtCharge = null;
+      }
+      if (AppState.i.onConfirmedServiceChange == noteServiceChange) {
+        AppState.i.onConfirmedServiceChange = null;
       }
     }
     store.dispose();
@@ -330,14 +344,17 @@ class MilanoConnect extends ChangeNotifier {
   String? sourceSyncError;
 
   Future<void> syncNow({Future<void> Function()? refreshSource, bool full = false}) {
+    if (_disposed) return Future<void>.value();
     final active = _syncNowFlight;
     if (active != null) return active;
     final operation = Future<void>.microtask(() async {
+      if (_disposed) return;
       sourceSyncError = null;
       notifyListeners();
       try {
         if (refreshSource != null) {
           await refreshSource();
+          if (_disposed) return;
           needsSourceRefresh = false;
         }
         await refresh(full: full);
@@ -347,7 +364,7 @@ class MilanoConnect extends ChangeNotifier {
     });
     _syncNowFlight = operation.whenComplete(() {
       _syncNowFlight = null;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     });
     return _syncNowFlight!;
   }
@@ -358,10 +375,12 @@ class MilanoConnect extends ChangeNotifier {
   /// ويُتخطّى إذا أكو تحديث شغّال. الطلب اليدوي ينتظر الجاري ثم يشتغل (ما يضيع).
   Future<void> refresh({bool fetch = true, bool evaluate = true, bool auto = false, bool full = false}) async {
     await init();
+    if (_disposed) return;
     if (auto && (FtthApi.changesActive > 0 || synchronizing)) return;
     while (_inflight != null) {
       if (auto) return;
       await _inflight;
+      if (_disposed) return;
     }
     final done = Completer<void>();
     _inflight = done.future;
@@ -380,7 +399,7 @@ class MilanoConnect extends ChangeNotifier {
       final primary = store.primary;
       final primaryClient = primary == null ? null : clientFor(primary.id);
       // تغيير الربط أثناء انتظار الاستجابة يبطل نتائج هذه الدورة.
-      bool primaryIsCurrent() => identical(store.primary, primary) && configured;
+      bool primaryIsCurrent() => !_disposed && identical(store.primary, primary) && configured;
       if (primary != null && primaryClient != null &&
           primaryIsCurrent() && (fetch || status == null)) {
         try {
@@ -474,12 +493,13 @@ class MilanoConnect extends ChangeNotifier {
       } else if (!configured) {
         lastError = null;
       }
+      if (_disposed) return;
       if (fetch) await _checkBackups();
       await _chain;
       await _countOutbox();
     } finally {
       busy = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -639,14 +659,16 @@ class MilanoConnect extends ChangeNotifier {
       if (result.confirm != null && !_phoneOperations) _immediate.add(result.confirm!);
       return true;
     });
-    _charges.removeWhere((opId, charge) {
+    _recordedOperations.removeWhere((opId, charge) {
       if (t.difference(charge.at) >= const Duration(hours: 24)) return true;
       final f = _facts[charge.subscriberId];
       if (f == null) return false;
-      final result = eng.onOperation(f, type: 'debtAdded', opId: opId,
+      final result = eng.onOperation(f, type: charge.type, opId: opId,
           amount: charge.amount, now: charge.at,
-          figures: OpFigures('debtAdded', amount: charge.amount,
-              previousDebt: f.currentDebt - charge.amount, addedDebt: charge.amount));
+          figures: charge.type == 'debtAdded'
+              ? OpFigures(charge.type, amount: charge.amount,
+                  previousDebt: f.currentDebt - charge.amount, addedDebt: charge.amount)
+              : null);
       if (result.c != null && !_phoneOperations) _immediate.add(result.c!);
       return true;
     });
@@ -657,7 +679,8 @@ class MilanoConnect extends ChangeNotifier {
   final List<Candidate> _immediate = [];
   final _receipts =
       <String, ({String subscriberId, String opId, double amount, DateTime at, bool archived})>{};
-  final _charges = <String, ({String subscriberId, double amount, DateTime at})>{};
+  final _recordedOperations =
+      <String, ({String subscriberId, String type, double amount, DateTime at})>{};
 
   void notePayment(String subscriberId, String opId, double amount, {bool archived = false}) {
     if (!amount.isFinite || amount <= 0 || subscriberId.isEmpty) return;
@@ -667,11 +690,22 @@ class MilanoConnect extends ChangeNotifier {
 
   void noteDebtCharge(String subscriberId, String opId, double amount) {
     if (!amount.isFinite || amount <= 0 || subscriberId.isEmpty) return;
-    _charges[opId] = (subscriberId: subscriberId, amount: amount, at: now());
+    _recordedOperations[opId] = (
+      subscriberId: subscriberId, type: 'debtAdded', amount: amount, at: now()
+    );
   }
 
-  bool get _phoneOperations =>
-      _listening && operationDelivery(AppState.i.settings) == OperationDelivery.phone;
+  void noteServiceChange(String subscriberId, String opId, bool suspended) {
+    if (subscriberId.isEmpty || opId.isEmpty) return;
+    _recordedOperations[opId] = (
+      subscriberId: subscriberId,
+      type: suspended ? 'serviceSuspended' : 'serviceResumed',
+      amount: 0,
+      at: now(),
+    );
+  }
+
+  bool get _phoneOperations => _operationDelivery() == OperationDelivery.phone;
 
   void _queueCancel(CancelRequest c) {
     if (!configured) return;

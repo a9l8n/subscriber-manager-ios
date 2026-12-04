@@ -110,8 +110,9 @@ class HomeScreen extends StatefulWidget {
   /// false في الاختبارات: بلا قياس ping ولا طلبات شبكة خلفية.
   @visibleForTesting
   final bool liveChecks;
+  final Widget? globalSearch;
   const HomeScreen(
-      {super.key, required this.onOpenSubscribers, this.liveChecks = true});
+      {super.key, required this.onOpenSubscribers, this.liveChecks = true, this.globalSearch});
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -647,7 +648,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Expanded(
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
-              onTap: () => _push(const GlobalSearchScreen()),
+              onTap: () => _push(widget.globalSearch ?? const GlobalSearchScreen()),
               child: Container(
                 height: 42,
                 padding: const EdgeInsets.symmetric(horizontal: 12),

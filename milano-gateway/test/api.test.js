@@ -7,6 +7,7 @@ const { createApi, sha256 } = require('../src/core/api');
 const { lanAddresses } = require('../src/core/net');
 const { setup, sub, msg, T0 } = require('./helpers');
 
+const VERSION = require('../package.json').version;
 const TOKEN = crypto.randomBytes(32).toString('base64url');
 
 function req(host, port, method, path, body, token = TOKEN) {
@@ -31,7 +32,7 @@ async function boot(opts = {}) {
   let wa = { state: 'connected', since: new Date(T0).toISOString(), account: '9647700000000' };
   const logs = [];
   const api = createApi({
-    engine: env.engine, whatsapp: () => wa, tokenHash: () => sha256(TOKEN).toString('hex'), version: '2.0.1',
+    engine: env.engine, whatsapp: () => wa, tokenHash: () => sha256(TOKEN).toString('hex'), version: VERSION,
     capabilities: () => ['messages', 'cancel', 'cancel_by', 'pause', 'sync_subscribers', 'sync_rules', 'sync_templates', 'dry_run', 'retry', 'delivery_receipts', 'read_receipts'],
     log: (l, m) => logs.push(`${l} ${m}`),
   });
@@ -61,7 +62,7 @@ test('GET /status بنفس حقول العقد', async () => {
   assert.equal(r.status, 200);
   const s = r.body;
   assert.equal(s.server.name, 'MILANO Connect Gateway');
-  assert.equal(s.server.version, '2.0.1');
+  assert.equal(s.server.version, VERSION);
   assert.ok(s.server.time);
   assert.equal(s.whatsapp.state, 'connected');
   for (const k of ['paused', 'reason', 'dryRun']) assert.ok(k in s.sending);
@@ -154,4 +155,34 @@ test('حماية التخمين: بعد 20 محاولة خاطئة يقفل ال
   const r = await req('127.0.0.1', g.port, 'GET', '/api/v1/status');
   assert.equal(r.status, 403);
   g.server.close();
+});
+
+test('all operation events are accepted once via the installed Gateway contract', async () => {
+  const g = await boot();
+  try {
+    const P = (path, body) => req('127.0.0.1', g.port, 'POST', path, body);
+    const synced = await P('/api/v1/sync/subscribers', {
+      batchId: 'operations', changes: [sub('p_1', 1, T0 - 1000)]
+    });
+    assert.equal(synced.status, 200);
+    const events = [
+      'activation', 'renewal', 'extension', 'debtAdded', 'debtPartial',
+      'debtPaid', 'archivedDebtPaid', 'serviceSuspended', 'serviceResumed'
+    ];
+    const body = { messages: events.map(eventType => {
+      const eventId = `${eventType}:p_1:operation`;
+      const requiresPortalData = ['activation', 'renewal', 'extension', 'serviceSuspended', 'serviceResumed'].includes(eventType);
+      return msg(eventId, { eventType, eventId, ruleId: eventType, requiresPortalData });
+    }) };
+    const first = await P('/api/v1/messages', body);
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.results.length, events.length);
+    assert.ok(first.body.results.every(result => result.result === 'created'));
+    const retry = await P('/api/v1/messages', body);
+    assert.equal(retry.status, 200);
+    assert.ok(retry.body.results.every(result => result.result === 'duplicate'));
+    assert.deepEqual(retry.body.results.map(r => r.id), first.body.results.map(r => r.id));
+  } finally {
+    g.server.close();
+  }
 });

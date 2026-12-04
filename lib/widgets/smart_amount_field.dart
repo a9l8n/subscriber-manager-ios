@@ -1,3 +1,4 @@
+import 'transition_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -7,18 +8,9 @@ Future<T?> showSmartAmountDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
-}) async {
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final route = DialogRoute<T>(
-    context: context,
-    builder: builder,
-    barrierDismissible: barrierDismissible,
-    themes: InheritedTheme.capture(from: context, to: navigator.context),
-  );
-  final result = await navigator.push(route);
-  await route.completed;
-  return result;
-}
+}) => showDialogThroughTransition<T>(
+      context: context, builder: builder, barrierDismissible: barrierDismissible,
+    );
 
 enum AmountUnit { thousands, dinars }
 

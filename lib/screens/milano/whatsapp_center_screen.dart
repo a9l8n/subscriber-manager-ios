@@ -1325,6 +1325,35 @@ class _TemplatesTab extends StatelessWidget {
 }
 
 // ───────────────────────── المكتب ─────────────────────────
+class _OfficeFieldDialog extends StatefulWidget {
+  const _OfficeFieldDialog(this.label, this.current);
+  final String label;
+  final String current;
+
+  @override
+  State<_OfficeFieldDialog> createState() => _OfficeFieldDialogState();
+}
+
+class _OfficeFieldDialogState extends State<_OfficeFieldDialog> {
+  late final _controller = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.label),
+        content: TextField(controller: _controller, minLines: 1, maxLines: 4, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, _controller.text.trim()), child: const Text('حفظ')),
+        ],
+      );
+}
+
 class _OfficeTab extends StatelessWidget {
   const _OfficeTab();
 
@@ -1339,20 +1368,11 @@ class _OfficeTab extends StatelessWidget {
   ];
 
   Future<void> _edit(BuildContext context, String key, String label, String current) async {
-    final c = TextEditingController(text: current);
     final v = await showDialog<String>(
       context: context,
-      builder: (d) => AlertDialog(
-        title: Text(label),
-        content: TextField(controller: c, minLines: 1, maxLines: 4, autofocus: true),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('حفظ')),
-        ],
-      ),
+      builder: (_) => _OfficeFieldDialog(label, current),
     );
-    c.dispose();
-    if (v != null) await AppState.i.setSetting(key, v);
+    if (v != null && context.mounted) await AppState.i.setSetting(key, v);
   }
 
   @override
@@ -1533,7 +1553,7 @@ class _ServersTab extends StatelessWidget {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !context.mounted) return;
     var r = await m.makePrimary(s.id);
     if (r == 'old_unreachable' && context.mounted) {
       final off = await showDialog<bool>(
@@ -1549,7 +1569,7 @@ class _ServersTab extends StatelessWidget {
           ],
         ),
       );
-      if (off == true) r = await m.makePrimary(s.id, oldIsOff: true);
+      if (off == true && context.mounted) r = await m.makePrimary(s.id, oldIsOff: true);
     }
     if (r != null && r != 'old_unreachable' && context.mounted) _toast(context, r);
   }
@@ -1689,13 +1709,12 @@ class _ServerEditorState extends State<_ServerEditor> {
   Future<void> _save() async {
     setState(() => _busy = true);
     final r = await widget.m.testConnection(_url.text, _token.text, serverId: widget.s?.id);
+    if (!mounted) return;
     if (!r.ok) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _result = r;
-        });
-      }
+      setState(() {
+        _busy = false;
+        _result = r;
+      });
       return;
     }
     await widget.m.saveServer(

@@ -346,7 +346,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         return;
       }
       await AppState.i
-          .setSubscriptionSuspended(sub.portalId, verifiedState, logName: sub.name);
+          .setSubscriptionSuspended(sub.portalId, verifiedState,
+              logName: sub.name,
+              confirmedOperationId: verifiedState == shouldSuspend ? FinanceIds.next() : null);
       if (!mounted) return;
       setState(() => sub.suspended = verifiedState);
       if (verifiedState == shouldSuspend) {
