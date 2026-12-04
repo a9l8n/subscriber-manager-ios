@@ -1,34 +1,19 @@
-# بناء نسخة الويندوز من تطبيق «إدارة المشتركين» (Flutter)
+# MILANO Smart Control على Windows
 
-## المطلوب (للمبرمج / ChatGPT)
-هذا مشروع Flutter (Dart 3) لتطبيق RTL عربي. مجلد `windows/` غير موجود وسيتولد بالأمر أدناه.
-الهدف: ملف تشغيل Windows (`wakeel_app.exe` مع مجلد Release كامل) يعمل بدون تثبيت.
+فرع `milano-windows` يضم مشغّل Flutter x64 ووصفة تنصيب Inno Setup. يبدأ التطبيق من `lib/main_windows.dart` ويستخدم المحرك المشترك نفسه. يُهيّأ SQLite قبل تشغيل التطبيق وتبقى قاعدة البيانات في مجلد دعم المستخدم، خارج مجلد التنصيب. يستبدل المثبّت ملفات التطبيق ويحافظ على مجلد الدعم.
 
-## الأوامر (على ويندوز 10/11 مع Flutter stable + Visual Studio 2022 بحمل "Desktop development with C++")
+## بناء الإصدار
+
+استخدم Windows x64 مع Flutter وVisual Studio 2022 بحزمة Desktop development with C++ وInno Setup 6. نفّذ من جذر نسخة الفرع بعد حفظ تغييراتك في Git:
+
+```powershell
+.\tool\windows\build.ps1
 ```
-flutter create --platforms=windows --org com.subscribermanager --project-name wakeel_app .
-flutter pub add sqflite_common_ffi sqlite3_flutter_libs
-flutter pub get
-dart run flutter_launcher_icons -f tools_windows_icon.yaml
-flutter build windows --release -t lib/main_windows.dart
-```
-الناتج: `build\windows\x64\runner\Release\` (انسخ المجلد كاملاً، لا الـ exe وحده).
 
-## ملاحظات مهمة
-- `lib/main_windows.dart` هو مدخل سطح المكتب: يفعّل `sqflite_common_ffi` لقاعدة البيانات ثم يشغّل `main()` العادي.
-- حزمتا `sqflite_common_ffi` و `sqlite3_flutter_libs` تُضافان وقت بناء الويندوز فقط (عمداً حتى لا تتأثر بناءات الآيفون والأندرويد).
-- غير مدعوم على الويندوز: تسجيل Google Drive للنسخ الاحتياطي (google_sign_in)، الإشعارات المحلية، بصمة الوجه (تتحول Windows Hello إن وُجدت). التطبيق يلتقط أخطاءها ولا يتعطل.
-- شاشة تجديد اللوحة (WebView) غير متاحة؛ الكود يفتح `https://admin.ftth.iq` بالمتصفح على الويندوز.
-- إن ظهرت أخطاء ترجمة بمكتبة معينة على الويندوز، الحل: استبدالها أو تغليف استخدامها بـ `if (Platform.isWindows)`.
-- المشروع لم يُجرَّب على الويندوز بعد (لم يُترجَم)؛ أي خطأ يظهر عند أول بناء يحتاج إصلاح بسيط.
+يبني السكربت نسخة من `HEAD` في مجلد مؤقت. يضيف اعتمادية SQLite الخاصة بالبناء هناك، ويشغّل مراحل بوابة الجودة ثم يبني إصدار Windows x64. يتحقق من ملفات Flutter الأساسية ومن توقيع Microsoft على حزمة Visual C++ قبل تضمينها. الناتج المتوقع `windows-dist/MILANO-Smart-Control-Setup.exe`. يطبع السكربت SHA‑256 وحالة توقيع المثبّت.
 
-## نص جاهز لإرساله لـ ChatGPT
-> هذا مشروع Flutter مرفق كملف zip. أريد بناء نسخة Windows منه. اتبع ملف WINDOWS_BUILD.md،
-> نفّذ الأوامر المذكورة، وأصلح أي أخطاء ترجمة تظهر تخص الويندوز دون تغيير سلوك التطبيق على iOS/Android،
-> ثم أعطني مجلد Release جاهزاً (مضغوطاً zip) مع شرح تشغيله.
+## حدود نسخة Windows الحالية
 
-## Google Drive على الويندوز (نسخ احتياطي تلقائي)
-- الكود جاهز: `lib/services/desktop_drive_auth.dart` + فرع الويندوز في `cloud_backup_service.dart`.
-- يحتاج مرة واحدة: Google Cloud Console ← فعّل Google Drive API ← Credentials ← Create OAuth client ID ← نوع **Desktop app**.
-- في التطبيق: الإعدادات ← «بيانات Google للويندوز» ← الصق Client ID و Client secret ← فعّل «نسخ تلقائي إلى Google Drive» ← يفتح المتصفح لتسجيل الدخول.
-- بعدها يُرفع الباك اب تلقائياً بعد كل تغيير (بعد 3 ثوانٍ)، ويُجدَّد التفويض تلقائياً.
+- يفتح مسار المشروع الوطني والدفع المتصفح الافتراضي على Windows ويعود التحقق من نتيجة الدفع إلى البوابة. WebView2 المدمج يحتاج تنفيذ المسار واختباره على Windows.
+- يجب التحقق على Windows 10 و11 x64 من تثبيت نظيف وترقية ببيانات SQLite اصطناعية، ومن التخزين الآمن وموثوقية الإغلاق وإعادة التشغيل. اختبر الدفع والتفعيل والقطع والاستئناف باستخدام خدمات اختبار فقط.
+- دعم Google Drive على Windows الموجود في التطبيق يستخدم تفويض Desktop OAuth. يتطلب ذلك بيانات عميل Google مخصصة، وتبقى إعدادات المستخدم خارج المثبّت.
