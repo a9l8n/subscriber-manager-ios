@@ -132,7 +132,7 @@ async function tick() {
   if (!G || G.ticking) return;
   G.ticking = true;
   try {
-    await G.engine.tick({ canSendReal: G.provider.info.state === 'connected' });
+    await G.engine.tick({ canSendReal: () => G.provider.info.state === 'connected' });
   } catch (e) {
     G.log('error', `tick: ${e.message}`);
   } finally { G.ticking = false; }

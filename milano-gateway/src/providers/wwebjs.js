@@ -1,9 +1,10 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { redact } = require('../core/log');
 const { Provider, SendError } = require('./base');
 
-const { listBrowsers, STRATEGIES, classifyError, cleanStaleLocks, killOrphans, probeLaunch, writeDiagnostics } = require('./wa-launch');
+const { listBrowsers, STRATEGIES, classifyError, killOrphans, probeLaunch, writeDiagnostics } = require('./wa-launch');
 
 function findBrowser() { return listBrowsers()[0] || null; }
 
@@ -43,7 +44,8 @@ class WwebjsProvider extends Provider {
     this.browserList = browsers;
     this.diag = null;
     this.watchdog = null;
-    this.lockRetries = 0;
+    this.startFlight = null;
+    this.stopFlight = null;
     this.orphanRun = null;
     this.platform = undefined;
     this.dataDir = dataDir;
@@ -51,6 +53,7 @@ class WwebjsProvider extends Provider {
     this.qrToDataUrl = qrToDataUrl;
     this.client = null;
     this.stopped = true;
+    this.reconnectAllowed = false;
     this.retry = 0;
     this.timer = null;
     this.browser = findBrowser();
@@ -60,8 +63,20 @@ class WwebjsProvider extends Provider {
   get kind() { return 'whatsapp-web'; }
   get receipts() { return { delivery: true, read: true }; }
 
-  async start() {
+  start() {
+    if (this.stopFlight) return this.stopFlight.then(() => this.start());
+    if (this.startFlight) return this.startFlight;
+    if (!this.stopped) return Promise.resolve();
     this.stopped = false;
+    this.reconnectAllowed = true;
+    const flight = this._start().finally(() => {
+      if (this.startFlight === flight) this.startFlight = null;
+    });
+    this.startFlight = flight;
+    return flight;
+  }
+
+  async _start() {
     const list = this.browserList || listBrowsers();
     if (!list.length) {
       this._fail('no_browser', new Error('no Edge/Chrome found'), { title: 'لم يُعثر على Edge أو Chrome', fix: 'ثبّت Microsoft Edge أو Google Chrome ثم أعد تشغيل الاتصال.' });
@@ -83,12 +98,9 @@ class WwebjsProvider extends Provider {
     const { Client, LocalAuth } = lib;
     this.setState('disconnected', { detail: 'جاري فحص المتصفح وتشغيل واتساب ويب…' });
     const sessionDir = path.join(this.dataDir, 'wa-session');
-    const killed = await killOrphans(sessionDir, { run: this.orphanRun, platform: this.platform }).catch(() => []);
-    if (killed.length) { this.log('warn', `killed orphan browser processes holding the WhatsApp session: ${killed.join(',')}`); await new Promise((r) => setTimeout(r, 1500)); }
-    const removed = cleanStaleLocks(sessionDir);
-    if (removed.length) this.log('info', `removed stale browser locks: ${removed.join(',')}`);
     if (!this.chosen) {
       const probe = await this.probe();
+      if (this.stopped) return;
       if (!probe.chosen) {
         const last = probe.attempts[probe.attempts.length - 1];
         this._fail('browser_launch', new Error(last ? last.error : 'no attempts'), { attempts: probe.attempts });
@@ -121,40 +133,49 @@ class WwebjsProvider extends Provider {
     this.client = client;
 
     client.on('qr', async (qr) => {
+      if (this.stopped || this.client !== client) return;
       this.retry = 0;
       clearTimeout(this.watchdog);
-      this.diag = null; this.lockRetries = 0;
+      this.diag = null;
       this.setState('qr_required', { detail: 'امسح رمز QR من واتساب بالموبايل: الأجهزة المرتبطة ← ربط جهاز' });
-      try { this.qr = this.qrToDataUrl ? await this.qrToDataUrl(qr) : null; } catch (_) { this.qr = null; }
+      let image = null;
+      try { if (this.qrToDataUrl) image = await this.qrToDataUrl(qr); } catch (_) { /* QR encoding failed */ }
+      if (this.stopped || this.client !== client || this.info.state !== 'qr_required') return;
+      this.qr = image;
       this.emit('qr', this.qr);
     });
     client.on('authenticated', () => this.log('info', 'whatsapp authenticated'));
     client.on('auth_failure', (m) => {
+      if (this.stopped || this.client !== client) return;
       this.log('warn', `whatsapp auth failure: ${m}`);
       this.setState('qr_required', { detail: 'الجلسة انتهت؛ لازم ربط جديد بـ QR' });
     });
     client.on('ready', () => {
+      if (this.stopped || this.client !== client) return;
       this.retry = 0;
       clearTimeout(this.watchdog);
-      this.diag = null; this.lockRetries = 0;
+      this.diag = null;
       const user = client.info && client.info.wid ? client.info.wid.user : null;
       this.setState('connected', { account: user, detail: null });
       this.log('info', 'whatsapp ready');
     });
     client.on('change_state', (st) => {
+      if (this.stopped || this.client !== client) return;
       this.log('info', `whatsapp state ${st}`);
       if (RESTRICTED.has(st)) this.setState('restricted', { detail: `واتساب قيّد الجلسة (${st})` });
       else if (st === 'CONFLICT') this.setState('disconnected', { detail: 'واتساب ويب مفتوح بمكان ثاني' });
       else if (st === 'UNPAIRED' || st === 'UNPAIRED_IDLE') this.setState('qr_required', { detail: 'الجهاز انفصل؛ لازم ربط جديد' });
-      else if (st === 'CONNECTED' && this.info.state !== 'connected') this.setState('connected', { detail: null });
+      // Only the ready event confirms that the provider can send.
     });
     client.on('disconnected', (reason) => {
+      if (this.stopped || this.client !== client) return;
       this.log('warn', `whatsapp disconnected: ${reason}`);
       const logout = String(reason).toUpperCase().includes('LOGOUT');
       this.setState(logout ? 'qr_required' : 'disconnected', { detail: logout ? 'انفصل الربط من الموبايل' : 'انقطع الاتصال؛ يعيد المحاولة تلقائياً' });
       this._scheduleReconnect();
     });
     client.on('message_ack', (msg, ack) => {
+      if (this.stopped || this.client !== client) return;
       const id = msg && msg.id ? msg.id._serialized : null;
       if (!id) return;
       if (ack === 2) this.emit('ack', id, 'delivered');
@@ -164,16 +185,12 @@ class WwebjsProvider extends Provider {
     try {
       await client.initialize();
     } catch (e) {
+      if (this.stopped || this.client !== client) return;
       this._fail('initialize', e, { browser: ch.exe, version: ch.version, strategy: ch.strategy.name });
       this.setState('disconnected', { detail: `تعذر تشغيل واتساب ويب: ${this.diag.title}. ${this.diag.fix}` });
       this.chosen = null; // يعاد فحص المتصفح بالمحاولة القادمة
-      if (this.diag.code === 'profile_locked' && this.lockRetries < 3 && !this.stopped) {
-        // متصفح يتيم ماسك الجلسة: _init التالي يقتله وينظف الأقفال؛ نعيد خلال ثوانٍ لا بعد 5 دقائق
-        this.lockRetries += 1;
-        this.log('warn', `profile locked by an old browser; retrying now (${this.lockRetries}/3)`);
-        clearTimeout(this.timer);
-        this.timer = setTimeout(() => { if (!this.stopped) this._init().catch(() => {}); }, 2500);
-        return;
+      if (this.diag.code === 'profile_locked' && !this.stopped) {
+        await killOrphans(sessionDir, { run: this.orphanRun, platform: this.platform }).catch(() => []);
       }
       this._scheduleReconnect();
     }
@@ -196,10 +213,9 @@ class WwebjsProvider extends Provider {
     const cls = classifyError(msg);
     this.diag = {
       at: new Date().toISOString(), stage, code: extra.code || cls.code,
-      title: extra.title || cls.title, fix: extra.fix || cls.fix, message: msg.split('\n')[0].slice(0, 400),
-      stack: String(err && err.stack || '').split('\n').slice(0, 6).join('\n'),
+      title: extra.title || cls.title, fix: extra.fix || cls.fix, message: redact(msg.split('\n')[0]).slice(0, 400),
       browser: extra.browser || null, version: extra.version || null, strategy: extra.strategy || null,
-      attempts: extra.attempts || null, platform: process.platform, node: process.version, retry: this.retry,
+      attempts: extra.attempts?.map(({ error, ...attempt }) => ({ ...attempt, ...(error ? { error: redact(error) } : {}) })) || null, platform: process.platform, node: process.version, retry: this.retry,
     };
     this.log('error', `whatsapp ${stage} failed [${this.diag.code}]: ${this.diag.message}`);
     writeDiagnostics(this.dataDir, this.diag);
@@ -208,25 +224,40 @@ class WwebjsProvider extends Provider {
   diagnostics() { return this.diag; }
 
   _scheduleReconnect() {
-    if (this.stopped) return;
-    clearTimeout(this.timer);
+    if (this.stopped || this.timer) return;
     const delays = [5, 15, 30, 60, 120, 300];
-    const d = delays[Math.min(this.retry, delays.length - 1)] * 1000;
-    this.retry += 1;
+    const d = delays[Math.min(this.retry++, delays.length - 1)] * 1000;
     this.timer = setTimeout(async () => {
-      try { if (this.client) await this.client.destroy(); } catch (_) { /* ignore */ }
-      this.client = null;
-      this._init();
+      this.timer = null;
+      await this._stop();
+      if (this.reconnectAllowed) await this.start();
     }, d);
   }
 
-  async stop() {
+  stop() {
+    this.reconnectAllowed = false;
+    return this._stop();
+  }
+
+  _stop() {
+    if (this.stopFlight) return this.stopFlight;
     this.stopped = true;
     clearTimeout(this.timer);
+    this.timer = null;
     clearTimeout(this.watchdog);
-    try { if (this.client) await this.client.destroy(); } catch (_) { /* ignore */ }
+    const client = this.client;
     this.client = null;
-    await killOrphans(path.join(this.dataDir, 'wa-session'), { run: this.orphanRun, platform: this.platform }).catch(() => []);
+    const starting = this.startFlight;
+    this.stopFlight = Promise.resolve().then(async () => {
+      try { await client?.destroy(); } catch (_) { /* browser owns its locks */ }
+      await starting?.catch(() => {});
+      if (client?.pupBrowser?.connected) {
+        try { await client.destroy(); } catch (_) { /* keep profile intact */ }
+      }
+      this.qr = null;
+      this.setState('disconnected', { account: null, detail: this.diag ? this.detail() : null });
+    }).finally(() => { this.stopFlight = null; });
+    return this.stopFlight;
   }
 
   /** فصل الربط ومسح الجلسة، ثم QR جديد. */
@@ -235,8 +266,7 @@ class WwebjsProvider extends Provider {
     await this.stop();
     fs.rmSync(path.join(this.dataDir, 'wa-session'), { recursive: true, force: true });
     this.setState('qr_required', { account: null, detail: 'انفصل الربط' });
-    this.stopped = false;
-    await this._init();
+    await this.start();
   }
 
   async relink() { await this.logout(); }

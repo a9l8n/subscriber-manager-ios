@@ -1,7 +1,7 @@
 {
   "name": "milano-connect-gateway",
   "productName": "MILANO Connect Gateway",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "MILANO Connect Gateway — بوابة واتساب لتطبيق إدارة المشتركين",
   "main": "src/main/main.js",
   "author": "MILANO",

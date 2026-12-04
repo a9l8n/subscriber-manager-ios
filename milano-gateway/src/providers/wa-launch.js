@@ -33,7 +33,7 @@ function classifyError(message) {
   const rules = [
     [/Cannot find module|MODULE_NOT_FOUND/i, 'module_missing', 'ملف ناقص داخل النسخة المثبتة', 'أعد تثبيت البرنامج (لا يحذف البيانات).'],
     [/Failed to launch|spawn .* (ENOENT|EACCES|EPERM)|ENOENT|EACCES|EPERM|not found/i, 'launch_failed', 'تعذر تشغيل المتصفح', 'تأكد أن Edge أو Chrome يفتح يدوياً، وأن مضاد الفيروسات لا يمنعه.'],
-    [/already running for|browser is already running|profile.*in use|SingletonLock|user data directory is already in use|lockfile/i, 'profile_locked', 'ملف جلسة واتساب مقفل بعملية قديمة', 'أُزيلت الأقفال تلقائياً؛ أغلق أي نافذة Edge/Chrome تخص البرنامج وأعد المحاولة.'],
+    [/already running for|browser is already running|profile.*in use|SingletonLock|user data directory is already in use|lockfile/i, 'profile_locked', 'ملف جلسة واتساب مقفل بعملية قديمة', 'إذا استمر القفل، أغلق عملية MILANO المرتبطة بهذه الجلسة أو أعد تشغيل Windows.'],
     [/Target closed|Protocol error|Browser closed|Connection closed|socket hang up|exited|crash/i, 'browser_crashed', 'المتصفح أُغلق فور تشغيله', 'غالباً تعارض صلاحيات أو مضاد فيروسات؛ جرّب استراتيجية بديلة (تلقائياً) أو حدّث Edge.'],
     [/timeout|timed out|Navigation/i, 'timeout', 'انتهت المهلة أثناء تحميل واتساب ويب', 'تحقق من الإنترنت والوقت والتاريخ بالحاسبة، وأن web.whatsapp.com غير محجوب.'],
     [/net::ERR|ERR_INTERNET|ERR_NAME|ERR_CONNECTION|ENOTFOUND|EAI_AGAIN/i, 'network', 'لا يوجد اتصال بواتساب ويب', 'تحقق من الإنترنت أو الـ DNS/Proxy.'],
@@ -109,12 +109,29 @@ async function killOrphans(sessionDir, deps = {}) {
   if (!sessionDir) return [];
   if (platform === 'win32') {
     const q = String(sessionDir).replace(/'/g, "''");
-    const script = `$d='${q}'; $k=@(); Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(msedge|chrome)\\.exe$' -and $_.CommandLine -and $_.CommandLine.IndexOf($d, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { $k += $_.ProcessId; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; $k -join ','`;
+    const script = [
+      `$d=[regex]::Escape([IO.Path]::Combine('${q}','session-milano'))`,
+      `$profile='(?:^|\\s)(?:"--user-data-dir='+$d+'"|--user-data-dir="'+$d+'"|--user-data-dir='+$d+')(?=\\s|$)'`,
+      '$k=@()',
+      `Get-CimInstance Win32_Process | Where-Object {
+        $_.Name -match '^(msedge|chrome)\\.exe$' -and $_.CommandLine -match $profile -and
+        $_.CommandLine -notmatch '(?:^|\\s)"?--type='
+      } | ForEach-Object {
+        $p=$_
+        if (!(Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ParentProcessId)")) {
+          $latest=Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ProcessId)"
+          if ($latest -and $latest.CreationDate -eq $p.CreationDate -and $latest.CommandLine -eq $p.CommandLine) {
+            Stop-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
+            if ($?) { $k += $p.ProcessId }
+          }
+        }
+      }`,
+      "$k -join ','",
+    ].join('\n');
     const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], 20000);
     return String(r.out || '').trim().split(',').filter((x) => /^\d+$/.test(x)).map(Number);
   }
-  const r = await run('pkill', ['-f', '--', `--user-data-dir=${sessionDir}`], 8000);
-  return r.ok ? ['pkill'] : [];
+  return [];
 }
 
 module.exports = { killOrphans, listBrowsers, STRATEGIES, classifyError, cleanStaleLocks, probeLaunch, writeDiagnostics };

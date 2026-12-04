@@ -108,6 +108,10 @@ function card(t, v, s, cls, to) { return `<div class="card ${cls}" data-go="${to
 function renderHome() {
   const st = S.status; const q = st.queue;
   const [waT, waC] = WA[S.whatsapp.state] || [S.whatsapp.state, 'bad'];
+  const next = st.nextScheduledAt && new Intl.DateTimeFormat('ar-IQ', {
+    timeZone: 'Asia/Baghdad', dateStyle: 'short', timeStyle: 'short',
+  }).format(new Date(st.nextScheduledAt));
+  const syncResult = st.sync.lastResult;
   const sendT = st.sending.paused ? 'موقوف' : (st.sending.dryRun ? 'تجربة فقط' : 'شغّال');
   const sendS = st.sending.paused ? (PAUSE[st.sending.reason] || st.sending.reason || '') : (S.settings.realSendingEnabled ? 'الإرسال الحقيقي مفعّل' : '');
   const link = S.net.listening ? (S.net.urls[0] ? S.net.urls[0].url.replace(/^https?:\/\//, '') : 'ماكو شبكة') : 'متوقف';
@@ -116,6 +120,9 @@ function renderHome() {
     card('الإرسال', sendT, sendS, st.sending.paused ? 'warn' : 'ok', 'set'),
     card('الطابور', num(q.scheduled + q.queued + q.held), `موقوفة ${num(q.held)} · فشلت ${num(q.failed)}`, q.held || q.failed || q.unknown ? 'warn' : 'ok', 'msgs'),
     card('آخر مزامنة', ago(st.sync.lastSyncAt), `${num(st.sync.subscribers)} مشترك`, st.sync.lastSyncAt && Date.now() - Date.parse(st.sync.lastSyncAt) < 6 * 3600000 ? 'ok' : 'warn', 'subs'),
+    card('موعد أقرب رسالة', next || '—', 'بتوقيت بغداد', '', 'msgs'),
+    card('دور الخادم', st.server.role === 'backup' ? 'احتياطي' : 'أساسي',
+      syncResult ? `آخر دفعة · مقبول ${num(syncResult.accepted)} · مرفوض ${num(syncResult.rejected)}` : '', '', 'set'),
     card('الاتصال', link, S.net.diag.length ? `${S.net.diag.length} ملاحظة` : 'جاهز للآيفون', !S.net.listening ? 'bad' : (S.net.diag.length ? 'warn' : 'ok'), 'link'),
   ].join('');
   $$('#home-cards .card').forEach((c) => c.addEventListener('click', () => c.dataset.go && go(c.dataset.go)));
@@ -123,6 +130,8 @@ function renderHome() {
   if (S.whatsapp.state !== 'connected') issues.push({ red: S.whatsapp.state !== 'qr_required', text: `واتساب ${WA[S.whatsapp.state] ? WA[S.whatsapp.state][0] : S.whatsapp.state}`, fix: S.whatsapp.detail || 'روح لصفحة واتساب' });
   if (!S.settings.realSendingEnabled) issues.push({ text: 'الإرسال الحقيقي مو مفعّل', fix: 'فعّله من الإعدادات لما تكون جاهز (المحاكاة شغّالة)' });
   for (const d of S.net.diag) issues.push({ red: /port|bind|no_lan/.test(d.code), text: d.text, fix: d.fix });
+  if (syncResult?.rejected) issues.push({ text: `رُفض ${num(syncResult.rejected)} من آخر دفعة مزامنة`,
+    fix: syncResult.reasons.map((reason) => ({ stale_revision: 'مراجعة أقدم أو مكررة', stale_source: 'بيانات المصدر أقدم' })[reason] || reason).join(' · ') });
   if (q.unknown) issues.push({ text: `${num(q.unknown)} رسالة حالتها مجهولة`, fix: 'تأكد يدوياً من واتساب إذا وصلت؛ البرنامج ما يعيدها' });
   if (!S.tokenSet) issues.push({ red: true, text: 'مفتاح الربط غير مهيأ', fix: 'أعد تشغيل البرنامج' });
   $('#home-issues').innerHTML = issues.length

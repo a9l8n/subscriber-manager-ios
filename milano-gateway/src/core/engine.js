@@ -238,7 +238,14 @@ class Engine {
   }
 
   setDryRun(enabled) {
-    this.setSetting('dryRunAll', !!enabled);
+    this.db.tx(() => {
+      if (!enabled && this.settings().dryRunAll) {
+        const pending = this.db.all("SELECT id FROM messages WHERE dry_run = 0 AND status IN ('queued','scheduled','held','failed')");
+        for (const { id } of pending) this._setStatus(id, 'cancelled', { error_code: 'simulation_ended' });
+      }
+      this.setSetting('dryRunAll', !!enabled);
+    });
+    this.emit('messages');
     return { dryRun: !!enabled };
   }
 
@@ -273,9 +280,9 @@ class Engine {
         if (!id || !Number.isInteger(c.revision) || R.parseTs(c.sourceUpdatedAt) == null) {
           throw new R.ApiError(422, 'invalid_request', 'invalid change');
         }
-        const cur = this.db.get('SELECT revision, source_updated_at FROM subscribers WHERE id = ?', id);
-        if (cur && c.revision <= cur.revision) {
-          conflicts.push({ subscriberId: id, serverRevision: cur.revision, serverSourceUpdatedAt: cur.source_updated_at, reason: 'stale_revision' });
+        const cur = this.db.get('SELECT revision, source_updated_at, data, deleted FROM subscribers WHERE id = ?', id);
+        if (cur && (c.revision <= cur.revision || R.parseTs(c.sourceUpdatedAt) < R.parseTs(cur.source_updated_at))) {
+          conflicts.push({ subscriberId: id, serverRevision: cur.revision, serverSourceUpdatedAt: cur.source_updated_at, reason: c.revision <= cur.revision ? 'stale_revision' : 'stale_source' });
           continue;
         }
         const data = c.deleted ? null : (() => {
@@ -291,19 +298,37 @@ class Engine {
             messagingStopped: d.messagingStopped === true,
           };
         })();
+        const previous = cur?.data ? JSON.parse(cur.data) : null;
+        const { portalDataAsOf: oldPortal, ...oldFields } = previous || {};
+        if (previous && data && R.parseTs(oldPortal) != null &&
+            (R.parseTs(data.portalDataAsOf) == null || R.parseTs(data.portalDataAsOf) < R.parseTs(oldPortal))) {
+          // Preserve confirmed portal data without suppressing opt-outs or local debt changes.
+          data.portalDataAsOf = oldPortal;
+          data.expiresAt = previous.expiresAt;
+        }
+        const { portalDataAsOf, ...newFields } = data || {};
+        const unchanged = previous && data && JSON.stringify(oldFields) === JSON.stringify(newFields);
         this.db.run(`INSERT INTO subscribers (id, revision, source_updated_at, data, deleted, updated_at) VALUES (?,?,?,?,?,?)
           ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, source_updated_at = excluded.source_updated_at,
           data = excluded.data, deleted = excluded.deleted, updated_at = excluded.updated_at`,
         id, c.revision, R.iso(R.parseTs(c.sourceUpdatedAt)), data ? JSON.stringify(data) : null, c.deleted ? 1 : 0, nowIso);
         // الرسائل المعلّقة بمراجعة أقدم تتوقف حتى يعيد التطبيق بناءها أو إلغاءها (5.8)
-        const old = this.db.all(`SELECT id FROM messages WHERE subscriber_id = ? AND status IN ('scheduled','queued')
-          AND validation_required = 1 AND subscriber_revision < ?`, id, c.revision);
-        for (const o of old) this._setStatus(o.id, 'held', { hold_reason: 'subscriber_changed' });
+        if (unchanged) {
+          this.db.run(`UPDATE messages SET subscriber_revision = ? WHERE subscriber_id = ?
+            AND subscriber_revision = ? AND validation_required = 1
+            AND (status IN ('scheduled','queued') OR (status = 'held' AND hold_reason IN ('stale_data','stale_portal_data')))`,
+          c.revision, id, cur.revision);
+        } else {
+          const old = this.db.all(`SELECT id FROM messages WHERE subscriber_id = ? AND status IN ('scheduled','queued')
+            AND validation_required = 1 AND subscriber_revision < ?`, id, c.revision);
+          for (const o of old) this._setStatus(o.id, 'held', { hold_reason: 'subscriber_changed' });
+        }
         accepted.push({ subscriberId: id, revision: c.revision });
       }
       const wm = (this.db.meta('watermark', 0) || 0) + 1;
       this.db.setMeta('watermark', wm);
-      this.db.setMeta('lastSyncAt', nowIso);
+      if (accepted.length) this.db.setMeta('lastSyncAt', nowIso);
+      this.db.setMeta('lastSyncResult', { accepted: accepted.length, rejected: conflicts.length, reasons: [...new Set(conflicts.map((c) => c.reason))] });
       const out = { batchId: b.batchId, accepted, conflicts, watermark: `w_${wm}` };
       this.db.run('INSERT INTO sync_batches (batch_id, result, at) VALUES (?,?,?)', b.batchId, JSON.stringify(out), nowIso);
       return out;
@@ -370,8 +395,11 @@ class Engine {
         realSendingEnabled: !!s.realSendingEnabled,
       },
       queue: this.counts(),
+      nextScheduledAt: this.db.get(`SELECT MIN(scheduled_at) AS at FROM messages
+        WHERE status IN ('scheduled','queued') AND expires_at > ?`, R.iso(this.now())).at,
       sync: {
         lastSyncAt: this.db.meta('lastSyncAt', null),
+        lastResult: this.db.meta('lastSyncResult', null),
         sourceUpdatedAt: src && src.m ? src.m : null,
         maxStalenessMinutes: s.maxStalenessMinutes,
         subscribers: n,
@@ -410,11 +438,21 @@ class Engine {
     if (R.inQuietHours(nowMs, s.quiet)) return { sent: 0, quiet: true };
 
     let sent = 0;
-    const batch = this.db.all("SELECT * FROM messages WHERE status = 'queued' ORDER BY scheduled_at ASC, seq ASC LIMIT 20");
-    for (const r of batch) {
+    const batch = this.db.all("SELECT id FROM messages WHERE status = 'queued' ORDER BY scheduled_at ASC, seq ASC LIMIT 20");
+    for (const { id } of batch) {
+      const s = this.settings();
+      const nowMs = this.now();
+      if (s.role !== 'primary' || s.paused || R.inQuietHours(nowMs, s.quiet)) break;
+      const r = this.db.get("SELECT * FROM messages WHERE id = ? AND status = 'queued'", id);
+      if (!r) continue;
+      if (R.parseTs(r.expires_at) <= nowMs) {
+        this.db.tx(() => this._setStatus(id, 'cancelled', { error_code: 'expired' }));
+        this.emit('messages');
+        continue;
+      }
       const dry = !!r.dry_run || !!s.dryRunAll;
       if (!dry) {
-        if (!s.realSendingEnabled || !canSendReal) continue; // تبقى queued
+        if (!s.realSendingEnabled || !(typeof canSendReal === 'function' ? canSendReal() : canSendReal)) continue; // تبقى queued
         if (!this._withinLimits(s.limits, nowMs)) break;
       }
       const msg = {
@@ -437,15 +475,19 @@ class Engine {
       this.emit('messages');
       try {
         const res = await this.provider.send(r.phone, r.text);
-        this.db.tx(() => this._setStatus(r.id, 'sent', { sent_at: R.iso(this.now()), provider_id: res && res.id ? String(res.id) : null }));
+        if (!res?.id) {
+          this.db.tx(() => this._setStatus(id, 'unknown', { error_code: 'uncertain' }));
+        } else {
+          this.db.tx(() => this._setStatus(id, 'sent', { sent_at: R.iso(this.now()), provider_id: String(res.id) }));
+          sent += 1;
+        }
         this._noteSend(nowMs);
-        sent += 1;
       } catch (e) {
         const code = e && e.code ? String(e.code) : 'send_failed';
         if (code === 'uncertain') {
-          this.db.tx(() => this._setStatus(r.id, 'unknown', { error_code: code, error_message: String(e.message || '').slice(0, 200) }));
+          this.db.tx(() => this._setStatus(r.id, 'unknown', { error_code: code, error_message: code }));
         } else {
-          this.db.tx(() => this._setStatus(r.id, 'failed', { error_code: code, error_message: String(e.message || '').slice(0, 200) }));
+          this.db.tx(() => this._setStatus(r.id, 'failed', { error_code: code, error_message: code }));
         }
         this.log('warn', `send ${r.id} failed: ${code}`);
       }

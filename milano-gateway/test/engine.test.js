@@ -276,3 +276,56 @@ test('القواعد والقوالب: إصدار وتعارض', () => {
   assert.throws(() => engine.putDoc('rules', { baseVersion: 0, items: [] }), { code: 'version_conflict', http: 409 });
   assert.equal(engine.getDoc('rules').items[0].id, 'r1');
 });
+
+test('emergency stop during a provider request prevents the rest of the burst', async () => {
+  const { engine, provider } = setup();
+  engine.syncSubscribers({ batchId: 'stop-burst', changes: [sub('p_1', 1, T0 - 1000)] });
+  const [first, second] = engine.enqueue({ messages: [msg('first'), msg('second')] }, W).results;
+  provider.send = async () => {
+    engine.pause('test');
+    return { id: 'synthetic-provider-id' };
+  };
+  await engine.tick({ canSendReal: true });
+  assert.equal(st(engine, first.id), 'sent');
+  assert.equal(st(engine, second.id), 'queued');
+});
+
+test('leaving global simulation cannot release pending work to the provider', async () => {
+  const { engine, provider } = setup();
+  engine.syncSubscribers({ batchId: 'sim-sync', changes: [sub('p_1', 1, T0 - 1000)] });
+  engine.setDryRun(true);
+  const { id } = engine.enqueue({ messages: [msg('global-simulation')] }, W).results[0];
+  engine.setDryRun(false);
+  await engine.tick({ canSendReal: true });
+  assert.equal(st(engine, id), 'cancelled');
+  assert.equal(provider.sent.length, 0);
+  assert.equal(engine.enqueue({ messages: [msg('global-simulation')] }, W).results[0].result, 'duplicate');
+});
+
+test('a provider response without a receipt ID stays unknown', async () => {
+  const { engine, provider } = setup();
+  engine.syncSubscribers({ batchId: 'receipt-sync', changes: [sub('p_1', 1, T0 - 1000)] });
+  const { id } = engine.enqueue({ messages: [msg('no-receipt')] }, W).results[0];
+  provider.send = async () => ({});
+  await engine.tick({ canSendReal: true });
+  assert.equal(st(engine, id), 'unknown');
+});
+
+test('sync confirms unchanged snapshots without refreshing the underlying portal timestamp', () => {
+  const { engine, c } = setup();
+  const original = sub('p_1', 1, T0 - 60000);
+  engine.syncSubscribers({ batchId: 'initial', changes: [original] });
+  const { id } = engine.enqueue({ messages: [msg('freshness')] }, W).results[0];
+  c.add(1000);
+  assert.equal(engine.syncSubscribers({ batchId: 'fresh', changes: [{
+    ...original, revision: 2, sourceUpdatedAt: iso(c.t), data: { ...original.data, portalDataAsOf: null },
+  }] }).accepted.length, 1);
+  assert.equal(engine.subscriber('p_1').data.portalDataAsOf, original.data.portalDataAsOf);
+  assert.equal(st(engine, id), 'queued');
+  c.add(1000);
+  const rejection = engine.syncSubscribers({ batchId: 'old-source', changes: [{ ...original, revision: 3 }] });
+  assert.equal(rejection.conflicts[0].reason, 'stale_source');
+  const status = engine.status({ whatsapp: {}, version: 'x', capabilities: [] });
+  assert.equal(status.sync.lastSyncAt, iso(c.t - 1000));
+  assert.deepEqual(status.sync.lastResult, { accepted: 0, rejected: 1, reasons: ['stale_source'] });
+});
