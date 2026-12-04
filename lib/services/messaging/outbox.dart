@@ -96,7 +96,7 @@ class Outbox {
   /// [onConflicts]: تعارضات مراجعات المزامنة — تُحل بـ [resolveConflict] لا برفع الرقم عشوائياً.
   /// [sends] = false (الإيقاف الطارئ): تنفَّذ عمليات الإلغاء والمزامنة فقط وتبقى الرسائل بالصندوق.
   Future<FlushReport> flush(GatewayClient c,
-      {void Function(List<SyncConflict>)? onConflicts, bool sends = true, DateTime? now, bool Function(OutgoingMessage)? canSend}) async {
+      {void Function(List<SyncConflict>)? onConflicts, void Function(SyncResult)? onSync, bool sends = true, DateTime? now, bool Function(OutgoingMessage)? canSend}) async {
     final ops = await store.load();
     // رسالة انتهت صلاحيتها قبل ما توصل السيرفر ما تنرسل أبداً (ولا تتحول يدوي)
     final expired = <Map<String, dynamic>>[];
@@ -140,6 +140,7 @@ class Outbox {
           case 'sync':
             final r = await c.syncSubscribersRaw('${op['batchId']}',
                 [for (final e in op['changes'] as List) Map<String, dynamic>.from(e as Map)]);
+            onSync?.call(r);
             if (r.conflicts.isNotEmpty) onConflicts?.call(r.conflicts);
         }
         ops.removeWhere((o) => o['id'] == op['id']);

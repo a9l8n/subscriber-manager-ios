@@ -55,6 +55,23 @@ RulesEngine engine({bool auto = true, bool dry = false, Set<String> handled = co
     );
 
 void main() {
+  test('معاينة تذكير اليوم السابق حسب بغداد دون إرساله مبكراً', () {
+    final expiry = DateTime.utc(2026, 12, 4, 22); // 5 كانون الأول في بغداد.
+    final seen = engine().evaluate(now, [
+      sub('allowed', exp: expiry),
+      sub('denied', exp: expiry, consent: 'denied'),
+    ], preview: true);
+    expect(seen.candidates.where((c) => c.message.eventType == 'expiry1d'), isEmpty);
+    final forecast = seen.forecast.singleWhere((c) => c.message.eventType == 'expiry1d');
+    expect(forecast.message.subscriberId, 'allowed');
+    expect(forecast.message.scheduledAt, DateTime.utc(2026, 12, 4, 7));
+    expect(seen.skipped.any((s) => s.subscriberId == 'denied' &&
+        s.reason == 'consent_denied'), isTrue);
+    final handled = engine(handled: {forecast.message.eventId})
+        .evaluate(now, [sub('allowed', exp: expiry)], preview: true);
+    expect(handled.forecast.where((c) => c.message.eventType == 'expiry1d'), isEmpty);
+  });
+
   test('أيام الانتهاء بتوقيت بغداد: 3 أيام، يوم، يوم الانتهاء، بعده', () {
     DateTime exp(int days) => now.add(Duration(days: days));
     final e = engine().evaluate(now, [

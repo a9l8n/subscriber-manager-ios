@@ -9,6 +9,7 @@ import 'finance/audit_corrections.dart';
 import 'finance/closed_period_compat.dart';
 import 'finance/finance_backup.dart';
 import 'finance/owner_ledger.dart';
+import 'finance/owner_reconciliation.dart';
 import 'finance/finance_engine.dart';
 import 'finance/finance_ids.dart';
 import 'finance/finance_merge.dart';
@@ -3118,6 +3119,7 @@ eventKey: 'review',
     String note = '',
     FinanceAccount fundingAccount = FinanceAccount.cash,
     String? opId,
+    DateTime? recordedDay,
   }) async {
     if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
     if (amount <= 0) return;
@@ -3130,8 +3132,8 @@ eventKey: 'review',
       'type': 'expense',
       'category': category,
       'amount': amount,
-      'date': _date(now),
-      'createdAt': now.toUtc().toIso8601String(),
+      'date': recordedDay == null ? _date(now) : BaghdadTime.dayKey(recordedDay),
+      'createdAt': recordedDay == null ? now.toUtc().toIso8601String() : '${BaghdadTime.dayKey(recordedDay)}T00:00:00',
       'description': note.trim(),
       if (category == portalFundingCategory) 'fundingAccount': fundingAccount.name,
     });
@@ -3862,6 +3864,10 @@ eventKey: expires,
       if (a.isNotEmpty || b.isNotEmpty) settings[k] = {...b, ...a};
     }
     // سجلات المحذوف: اتحاد السجلات والمعرّفات الدائمة.
+    settings[ownerMatchesKey] = FinanceBackup.mergeOwnerEntries(
+        _list(curS[ownerMatchesKey]), _list(inS[ownerMatchesKey]));
+    settings[ownerMatchesKey] = FinanceBackup.mergeOwnerEntries(
+        _list(curS[ownerMatchesKey]), _list(inS[ownerMatchesKey]));
     settings['ownerLedger'] = FinanceBackup.mergeOwnerEntries(
         _list(curS['ownerLedger']), _list(inS['ownerLedger']));
     final seenDel = <String>{};
@@ -4660,6 +4666,79 @@ eventKey: expires,
 
   OwnerSummary get ownerSummary => OwnerLedger.summarize(ownerEntries);
 
+  List<Map<String, dynamic>> get ownerMatches =>
+      _list(settings[ownerMatchesKey])..sort((a, b) =>
+          '${b['at']}'.compareTo('${a['at']}'));
+
+  Map<BoxAccount, double> get ownerExpectedBalances {
+    final opening = _map(settings[ownerOpeningKey]);
+    final from = BaghdadTime.parse(opening['date']);
+    if (from == null) return {};
+    final start = BaghdadTime.startOfDay(from);
+    return expectedBoxAmounts(
+      from: start,
+      openings: readBoxAmounts(opening['amounts']),
+      ownerEntries: ownerEntries,
+      transactions: finance.query(range: FinRange(start, BaghdadTime.nowWall())),
+    );
+  }
+
+  Future<void> _saveOwnerReconciliation(Map<String, dynamic> Function() patch) async {
+    if (!_ready) await loadLocal();
+    final next = _persistTail.then((_) async {
+      final updates = patch();
+      if (updates.isEmpty) return;
+      final encoded = jsonEncode({
+        ...localState,
+        'settings': {...settings, ...updates},
+      });
+      await _writeState(encoded);
+      localState['settings'] = {...settings, ...updates};
+      _scheduleCloudBackup();
+
+    });
+    _persistTail = next.catchError((_) {});
+    await next;
+  }
+
+  Map<String, double> _validatedBoxAmounts(Map<BoxAccount, double> amounts) {
+    if (amounts.isEmpty || amounts.values.any((v) => !v.isFinite || v < 0)) {
+      throw StateError('أدخل رصيداً واحداً على الأقل بمبلغ صالح');
+    }
+    return {for (final e in amounts.entries) e.key.name: e.value};
+  }
+
+  Future<void> saveOwnerOpening(DateTime date, Map<BoxAccount, double> amounts) {
+    final checked = _validatedBoxAmounts(amounts);
+    final day = DateTime.utc(date.year, date.month, date.day);
+    if (day.isAfter(BaghdadTime.nowWall())) {
+      throw StateError('حدد تاريخ بداية غير مستقبلي');
+    }
+    return _saveOwnerReconciliation(() => {
+      ownerOpeningKey: {'date': BaghdadTime.dayKey(day), 'amounts': checked},
+    });
+  }
+
+  Future<void> saveOwnerMatch(String id, Map<BoxAccount, double> amounts) {
+    final actual = _validatedBoxAmounts(amounts);
+    return _saveOwnerReconciliation(() {
+      final history = ownerMatches;
+      if (history.any((row) => row['id'] == id)) return {};
+      final expected = ownerExpectedBalances;
+      return {
+        ownerMatchesKey: [
+          ...history,
+          {
+            'id': id,
+            'at': DateTime.now().toUtc().toIso8601String(),
+            'actual': actual,
+            'expected': {for (final e in expected.entries) e.key.name: e.value},
+          },
+        ],
+      };
+    });
+  }
+
   Future<void> addOwnerEntry({
     required String kind,
     required double amount,
@@ -4796,24 +4875,35 @@ eventKey: expires,
     required double amount,
     required String forMonth,
     String note = '',
+    DateTime? recordedDay,
+    FinanceAccount? account,
+    String? opId,
   }) async {
-    if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
-    if (amount <= 0) return;
+    if (!amount.isFinite || amount <= 0) throw StateError('المبلغ غير صالح');
     final now = DateTime.now();
-    final records = _list(localState['transactions']);
-    records.add({
-      'id': now.microsecondsSinceEpoch.toString(),
-      'opId': FinanceIds.next(now),
-      'customerId': '',
-      'type': 'rebate',
-      'rebateMonth': forMonth,
-      'amount': amount,
-      'date': _date(now),
-      'createdAt': now.toUtc().toIso8601String(),
-      'description': note.trim().isEmpty ? 'راجع الشركة' : note.trim(),
-    });
-    localState['transactions'] = records;
-    await _persist();
+    final key = opId ?? FinanceIds.next(now);
+    final description = note.trim().isEmpty ? 'راجع الشركة' : note.trim();
+    final old = _financialOperation(key);
+    if (old == null) {
+      final day = recordedDay == null ? _date(now) : BaghdadTime.dayKey(recordedDay);
+      localState['transactions'] = [...transactions, {
+        'id': now.microsecondsSinceEpoch.toString(),
+        'opId': key,
+        'customerId': '',
+        'type': 'rebate',
+        'rebateMonth': forMonth,
+        'amount': amount,
+        'date': day,
+        'createdAt': recordedDay == null ? now.toUtc().toIso8601String() : '${day}T00:00:00',
+        'description': description,
+        if (account != null) 'fundingAccount': account.name,
+      }];
+    } else if (old['type'] != 'rebate' || old['amount'] != amount ||
+        old['rebateMonth'] != forMonth || old['description'] != description ||
+        old['fundingAccount'] != account?.name) {
+      throw StateError('تختلف هذه الحركة عن الحركة المحفوظة');
+    }
+    await _persistFinancialOperation(key);
     notifyListeners();
   }
 

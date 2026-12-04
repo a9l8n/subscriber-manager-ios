@@ -89,7 +89,9 @@ class QueueItem {
   final String? holdReason, error;
   final GatewayMessage? server;
   final Candidate? local;
+  final bool preview;
   const QueueItem({
+    this.preview = false,
     required this.subscriberId,
     required this.name,
     required this.eventType,
@@ -210,6 +212,10 @@ class MilanoConnect extends ChangeNotifier {
   String? unsupported;
   List<GatewayMessage> serverMessages = const [];
   List<Candidate> review = const [];
+  List<QueueItem> _forecast = const [];
+  int evaluatedSubscribers = 0;
+  int eligibleSubscribers = 0;
+  int excludedSubscribers = 0;
   List<Skip> skipped = const [];
   int pendingOps = 0;
   List<Map<String, dynamic>> rejectedOps = const [];
@@ -267,10 +273,10 @@ class MilanoConnect extends ChangeNotifier {
     AppState.i.addListener(_onAppChanged);
     AppState.i.onCashReceipt = notePayment;
     AppState.i.onDebtCharge = noteDebtCharge;
+    _onAppChanged();
   }
 
   void _onAppChanged() {
-    if (!configured) return; // بلا ربط: التقييم المحلي يصير عند فتح المركز
     _appDebounce?.cancel();
     _appDebounce = Timer(const Duration(seconds: 3), () => unawaited(refresh(fetch: false, auto: true)));
   }
@@ -315,13 +321,43 @@ class MilanoConnect extends ChangeNotifier {
 
   // ───────── الدورة الكاملة ─────────
   Future<void>? _inflight;
+  Future<void>? _syncNowFlight;
+  bool get synchronizing => _syncNowFlight != null;
+  int syncedSubscribers = 0;
+  int syncConflicts = 0;
+  int _syncBatchSequence = 0;
+  String? sourceSyncError;
+
+  Future<void> syncNow({Future<void> Function()? refreshSource, bool full = false}) {
+    final active = _syncNowFlight;
+    if (active != null) return active;
+    final operation = Future<void>.microtask(() async {
+      sourceSyncError = null;
+      notifyListeners();
+      try {
+        if (refreshSource != null) {
+          await refreshSource();
+          needsSourceRefresh = false;
+        }
+        await refresh(full: full);
+      } catch (e) {
+        sourceSyncError = e.toString();
+      }
+    });
+    _syncNowFlight = operation.whenComplete(() {
+      _syncNowFlight = null;
+      notifyListeners();
+    });
+    return _syncNowFlight!;
+  }
+
 
   /// [fetch]: جلب الحالة والرسائل من السيرفر. [evaluate]: تقييم القواعد.
   /// [auto]: تحديث تلقائي (مؤقت/تغيّر بيانات) — يتأجل أثناء عملية مالية بالبوابة حتى ما يتزاحمون،
   /// ويُتخطّى إذا أكو تحديث شغّال. الطلب اليدوي ينتظر الجاري ثم يشتغل (ما يضيع).
-  Future<void> refresh({bool fetch = true, bool evaluate = true, bool auto = false}) async {
+  Future<void> refresh({bool fetch = true, bool evaluate = true, bool auto = false, bool full = false}) async {
     await init();
-    if (auto && FtthApi.changesActive > 0) return;
+    if (auto && (FtthApi.changesActive > 0 || synchronizing)) return;
     while (_inflight != null) {
       if (auto) return;
       await _inflight;
@@ -329,14 +365,14 @@ class MilanoConnect extends ChangeNotifier {
     final done = Completer<void>();
     _inflight = done.future;
     try {
-      await _refreshNow(fetch: fetch, evaluate: evaluate);
+      await _refreshNow(fetch: fetch, evaluate: evaluate, full: full);
     } finally {
       _inflight = null;
       done.complete();
     }
   }
 
-  Future<void> _refreshNow({required bool fetch, required bool evaluate}) async {
+  Future<void> _refreshNow({required bool fetch, required bool evaluate, required bool full}) async {
     busy = true;
     notifyListeners();
     try {
@@ -372,7 +408,14 @@ class MilanoConnect extends ChangeNotifier {
       for (final f in list) {
         _names[f.id] = f.name;
       }
-      final tracked = _track(list);
+      final wantsFull = configured && (full || store.lastFullSyncAt == null);
+      final queueHasSync = store.outboxOps.any((op) =>
+          op['kind'] == 'sync' && op['rejected'] != true);
+      final fullBatch = wantsFull && !queueHasSync;
+      final tracked = _track(list, full: fullBatch);
+      syncedSubscribers = 0;
+      syncConflicts = 0;
+      final accepted = <String>{};
       if (evaluate) {
         _evaluate(tracked);
       } else {
@@ -381,6 +424,13 @@ class MilanoConnect extends ChangeNotifier {
       if (primaryClient != null && primaryIsCurrent() && canUseServer) {
         try {
           final rep = await _serial(() => outbox.flush(primaryClient,
+              onSync: (result) {
+                if (!primaryIsCurrent()) return;
+                accepted.addAll(result.accepted);
+                syncedSubscribers = accepted.length;
+                syncConflicts += result.conflicts.length;
+                notifyListeners();
+              },
               onConflicts: (c) {
                 if (primaryIsCurrent()) _onConflicts(c, tracked);
               },
@@ -393,6 +443,14 @@ class MilanoConnect extends ChangeNotifier {
                   store.consentOf(message.subscriberId).allowsAuto(message.eventType),
               now: now()));
           if (!primaryIsCurrent()) return;
+          if (accepted.isNotEmpty) {
+            store.lastConfirmedSyncAt = now();
+            if (wantsFull && tracked.isNotEmpty &&
+                tracked.every((f) => accepted.contains(f.id))) {
+              store.lastFullSyncAt = store.lastConfirmedSyncAt;
+            }
+            store.save();
+          }
           for (final e in rep.expired) {
             store.log('${e['subscriberId']}', CommEntry(now(), '${e['eventType']}', 'local', 'expired'));
           }
@@ -441,6 +499,7 @@ class MilanoConnect extends ChangeNotifier {
         f.name,
         f.phone,
         f.expiresAt?.toUtc().toIso8601String() ?? '',
+        f.portalDataAsOf?.toUtc().toIso8601String() ?? '',
         f.currentDebt.toStringAsFixed(0),
         f.consent.status,
         (f.consent.types.toList()..sort()).join(','),
@@ -480,12 +539,11 @@ class MilanoConnect extends ChangeNotifier {
 
   /// يحدّث رقم المراجعة لكل مشترك تغيّرت بياناته فعلاً (بصمة)، ويكتشف التسديد والتجديد
   /// فيرسل طلبات الإلغاء ورسائل التأكيد. يرجع البيانات بأرقام المراجعة المحدّثة.
-  List<SubscriberFacts> _track(List<SubscriberFacts> raw) {
+  List<SubscriberFacts> _track(List<SubscriberFacts> raw, {required bool full}) {
     final t = now();
     final out = <SubscriberFacts>[];
     final changes = <SubscriberSnapshot>[];
     final eng = _engine();
-    final firstSync = configured && store.lastFullSyncAt == null;
     var changed = false;
     for (final r in raw) {
       final f0 = _withRev(r, 1, t);
@@ -504,7 +562,7 @@ class MilanoConnect extends ChangeNotifier {
       }
       var rev = (rec['rev'] as num?)?.toInt() ?? 1;
       var at = DateTime.tryParse('${rec['at']}') ?? t;
-      if (rec['fp'] != fp) {
+      if (rec['fp'] != fp || full) {
         changed = true;
         rev++;
         at = t;
@@ -541,7 +599,6 @@ class MilanoConnect extends ChangeNotifier {
       } else {
         final f = _withRev(r, rev, at);
         out.add(f);
-        if (firstSync) changes.add(_snap(f));
       }
     }
     // مشترك انحذف من البيانات (والقائمة محمّلة فعلاً) → لقطة حذف
@@ -563,9 +620,8 @@ class MilanoConnect extends ChangeNotifier {
     if (changes.isNotEmpty) {
       for (var i = 0; i < changes.length; i += 200) {
         final part = changes.sublist(i, i + 200 > changes.length ? changes.length : i + 200);
-        _serial(() => outbox.addSync('b${t.millisecondsSinceEpoch}-$i', part));
+        _serial(() => outbox.addSync('b${t.microsecondsSinceEpoch}-${_syncBatchSequence++}-$i', part));
       }
-      if (firstSync) store.lastFullSyncAt = t;
       changed = true;
     }
     if (changed) store.save();
@@ -705,6 +761,10 @@ class MilanoConnect extends ChangeNotifier {
   }
 
   void _evaluate(List<SubscriberFacts> list) {
+    evaluatedSubscribers = list.map((f) => f.id).toSet().length;
+    eligibleSubscribers = 0;
+    excludedSubscribers = 0;
+    _forecast = [];
     if (store.sendMode == SendMode.off) {
       // متوقف: ولا رسالة تنبني (الإلغاء والمزامنة تمشي بالـ _track)
       review = [];
@@ -713,12 +773,33 @@ class MilanoConnect extends ChangeNotifier {
       lastEvaluationAt = now();
       return;
     }
-    final e = _engine().evaluate(now(), list);
+    final e = _engine().evaluate(now(), list, preview: true);
     skipped = e.skipped;
     // المراجعة تُبنى من جديد كل تقييم (ما معالَج يطلع، والمتغيّر يتحدث نصه)
     review = [];
     _route(e.candidates);
     _routeOps();
+    final eligible = {
+      for (final c in e.candidates)
+        if (quietAdjust(c.message.scheduledAt).isBefore(c.message.expiresAt))
+          c.message.subscriberId,
+    };
+    for (final c in e.forecast) {
+      final message = c.message;
+      final at = quietAdjust(message.scheduledAt);
+      if (!at.isBefore(message.expiresAt)) {
+        skipped = [...skipped, Skip(message.subscriberId, message.eventType, 'quiet_hours')];
+        continue;
+      }
+      eligible.add(message.subscriberId);
+      _forecast.add(QueueItem(subscriberId: message.subscriberId,
+          name: nameOf(message.subscriberId), eventType: message.eventType,
+          at: at, status: MessageStatus.scheduled, preview: true,
+          holdReason: c.manualOnly ? 'consent_required' : null));
+    }
+    eligibleSubscribers = eligible.length;
+    excludedSubscribers = skipped.map((s) => s.subscriberId).toSet()
+        .difference(eligible).length;
     lastEvaluationAt = now();
   }
 
@@ -1132,6 +1213,7 @@ class MilanoConnect extends ChangeNotifier {
     if (end != null) store.quietEnd = end;
     store.save();
     notifyListeners();
+    unawaited(refresh(fetch: false));
   }
 
   // ───────── القوالب ─────────
@@ -1297,6 +1379,7 @@ class MilanoConnect extends ChangeNotifier {
     if (wasPrimary) {
       status = null;
       serverMessages = const [];
+      store.lastConfirmedSyncAt = null;
       store.lastFullSyncAt = null;
     }
     store.save();
@@ -1345,7 +1428,8 @@ class MilanoConnect extends ChangeNotifier {
             ? s.copyWith(role: 'primary')
             : (s.id == old?.id ? s.copyWith(role: 'backup') : s)
     ];
-    store.lastFullSyncAt = null; // الجديد يحتاج كل المشتركين
+    store.lastConfirmedSyncAt = null;
+      store.lastFullSyncAt = null; // الجديد يحتاج كل المشتركين
     status = null;
     unsupported = null;
     serverMessages = const [];
@@ -1483,6 +1567,7 @@ class MilanoConnect extends ChangeNotifier {
   // ───────── الطابور الموحّد للعرض ─────────
   List<QueueItem> get queue {
     final out = <QueueItem>[
+      ..._forecast,
       for (final c in review)
         QueueItem(
           subscriberId: c.message.subscriberId,

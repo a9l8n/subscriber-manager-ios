@@ -172,7 +172,7 @@ class MilanoStore {
   /// رسائل عمليات (تسديد/تجديد/دين) تنتظر المراجعة — تنحفظ حتى ما تضيع بإغلاق التطبيق.
   List<Map<String, dynamic>> opReview = [];
   int rulesDocVersion = 0, templatesDocVersion = 0;
-  DateTime? lastFlushAt, lastFullSyncAt;
+  DateTime? lastFlushAt, lastFullSyncAt, lastConfirmedSyncAt;
 
   Timer? _t;
   Future<void>? _writing;
@@ -271,6 +271,7 @@ class MilanoStore {
     templatesDocVersion =
         j['templatesDocVersion'] is num ? (j['templatesDocVersion'] as num).toInt() : 0;
     lastFlushAt = DateTime.tryParse('${j['lastFlushAt'] ?? ''}');
+    lastConfirmedSyncAt = DateTime.tryParse('${j['lastConfirmedSyncAt'] ?? ''}');
     lastFullSyncAt = DateTime.tryParse('${j['lastFullSyncAt'] ?? ''}');
   }
 
@@ -302,6 +303,7 @@ class MilanoStore {
         'rulesDocVersion': rulesDocVersion,
         'templatesDocVersion': templatesDocVersion,
         if (lastFlushAt != null) 'lastFlushAt': lastFlushAt!.toUtc().toIso8601String(),
+        if (lastConfirmedSyncAt != null) 'lastConfirmedSyncAt': lastConfirmedSyncAt?.toUtc().toIso8601String(),
         if (lastFullSyncAt != null) 'lastFullSyncAt': lastFullSyncAt!.toUtc().toIso8601String(),
       };
 

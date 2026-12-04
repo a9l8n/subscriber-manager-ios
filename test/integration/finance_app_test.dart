@@ -5,12 +5,15 @@ library;
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart';
+import 'package:wakeel_app/screens/owner_ledger_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/finance/finance_engine.dart';
 import 'package:wakeel_app/services/finance/finance_time.dart';
+import 'package:wakeel_app/services/finance/owner_reconciliation.dart';
 import 'package:wakeel_app/services/ftth_api.dart';
 
 int _n = 0;
@@ -65,6 +68,62 @@ void main() {
   setUpAll(() {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
+  });
+
+  test('مطابقة صفرية تبقى بعد إعادة الفتح بلا حركة مالية أو تكرار', () async {
+    final db = await _seed(_base());
+    final state = await _open(db);
+    expect(state.ownerExpectedBalances, isEmpty);
+    await state.addOwnerEntry(kind: 'capitalIn', amount: 15, date: '2020-01-01');
+    await state.addOwnerEntry(kind: 'capitalIn', amount: 20, date: '2020-02-01',
+        opId: 'confirmed-capital');
+    await state.addOwnerEntry(kind: 'capitalIn', amount: 20, date: '2020-02-01',
+        opId: 'confirmed-capital');
+    await state.saveOwnerOpening(DateTime(2020, 2), {BoxAccount.cash: 0});
+    expect(state.ownerExpectedBalances[BoxAccount.cash], 20);
+    final debt = state.debtFor('S2');
+    await Future.wait([
+      state.saveOwnerMatch('same-match', {BoxAccount.cash: 0}),
+      state.saveOwnerMatch('same-match', {BoxAccount.cash: 0}),
+    ]);
+    final reopened = await _open(db);
+    expect(reopened.ownerMatches, hasLength(1));
+    expect(readBoxAmounts(reopened.ownerMatches.single['actual']), {BoxAccount.cash: 0});
+    expect(reopened.transactions, isEmpty);
+    expect(reopened.debtFor('S2'), debt);
+    expect(reopened.ownerEntries, hasLength(2));
+    expect(parseReconciliationAmount('٧٣٦٬٠٠٠'), 736000);
+    expect(parseReconciliationAmount('Infinity'), isNull);
+  });
+
+  test('فشل حفظ المطابقة يترك السجل كما كان وإعادة المحاولة تضيف صفاً واحداً', () async {
+    final db = await _seed(_base());
+    final state = await _open(db);
+    final raw = await openDatabase('${await getDatabasesPath()}/$db');
+    await raw.execute("CREATE TRIGGER reject_match BEFORE INSERT ON app_state "
+        "WHEN NEW.id = 'app' BEGIN SELECT RAISE(ABORT, 'fixture'); END");
+    await expectLater(state.saveOwnerMatch('retry', {BoxAccount.master: 140000}),
+        throwsException);
+    expect(state.ownerMatches, isEmpty);
+    await raw.execute('DROP TRIGGER reject_match');
+    await state.saveOwnerMatch('retry', {BoxAccount.master: 140000});
+    final restored = await _open(await _seed(_base()));
+    await restored.restoreFinanceBackup(jsonEncode(state.buildFinanceBackup()));
+    expect(readBoxAmounts(restored.ownerMatches.single['actual'])[BoxAccount.master], 140000);
+  });
+
+  testWidgets('زر حفظ المطابقة وزر تم يظلان ظاهرين فوق لوحة iPhone', (tester) async {
+    tester.view.physicalSize = const Size(1290, 2796);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: OwnerLedgerScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('حفظ ومطابقة الأرصدة'), findsOneWidget);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 960);
+    await tester.pumpAndSettle();
+    expect(find.text('تم'), findsOneWidget);
+    expect(tester.getBottomLeft(find.text('حفظ ومطابقة الأرصدة')).dy, lessThan(612));
+    expect(tester.takeException(), isNull);
   });
 
   final month = FinRange.month();

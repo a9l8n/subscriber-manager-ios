@@ -79,6 +79,66 @@ SubscriberFacts fact(String id,
     );
 
 void main() {
+  test('المزامنة المشتركة تثبت وقت القبول وتعيد إرسال البيانات عند طلب مزامنة كاملة', () async {
+    final e = Env();
+    final unblock = Completer<void>();
+    var sourceCalls = 0;
+    Future<void> updateSource() async {
+      sourceCalls++;
+      await unblock.future;
+      e.subs = [fact('a')];
+    }
+    final first = e.m.syncNow(refreshSource: updateSource);
+    final duplicate = e.m.syncNow(refreshSource: updateSource);
+    expect(identical(first, duplicate), isTrue);
+    expect(e.store.lastConfirmedSyncAt, isNull);
+    unblock.complete();
+    await first;
+    expect(sourceCalls, 1);
+    expect(e.store.lastConfirmedSyncAt, e.clock);
+    expect(e.m.syncedSubscribers, 1);
+
+    final initial = e.clock;
+    e.clock = e.clock.add(const Duration(minutes: 1));
+    await e.m.syncNow();
+    expect(e.store.lastConfirmedSyncAt, initial);
+    expect(e.m.syncedSubscribers, 0);
+    await e.m.syncNow(full: true);
+    expect(e.store.lastConfirmedSyncAt, e.clock);
+    expect(e.store.lastFullSyncAt, e.clock);
+    expect(e.m.syncedSubscribers, 1);
+  });
+
+  test('معاينة تذكير الغد ثم الإرسال مرة واحدة بعد تحديث بيانات البوابة', () async {
+    final e = Env()..enable('expiry1d');
+    final rule = e.store.rules['expiry1d']!;
+    e.store.rules['expiry1d'] = rule.copyWith(days: const {1, 2, 3, 4, 5, 6, 7});
+    e.consent('eligible', 'granted', const {'expiry1d'});
+    e.consent('denied', 'denied', const {'expiry1d'});
+    final expiry = t0.add(const Duration(days: 2));
+    e.subs = [fact('eligible', exp: expiry), fact('denied', exp: expiry)];
+    await e.m.setSendMode(SendMode.auto);
+    final preview = e.m.queue.single;
+    expect(preview.preview, isTrue);
+    expect(preview.subscriberId, 'eligible');
+    expect(e.m.excludedSubscribers, 1);
+    expect(e.gw.byKey, isEmpty);
+
+    e.clock = t0.add(const Duration(days: 1, minutes: 5));
+    e.subs = [
+      SubscriberFacts(id: 'eligible', revision: 1, sourceUpdatedAt: e.clock,
+          portalDataAsOf: e.clock, expiresAt: expiry, phone: '9647700000000',
+          name: 'مشترك eligible', identityConfirmed: true),
+    ];
+    await e.m.refresh();
+    expect(e.gw.byKey, hasLength(1));
+    expect(e.confirmed, isEmpty);
+    e.gw.deliverPending(e.clock);
+    await e.m.refresh();
+    expect(e.gw.byKey, hasLength(1));
+    expect(e.confirmed, ['eligible']);
+  });
+
   test('حذف السيرفر الرئيسي أثناء تحديث الحالة يتجاهل الرد المتأخر', () async {
     final gateway = MockGateway();
     final started = Completer<void>();

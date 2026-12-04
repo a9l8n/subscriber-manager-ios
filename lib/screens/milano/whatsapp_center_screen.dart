@@ -23,6 +23,20 @@ class CenterTab {
 }
 
 /// مركز الواتساب الذكي — لوحة MILANO Connect.
+Future<void> _syncCenter(MilanoConnect m, {bool full = false}) => m.syncNow(
+  full: full,
+  refreshSource: identical(m, MilanoConnect.i) && AppState.i.partnerId != null
+    ? () async {
+        final state = AppState.i;
+        final before = state.lastRefreshAt;
+        await state.refresh();
+        if (state.lastRefreshAt == before || state.error != null) {
+          throw StateError(state.error ?? 'لم يصل تحديث جديد من بوابة المشتركين');
+        }
+      }
+    : null,
+);
+
 class WhatsAppCenterScreen extends StatefulWidget {
   /// للاختبارات فقط: متحكم بديل (خادم وهمي وتخزين بالذاكرة).
   final MilanoConnect? controller;
@@ -72,7 +86,7 @@ class _WhatsAppCenterScreenState extends State<WhatsAppCenterScreen> {
             ),
             ListenableBuilder(
               listenable: m,
-              builder: (_, __) => m.busy
+              builder: (_, __) => (m.busy || m.synchronizing)
                   ? const Padding(
                       padding: EdgeInsets.all(16),
                       child: SizedBox(
@@ -80,7 +94,7 @@ class _WhatsAppCenterScreenState extends State<WhatsAppCenterScreen> {
                   : IconButton(
                       tooltip: 'تحديث',
                       icon: const Icon(Icons.refresh_rounded),
-                      onPressed: () => m.refresh()),
+                      onPressed: () => _syncCenter(m)),
             ),
           ],
           bottom: const TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
@@ -310,7 +324,15 @@ class _StatusTab extends StatelessWidget {
           onTap: () => _syncSheet(context),
           children: [
             MilanoRow('آخر تحديث لبيانات المشتركين', MilanoUi.ago(AppState.i.lastRefreshAt?.toUtc(), now)),
-            MilanoRow('آخر مزامنة بالسيرفر', MilanoUi.ago(s?.lastSyncAt, now)),
+            MilanoRow('آخر مزامنة مؤكدة', MilanoUi.ago(m.store.lastConfirmedSyncAt ?? s?.lastSyncAt, now)),
+            TextButton.icon(
+              onPressed: m.synchronizing || m.busy ? null : () => _syncCenter(m),
+              icon: const Icon(Icons.sync), label: const Text('مزامنة الآن')),
+            if (m.synchronizing) const LinearProgressIndicator(),
+            MilanoRow('المشتركون المقبولون في آخر دورة', '${m.syncedSubscribers}'),
+            if (m.syncConflicts > 0) MilanoRow('تعارضات المزامنة', '${m.syncConflicts}'),
+            if (m.sourceSyncError != null) Text(m.sourceSyncError!),
+            if (m.lastError != null) Text(m.lastError!.message),
             MilanoRow('عمليات تنتظر الإرسال', '${m.pendingOps}'),
             if (m.rejectedOps.isNotEmpty)
               MilanoRow('عمليات مرفوضة تحتاج مراجعة', '${m.rejectedOps.length}', color: sc.warn),
@@ -432,13 +454,13 @@ class _StatusTab extends StatelessWidget {
                 ),
               const SizedBox(height: 8),
               FilledButton.icon(
-                onPressed: () async {
-                  await AppState.i.refresh();
-                  m.needsSourceRefresh = false;
-                  await m.refresh();
-                },
+                onPressed: m.synchronizing || m.busy ? null : () => _syncCenter(m),
                 icon: const Icon(Icons.cloud_download_outlined),
-                label: const Text('حدّث من البوابة وزامن'),
+                label: const Text('مزامنة الآن'),
+              ),
+              OutlinedButton(
+                onPressed: m.synchronizing || m.busy ? null : () => _syncCenter(m, full: true),
+                child: const Text('مزامنة كاملة'),
               ),
               const SizedBox(height: 6),
               OutlinedButton.icon(
@@ -529,7 +551,7 @@ class _QueueTabState extends State<_QueueTab> {
           q.status == MessageStatus.queued ||
           q.status == MessageStatus.sending,
       'attention' => q.needsAttention,
-      'review' => q.local != null,
+      'review' => q.local?.needsReview == true || q.manualOnly,
       'sent' => q.status.done,
       'all' => true,
       _ => q.local == null && q.status.name == f,
@@ -549,12 +571,15 @@ class _QueueTabState extends State<_QueueTab> {
 
   @override
   Widget build(BuildContext context) {
-    final items = m.queue.where(_match).toList();
+    final queue = m.queue;
+    final items = queue.where(_match).toList();
+    final next = queue.where((q) => q.at?.isAfter(m.now()) == true &&
+        q.status == MessageStatus.scheduled).firstOrNull;
     final skips = <String, int>{};
     for (final s in m.skipped) {
       skips[s.reason] = (skips[s.reason] ?? 0) + 1;
     }
-    final showSkips = f == 'attention';
+    final showSkips = f == 'attention' || items.isEmpty;
     const filters = <(String, String)>[
       ('upcoming', 'القادمة'),
       ('attention', 'تحتاج انتباه'),
@@ -568,6 +593,19 @@ class _QueueTabState extends State<_QueueTab> {
       ('all', 'الكل'),
     ];
     return Column(children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          TextButton.icon(
+            onPressed: m.busy || m.synchronizing ? null : () => _syncCenter(m),
+            icon: const Icon(Icons.refresh),
+            label: const Text('فحص القواعد وتحديث الطابور'),
+          ),
+          Text('مؤهلون ${m.eligibleSubscribers} · مستبعدون ${m.excludedSubscribers} · للمراجعة ${m.review.where((c) => c.needsReview || c.manualOnly).length}'),
+          if (next != null)
+            Text('القادمة · ${next.name} · ${MilanoCatalog.label(next.eventType)} · ${Baghdad.local(next.at!).toIso8601String().substring(0, 16).replaceFirst('T', ' ')} بغداد'),
+        ]),
+      ),
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
         child: TextField(
@@ -628,10 +666,14 @@ class _QueueTabState extends State<_QueueTab> {
             itemCount: items.length + 1 + (showSkips ? skips.length : 0),
             itemBuilder: (context, i) {
               if (i == 0) {
-                return items.isEmpty && (!showSkips || skips.isEmpty)
-                    ? const Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Center(child: Text('ماكو رسائل هنا')),
+                return items.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(m.mode == SendMode.off
+                            ? 'وضع الإرسال متوقف.'
+                            : m.evaluatedSubscribers == 0
+                              ? 'لم تتوفر بيانات مشتركين للفحص.'
+                              : 'لا توجد رسائل مطابقة للعرض من بين ${m.evaluatedSubscribers} مشترك. راجع أيام القواعد والفلاتر وأسباب الاستبعاد.'),
                       )
                     : const SizedBox.shrink();
               }
@@ -653,7 +695,7 @@ Future<void> runHoldFix(BuildContext context, MilanoConnect m, HoldFix fix, Stri
       await AppState.i.refresh();
       await m.refresh();
     case HoldFix.syncNow:
-      await m.refresh();
+      await _syncCenter(m);
     case HoldFix.editTemplate:
       DefaultTabController.maybeOf(context)?.animateTo(CenterTab.templates);
     case HoldFix.reviewSchedule:
@@ -710,7 +752,9 @@ class QueueTile extends StatelessWidget {
     final color = local != null
         ? (q.manualOnly ? sc.warn : sc.info)
         : MilanoUi.statusColor(context, q.status);
-    final label = local == null
+    final label = q.preview
+        ? 'موعد متوقع · يُعاد التحقق قبل الإرسال'
+        : local == null
         ? MilanoUi.status(q.status)
         : q.manualOnly
             ? 'يدوي فقط'

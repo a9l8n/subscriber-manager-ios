@@ -8,6 +8,8 @@ enum OwnerKind {
   capitalIn,
   capitalOut,
   withdrawal,
+  rebateShare,
+  settlement,
   cashToCard,
   cardToCash,
   cashToZainCash,
@@ -28,10 +30,14 @@ class OwnerSummary {
   final double openingCash, openingCard, openingWallet;
   final double cashDelta, cardDelta;
   final double openingZainCash, zainCashDelta;
+  final double rebateShare, settlements;
+  double get totalDue => capitalOutstanding + rebateShare - withdrawals - settlements;
   final Set<OwnerKind> recordedOpenings;
   const OwnerSummary(this.capitalIn, this.capitalOut, this.withdrawals,
       this.openingCash, this.openingCard, this.openingWallet, this.cashDelta,
       this.cardDelta, {
+    this.rebateShare = 0,
+    this.settlements = 0,
     this.openingZainCash = 0,
     this.zainCashDelta = 0,
     this.recordedOpenings = const {},
@@ -61,7 +67,7 @@ class OwnerLedger {
   /// capitalIn/capitalOut/withdrawal يؤثران على النقد؛ التحويلات تنقل بين النقد والماستر وزين كاش.
   static OwnerSummary summarize(Iterable<Map<String, dynamic>> entries) {
     double cin = 0, cout = 0, wd = 0, oc = 0, ocd = 0, ow = 0, cash = 0, card = 0;
-    var oz = 0.0, zainCash = 0.0;
+    var oz = 0.0, zainCash = 0.0, share = 0.0, settlements = 0.0;
     final openings = <OwnerKind>{};
     for (final e in entries) {
       if (e['voided'] == true) continue;
@@ -88,6 +94,11 @@ class OwnerLedger {
         case OwnerKind.withdrawal:
           wd += a;
           cash -= a;
+        case OwnerKind.rebateShare:
+          share += a;
+        case OwnerKind.settlement:
+          settlements += a;
+          cash -= a;
         case OwnerKind.cashToCard:
           cash -= a;
           card += a;
@@ -109,7 +120,7 @@ class OwnerLedger {
       }
     }
     return OwnerSummary(cin, cout, wd, oc, ocd, ow, cash, card,
-        openingZainCash: oz, zainCashDelta: zainCash, recordedOpenings: openings);
+        rebateShare: share, settlements: settlements, openingZainCash: oz, zainCashDelta: zainCash, recordedOpenings: openings);
   }
 
   /// يتحقق من إدخال قبل الحفظ؛ يعيد رسالة خطأ أو null.

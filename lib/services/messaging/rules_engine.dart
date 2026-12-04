@@ -173,7 +173,8 @@ class CancelRequest {
 class Evaluation {
   final List<Candidate> candidates;
   final List<Skip> skipped;
-  const Evaluation(this.candidates, this.skipped);
+  final List<Candidate> forecast;
+  const Evaluation(this.candidates, this.skipped, [this.forecast = const []]);
 }
 
 typedef Renderer = String Function(String templateKey, SubscriberFacts f,
@@ -290,15 +291,19 @@ class RulesEngine {
   }
 
   /// الأحداث الزمنية: الانتهاء (3 أيام، يوم، يوم الانتهاء، بعده) وتذكير الدين وموعد وعد التسديد.
-  Evaluation evaluate(DateTime now, Iterable<SubscriberFacts> subs) {
+  Evaluation evaluate(DateTime now, Iterable<SubscriberFacts> subs, {bool preview = false}) {
+    final forecast = <Candidate>[];
     final out = <Candidate>[];
     final skipped = <Skip>[];
     void consider(SubscriberFacts f, String type, String anchor, int days,
-        {bool sameDay = true}) {
+        {bool sameDay = true, int ahead = 0}) {
       final r = rules[type];
       if (r == null || !r.enabled || r.mode == RuleMode.off) return;
       final eventId = '$type:${f.id}:$anchor';
-      if (handledEventIds.contains(eventId)) return;
+      if (handledEventIds.contains(eventId)) {
+        if (preview) skipped.add(Skip(f.id, type, 'already_handled'));
+        return;
+      }
       final b = _blocker(f, type);
       if (b != null) {
         skipped.add(Skip(f.id, type, b));
@@ -311,13 +316,15 @@ class RulesEngine {
         skipped.add(Skip(f.id, type, 'stale_portal_data'));
         return;
       }
-      final w = _window(r, now, sameDayOnly: sameDay);
+      final day = ahead == 0 ? now :
+          Baghdad.dayStartUtc(now).add(Duration(days: ahead));
+      final w = _window(r, day, sameDayOnly: sameDay);
       if (w == null) {
         skipped.add(Skip(f.id, type, 'outside_schedule'));
         return;
       }
       final text = render(r.templateKey, f, days: days, remainingDebt: f.currentDebt);
-      out.add(_candidate(r, f, _msg(r, f, eventId, text, w.at, w.until)));
+      (ahead == 0 ? out : forecast).add(_candidate(r, f, _msg(r, f, eventId, text, w.at, w.until)));
     }
 
     final missingExpiryRule = [
@@ -329,10 +336,14 @@ class RulesEngine {
       if (exp != null) {
         final d = Baghdad.daysBetween(now, exp);
         final anchor = Baghdad.dayKey(exp); // التجديد يغيّر المرساة
-        if (d == 3) consider(f, 'expiry3d', anchor, d);
-        if (d == 1) consider(f, 'expiry1d', anchor, d);
-        if (d == 0) consider(f, 'expiryDay', anchor, d);
-        if (d == -1) consider(f, 'afterExpiry', anchor, d);
+        for (final (type, offset) in const [
+          ('expiry3d', 3), ('expiry1d', 1), ('expiryDay', 0), ('afterExpiry', -1),
+        ]) {
+          final ahead = d - offset;
+          if (ahead == 0 || (preview && ahead > 0 && ahead <= 7)) {
+            consider(f, type, anchor, offset, ahead: ahead);
+          }
+        }
       } else if (missingExpiryRule != null) {
         skipped.add(Skip(f.id, missingExpiryRule, 'no_expiry_date'));
       }
@@ -348,7 +359,7 @@ class RulesEngine {
         consider(f, 'promiseDue', Baghdad.dayKey(p), 0);
       }
     }
-    return Evaluation(out, skipped);
+    return Evaluation(out, skipped, forecast);
   }
 
   /// بعد نجاح عملية مالية فعلاً: طلب إلغاء التذكيرات المعلّقة + رسالة تأكيد (إن كانت قاعدتها مفعّلة).

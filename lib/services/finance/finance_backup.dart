@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'finance_engine.dart' show fnv1a;
 import 'finance_merge.dart';
+import 'owner_reconciliation.dart';
 
 class FinanceBackup {
   static const String format = 'wakeel-finance-backup';
@@ -54,6 +55,8 @@ class FinanceBackup {
     'rebatePerActivation',
     'ftthInAppRenewals',
     'ownerLedger',
+    ownerOpeningKey,
+    ownerMatchesKey,
     'auditCorrections',
     'debtIntents',
     'debtOps',
@@ -164,6 +167,11 @@ class FinanceBackup {
     if (bs.containsKey('rebatePerActivation')) {
       st.putIfAbsent('rebatePerActivation', () => bs['rebatePerActivation']);
     }
+    if (bs.containsKey(ownerOpeningKey)) {
+      st.putIfAbsent(ownerOpeningKey, () => bs[ownerOpeningKey]);
+    }
+    st[ownerMatchesKey] = mergeOwnerEntries(
+        _list(st[ownerMatchesKey]), _list(bs[ownerMatchesKey]));
     st['ownerLedger'] = mergeOwnerEntries(
         _list(st['ownerLedger']), _list(bs['ownerLedger']));
     st['financeMergeConflicts'] = [
