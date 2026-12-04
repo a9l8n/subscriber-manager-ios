@@ -44,7 +44,8 @@ try {
   Invoke-Checked flutter @('analyze', '--no-fatal-infos')
   Invoke-Checked flutter @('test', '--exclude-tags', 'perf,integration')
   Invoke-Checked flutter @('test', '--tags', 'integration', 'test/integration')
-  & flutter test --tags perf --concurrency=1
+  $performanceArgs = @("test", "--tags", "perf", "--concurrency=1")
+  & "flutter" @performanceArgs
   if ($LASTEXITCODE -ne 0) { Write-Warning 'The advisory performance suite reported a failure.' }
 
   Invoke-Checked dart @('run', 'flutter_launcher_icons', '-f', 'tools_windows_icon.yaml')
@@ -80,7 +81,7 @@ try {
   "$($hash.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($setup))" |
     Set-Content -LiteralPath "$setup.sha256" -Encoding ascii
   $hash
-  Get-AuthenticodeSignature -LiteralPath $setup | Select-Object Status, SignerCertificate
+  Get-AuthenticodeSignature -LiteralPath $setup | Select-Object -Property @("Status", "SignerCertificate")
 } finally {
   Pop-Location
   Remove-Item -LiteralPath $stage -Recurse -Force
