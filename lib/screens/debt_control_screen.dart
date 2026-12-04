@@ -12,7 +12,8 @@ import 'shell.dart';
 import 'subscriber_detail_screen.dart';
 
 class DebtControlScreen extends StatefulWidget {
-  const DebtControlScreen({super.key});
+  const DebtControlScreen({super.key, this.state});
+  final AppState? state;
 
   @override
   State<DebtControlScreen> createState() => _DebtControlScreenState();
@@ -30,7 +31,7 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
   var _running = false;
   var _cancelled = false;
   String? _progress;
-  AppState get _state => AppState.i;
+  AppState get _state => widget.state ?? AppState.i;
   Map<String, dynamic> _read(String key) =>
       Map<String, dynamic>.of(_state.settings[key] is Map
           ? Map<String, dynamic>.from(_state.settings[key] as Map)

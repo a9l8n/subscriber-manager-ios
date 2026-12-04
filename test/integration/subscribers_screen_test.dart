@@ -12,10 +12,35 @@ import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/core/theme.dart';
+import 'package:wakeel_app/screens/debt_control_screen.dart';
+import 'package:wakeel_app/services/smart/debt_service_policy.dart';
 import 'package:wakeel_app/screens/subscribers_screen.dart';
 import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/ftth_api.dart';
 import 'package:wakeel_app/services/smart/smart_index.dart';
+
+class _ServiceFixture extends FtthApi {
+  _ServiceFixture() : super(client: MockClient((_) async => http.Response('{}', 404)));
+
+  final suspended = <String>{'p3'};
+  final requests = <String>[];
+
+  @override
+  Future<bool?> subscriptionSuspended(String subscriptionId, String customerId) async =>
+      suspended.contains(subscriptionId);
+
+  @override
+  Future<void> suspendSubscription(String subscriptionId) async {
+    requests.add('stop:$subscriptionId');
+    suspended.add(subscriptionId);
+  }
+
+  @override
+  Future<void> unsuspendSubscription(String subscriptionId) async {
+    requests.add('resume:$subscriptionId');
+    suspended.remove(subscriptionId);
+  }
+}
 
 int _n = 0;
 
@@ -116,12 +141,12 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
-  Future<AppState> open(WidgetTester tester) async {
+  Future<AppState> open(WidgetTester tester, {FtthApi? api}) async {
     late AppState s;
     await tester.runAsync(() async {
       final db = await _seed(_data());
       s = AppState.forTest(
-          api: FtthApi(
+          api: api ?? FtthApi(
               client: MockClient((r) async => http.Response('{}', 404))),
           dbName: db);
       s.notifier = (id, t, b, {String payload = ''}) async {};
@@ -266,6 +291,50 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(Dismissible), findsNWidgets(4));
+  });
+
+  testWidgets('مجموعة المديونين تقطع ثم تستأنف فقط الخدمة التي أوقفتها بسبب الدين', (tester) async {
+    final api = _ServiceFixture();
+    final state = await open(tester, api: api);
+    state.partnerId = 'synthetic';
+    state.lastRefreshAt = DateTime.now();
+    state.subs[2]['expires'] = _day(20);
+    state.subs[2]['status'] = 'Active';
+    final debtBefore = state.totalDebt;
+    await tester.runAsync(() => state.setSubscriptionSuspended('p3', true));
+    await tester.pumpWidget(MaterialApp(home: DebtControlScreen(state: state)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تحديد النتائج'));
+    await tester.pump();
+
+    Future<void> apply(String action) async {
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تأكيد التنفيذ'));
+      final deadline = DateTime.now().add(const Duration(seconds: 20));
+      while (DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 20));
+        if (find.text('إيقاف الطلبات المتبقية').evaluate().isEmpty) {
+          break;
+        }
+        await tester.runAsync(() => Future<void>.delayed(
+            const Duration(milliseconds: 20)));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('إيقاف الطلبات المتبقية'), findsNothing);
+      expect(state.settings[debtServicePending], isEmpty);
+    }
+
+    await apply('إيقاف المحددين');
+    expect(api.requests, ['stop:p1']);
+    expect(state.subscriptionSuspended('p1'), true);
+    expect(state.settings[debtServiceStops], contains('p1'));
+    await apply('استئناف المحددين');
+    expect(api.requests, ['stop:p1', 'resume:p1']);
+    expect(state.subscriptionSuspended('p1'), false);
+    expect(state.settings[debtServiceStops], isEmpty);
+    expect(state.subscriptionSuspended('p3'), true);
+    expect(state.totalDebt, debtBefore);
   });
 
   testWidgets('قائمة الإجراءات: قطع أو استئناف (واحد فقط)', (tester) async {
