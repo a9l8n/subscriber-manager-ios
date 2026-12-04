@@ -1,4 +1,4 @@
-import '../core/money.dart';
+import '../widgets/smart_amount_field.dart';
 import '../core/theme.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -640,18 +640,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final prices =
         saved is Map ? Map<String, dynamic>.from(saved) : <String, dynamic>{};
     final isDefault = plan == _defaultKey;
-    final controller = TextEditingController(
-      text: NumberFormat('#,##0', 'en').format(isDefault
-          ? AppState.i.planPrice('')
-          : AppState.i.planPrice(plan)),
+    final controller = SmartAmountController(
+      dinars: AppState.i.planPrice(isDefault ? '' : plan),
     );
-    final value = await showDialog<double>(
+    final value = await showSmartAmountDialog<double>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(isDefault ? 'السعر الافتراضي لكل الباقات' : 'سعر $plan'),
-        content: TextField(
+        content: SmartAmountField(
           controller: controller,
-          keyboardType: TextInputType.number,
           textAlign: TextAlign.right,
           decoration: const InputDecoration(
             labelText: 'السعر بالدينار العراقي',
@@ -665,7 +662,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           FilledButton(
             onPressed: () {
-              final amount = parseMoney(controller.text);
+              final amount = controller.amount;
               if (amount != null && amount >= 0) {
                 Navigator.pop(dialogContext, amount);
               }
@@ -860,12 +857,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ]),
               _sec('إعدادات العرض', Icons.visibility_outlined, [
                 _themePicker(settings),
-                _settingEditor(
-                  context,
-                  title: 'راجع الشركة عن كل مشترك مفعّل',
-                  keyName: 'rebatePerActivation',
-                  value: '${settings['rebatePerActivation'] ?? '7000'} د.ع',
-                  icon: Icons.savings_outlined,
+                ListTile(
+                  leading: const Icon(Icons.savings_outlined),
+                  title: const Text('راجع الشركة عن كل مشترك مفعّل'),
+                  subtitle: Text('${NumberFormat('#,##0', 'en').format(AppState.i.rebatePerActivation)} د.ع'),
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: () async {
+                    final controller = SmartAmountController(dinars: AppState.i.rebatePerActivation);
+                    final amount = await showSmartAmountDialog<double>(context: context, builder: (ctx) => AlertDialog(
+                      title: const Text('راجع الشركة عن كل مشترك مفعّل'),
+                      content: SmartAmountField(controller: controller),
+                      actions: [FilledButton(onPressed: () {
+                        if (controller.amount case final double amount) Navigator.pop(ctx, amount);
+                      }, child: const Text('حفظ'))],
+                    ));
+                    controller.dispose();
+                    if (amount != null) await _toggle('rebatePerActivationIqd', amount);
+                  },
                 ),
                 _switchTile(
                   'الوضع الداكن',

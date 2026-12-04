@@ -53,9 +53,11 @@ class FinanceBackup {
     'ftthDebts',
     'debtMergePolicy',
     'rebatePerActivation',
+    'rebatePerActivationIqd',
     'ftthInAppRenewals',
     'ownerLedger',
     ownerOpeningKey,
+    ownerOpeningHistoryKey,
     ownerMatchesKey,
     'auditCorrections',
     'debtIntents',
@@ -164,12 +166,18 @@ class FinanceBackup {
     ]) {
       st[key] = {..._map(bs[key]), ..._map(st[key])};
     }
-    if (bs.containsKey('rebatePerActivation')) {
-      st.putIfAbsent('rebatePerActivation', () => bs['rebatePerActivation']);
+    for (final key in ['rebatePerActivation', 'rebatePerActivationIqd']) {
+      if (bs.containsKey(key)) st.putIfAbsent(key, () => bs[key]);
     }
-    if (bs.containsKey(ownerOpeningKey)) {
-      st.putIfAbsent(ownerOpeningKey, () => bs[ownerOpeningKey]);
-    }
+    final oldOpening = bs[ownerOpeningKey];
+    st[ownerOpeningHistoryKey] = mergeOwnerEntries(
+      _list(st[ownerOpeningHistoryKey]), [
+        ..._list(bs[ownerOpeningHistoryKey]),
+        if (st[ownerOpeningKey] != null && oldOpening is Map &&
+            jsonEncode(st[ownerOpeningKey]) != jsonEncode(oldOpening)) _map(oldOpening),
+      ],
+    );
+    if (oldOpening is Map) st.putIfAbsent(ownerOpeningKey, () => oldOpening);
     st[ownerMatchesKey] = mergeOwnerEntries(
         _list(st[ownerMatchesKey]), _list(bs[ownerMatchesKey]));
     st['ownerLedger'] = mergeOwnerEntries(

@@ -1,4 +1,3 @@
-import '../core/money.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -9,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../widgets/smart_amount_field.dart';
 import '../core/semantic_colors.dart';
 import '../widgets/fx.dart';
 import '../widgets/debt_retry.dart';
@@ -1384,10 +1384,11 @@ class _ExpenseEntryDialog extends StatefulWidget {
 }
 
 class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
-  final _amount = TextEditingController();
+  final _amount = SmartAmountController(minimum: 1);
   final _note = TextEditingController();
   late String _category;
-  FinanceAccount _fundingAccount = FinanceAccount.cash;
+  FinanceAccount? _fundingAccount;
+  bool _missingFundingSource = false;
 
   @override
   void initState() {
@@ -1408,6 +1409,7 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
           title: Text(_category == portalFundingCategory
               ? 'تعبئة رصيد البوابة'
               : 'إضافة مصروف'),
+          scrollable: true,
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             DropdownButtonFormField<String>(
                 value: _category,
@@ -1432,18 +1434,21 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
             if (_category == portalFundingCategory)
               DropdownButtonFormField<FinanceAccount>(
                 initialValue: _fundingAccount,
-                decoration: const InputDecoration(labelText: 'مصدر تعبئة الرصيد'),
+                decoration: InputDecoration(labelText: 'مصدر تعبئة الرصيد',
+                  errorText: _missingFundingSource ? 'حدد الحساب المصدر' : null),
                 items: [
                   for (final account in FinanceAccount.values)
                     DropdownMenuItem(value: account, child: Text(account.label)),
                 ],
                 onChanged: (account) {
-                  if (account != null) setState(() => _fundingAccount = account);
+                  if (account != null) setState(() {
+                    _fundingAccount = account;
+                    _missingFundingSource = false;
+                  });
                 },
               ),
-            TextField(
+            SmartAmountField(
                 controller: _amount,
-                keyboardType: TextInputType.number,
                 textAlign: TextAlign.right,
                 decoration: const InputDecoration(
                     labelText: 'المبلغ بالدينار', suffixText: 'د.ع')),
@@ -1458,10 +1463,14 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
                 child: const Text('إلغاء')),
             FilledButton(
                 onPressed: () {
-                  final amount = parseMoney(_amount.text);
+                  final amount = _amount.amount;
                   if (amount == null || amount <= 0) return;
-                  Navigator.pop(
-                      context, (_category, amount, _note.text.trim(), _fundingAccount));
+                  if (_category == portalFundingCategory && _fundingAccount == null) {
+                    setState(() => _missingFundingSource = true);
+                    return;
+                  }
+                  Navigator.pop(context, (_category, amount, _note.text.trim(),
+                    _fundingAccount ?? FinanceAccount.cash));
                 },
                 child: const Text('حفظ'))
           ]);
@@ -2092,15 +2101,6 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                     _profitLine('تفعيل بدين بلا دين مقترن (${fin.unpairedCount}) غير داخل بالربح',
                         fin.unpairedDebtActivation),
                   _profitLine('راجع الشركة المستلم فعلاً', fin.rebateReceived),
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.account_balance_outlined),
-                    title: const Text('دفتر المالك والصندوق'),
-                    trailing: const Icon(Icons.chevron_left_rounded),
-                    onTap: () => Navigator.push(context,
-                        MaterialPageRoute(builder: (_) => const OwnerLedgerScreen())),
-                  ),
                   if (_period == 'شهري')
                     _profitLine('راجع الشركة المتوقع (غير داخل بالمقبوض)',
                         state.rebateExpectedFor(BaghdadTime.monthKey(BaghdadTime.nowWall()))),
@@ -4037,6 +4037,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                     color: SemanticColors.of(context).ok),
             ],
             tiles: [
+              HubTile(
+                  icon: Icons.account_balance_outlined,
+                  title: 'دفتر المالك والصندوق',
+                  subtitle: 'الأرصدة والمطابقة ومستحقات المالك',
+                  onTap: () => _open(const OwnerLedgerScreen())),
               HubTile(
                   icon: Icons.south_rounded,
                   title: 'تسجيل واصل',

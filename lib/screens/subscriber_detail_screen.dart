@@ -3,7 +3,8 @@ import '../services/debt_ops.dart';
 import '../services/finance/finance_ids.dart';
 import '../services/device_info.dart';
 import '../widgets/debt_retry.dart';
-import '../core/money.dart';
+import '../widgets/smart_amount_field.dart';
+import '../services/finance/finance_engine.dart';
 import '../services/net_probe.dart' show OnuSpec;
 import '../services/smart/rx_sync.dart' show rxDeviceKey;
 import '../widgets/blade_detail.dart';
@@ -780,12 +781,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   }
 
   Future<void> _confirmPayment() async {
-    final controller = TextEditingController();
+    final controller = SmartAmountController(minimum: 1);
     final noteController = TextEditingController();
     final id = sub.portalId.isEmpty ? sub.id : sub.portalId;
     final expectedDebt = sub.debt;
     var sendMessage = AppState.i.settings['paymentSendWhatsApp'] != false;
-    final result = await showDialog<(double, String, bool)>(
+    FinanceAccount? account;
+    final result = await showSmartAmountDialog<(double, String, bool, FinanceAccount?)>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => Dialog(
@@ -848,9 +850,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                   ),
                   const SizedBox(height: 12),
                   _paymentInput(
-                    child: TextField(
+                    child: SmartAmountField(
                       controller: controller,
-                      keyboardType: TextInputType.number,
                       textAlign: TextAlign.right,
                       decoration: InputDecoration(
                         border: InputBorder.none,
@@ -858,9 +859,18 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                         hintText: 'مثال: 35',
                         prefixIcon: Icon(Icons.money_off_csred_outlined,
                             color: SemanticColors.of(context).ok),
-                        helperText: 'المبلغ بالآلاف: اكتب 35 لـ 35,000 د.ع',
+
                       ),
                     ),
+                  ),
+                  DropdownButtonFormField<FinanceAccount>(
+                    decoration: const InputDecoration(labelText: 'طريقة الدفع (اختياري)'),
+                    items: [
+                      const DropdownMenuItem(child: Text('غير محددة')),
+                      for (final method in [FinanceAccount.cash, FinanceAccount.card, FinanceAccount.zainCash])
+                        DropdownMenuItem(value: method, child: Text(method.label)),
+                    ],
+                    onChanged: (value) => setDialogState(() => account = value),
                   ),
                   const SizedBox(height: 10),
                   _paymentInput(
@@ -901,7 +911,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                               borderRadius: BorderRadius.circular(15))),
                       onPressed: () {
                         if (ModalRoute.of(dialogContext)?.isCurrent != true) return;
-                        final parsed = parseMoney(controller.text);
+                        final parsed = controller.amount;
                         if (parsed == null || parsed <= 0) {
                           ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
@@ -909,9 +919,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                           return;
                         }
                         Navigator.pop(dialogContext, (
-                          parsed < 1000 ? parsed * 1000 : parsed,
+                          parsed,
                           noteController.text.trim(),
-                          sendMessage
+                          sendMessage, account
                         ));
                       },
                       child: const Text('تسديد',
@@ -937,6 +947,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       note: result.$2.isEmpty ? 'تسديد' : result.$2,
       opId: opId,
       expectedDebt: expectedDebt,
+      extra: {if (result.$4 != null) 'fundingAccount': result.$4!.name},
     ))) return;
     try {
       await AppState.i.setSetting('paymentSendWhatsApp', result.$3);
@@ -1564,17 +1575,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     );
   }
 
-  /// المبالغ بالآلاف: 35 → 35,000 (أقل من 1000 تُضرب بـ 1000، والصفر يبقى صفراً)
-  double? _thousands(double? v) =>
-      v == null ? null : (v > 0 && v < 1000 ? v * 1000 : v);
-
   Future<void> _editData() async {
     final phoneC = TextEditingController(text: sub.phone);
-    final debtC = TextEditingController(
-        text: sub.debt == sub.debt.roundToDouble()
-            ? sub.debt.toStringAsFixed(0)
-            : sub.debt.toString());
-    final ok = await showDialog<bool>(
+    final debtC = SmartAmountController(dinars: sub.debt);
+    final ok = await showSmartAmountDialog<bool>(
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
@@ -1595,12 +1599,11 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                     labelText: 'رقم الهاتف', border: OutlineInputBorder()),
               ),
               const SizedBox(height: 12),
-              TextField(
+              SmartAmountField(
                 controller: debtC,
-                keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                     labelText: 'الدين الحالي (د.ع)',
-                    helperText: 'اكتب الدين الصحيح (35 = 35,000)، يُسجَّل الفرق بالسجل',
+                    helperText: 'يُسجَّل الفرق بالسجل',
                     border: OutlineInputBorder()),
               ),
             ]),
@@ -1610,17 +1613,17 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('إلغاء')),
             FilledButton(
-                onPressed: () => Navigator.pop(context, true),
+                onPressed: () { if (debtC.amount != null) Navigator.pop(context, true); },
                 child: const Text('حفظ')),
           ],
         ),
       ),
     );
-    if (ok != true || !mounted) return;
     final phone = phoneC.text.trim();
-    final digits = debtC.text.trim().replaceAllMapped(
-        RegExp(r'[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x0660}');
-    final target = _thousands(double.tryParse(digits.replaceAll(',', ''))) ?? sub.debt;
+    final target = debtC.amount;
+    phoneC.dispose();
+    debtC.dispose();
+    if (ok != true || !mounted || target == null) return;
     final id = sub.portalId.isEmpty ? sub.id : sub.portalId;
     if (phone.isNotEmpty && phone != sub.phone) {
       await AppState.i.savePortalCustomerPhone(
@@ -1697,9 +1700,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   }
 
   Future<void> _manageDebt() async {
-    final c = TextEditingController(
-        text: sub.debt > 0 ? sub.debt.toStringAsFixed(0) : '');
-    final ok = await showDialog<bool>(
+    final c = SmartAmountController(dinars: sub.debt);
+    final ok = await showSmartAmountDialog<bool>(
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
@@ -1709,16 +1711,15 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             SizedBox(width: 10),
             Text('إدارة المديونية'),
           ]),
-          content: TextField(
+          content: SmartAmountField(
             controller: c,
-            keyboardType: TextInputType.number,
             autofocus: true,
             decoration: InputDecoration(
               labelText: 'مبلغ المديونية',
               prefixIcon: Icon(Icons.money_off_csred_outlined,
                   color: SemanticColors.of(context).bad),
               helperText:
-                  'اكتب الدين الصحيح الحالي (35 = 35,000)؛ يُسجَّل الفرق بالسجل. اتركه 0 لتصفير الدين.',
+                  'أدخل الدين الصحيح؛ يُسجَّل الفرق بالسجل. اكتب 0 لتصفير الدين.',
               helperMaxLines: 2,
               border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14)),
@@ -1726,7 +1727,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           ),
           actions: [
             FilledButton.icon(
-                onPressed: () => Navigator.pop(context, true),
+                onPressed: () { if (c.amount != null) Navigator.pop(context, true); },
                 icon: const Icon(Icons.save_outlined),
                 label: const Text('حفظ')),
             TextButton(
@@ -1736,10 +1737,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         ),
       ),
     );
-    if (ok != true || !mounted) return;
-    final digits = c.text.trim().replaceAllMapped(
-        RegExp(r'[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x0660}');
-    final target = _thousands(double.tryParse(digits.replaceAll(',', ''))) ?? 0;
+    final target = c.amount;
+    c.dispose();
+    if (ok != true || !mounted || target == null) return;
     await _applyDebtTarget(target);
   }
 

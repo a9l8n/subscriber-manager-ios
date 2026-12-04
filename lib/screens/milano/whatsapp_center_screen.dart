@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../widgets/smart_amount_field.dart';
 import '../../core/semantic_colors.dart';
 import '../../models/subscriber.dart';
 import '../../services/app_state.dart';
@@ -1095,7 +1096,8 @@ class _RuleEditor extends StatefulWidget {
 class _RuleEditorState extends State<_RuleEditor> {
   late RuleConfig r = widget.r;
   late String variant = widget.m.activeVariant(widget.k.type);
-  late final _minDebt = TextEditingController(text: widget.r.minDebt.toStringAsFixed(0));
+  late final _minDebt = SmartAmountController(dinars: widget.r.minDebt);
+  bool _missingMinimum = false;
 
   @override
   void dispose() {
@@ -1187,11 +1189,15 @@ class _RuleEditorState extends State<_RuleEditor> {
                 onChanged: (v) => setState(() => r = r.copyWith(dedupeHours: v)),
               ),
               const SizedBox(height: 8),
-              TextField(
+              SmartAmountField(
                 controller: _minDebt,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'شرط: أقل مبلغ يستاهل تذكير (د.ع)'),
-                onChanged: (v) => r = r.copyWith(minDebt: double.tryParse(v.trim()) ?? r.minDebt),
+                decoration: InputDecoration(
+                  labelText: 'أقل دين لإرسال التذكير',
+                  errorText: _missingMinimum ? 'أدخل الحد الأدنى، أو صفر لإلغاء الحد' : null,
+                ),
+                onChanged: (_) {
+                  if (_missingMinimum) setState(() => _missingMinimum = false);
+                },
               ),
             ],
             const SizedBox(height: 12),
@@ -1217,6 +1223,14 @@ class _RuleEditorState extends State<_RuleEditor> {
             const SizedBox(height: 14),
             FilledButton(
               onPressed: () {
+                if (k.type == 'debtReminder') {
+                  final minimum = _minDebt.amount;
+                  if (minimum == null) {
+                    setState(() => _missingMinimum = true);
+                    return;
+                  }
+                  r = r.copyWith(minDebt: minimum);
+                }
                 m.setRule(r);
                 if (variant != m.activeVariant(k.type)) m.activateVariant(k.type, variant);
                 Navigator.pop(context);

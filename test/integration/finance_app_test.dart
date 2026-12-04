@@ -126,6 +126,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('owner view uses one electronic balance and shows a required amount error', (tester) async {
+    tester.view.physicalSize = const Size(1290, 2796);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: OwnerLedgerScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('الماستركارد'), findsNothing);
+    expect(find.text('زين كاش'), findsNothing);
+    final add = find.text('إضافة حركة');
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    expect(find.text('أدخل مبلغاً صحيحاً أكبر من صفر'), findsOneWidget);
+    expect(find.text('إضافة حركة مالية'), findsOneWidget);
+    await tester.tap(find.text('إلغاء'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   final month = FinRange.month();
 
   test('portal funding and activation cost stay separate after restart', () async {
@@ -143,6 +164,46 @@ void main() {
     expect(totals.fundingFrom(FinanceAccount.cash), 0);
     expect(totals.expenses, 0);
     expect(totals.activationCosts, 18000);
+  });
+
+  test('unified electronic funding moves assets once and preserves historical observations', () async {
+    final db = await _seed(_base());
+    final st = await _open(db);
+    final now = BaghdadTime.nowWall();
+    await st.saveOwnerOpening(now, {BoxAccount.cash: 736000,
+      BoxAccount.master: 100000, BoxAccount.zain: 40000, BoxAccount.portal: 19000});
+    await st.saveOwnerMatch('observed', {BoxAccount.electronic: 140000, BoxAccount.portal: 19000});
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await st.addExpense(category: portalFundingCategory, amount: 100000,
+          fundingAccount: FinanceAccount.electronic, opId: 'electronic-topup');
+    }
+    final reopened = await _open(db);
+    final expected = reopened.ownerExpectedBalances;
+    expect(expected[BoxAccount.electronic], 40000);
+    expect(expected[BoxAccount.portal], 119000);
+    expect(expected[BoxAccount.electronic]! + expected[BoxAccount.portal]!, 159000);
+    expect(reopened.finance.summarize(month).expenses, 0);
+    expect(readBoxAmounts(reopened.ownerMatches.first['actual'])[BoxAccount.electronic], 140000);
+    expect(readBoxAmounts({'master': 100000}).containsKey(BoxAccount.electronic), false);
+    expect(readBoxAmounts({'master': 100000, 'zain': 40000, 'electronic': 0})[BoxAccount.electronic], 0);
+  });
+
+  test('legacy actual balances and opening history survive unified finance backup', () async {
+    final state = await _open(await _seed(_base()));
+    await state.saveOwnerOpening(DateTime.utc(2020, 1, 1),
+        {BoxAccount.master: 100000, BoxAccount.zain: 40000});
+    await state.saveOwnerMatch('legacy-electronic', {BoxAccount.master: 100000, BoxAccount.zain: 40000});
+    await state.saveOwnerOpening(DateTime.utc(2020, 2, 1, 12, 30),
+        {BoxAccount.electronic: 0}, includeTime: true);
+    final restored = await _open(await _seed(_base()));
+    final backup = jsonEncode(state.buildFinanceBackup());
+    await restored.restoreFinanceBackup(backup);
+    await restored.restoreFinanceBackup(backup);
+    expect(restored.ownerExpectedBalances[BoxAccount.electronic], 0);
+    expect(readBoxAmounts(restored.ownerMatches.single['actual'])[BoxAccount.electronic], 140000);
+    expect(restored.settings[ownerOpeningHistoryKey], hasLength(1));
+    expect(restored.ownerEntries, isEmpty);
+    expect(restored.transactions, isEmpty);
   });
 
   test('payment operation is retained after restart and equal independent receipts remain valid', () async {

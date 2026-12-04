@@ -1,3 +1,4 @@
+import 'smart_amount_field.dart';
 import 'package:flutter/material.dart';
 import '../core/semantic_colors.dart';
 
@@ -27,25 +28,16 @@ class AddDebtDialog extends StatefulWidget {
 
 class _AddDebtDialogState extends State<AddDebtDialog> {
   static const _orange = Color(0xFFE8704A);
-  final _amount = TextEditingController();
+  final _amount = SmartAmountController(minimum: 1);
   final _note = TextEditingController();
   bool _whatsapp = false;
   String? _err;
 
   /// المبالغ بالآلاف: 35 → 35,000 (إن كتب المستخدم أقل من 1000 تُضرب بـ 1000)
-  double? _parse(String raw) {
-    const ar = '٠١٢٣٤٥٦٧٨٩';
-    var t = raw.trim().replaceAll(',', '').replaceAll('٬', '');
-    for (var i = 0; i < 10; i++) {
-      t = t.replaceAll(ar[i], '$i');
-    }
-    final v = double.tryParse(t);
-    if (v == null || v <= 0) return null;
-    return v < 1000 ? v * 1000 : v;
-  }
+
 
   void _submit() {
-    final v = _parse(_amount.text);
+    final v = _amount.amount;
     if (v == null) {
       setState(() => _err = 'أدخل مبلغاً صحيحاً');
       return;
@@ -138,9 +130,8 @@ class _AddDebtDialogState extends State<AddDebtDialog> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                TextField(
+                SmartAmountField(
                   controller: _amount,
-                  keyboardType: TextInputType.number,
                   decoration: _dec(
                     'المبلغ المراد إضافته',
                     Icons.add_circle,

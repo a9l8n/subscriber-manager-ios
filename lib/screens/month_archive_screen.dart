@@ -1,9 +1,10 @@
-import '../core/money.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../services/app_state.dart';
 import '../services/finance/finance_time.dart';
+import '../services/finance/finance_ids.dart';
+import '../widgets/smart_amount_field.dart';
 import 'finance_detail_screen.dart';
 
 String _m(num v) => '${NumberFormat('#,###', 'en').format(v)} د.ع';
@@ -25,16 +26,15 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
   final summary = state.cycleSummary(FinRange(open.from, now));
   final debtors = state.currentDebtors();
   final debtTotal = debtors.fold<double>(0, (n, d) => n + _n(d['debt']));
-  final due = TextEditingController(
-      text: _n(summary['activationsAmount']).round().toString());
-  final paid = TextEditingController(text: '0');
+  final due = SmartAmountController(dinars: _n(summary['activationsAmount']));
+  final paid = SmartAmountController(dinars: 0);
   final note = TextEditingController();
   final startText = FinRange.startsAtOrigin(open)
       ? 'من بداية السجل (أول دورة)'
       : DateFormat('yyyy/MM/dd  h:mm a', 'en').format(open.from);
   var busy = false;
 
-  final ok = await showDialog<bool>(
+  final ok = await showSmartAmountDialog<bool>(
     context: context,
     barrierDismissible: false,
     builder: (ctx) => StatefulBuilder(
@@ -65,16 +65,14 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
                   'الإقفال لا يغيّر أي دين ولا يحذف أي عملية. تنتهي هذه الدورة وتبدأ الجديدة من هذه اللحظة، وما تكدر ترجع عنه.',
                   style: TextStyle(fontSize: 12)),
               const SizedBox(height: 10),
-              TextField(
+              SmartAmountField(
                 controller: due,
-                keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                     labelText: 'المستحق للمالك (عدّله إن اختلف)'),
               ),
               const SizedBox(height: 8),
-              TextField(
+              SmartAmountField(
                 controller: paid,
-                keyboardType: TextInputType.number,
                 decoration:
                     const InputDecoration(labelText: 'المدفوع للمالك فعلاً'),
               ),
@@ -95,6 +93,7 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
               onPressed: busy
                   ? null
                   : () {
+                      if (due.amount == null || paid.amount == null) return;
                       setS(() => busy = true);
                       Navigator.pop(ctx, true);
                     },
@@ -103,12 +102,18 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
       ),
     ),
   );
-  if (ok != true) return;
+  final dueAmount = due.amount;
+  final paidAmount = paid.amount;
+  final description = note.text;
+  due.dispose();
+  paid.dispose();
+  note.dispose();
+  if (ok != true || dueAmount == null || paidAmount == null) return;
   try {
     await state.closeCycle(
-      ownerDue: (parseMoney(due.text) ?? 0),
-      ownerPaid: (parseMoney(paid.text) ?? 0),
-      note: note.text,
+      ownerDue: dueAmount,
+      ownerPaid: paidAmount,
+      note: description,
     );
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -317,26 +322,28 @@ class _MonthDetail extends StatelessWidget {
 
   Future<void> _payDialog(BuildContext context, Map<String, dynamic> p,
       Map<String, dynamic> d, double allowed) async {
-    final ctrl = TextEditingController(text: allowed.round().toString());
+    final ctrl = SmartAmountController(dinars: allowed, minimum: 1, maximum: allowed.floor());
+    final opId = FinanceIds.next();
     var busy = false;
     String? err;
-    await showDialog<void>(
+    await showSmartAmountDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
           title: Text('تسديد دين ${d['name']}'),
+          scrollable: true,
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             Text('المتبقي: ${_m(allowed)}'),
-            TextField(
+            SmartAmountField(
               controller: ctrl,
-              keyboardType: TextInputType.number,
+              enabled: !busy,
               decoration: const InputDecoration(labelText: 'المبلغ (جزئي أو كامل)'),
             ),
             if (err != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Text(err!, style: const TextStyle(color: Color(0xFFD93A3A))),
+                child: Text(err!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
               ),
           ]),
           actions: [
@@ -347,8 +354,7 @@ class _MonthDetail extends StatelessWidget {
               onPressed: busy
                   ? null
                   : () async {
-                      final v = double.tryParse(
-                          ctrl.text.replaceAll(',', '').trim());
+                      final v = ctrl.amount;
                       if (v == null || v <= 0) {
                         setS(() => err = 'اكتب مبلغ صحيح');
                         return;
@@ -361,12 +367,12 @@ class _MonthDetail extends StatelessWidget {
                         await AppState.i.payArchivedDebt(
                             cycleKey: AppState.archiveKeyOf(p),
                             debtorId: '${d['id']}',
-                            amount: v);
+                            amount: v, opId: opId);
                         if (ctx.mounted) Navigator.pop(ctx);
-                      } on StateError catch (e) {
-                        setS(() {
+                      } catch (e) {
+                        if (ctx.mounted) setS(() {
                           busy = false;
-                          err = e.message;
+                          err = e is StateError ? e.message : 'تعذّر حفظ التسديد. أعد المحاولة.';
                         });
                       }
                     },
@@ -376,5 +382,6 @@ class _MonthDetail extends StatelessWidget {
         ),
       ),
     );
+    ctrl.dispose();
   }
 }

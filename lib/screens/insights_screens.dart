@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
+import '../widgets/smart_amount_field.dart';
 import '../services/app_state.dart';
 import '../services/finance/finance_engine.dart';
 import '../services/finance/finance_time.dart';
@@ -377,16 +378,15 @@ class _ReportScreenState extends State<ReportScreen> {
         AppState.monthKey(DateTime(now.year, now.month - i, 1)),
     ];
     var month = defaultMonth;
-    final c = TextEditingController();
-    final ok = await showDialog<bool>(
+    final c = SmartAmountController(minimum: 1);
+    final ok = await showSmartAmountDialog<bool>(
       context: context,
       builder: (dctx) => StatefulBuilder(
         builder: (dctx, setS) => AlertDialog(
           title: const Text('تسجيل راجع الشركة'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(
+            SmartAmountField(
               controller: c,
-              keyboardType: TextInputType.number,
               textAlign: TextAlign.right,
               decoration: const InputDecoration(
                   labelText: 'المبلغ المستلم', border: OutlineInputBorder()),
@@ -407,18 +407,18 @@ class _ReportScreenState extends State<ReportScreen> {
                 onPressed: () => Navigator.pop(dctx, false),
                 child: const Text('إلغاء')),
             FilledButton(
-                onPressed: () => Navigator.pop(dctx, true),
+                onPressed: () {
+                  if (c.amount != null) Navigator.pop(dctx, true);
+                },
                 child: const Text('حفظ')),
           ],
         ),
       ),
     );
-    final raw = c.text;
+    final v = c.amount;
     c.dispose();
     if (ok != true) return;
-    var v = double.tryParse(raw.replaceAll(',', '').trim());
     if (v == null || v <= 0) return;
-    if (v < 1000) v *= 1000;
     await AppState.i.addRebate(amount: v, forMonth: month);
   }
 

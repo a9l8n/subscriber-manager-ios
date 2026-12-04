@@ -1,7 +1,7 @@
-import '../core/money.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
+import '../widgets/smart_amount_field.dart';
 import '../services/app_state.dart';
 import '../core/semantic_colors.dart';
 
@@ -105,14 +105,10 @@ Future<void> _showPlanDialog(BuildContext context, {_Plan? plan}) async {
   final editing = plan != null;
   final name = TextEditingController(text: plan?.name ?? '');
   final desc = TextEditingController(text: plan?.desc ?? '');
-  final price = TextEditingController(
-      text: editing ? _price(plan.name).toStringAsFixed(0) : '');
-  final cost = TextEditingController(
-      text: editing && _cost(plan.name) > 0
-          ? _cost(plan.name).toStringAsFixed(0)
-          : '');
+  final price = SmartAmountController(dinars: editing ? _price(plan.name) : null);
+  final cost = SmartAmountController(dinars: editing ? _cost(plan.name) : null);
   var panel = plan?.panel ?? 'manual';
-  final ok = await showDialog<bool>(
+  final ok = await showSmartAmountDialog<bool>(
     context: context,
     builder: (dctx) => StatefulBuilder(
       builder: (dctx, setS) => Directionality(
@@ -151,16 +147,14 @@ Future<void> _showPlanDialog(BuildContext context, {_Plan? plan}) async {
                 ),
                 const SizedBox(height: 10),
               ],
-              TextField(
+              SmartAmountField(
                 controller: price,
-                keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                     labelText: 'سعر البيع', suffixText: '.000'),
               ),
               const SizedBox(height: 10),
-              TextField(
+              SmartAmountField(
                 controller: cost,
-                keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                     labelText: 'التكلفة', suffixText: '.000'),
               ),
@@ -171,7 +165,9 @@ Future<void> _showPlanDialog(BuildContext context, {_Plan? plan}) async {
                 onPressed: () => Navigator.pop(dctx, false),
                 child: const Text('إلغاء')),
             FilledButton(
-                onPressed: () => Navigator.pop(dctx, true),
+                onPressed: () {
+                  if (price.error == null && cost.error == null) Navigator.pop(dctx, true);
+                },
                 child: Text(editing ? 'حفظ' : 'إضافة')),
           ],
         ),
@@ -179,8 +175,8 @@ Future<void> _showPlanDialog(BuildContext context, {_Plan? plan}) async {
     ),
   );
   final n = name.text.trim();
-  final p = parseMoney(price.text) ?? 0;
-  final c = parseMoney(cost.text) ?? 0;
+  final p = price.amount ?? 0;
+  final c = cost.amount ?? 0;
   final d = desc.text.trim();
   name.dispose();
   desc.dispose();

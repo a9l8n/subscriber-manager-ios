@@ -16,6 +16,8 @@ enum OwnerKind {
   zainCashToCash,
   cardToZainCash,
   zainCashToCard,
+  cashToElectronic,
+  electronicToCash,
 }
 
 OwnerKind? ownerKindOf(Object? s) {
@@ -28,7 +30,7 @@ OwnerKind? ownerKindOf(Object? s) {
 class OwnerSummary {
   final double capitalIn, capitalOut, withdrawals;
   final double openingCash, openingCard, openingWallet;
-  final double cashDelta, cardDelta;
+  final double cashDelta, cardDelta, electronicDelta;
   final double openingZainCash, zainCashDelta;
   final double rebateShare, settlements;
   double get totalDue => capitalOutstanding + rebateShare - withdrawals - settlements;
@@ -36,6 +38,7 @@ class OwnerSummary {
   const OwnerSummary(this.capitalIn, this.capitalOut, this.withdrawals,
       this.openingCash, this.openingCard, this.openingWallet, this.cashDelta,
       this.cardDelta, {
+    this.electronicDelta = 0,
     this.rebateShare = 0,
     this.settlements = 0,
     this.openingZainCash = 0,
@@ -68,6 +71,7 @@ class OwnerLedger {
   static OwnerSummary summarize(Iterable<Map<String, dynamic>> entries) {
     double cin = 0, cout = 0, wd = 0, oc = 0, ocd = 0, ow = 0, cash = 0, card = 0;
     var oz = 0.0, zainCash = 0.0, share = 0.0, settlements = 0.0;
+    var electronic = 0.0;
     final openings = <OwnerKind>{};
     for (final e in entries) {
       if (e['voided'] == true) continue;
@@ -114,13 +118,19 @@ class OwnerLedger {
         case OwnerKind.cardToZainCash:
           card -= a;
           zainCash += a;
+        case OwnerKind.cashToElectronic:
+          cash -= a;
+          electronic += a;
+        case OwnerKind.electronicToCash:
+          cash += a;
+          electronic -= a;
         case OwnerKind.zainCashToCard:
           zainCash -= a;
           card += a;
       }
     }
     return OwnerSummary(cin, cout, wd, oc, ocd, ow, cash, card,
-        rebateShare: share, settlements: settlements, openingZainCash: oz, zainCashDelta: zainCash, recordedOpenings: openings);
+        electronicDelta: electronic, rebateShare: share, settlements: settlements, openingZainCash: oz, zainCashDelta: zainCash, recordedOpenings: openings);
   }
 
   /// يتحقق من إدخال قبل الحفظ؛ يعيد رسالة خطأ أو null.

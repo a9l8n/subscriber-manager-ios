@@ -62,7 +62,8 @@ FinKind finKindForTransaction(Map transaction) {
 enum FinanceAccount {
   cash('نقد'),
   card('ماستر'),
-  zainCash('زين كاش');
+  zainCash('زين كاش'),
+  electronic('الرصيد الإلكتروني');
 
   const FinanceAccount(this.label);
   final String label;
