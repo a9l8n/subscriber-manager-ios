@@ -1,0 +1,103 @@
+{
+  "name": "milano-connect-gateway",
+  "productName": "MILANO Connect Gateway",
+  "version": "2.0.1",
+  "description": "MILANO Connect Gateway — بوابة واتساب لتطبيق إدارة المشتركين",
+  "main": "src/main/main.js",
+  "author": "MILANO",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "server": "node src/server/index.js",
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "dist:win:cross": "electron-builder --win nsis --x64 --publish never -c.win.signAndEditExecutable=false"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "whatsapp-web.js": "1.34.8",
+    "puppeteer": "26.0.0"
+  },
+  "devDependencies": {
+    "electron": "42.11.16",
+    "electron-builder": "26.18.0",
+    "resedit": "^1.7.1"
+  },
+  "build": {
+    "appId": "iq.milano.connect.gateway",
+    "productName": "MILANO Connect Gateway",
+    "copyright": "MILANO",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!**/*.map",
+      "!test/**"
+    ],
+    "extraResources": [
+      {
+        "from": "scripts/network-fix.ps1",
+        "to": "network-fix.ps1"
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/whatsapp-web.js/**",
+      "node_modules/puppeteer*/**",
+      "node_modules/@puppeteer/**",
+      "node_modules/chromium-bidi/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "MILANO-Connect-Gateway-${version}-Setup.${ext}",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "MILANO Connect Gateway",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true,
+      "include": "build/installer.nsh",
+      "language": "1025",
+      "unicode": true
+    },
+    "afterPack": "build/afterPack.js"
+  },
+  "overrides": {
+    "whatsapp-web.js": {
+      "puppeteer": "$puppeteer",
+      "archiver": {
+        "glob": "15.0.0"
+      }
+    },
+    "app-builder-lib": {
+      "minimatch": "11.0.10",
+      "tar": "8.1.2",
+      "@electron/universal": {
+        "minimatch": "11.0.10"
+      }
+    },
+    "node-gyp": {
+      "tar": "8.1.2"
+    }
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

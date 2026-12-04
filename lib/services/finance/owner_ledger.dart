@@ -4,11 +4,16 @@ enum OwnerKind {
   openingCash,
   openingCard,
   openingWallet,
+  openingZainCash,
   capitalIn,
   capitalOut,
   withdrawal,
   cashToCard,
   cardToCash,
+  cashToZainCash,
+  zainCashToCash,
+  cardToZainCash,
+  zainCashToCard,
 }
 
 OwnerKind? ownerKindOf(Object? s) {
@@ -22,27 +27,41 @@ class OwnerSummary {
   final double capitalIn, capitalOut, withdrawals;
   final double openingCash, openingCard, openingWallet;
   final double cashDelta, cardDelta;
+  final double openingZainCash, zainCashDelta;
   final Set<OwnerKind> recordedOpenings;
   const OwnerSummary(this.capitalIn, this.capitalOut, this.withdrawals,
-      this.openingCash, this.openingCard, this.openingWallet, this.cashDelta, this.cardDelta, {this.recordedOpenings = const {}});
+      this.openingCash, this.openingCard, this.openingWallet, this.cashDelta,
+      this.cardDelta, {
+    this.openingZainCash = 0,
+    this.zainCashDelta = 0,
+    this.recordedOpenings = const {},
+  });
 
   /// رأس المال المتبقي بذمة المكتب للمالك.
   double get capitalOutstanding => capitalIn - capitalOut;
 
   /// الصندوق المتوقع = افتتاحي + صافي تدفق + أثر دفتر المالك (النقد). لا يفترض أي افتتاحي غير مدخل.
   double expectedCash(double netCashFlow) => openingCash + netCashFlow + cashDelta;
-  double expectedCard() => openingCard + cardDelta;
+  double expectedCard([double funding = 0]) => openingCard + cardDelta - funding;
+  double expectedZainCash(double funding) =>
+      openingZainCash + zainCashDelta - funding;
+  double expectedWallet({required double funding, required double consumption}) =>
+      openingWallet + funding - consumption;
 }
 
 class OwnerLedger {
   static const openingKinds = {
-    OwnerKind.openingCash, OwnerKind.openingCard, OwnerKind.openingWallet,
+    OwnerKind.openingCash,
+    OwnerKind.openingCard,
+    OwnerKind.openingWallet,
+    OwnerKind.openingZainCash,
   };
 
   /// entries: {id, kind, amount, date, note, voided?, toCard?}
-  /// capitalIn/capitalOut/withdrawal يؤثران على النقد؛ التحويلات تنقل بين النقد والماستر.
+  /// capitalIn/capitalOut/withdrawal يؤثران على النقد؛ التحويلات تنقل بين النقد والماستر وزين كاش.
   static OwnerSummary summarize(Iterable<Map<String, dynamic>> entries) {
     double cin = 0, cout = 0, wd = 0, oc = 0, ocd = 0, ow = 0, cash = 0, card = 0;
+    var oz = 0.0, zainCash = 0.0;
     final openings = <OwnerKind>{};
     for (final e in entries) {
       if (e['voided'] == true) continue;
@@ -58,6 +77,8 @@ class OwnerLedger {
           ocd += a;
         case OwnerKind.openingWallet:
           ow += a;
+        case OwnerKind.openingZainCash:
+          oz += a;
         case OwnerKind.capitalIn:
           cin += a;
           cash += a;
@@ -73,9 +94,22 @@ class OwnerLedger {
         case OwnerKind.cardToCash:
           card -= a;
           cash += a;
+        case OwnerKind.cashToZainCash:
+          cash -= a;
+          zainCash += a;
+        case OwnerKind.zainCashToCash:
+          zainCash -= a;
+          cash += a;
+        case OwnerKind.cardToZainCash:
+          card -= a;
+          zainCash += a;
+        case OwnerKind.zainCashToCard:
+          zainCash -= a;
+          card += a;
       }
     }
-    return OwnerSummary(cin, cout, wd, oc, ocd, ow, cash, card, recordedOpenings: openings);
+    return OwnerSummary(cin, cout, wd, oc, ocd, ow, cash, card,
+        openingZainCash: oz, zainCashDelta: zainCash, recordedOpenings: openings);
   }
 
   /// يتحقق من إدخال قبل الحفظ؛ يعيد رسالة خطأ أو null.

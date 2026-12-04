@@ -2,20 +2,28 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../services/app_state.dart';
+import '../services/finance/finance_engine.dart';
+import '../services/finance/finance_ids.dart';
 import '../services/finance/finance_time.dart';
 import '../services/finance/owner_ledger.dart';
+import '../widgets/debt_retry.dart';
 
 String _m(num v) => '${NumberFormat('#,###', 'en').format(v)} د.ع';
 
 const _kindLabels = <OwnerKind, String>{
   OwnerKind.openingCash: 'رصيد افتتاحي — نقد',
   OwnerKind.openingCard: 'رصيد افتتاحي — ماستر',
-  OwnerKind.openingWallet: 'رصيد افتتاحي — منظومة',
+  OwnerKind.openingWallet: 'رصيد افتتاحي — بوابة المشروع الوطني',
+  OwnerKind.openingZainCash: 'رصيد افتتاحي — زين كاش',
   OwnerKind.capitalIn: 'رأس مال داخل',
   OwnerKind.capitalOut: 'رأس مال مُسترد',
   OwnerKind.withdrawal: 'مسحوب للمالك',
-  OwnerKind.cashToCard: 'تحويل نقد ← ماستر',
-  OwnerKind.cardToCash: 'تحويل ماستر ← نقد',
+  OwnerKind.cashToCard: 'تحويل من النقد إلى ماستر',
+  OwnerKind.cardToCash: 'تحويل من ماستر إلى النقد',
+  OwnerKind.cashToZainCash: 'تحويل من النقد إلى زين كاش',
+  OwnerKind.zainCashToCash: 'تحويل من زين كاش إلى النقد',
+  OwnerKind.cardToZainCash: 'تحويل من ماستر إلى زين كاش',
+  OwnerKind.zainCashToCard: 'تحويل من زين كاش إلى ماستر',
 };
 
 /// دفتر المالك والصندوق: يدوي بالكامل، بلا أي قيمة افتراضية ولا تعديل تلقائي للبيانات.
@@ -28,73 +36,93 @@ class OwnerLedgerScreen extends StatefulWidget {
 class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
   final _cash = TextEditingController();
   final _card = TextEditingController();
+  final _zainCash = TextEditingController();
+  bool _adding = false;
 
-  double? _v(TextEditingController c) {
-    final amount = double.tryParse(c.text.replaceAll(',', '').trim());
+  double? _v(String text) {
+    final amount = double.tryParse(text.replaceAll(',', '').trim());
     return amount != null && amount.isFinite && amount >= 0 ? amount : null;
+  }
+
+  String _entryAmount(Object? value) {
+    final amount = _v('$value');
+    return amount == null ? 'مبلغ غير صالح' : _m(amount);
   }
 
   @override
   void dispose() {
     _cash.dispose();
     _card.dispose();
+    _zainCash.dispose();
     super.dispose();
   }
 
   Future<void> _add() async {
-    var kind = OwnerKind.capitalIn;
-    final amount = TextEditingController();
-    final note = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: StatefulBuilder(
-          builder: (ctx, set) => AlertDialog(
-            title: const Text('حركة جديدة بدفتر المالك'),
-            content: Column(mainAxisSize: MainAxisSize.min, children: [
-              DropdownButton<OwnerKind>(
-                isExpanded: true,
-                value: kind,
-                items: [
-                  for (final k in OwnerKind.values)
-                    DropdownMenuItem(value: k, child: Text(_kindLabels[k]!))
-                ],
-                onChanged: (v) => set(() => kind = v ?? kind),
-              ),
-              TextField(
-                  controller: amount,
+    if (_adding) return;
+    _adding = true;
+    try {
+      var kind = OwnerKind.capitalIn;
+      var amount = '';
+      var note = '';
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: StatefulBuilder(
+            builder: (ctx, set) => AlertDialog(
+              title: const Text('حركة جديدة بدفتر المالك'),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                DropdownButton<OwnerKind>(
+                  isExpanded: true,
+                  value: kind,
+                  items: [
+                    for (final k in OwnerKind.values)
+                      DropdownMenuItem(
+                        value: k,
+                        child: Text(_kindLabels[k] ?? k.name),
+                      ),
+                  ],
+                  onChanged: (v) => set(() => kind = v ?? kind),
+                ),
+                TextField(
+                  onChanged: (value) => amount = value,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'المبلغ (د.ع)')),
-              TextField(
-                  controller: note,
-                  decoration: const InputDecoration(labelText: 'ملاحظة')),
-            ]),
-            actions: [
-              TextButton(
+                  decoration: const InputDecoration(labelText: 'المبلغ (د.ع)'),
+                ),
+                TextField(
+                  onChanged: (value) => note = value,
+                  decoration: const InputDecoration(labelText: 'ملاحظة'),
+                ),
+              ]),
+              actions: [
+                TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('إلغاء')),
-              FilledButton(
+                  child: const Text('إلغاء'),
+                ),
+                FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('حفظ')),
-            ],
+                  child: const Text('حفظ'),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-    );
-    if (ok != true) return;
-    final a = _v(amount) ?? double.nan;
-    try {
-      await AppState.i.addOwnerEntry(
-        kind: kind.name,
-        amount: a,
-        date: BaghdadTime.nowWall().toIso8601String().split('T').first,
-        note: note.text,
       );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$e'.replaceFirst('Bad state: ', ''))));
+      if (ok != true || !mounted) return;
+      final id = FinanceIds.next();
+      final date = BaghdadTime.nowWall().toIso8601String().split('T').first;
+      await saveConfirmedFinanceOperation(
+        context,
+        () => AppState.i.addOwnerEntry(
+          kind: kind.name,
+          amount: _v(amount) ?? double.nan,
+          date: date,
+          note: note,
+          opId: id,
+        ),
+      );
+    } finally {
+      _adding = false;
     }
   }
 
@@ -195,19 +223,51 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
     }
   }
 
+  List<Widget> _compareBalance(
+    String account,
+    bool hasOpening,
+    double expected,
+    TextEditingController controller,
+  ) {
+    final actual = _v(controller.text);
+    return [
+      ListTile(
+        title: Text('$account المتوقع'),
+        trailing: Text(hasOpening ? _m(expected) : 'الافتتاحي غير مسجّل'),
+      ),
+      TextField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(labelText: '$account الفعلي'),
+      ),
+      if (actual != null && hasOpening)
+        ListTile(
+          title: const Text('الفرق (فعلي − متوقع)'),
+          trailing: Text(_m(actual - expected),
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: AppState.i,
         builder: (context, _) {
           final st = AppState.i;
           final s = st.ownerSummary;
-          final net = st.finance.summarize(FinRange.cycle()).netCashFlow;
-          final expCash = s.expectedCash(net);
-          final expCard = s.expectedCard();
-          final cash = _v(_cash);
-          final card = _v(_card);
+          final flow = st.finance.summarize(FinRange.all);
+          final expCash = s.expectedCash(flow.cashBoxFlow);
+          final expCard = s.expectedCard(flow.fundingFrom(FinanceAccount.card));
+          final expZain = s.expectedZainCash(
+              flow.fundingFrom(FinanceAccount.zainCash));
+          final expWallet = s.expectedWallet(
+              funding: flow.portalFunding, consumption: flow.activationCosts);
           final cashOpening = s.recordedOpenings.contains(OwnerKind.openingCash);
           final cardOpening = s.recordedOpenings.contains(OwnerKind.openingCard);
+          final zainOpening = s.recordedOpenings.contains(OwnerKind.openingZainCash);
+          final walletOpening = s.recordedOpenings.contains(OwnerKind.openingWallet);
+          final observedWallet = st.balance;
           final entries = st.ownerEntries.reversed.toList();
           final credits = st.creditCustomers();
           return Directionality(
@@ -220,7 +280,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                   label: const Text('حركة')),
               body: ListView(padding: const EdgeInsets.all(14), children: [
                 const Text(
-                    'أدخل الأرصدة الافتتاحية مع تاريخها لإظهار المطابقة.',
+                    'تبدأ المطابقة بالافتتاحيات وتشمل الحركات المسجّلة في كل الدورات.',
                     style: TextStyle(fontSize: 12)),
                 const SizedBox(height: 8),
                 ListTile(title: const Text('رأس مال داخل'), trailing: Text(_m(s.capitalIn))),
@@ -229,39 +289,31 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                     title: const Text('رأس المال المتبقي للمالك'),
                     trailing: Text(_m(s.capitalOutstanding))),
                 ListTile(title: const Text('المسحوبات'), trailing: Text(_m(s.withdrawals))),
-                ListTile(
-                    title: const Text('رصيد افتتاحي منظومة (مسجّل)'),
-                    trailing: Text(s.recordedOpenings.contains(OwnerKind.openingWallet)
-                        ? _m(s.openingWallet) : 'غير مسجّل')),
                 const Divider(),
-                const Text('مطابقة الصندوق',
+                const Text('مطابقة الأرصدة',
                     style: TextStyle(fontWeight: FontWeight.w800)),
+                ..._compareBalance('النقد', cashOpening, expCash, _cash),
+                ..._compareBalance('الماستر', cardOpening, expCard, _card),
+                ..._compareBalance('زين كاش', zainOpening, expZain, _zainCash),
+                const Divider(),
                 ListTile(
-                    title: const Text('النقد المتوقع (افتتاحي + صافي التدفق + الدفتر)'),
-                    trailing: Text(cashOpening ? _m(expCash) : 'الافتتاحي غير مسجّل')),
-                TextField(
-                    controller: _cash,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(labelText: 'النقد الفعلي (عددته)')),
-                if (cash != null && cashOpening)
-                  ListTile(
-                      title: const Text('الفرق (فعلي − متوقع)'),
-                      trailing: Text(_m(cash - expCash),
-                          style: const TextStyle(fontWeight: FontWeight.w800))),
+                    title: const Text('تعبئة رصيد البوابة'),
+                    trailing: Text(_m(flow.portalFunding))),
                 ListTile(
-                    title: const Text('الماستر المتوقع (من الدفتر فقط)'),
-                    trailing: Text(cardOpening ? _m(expCard) : 'الافتتاحي غير مسجّل')),
-                TextField(
-                    controller: _card,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(labelText: 'الماستر الفعلي')),
-                if (card != null && cardOpening)
+                    title: const Text('تكلفة استهلاك البوابة المسجّلة'),
+                    trailing: Text(_m(flow.activationCosts))),
+                ListTile(
+                    title: const Text('رصيد البوابة المتوقع من الحركات المسجّلة'),
+                    trailing: Text(walletOpening ? _m(expWallet) : 'الافتتاحي غير مسجّل')),
+                if (observedWallet != null && observedWallet.isFinite) ...[
                   ListTile(
-                      title: const Text('الفرق (فعلي − متوقع)'),
-                      trailing: Text(_m(card - expCard),
-                          style: const TextStyle(fontWeight: FontWeight.w800))),
+                      title: const Text('رصيد البوابة المقروء'),
+                      trailing: Text(_m(observedWallet))),
+                  if (walletOpening)
+                    ListTile(
+                        title: const Text('الفرق (مقروء − متوقع)'),
+                        trailing: Text(_m(observedWallet - expWallet))),
+                ],
                 const Divider(),
                 if (AppState.i.auditCorrectionPlan().ok)
                   ListTile(
@@ -288,7 +340,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                   ListTile(
                     dense: true,
                     title: Text(
-                        '${_kindLabels[ownerKindOf(e['kind'])] ?? e['kind']} — ${_m((e['amount'] as num))}',
+                        '${_kindLabels[ownerKindOf(e['kind'])] ?? e['kind']} — ${_entryAmount(e['amount'])}',
                         style: TextStyle(
                             decoration: e['voided'] == true
                                 ? TextDecoration.lineThrough

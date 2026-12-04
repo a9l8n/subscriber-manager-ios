@@ -199,6 +199,8 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
             for (final t in inRows) t.subject.isEmpty ? 'tx:${t.uid}' : t.subject
           }.length;
           final outSum = sum((k) => k == FinKind.expense);
+          final funding = sum((k) => k == FinKind.portalFunding);
+          final activationCosts = sum((k) => k == FinKind.activationCost);
           return Column(children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -276,6 +278,10 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
                   Text('مصروف: ${_nf.format(outSum)} د.ع',
                       style: const TextStyle(
                           fontWeight: FontWeight.w800, color: Color(0xFFD64545))),
+                if (funding > 0)
+                  Text('تعبئة: ${_nf.format(funding)} د.ع'),
+                if (activationCosts > 0)
+                  Text('استهلاك: ${_nf.format(activationCosts)} د.ع'),
               ]),
             ),
             const Divider(height: 1),
@@ -298,7 +304,9 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
     final good = finIncomeKinds.contains(t.kind) ||
         t.kind == FinKind.rebate ||
         t.kind == FinKind.archivedDebt;
-    final bad = t.kind == FinKind.expense || t.kind == FinKind.charge;
+    final bad = t.kind == FinKind.expense ||
+        t.kind == FinKind.charge ||
+        t.kind == FinKind.activationCost;
     final color = good
         ? const Color(0xFF1F9D61)
         : bad
@@ -309,7 +317,9 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
         ? t.name
         : (t.kind == FinKind.expense
             ? (t.category.isNotEmpty ? t.category : 'مصروف')
-            : (t.subject.isEmpty ? 'غير محدَّد' : t.subject));
+            : t.kind == FinKind.portalFunding
+                ? 'من ${t.fundingAccount.label}'
+                : (t.subject.isEmpty ? 'غير محدَّد' : t.subject));
     return ListTile(
       dense: true,
       title: Text(who, maxLines: 2),

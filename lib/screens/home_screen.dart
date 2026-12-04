@@ -907,6 +907,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // المصاريف وصافي الربح: من سجل العمليات الفعلي فقط، ولا يُعرض صافٍ بلا مصاريف مسجلة
     final fin = state.finance.summarize(FinRange.cycle());
     final expenses = fin.expenses;
+    final hasCashMovements = fin.netCashFlow != 0 || fin.portalFunding > 0;
     final hasExpenses = expenses > 0;
     final net = fin.netCashFlow; // مقبوض + راجع مستلم − مصروفات (تدفق نقدي)
     String v(num x) => _hideBalances ? '••••' : _money(x);
@@ -1042,8 +1043,8 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: Icons.north_rounded),
           mini(
               'صافي التدفق (الدورة)',
-              hasExpenses ? v(net) : '—',
-              hasExpenses
+              hasCashMovements ? v(net) : '—',
+              hasCashMovements
                   ? (net >= 0
                       ? StatusPalette.of(cs, StatusKind.active).fg
                       : StatusPalette.of(cs, StatusKind.expired).fg)
@@ -1055,15 +1056,17 @@ class _HomeScreenState extends State<HomeScreen> {
                     FinKind.payment,
                     FinKind.cashActivation,
                     FinKind.rebate,
-                    FinKind.expense
+                    FinKind.expense,
+                    FinKind.portalFunding,
+                    FinKind.archivedDebt,
                   }),
               icon: Icons.savings_outlined),
         ]),
-        if (!hasExpenses)
+        if (!hasCashMovements)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-                'صافي التدفق = المقبوض الفعلي + الراجع المستلم − المصاريف المسجلة؛ يظهر عند تسجيل مصاريف فعلية. المقبوض: تسديد + تجديد نقدي (من المخزنين) بتوقيت بغداد.',
+                'يظهر صافي التدفق عند تسجيل قبض أو مصروف أو تعبئة رصيد البوابة.',
                 style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
           ),
       ]),

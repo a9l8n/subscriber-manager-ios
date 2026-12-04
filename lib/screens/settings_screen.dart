@@ -24,7 +24,7 @@ import '../services/message_templates.dart';
 import '../services/desktop_drive_auth.dart';
 
 /// رقم النسخة المعروض (يُحدَّث مع pubspec.yaml: version).
-const _appVersion = '4.2.4';
+const _appVersion = '4.2.7';
 
 enum _ImportAction { merge, replace }
 
@@ -1642,51 +1642,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: Text('تبديل سريع',
             style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
       ),
-      Container(
-        margin: const EdgeInsets.only(bottom: 14),
-        decoration: BoxDecoration(
+      Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Material(
           color: cs.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: cs.outlineVariant.withOpacity(.6)),
+          ),
+          child: Column(children: [
+            row('الوضع الداكن', st['themeMode'] == 'dark',
+                (v) => _toggle('themeMode', v ? 'dark' : 'light')),
+            row('إخفاء الوقت برسائل واتساب', st['hideTimeInWhatsApp'] == true,
+                (v) => _toggle('hideTimeInWhatsApp', v)),
+            row('إخفاء الساعات برسائل واتساب', st['hideHoursInWhatsApp'] == true,
+                (v) => _toggle('hideHoursInWhatsApp', v)),
+          ]),
         ),
-        child: Column(children: [
-          row('الوضع الداكن', st['themeMode'] == 'dark',
-              (v) => _toggle('themeMode', v ? 'dark' : 'light')),
-          row('إخفاء الوقت برسائل واتساب', st['hideTimeInWhatsApp'] == true,
-              (v) => _toggle('hideTimeInWhatsApp', v)),
-          row('إخفاء الساعات برسائل واتساب', st['hideHoursInWhatsApp'] == true,
-              (v) => _toggle('hideHoursInWhatsApp', v)),
-        ]),
       ),
     ]);
   }
 
   Widget _toolsCard() {
     final cs = Theme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsets.only(top: 14),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Material(
         color: cs.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
-      ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          leading: Icon(Icons.handyman_outlined, color: cs.primary),
-          title: const Text('أدوات ومعلومات',
-              style: TextStyle(fontWeight: FontWeight.w800)),
-          subtitle: const Text('إكسل، الخصوصية، الشروط، حذف الحساب',
-              style: TextStyle(fontSize: 12)),
-          children: [
-            for (final t in widget.tools)
-              ListTile(
-                dense: true,
-                leading: Icon(t.icon, size: 20),
-                title: Text(t.title),
-                onTap: t.onTap,
-              ),
-          ],
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: cs.outlineVariant.withOpacity(.6)),
+        ),
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            leading: Icon(Icons.handyman_outlined, color: cs.primary),
+            title: const Text('أدوات ومعلومات',
+                style: TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: const Text('إكسل، الخصوصية، الشروط، حذف الحساب',
+                style: TextStyle(fontSize: 12)),
+            children: [
+              for (final t in widget.tools)
+                ListTile(
+                  dense: true,
+                  leading: Icon(t.icon, size: 20),
+                  title: Text(t.title),
+                  onTap: t.onTap,
+                ),
+            ],
+          ),
         ),
       ),
     );

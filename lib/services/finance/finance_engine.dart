@@ -5,9 +5,9 @@
 // تعريفات (موثّقة وتُعرض كما هي في التقرير):
 //  • المقبوض الفعلي = تسديد (income) + تجديد نقدي (activation_paid).
 //  • الدافعون = مشتركون مميّزون عندهم مقبوض بالفترة (لا علاقة له بالرصيد الحالي).
-//  • صافي التدفق النقدي = المقبوض + الراجع المستلم فعلاً − المصروفات (ليس ربحاً محاسبياً).
+//  • التدفق النقدي يخصم مصاريف التشغيل وتعبئة البوابة من الأرصدة السائلة.
 //  • صافي الربح المحاسبي (أساس الاستحقاق) = تجديدات نقدية + ديون مُنشأة (بعد استبعاد «تعديل الدين»)
-//    − إعفاءات (بعد استبعاد التعديلات) + الراجع المستحق لهذا الشهر (rebateMonth، لفترة شهر كامل فقط) − المصروفات.
+//    − إعفاءات (بعد استبعاد التعديلات) + الراجع المستحق لهذا الشهر (rebateMonth، لفترة شهر كامل فقط) − مصاريف التشغيل − تكلفة استهلاك رصيد البوابة.
 //    لا يتأثر بتسديد الديون السابقة إطلاقاً (تحصيل ذمم لا إيراد جديد).
 //  • تسديد الدين السابق = المسدَّد حتى حدود رصيد المشترك قبل بداية الفترة؛ تصنيف معلوماتي للمقبوض.
 //    مدفوعات غير قابلة للتصنيف (مشترك مجهول أو برصيدين متداخلين) تُعرض منفصلة ولا تُخمَّن.
@@ -22,6 +22,8 @@ enum FinKind {
   charge,
   waiver,
   expense,
+  portalFunding,
+  activationCost,
   rebate,
 
   /// تسديد دين من أرشيف دورة مغلقة: يُحدّث رصيد المشترك لكنه ليس من «مقبوضات» أي دورة،
@@ -39,9 +41,37 @@ FinKind finKindOf(Object? type) => switch ('$type') {
       'charge' => FinKind.charge,
       'waiver' => FinKind.waiver,
       'expense' => FinKind.expense,
+      'portal_funding' || 'balance_purchase' || 'wallet_purchase' =>
+        FinKind.portalFunding,
+      'activation_cost' => FinKind.activationCost,
       'rebate' => FinKind.rebate,
       _ => FinKind.other,
     };
+
+const portalFundingCategory = 'شراء الرصيد';
+
+FinKind finKindForTransaction(Map transaction) {
+  final kind = finKindOf(transaction['type']);
+  if (kind == FinKind.expense &&
+      '${transaction['category'] ?? ''}'.trim() == portalFundingCategory) {
+    return FinKind.portalFunding;
+  }
+  return kind;
+}
+
+enum FinanceAccount {
+  cash('نقد'),
+  card('ماستر'),
+  zainCash('زين كاش');
+
+  const FinanceAccount(this.label);
+  final String label;
+
+  static FinanceAccount fromField(Object? value) => values.firstWhere(
+        (account) => account.name == value,
+        orElse: () => cash,
+      );
+}
 
 String finKindLabel(FinKind k) => switch (k) {
       FinKind.payment => 'تسديد',
@@ -50,6 +80,8 @@ String finKindLabel(FinKind k) => switch (k) {
       FinKind.charge => 'إضافة دين',
       FinKind.waiver => 'إعفاء',
       FinKind.expense => 'مصروف',
+      FinKind.portalFunding => 'تعبئة رصيد البوابة',
+      FinKind.activationCost => 'تكلفة استهلاك البوابة',
       FinKind.rebate => 'راجع الشركة',
       FinKind.archivedDebt => 'تسديد دين مؤرشف',
       FinKind.other => 'غير معروف',
@@ -99,6 +131,7 @@ class FinTx {
   });
 
   String? get month => wall == null ? null : BaghdadTime.monthKey(wall!);
+  FinanceAccount get fundingAccount => FinanceAccount.fromField(raw['fundingAccount']);
   String get type => '${raw['type'] ?? ''}';
 }
 
@@ -113,6 +146,8 @@ class FinIssue {
 class FinSummary {
   final FinRange range;
   final double payments, cashActivations, expenses, rebateReceived;
+  final Map<FinanceAccount, double> fundingByAccount;
+  final double activationCosts;
   final double waived, newCharges, priorDebtCollected;
   final double adjustCharges, adjustWaivers, rebateAccrued;
   final double unpairedDebtActivation, unclassifiedPayments;
@@ -125,6 +160,8 @@ class FinSummary {
     required this.payments,
     required this.cashActivations,
     required this.expenses,
+    this.fundingByAccount = const {},
+    this.activationCosts = 0,
     required this.rebateReceived,
     required this.waived,
     required this.newCharges,
@@ -147,8 +184,18 @@ class FinSummary {
 
   double get collected => payments + cashActivations;
 
-  /// تدفق نقدي (ليس ربحاً محاسبياً).
-  double get netCashFlow => collected + archivedDebtCollected + rebateReceived - expenses;
+  double fundingFrom(FinanceAccount account) => fundingByAccount[account] ?? 0;
+
+  double get portalFunding => fundingByAccount.values.fold(0.0, (a, b) => a + b);
+
+  /// الأرصدة السائلة: النقد والماستر وزين كاش. رصيد البوابة أصل مدفوع مقدماً.
+  double get netCashFlow =>
+      collected + archivedDebtCollected + rebateReceived - expenses - portalFunding;
+
+  /// تُخصم من الصندوق النقدي التعبئة المموّلة منه فقط.
+  double get cashBoxFlow =>
+      collected + archivedDebtCollected + rebateReceived - expenses -
+      fundingFrom(FinanceAccount.cash);
 
   /// الإيراد المحاسبي للفترة (استحقاق).
   double get accrualRevenue =>
@@ -158,7 +205,8 @@ class FinSummary {
       rebateAccrued;
 
   /// صافي الربح المحاسبي. لا يشمل تفعيلات بدين غير مقترنة (انظر unpairedDebtActivation).
-  double get netProfitAccrual => accrualRevenue - expenses;
+  double get recognizedCosts => expenses + activationCosts;
+  double get netProfitAccrual => accrualRevenue - recognizedCosts;
 
   /// المقبوض الذي صُنِّف: سابق + حالي، وما لم يُصنَّف (unclassifiedPayments).
   double get collectedOnCurrent => payments - priorDebtCollected - unclassifiedPayments;
@@ -194,6 +242,7 @@ class FinanceEngine {
 
   static bool _sameContent(FinTx a, FinTx b) =>
       a.kind == b.kind &&
+      (a.kind != FinKind.portalFunding || a.fundingAccount == b.fundingAccount) &&
       (a.amount - b.amount).abs() < 0.000001 &&
       a.subject == b.subject &&
       ((a.wall == null && b.wall == null) ||
@@ -235,7 +284,7 @@ class FinanceEngine {
       }
       final rawId = '${t['id'] ?? ''}'.trim();
       final opId = '${t['opId'] ?? ''}'.trim();
-      var kind = finKindOf(t['type']);
+      var kind = finKindForTransaction(t);
       if (kind == FinKind.payment && '${t['archiveCycleId'] ?? ''}'.trim().isNotEmpty) {
         kind = FinKind.archivedDebt;
       }
@@ -433,6 +482,8 @@ class FinanceEngine {
     var adjCh = 0.0, adjWv = 0.0, unpairedAmt = 0.0, unclAmt = 0.0;
     var pc = 0, ac = 0, dc = 0, ec = 0, unclN = 0, unpN = 0, arcN = 0;
     var arcAmt = 0.0, prior = 0.0;
+    final funding = <FinanceAccount, double>{};
+    var activationCosts = 0.0;
     final payers = <String>{};
     final paidBySubject = <String, double>{};
     for (final t in txs) {
@@ -473,6 +524,11 @@ class FinanceEngine {
         case FinKind.expense:
           exp += t.amount;
           ec++;
+        case FinKind.portalFunding:
+          funding.update(t.fundingAccount, (amount) => amount + t.amount,
+              ifAbsent: () => t.amount);
+        case FinKind.activationCost:
+          activationCosts += t.amount;
         case FinKind.rebate:
           reb += t.amount;
         case FinKind.other:
@@ -504,6 +560,8 @@ class FinanceEngine {
       payments: payments,
       cashActivations: act,
       expenses: exp,
+      fundingByAccount: Map.unmodifiable(funding),
+      activationCosts: activationCosts,
       rebateReceived: reb,
       waived: wv,
       newCharges: ch,
@@ -562,6 +620,8 @@ class FinanceEngine {
         'cashActivations': sum(FinKind.cashActivation),
         'archivedDebtPayments': sum(FinKind.archivedDebt),
         'expenses': sum(FinKind.expense),
+        'portalFunding': sum(FinKind.portalFunding),
+        'activationCosts': sum(FinKind.activationCost),
         'rebateReceived': sum(FinKind.rebate),
         'charges': sum(FinKind.charge),
         'waivers': sum(FinKind.waiver),

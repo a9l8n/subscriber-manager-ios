@@ -1,4 +1,3 @@
-import '../services/debt_ops.dart';
 import '../widgets/debt_retry.dart';
 import 'dart:async';
 
@@ -14,8 +13,15 @@ import '../widgets/add_debt_dialog.dart';
 import '../widgets/fx.dart';
 
 /// مراجعة التفعيلات التي تمت من خارج التطبيق (مثل متصفح أو تطبيق آخر).
-class ExternalActivationsScreen extends StatelessWidget {
+class ExternalActivationsScreen extends StatefulWidget {
   const ExternalActivationsScreen({super.key});
+
+  @override
+  State<ExternalActivationsScreen> createState() => _ExternalActivationsScreenState();
+}
+
+class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
+  final _confirming = <String>{};
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -64,6 +70,7 @@ class ExternalActivationsScreen extends StatelessWidget {
 
   Widget _card(BuildContext context, Map<String, dynamic> item) {
     final sub = Subscriber.fromPortal(item);
+    final busy = _confirming.contains(sub.portalId);
     final old = _d(item['_oldExpires']);
     final now = _d(item['expires']);
     final fmt = DateFormat('yyyy/MM/dd', 'en');
@@ -140,7 +147,8 @@ class ExternalActivationsScreen extends StatelessWidget {
                 Row(children: [
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed: () => _confirm(context, item, sub, debt: true),
+                      onPressed: busy ? null :
+                          () => _confirm(context, item, sub, debt: true),
                       icon: const Icon(Icons.add_card_rounded),
                       label: const Text('تأكيد وإضافة دين'),
                     ),
@@ -148,7 +156,7 @@ class ExternalActivationsScreen extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () =>
+                      onPressed: busy ? null : () =>
                           _confirm(context, item, sub, debt: false),
                       icon: const Icon(Icons.check_rounded),
                       label: const Text('تأكيد بلا دين'),
@@ -159,7 +167,7 @@ class ExternalActivationsScreen extends StatelessWidget {
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: () => _confirm(context, item, sub,
+                    onPressed: busy ? null : () => _confirm(context, item, sub,
                         debt: false, company: true),
                     icon: const Icon(Icons.business_rounded),
                     label: const Text('مفعّل من الشركة (بلا حساب فلوس)'),
@@ -168,7 +176,7 @@ class ExternalActivationsScreen extends StatelessWidget {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
-                    onPressed: () => AppState.i
+                    onPressed: busy ? null : () => AppState.i
                         .resolveExternal('${item['self']['id']}'),
                     child: const Text('تجاهل'),
                   ),
@@ -185,39 +193,49 @@ class ExternalActivationsScreen extends StatelessWidget {
       Subscriber sub,
       {required bool debt, bool company = false}) async {
     final id = '${item['self']['id']}';
+    if (!_confirming.add(id)) return;
+    setState(() {});
+    try {
+      await _saveConfirmation(context, item, sub, id, debt: debt, company: company);
+    } finally {
+      _confirming.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _saveConfirmation(BuildContext context,
+      Map<String, dynamic> item, Subscriber sub, String id,
+      {required bool debt, required bool company}) async {
     final collector =
         '${AppState.i.settings['agentDisplayName'] ?? LocalAuthService.instance.username ?? ''}'
             .trim();
     double amount;
-    DebtOpResult? debtRes;
+    var note = '';
+    final previousDebt = AppState.i.debtFor(id, username: sub.username);
     if (debt) {
-      final r = await showAddDebtDialog(
-          context, AppState.i.debtFor(id, username: sub.username));
+      final r = await showAddDebtDialog(context, previousDebt);
       if (r == null || !context.mounted) return;
       amount = r.amount;
-      // معرّف ثابت لهذا التفعيل: إعادة المحاولة أو فتح النافذة ثانية لا تكرر الدين
-      final opId = 'ext|$id|${item['expires'] ?? ''}';
-      debtRes = await runDebtWithRetry(
-        context,
-        () => AppState.i.addDebtOp(id, amount,
-            username: sub.username, note: r.note, opId: opId),
-      );
-      if (debtRes == null) return; // أُجّل: لا نُنهي الإشعار ولا نرسل رسالة
+      note = r.note;
     } else {
       final price = item['localPrice'];
       amount = price is num ? price.toDouble() : 0;
     }
-    if (company) amount = 0;
-    if (!company) {
-      await AppState.i.recordActivation(
+    if (company) {
+      amount = 0;
+      await AppState.i.resolveExternal(id);
+    } else {
+      final saved = await saveConfirmedFinanceOperation(context,
+          () => AppState.i.confirmExternalActivation(
         subscription: item,
         onDebt: debt,
         amount: amount,
+        note: note,
         receivedFrom: sub.name,
         collectedBy: collector,
-      );
+      ));
+      if (!saved) return;
     }
-    await AppState.i.resolveExternal(id);
     if (!context.mounted) return;
     unawaited(showSuccessCheck(
         context,
@@ -242,10 +260,10 @@ class ExternalActivationsScreen extends StatelessWidget {
       remaining: sub.status == SubStatus.expired ? 'منتهي' : '${sub.daysLeft} يوم',
       days: sub.daysLeft,
       // الدين من البيانات المحلية بعد الحفظ (وليس من نسخة قديمة أو 0)
-      debt: debtRes?.total ?? AppState.i.debtFor(id, username: sub.username),
-      totalDebt: debtRes?.total ?? AppState.i.debtFor(id, username: sub.username),
-      previousDebt: debtRes?.previous,
-      addedDebt: debtRes?.added,
+      debt: AppState.i.debtFor(id, username: sub.username),
+      totalDebt: AppState.i.debtFor(id, username: sub.username),
+      previousDebt: debt ? previousDebt : null,
+      addedDebt: debt ? amount : null,
       amount: amount,
       subscriptionAmount: price,
       unpaid: debt,

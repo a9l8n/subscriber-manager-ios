@@ -1,5 +1,6 @@
 import '../services/notification_center.dart' show NotifType, NotifLink, NotifKind;
 import '../services/debt_ops.dart';
+import '../services/finance/finance_ids.dart';
 import '../services/device_info.dart';
 import '../widgets/debt_retry.dart';
 import '../core/money.dart';
@@ -477,7 +478,19 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   }
 
   /// زر واحد ذكي: المنتهي ← تجديد، الفعّال ← تمديد. السعر من اللوحة، والتنفيذ مرة واحدة.
+  bool _renewing = false;
+
   Future<void> _renewOrExtend() async {
+    if (_renewing) return;
+    _renewing = true;
+    try {
+      await _confirmRenewOrExtend();
+    } finally {
+      _renewing = false;
+    }
+  }
+
+  Future<void> _confirmRenewOrExtend() async {
     if (_actionLoading) return;
     if (sub.portalId.isEmpty || sub.customerId.isEmpty) {
       _toast('لا تتوفر بيانات ربط هذا المشترك ببوابة المشروع الوطني.');
@@ -533,6 +546,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         amount: quote.price,
         chargeNote: note,
         payNote: 'قبض $verb FTTH — ${quote.planName}',
+        portalCost: choice.tabadul ? null : quote.total,
         paid: payment == RenewPayment.paid,
         username: sub.username,
         name: sub.name,
@@ -568,6 +582,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           username: sub.username,
           chargeNote: note,
           payNote: 'قبض $verb FTTH — ${quote.planName}',
+          portalCost: choice.tabadul ? null : quote.total,
           paid: payment == RenewPayment.paid,
           opId: opId,
         ),
@@ -718,17 +733,31 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (mounted) setState(() {});
   }
 
+  bool _editingDebt = false;
+
   Future<void> _addDebt() async {
+    if (_editingDebt) return;
+    _editingDebt = true;
+    try {
+      await _confirmAddDebt();
+    } finally {
+      _editingDebt = false;
+    }
+  }
+
+  Future<void> _confirmAddDebt() async {
     final result = await showAddDebtDialog(context, sub.debt);
-    if (result == null) return;
-    await AppState.i.addDebt(
+    if (result == null || !mounted) return;
+    final opId = FinanceIds.next();
+    if (!await saveConfirmedFinanceOperation(context, () => AppState.i.addDebt(
       sub.portalId.isEmpty ? sub.id : sub.portalId,
       result.amount,
       username: sub.username,
       note: result.note,
-    );
+      opId: opId,
+    ))) return;
     if (!mounted) return;
-    setState(() => sub.debt += result.amount);
+    setState(() => sub.debt = AppState.i.debtFor(_msgId, username: sub.username));
     await showSuccessCheck(context, 'تم تسجيل الدين');
     if (!mounted) return;
     if (!_notify('notifyOnDebt') || _milanoAuto(const ['debtAdded'])) return;
@@ -741,8 +770,20 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   }
 
   Future<void> _payment() async {
+    if (_editingDebt) return;
+    _editingDebt = true;
+    try {
+      await _confirmPayment();
+    } finally {
+      _editingDebt = false;
+    }
+  }
+
+  Future<void> _confirmPayment() async {
     final controller = TextEditingController();
     final noteController = TextEditingController();
+    final id = sub.portalId.isEmpty ? sub.id : sub.portalId;
+    final expectedDebt = sub.debt;
     var sendMessage = AppState.i.settings['paymentSendWhatsApp'] != false;
     final result = await showDialog<(double, String, bool)>(
       context: context,
@@ -859,6 +900,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(15))),
                       onPressed: () {
+                        if (ModalRoute.of(dialogContext)?.isCurrent != true) return;
                         final parsed = parseMoney(controller.text);
                         if (parsed == null || parsed <= 0) {
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -886,16 +928,21 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     );
     controller.dispose();
     noteController.dispose();
-    if (result == null) return;
-    await AppState.i.setSetting('paymentSendWhatsApp', result.$3);
-    await AppState.i.addPayment(
-      sub.portalId.isEmpty ? sub.id : sub.portalId,
+    if (result == null || !mounted) return;
+    final opId = FinanceIds.next();
+    if (!await saveConfirmedFinanceOperation(context, () => AppState.i.addPayment(
+      id,
       result.$1,
       username: sub.username,
       note: result.$2.isEmpty ? 'تسديد' : result.$2,
-    );
+      opId: opId,
+      expectedDebt: expectedDebt,
+    ))) return;
+    try {
+      await AppState.i.setSetting('paymentSendWhatsApp', result.$3);
+    } catch (_) {} // تفضيل مستقل عن الدفعة التي حُفظت بالفعل.
     if (!mounted) return;
-    setState(() => sub.debt = (sub.debt - result.$1).clamp(0, double.infinity));
+    setState(() => sub.debt = AppState.i.debtFor(id, username: sub.username));
     await showSuccessCheck(context, 'تم تسديد ${_money(result.$1)}');
     if (!mounted) return;
     if (sub.debt > 0.5) {
@@ -1591,7 +1638,23 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   }
 
   Future<void> _applyDebtTarget(double target, {bool silent = false}) async {
+    if (_editingDebt) return;
+    _editingDebt = true;
+    try {
+      await _confirmDebtTarget(target, silent: silent);
+    } finally {
+      _editingDebt = false;
+    }
+  }
+
+  Future<void> _confirmDebtTarget(double target, {required bool silent}) async {
     final id = sub.portalId.isEmpty ? sub.id : sub.portalId;
+    final expectedDebt = sub.debt;
+    final opId = FinanceIds.next();
+    Future<void> adjust() async {
+      sub.debt = await AppState.i.setDebt(id, target,
+          username: sub.username, opId: opId, expectedDebt: expectedDebt);
+    }
     if (target != sub.debt) {
       if (target < sub.debt) {
         final diff = sub.debt - target;
@@ -1616,16 +1679,16 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         );
         if (received == null || !mounted) return;
         if (received) {
-          await AppState.i.addPayment(id, diff,
-              username: sub.username, note: 'دفعة من تعديل الدين');
-          sub.debt = target;
+          final saved = await saveConfirmedFinanceOperation(context, () =>
+              AppState.i.addPayment(id, diff, username: sub.username,
+                  note: 'دفعة من تعديل الدين', opId: opId, expectedDebt: expectedDebt));
+          if (!saved) return;
+          sub.debt = AppState.i.debtFor(id, username: sub.username);
         } else {
-          sub.debt =
-              await AppState.i.setDebt(id, target, username: sub.username);
+          if (!await saveConfirmedFinanceOperation(context, adjust)) return;
         }
       } else {
-        sub.debt =
-            await AppState.i.setDebt(id, target, username: sub.username);
+        if (!await saveConfirmedFinanceOperation(context, adjust)) return;
       }
     }
     if (!mounted) return;

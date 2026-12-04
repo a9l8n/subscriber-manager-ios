@@ -36,6 +36,8 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
   int _progress = 0;
   bool _error = false;
   bool _done = false;
+  bool _confirmingClose = false;
+  bool _statusWhileClosing = false;
   SavedCard? _card;
   List<SavedCard> _cards = const [];
   int _fillTry = 0;
@@ -131,19 +133,26 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
   /// بديل رسمي: Safari داخل التطبيق (SFSafariViewController) يدعم AutoFill للبطاقات المحفوظة في iOS
   /// ويعمل مع الإطارات المحمية و3D Secure. التحقق من الدفع بعده يتم من البوابة.
   Future<void> _openSafari() async {
-    final ok = await launchUrl(Uri.parse(widget.paymentUrl),
-        mode: LaunchMode.inAppBrowserView);
-    if (!ok || !mounted) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('ما نجح فتح Safari، كمّل هنا')));
-      }
-      return;
-    }
-    // نفس رابط الدفع ما ينفتح بمكانين: نوقف الصفحة الداخلية حتى ما ينكرر الدفع
+    if (!mounted || _done || _inSafari || _confirmingClose) return;
+    // اقفل مسار الدفع الداخلي فوراً، قبل أي انتظار أو طلب فتح خارجي.
     _fillTimer?.cancel();
     setState(() => _inSafari = true);
-    unawaited(_c.loadHtmlString('<html><body></body></html>'));
+    bool opened;
+    try {
+      await _c.loadHtmlString('<html><body></body></html>');
+      if (!mounted || _done) return;
+      opened = await launchUrl(Uri.parse(widget.paymentUrl),
+          mode: LaunchMode.inAppBrowserView);
+    } catch (_) {
+      opened = false;
+    }
+    if (!mounted || _done) return;
+    if (!opened) {
+      _resumeWebPayment();
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ما نجح فتح Safari، كمّل هنا')));
+      return;
+    }
     var remember = _preferSafari;
     final done = await showDialog<bool>(
       context: context,
@@ -179,9 +188,13 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
       _finish(true);
     } else if (mounted) {
       // ما دفع بـ Safari: نرجّع صفحة الدفع هنا
-      setState(() => _inSafari = false);
-      unawaited(_c.loadRequest(Uri.parse(widget.paymentUrl)));
+      _resumeWebPayment();
     }
+  }
+
+  void _resumeWebPayment() {
+    setState(() => _inSafari = false);
+    unawaited(_c.loadRequest(Uri.parse(widget.paymentUrl)));
   }
 
   Future<void> _manageCards() async {
@@ -392,8 +405,14 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
         },
         onNavigationRequest: (r) {
           // الرجوع لصفحة حالة الدفع = انتهت العملية (نجاحاً أو فشلاً)، والتحقق يتم من البوابة
-          if (r.url.startsWith(FtthApi.tabadulStatusUrl)) {
-            _finish(true);
+          if (r.isMainFrame && r.url.startsWith(FtthApi.tabadulStatusUrl)) {
+            if (!_inSafari) {
+              if (_confirmingClose) {
+                _statusWhileClosing = true;
+              } else {
+                _finish(true);
+              }
+            }
             return NavigationDecision.prevent;
           }
           // صفحات الدفع وبنك المصدر (3D Secure) بروتوكول آمن فقط
@@ -402,17 +421,17 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
               ? NavigationDecision.navigate
               : NavigationDecision.prevent;
         },
-      ))
-      ..loadRequest(Uri.parse(widget.paymentUrl));
-    // اختيار سابق: الدفع بـ Safari مباشرة (بطاقات الآيفون المحفوظة)
+      ));
     if (_preferSafari) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_done) _openSafari();
-      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openSafari());
+    } else {
+      unawaited(_c.loadRequest(Uri.parse(widget.paymentUrl)));
     }
   }
 
   Future<void> _confirmClose() async {
+    if (_confirmingClose || _inSafari || _done) return;
+    _confirmingClose = true;
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -429,7 +448,12 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
         ],
       ),
     );
-    if (ok == true) _finish(false);
+    _confirmingClose = false;
+    if (_statusWhileClosing) {
+      _finish(true);
+    } else if (ok == true) {
+      _finish(false);
+    }
   }
 
   @override
@@ -443,13 +467,14 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
             title: const Text('الدفع عبر تبادل'),
             centerTitle: true,
             leading: IconButton(
-                icon: const Icon(Icons.close), onPressed: _confirmClose),
+                icon: const Icon(Icons.close),
+                onPressed: _inSafari ? null : _confirmClose),
             actions: [
               if (_card != null)
                 IconButton(
                   tooltip: 'تعبئة البطاقة',
                   icon: const Icon(Icons.auto_fix_high_rounded),
-                  onPressed: _fillNow,
+                  onPressed: _inSafari ? null : _fillNow,
                 ),
               IconButton(
                 tooltip: _card == null
@@ -458,12 +483,12 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 icon: Icon(_card == null
                     ? Icons.add_card_rounded
                     : Icons.credit_card_rounded),
-                onPressed: _manageCards,
+                onPressed: _inSafari ? null : _manageCards,
               ),
               IconButton(
                 tooltip: 'فتح بـ Safari (AutoFill الرسمي)',
                 icon: const Icon(Icons.open_in_browser_rounded),
-                onPressed: _openSafari,
+                onPressed: _inSafari ? null : _openSafari,
               ),
             ],
           ),
@@ -529,16 +554,23 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 ]),
               ),
             Expanded(
-              child: _error
-                  ? Center(
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        const Text('ما نجح تحميل صفحة الدفع، تحقق من الإنترنت'),
-                        TextButton(
-                            onPressed: () => _c.reload(),
-                            child: const Text('إعادة المحاولة')),
-                      ]),
-                    )
-                  : WebViewWidget(controller: _c),
+              child: AbsorbPointer(
+                absorbing: _inSafari,
+                child: _error
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('ما نجح تحميل صفحة الدفع، تحقق من الإنترنت'),
+                            TextButton(
+                              onPressed: () => _c.reload(),
+                              child: const Text('إعادة المحاولة'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : WebViewWidget(controller: _c),
+              ),
             ),
           ]),
         ),

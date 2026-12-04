@@ -1,5 +1,6 @@
 // مركز الواتساب (المرحلة الرابعة): التوجيه حسب وضع الإرسال والموافقة، الإيقاف الطارئ، التجربة،
 // اكتشاف التسديد/التجديد وإرسال الإلغاء، الحفظ المحلي، القوالب. كلها على خادم وهمي — لا رسائل حقيقية.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -78,6 +79,30 @@ SubscriberFacts fact(String id,
     );
 
 void main() {
+  test('حذف السيرفر الرئيسي أثناء تحديث الحالة يتجاهل الرد المتأخر', () async {
+    final gateway = MockGateway();
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final e = Env(client: MockClient((request) async {
+      expect(request.url.path, '/api/v1/status');
+      started.complete();
+      await release.future;
+      return gateway.client.get(request.url, headers: request.headers);
+    }));
+    addTearDown(e.m.dispose);
+
+    final refresh = e.m.refresh();
+    await started.future;
+    await e.m.removeServer('main');
+    release.complete();
+    await refresh;
+
+    expect(e.m.configured, isFalse);
+    expect(e.m.status, isNull);
+    expect(e.m.serverStates, isEmpty);
+    expect(e.m.busy, isFalse);
+  });
+
   test('الافتراضي: يدوي، كل القواعد متوقفة، ولا طلب إرسال واحد', () async {
     final e = Env();
     expect(e.store.sendMode, SendMode.manual);

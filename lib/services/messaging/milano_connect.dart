@@ -54,15 +54,14 @@ class MemoryTokenVault implements TokenVault {
   Future<void> delete(String id) async => tokens.remove(id);
 }
 
-/// بيانات الاعتماد لسيرفر معيّن، أو للسيرفر الرئيسي الحالي (يتغير عند التبديل اليدوي).
+/// بيانات الاعتماد لسيرفر معيّن، وتبقى هوية السيرفر ثابتة خلال الطلب.
 class _StoreCredentials implements GatewayCredentials {
   final MilanoStore store;
   final TokenVault vault;
-  final String? serverId; // null = الرئيسي
-  _StoreCredentials(this.store, this.vault, [this.serverId]);
+  final String serverId;
+  _StoreCredentials(this.store, this.vault, this.serverId);
 
   GatewayServer? get _server {
-    if (serverId == null) return store.primary;
     for (final s in store.servers) {
       if (s.id == serverId) return s;
     }
@@ -148,7 +147,8 @@ class MilanoConnect extends ChangeNotifier {
   final Future<void> Function(String subscriberId) onReminderConfirmed;
   final http.Client? _http;
 
-  late final GatewayClient client;
+  late final GatewayClient _unconfiguredClient =
+      GatewayClient(MemoryCredentials(), client: _http, now: now);
   late final Outbox outbox;
   final Map<String, GatewayClient> _clients = {};
 
@@ -168,7 +168,6 @@ class MilanoConnect extends ChangeNotifier {
         launch = launch ?? _launchExternal,
         onReminderConfirmed = onReminderConfirmed ?? ((_) async {}),
         _http = httpClient {
-    client = GatewayClient(_StoreCredentials(store, vault), client: _http, now: this.now);
     outbox = Outbox(StoreOutbox(store));
   }
 
@@ -192,6 +191,11 @@ class MilanoConnect extends ChangeNotifier {
 
   GatewayClient clientFor(String serverId) => _clients.putIfAbsent(serverId,
       () => GatewayClient(_StoreCredentials(store, vault, serverId), client: _http, now: now));
+
+  GatewayClient get client {
+    final primary = store.primary;
+    return primary == null ? _unconfiguredClient : clientFor(primary.id);
+  }
 
   // ───────── الحالة ─────────
   bool ready = false;
@@ -227,7 +231,10 @@ class MilanoConnect extends ChangeNotifier {
   }
 
   bool hasTokenFor(String id) => _tokenSet[id] == true;
-  bool get hasToken => store.primary != null && hasTokenFor(store.primary!.id);
+  bool get hasToken {
+    final primary = store.primary;
+    return primary != null && hasTokenFor(primary.id);
+  }
   bool get configured => store.serverUrl.trim().isNotEmpty && hasToken;
   bool get emergency => store.emergencyStop;
   SendMode get mode => store.sendMode;
@@ -333,22 +340,32 @@ class MilanoConnect extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
-      if (configured && (fetch || status == null)) {
+      final primary = store.primary;
+      final primaryClient = primary == null ? null : clientFor(primary.id);
+      // تغيير الربط أثناء انتظار الاستجابة يبطل نتائج هذه الدورة.
+      bool primaryIsCurrent() => identical(store.primary, primary) && configured;
+      if (primary != null && primaryClient != null &&
+          primaryIsCurrent() && (fetch || status == null)) {
         try {
-          status = await client.status();
+          var currentStatus = await primaryClient.status();
+          if (!primaryIsCurrent()) return;
+          // الإيقاف الطارئ محلي مفعّل والسيرفر ما زال شغّال: نعيد طلب الإيقاف.
+          if (store.emergencyStop && !currentStatus.paused && currentStatus.supports('pause')) {
+            await primaryClient.pause('emergency_stop');
+            if (!primaryIsCurrent()) return;
+            currentStatus = await primaryClient.status();
+            if (!primaryIsCurrent()) return;
+          }
+          status = currentStatus;
           statusAt = now();
           lastError = null;
-          final miss = [for (final c in requiredCapabilities) if (!status!.supports(c)) c];
+          final miss = [for (final c in requiredCapabilities) if (!currentStatus.supports(c)) c];
           unsupported = miss.isEmpty ? null : 'السيرفر ما يدعم: ${miss.join('، ')}';
-          serverStates[store.primary!.id] = ServerState(status: status, checkedAt: statusAt);
-          // الإيقاف الطارئ محلي مفعّل والسيرفر ما زال شغّال (مثلاً فشل الطلب سابقاً): نعيده
-          if (store.emergencyStop && status!.paused == false && supports('pause')) {
-            await client.pause('emergency_stop');
-            status = await client.status();
-          }
+          serverStates[primary.id] = ServerState(status: currentStatus, checkedAt: statusAt);
         } on GatewayError catch (e) {
+          if (!primaryIsCurrent()) return;
           lastError = e;
-          serverStates[store.primary!.id] = ServerState(error: e, checkedAt: now(), status: status);
+          serverStates[primary.id] = ServerState(error: e, checkedAt: now(), status: status);
         }
       }
       final list = facts();
@@ -361,11 +378,13 @@ class MilanoConnect extends ChangeNotifier {
       } else {
         _routeOps();
       }
-      if (canUseServer) {
+      if (primaryClient != null && primaryIsCurrent() && canUseServer) {
         try {
-          final rep = await _serial(() => outbox.flush(client,
-              onConflicts: (c) => _onConflicts(c, tracked),
-              canSend: (message) => !store.emergencyStop &&
+          final rep = await _serial(() => outbox.flush(primaryClient,
+              onConflicts: (c) {
+                if (primaryIsCurrent()) _onConflicts(c, tracked);
+              },
+              canSend: (message) => primaryIsCurrent() && !store.emergencyStop &&
                   store.sendMode != SendMode.off &&
                   message.dryRun == (store.sendMode == SendMode.dryRun) &&
                   (message.ruleId == 'manual' ||
@@ -373,6 +392,7 @@ class MilanoConnect extends ChangeNotifier {
                   !store.stopped.contains(message.subscriberId) &&
                   store.consentOf(message.subscriberId).allowsAuto(message.eventType),
               now: now()));
+          if (!primaryIsCurrent()) return;
           for (final e in rep.expired) {
             store.log('${e['subscriberId']}', CommEntry(now(), '${e['eventType']}', 'local', 'expired'));
           }
@@ -382,10 +402,13 @@ class MilanoConnect extends ChangeNotifier {
           }
           if (rep.stoppedBy != null) lastError = rep.stoppedBy;
           if (fetch) {
-            serverMessages = (await client.messages(limit: 200)).items;
+            final messages = await primaryClient.messages(limit: 200);
+            if (!primaryIsCurrent()) return;
+            serverMessages = messages.items;
             _checkReminderWatch();
           }
         } on GatewayError catch (e) {
+          if (!primaryIsCurrent()) return;
           lastError = e;
         }
       } else if (!configured) {

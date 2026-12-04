@@ -39,6 +39,16 @@ String _encodeJson(Object? v) => jsonEncode(v);
 bool _differsJson(List<Object?> pair) =>
     jsonEncode(pair[0]) != jsonEncode(pair[1]);
 
+typedef _CashReceipt = ({
+  String opId,
+  String id,
+  double amount,
+  String? username,
+  String note,
+  Map<String, dynamic> extra,
+  double? expectedDebt,
+});
+
 class AppState extends ChangeNotifier {
   static final AppState i = AppState._();
   AppState._()
@@ -1544,35 +1554,18 @@ class AppState extends ChangeNotifier {
     double amount, {
     String? username,
     String note = '',
+    String? opId,
   }) async {
     if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
     if (amount <= 0) return;
-    // منع تسجيل نفس الواصل مرتين (ضغطة مكررة أو إعادة محاولة) خلال 5 ثوانٍ
-    final opKey = 'pay|$id|$amount|$note';
-    final lastOp = _recentOps[opKey];
-    if (lastOp != null &&
-        DateTime.now().difference(lastOp) < const Duration(seconds: 5)) {
-      return;
-    }
-    _recentOps[opKey] = DateTime.now();
-    final opId = FinanceIds.next();
-    final local = _matchConfirmed({
-      'self': {'id': id},
-      'username': username ?? '',
-    });
-    if (local == null) {
-      _logPortal(id, 'charge', amount, note, {'opId': opId});
-    } else {
-      _addTransaction(local, 'charge', amount, note, {'opId': opId});
-    }
-    await _persist();
-    onDebtCharge?.call(id, opId, amount);
-    notifyListeners();
+    await addDebtOp(id, amount,
+        username: username, note: note, opId: opId ?? FinanceIds.next());
   }
 
   // ───────── عمليات الدين المضمونة (لا تتكرر، والمجموع بعد الحفظ الفعلي) ─────────
   final Map<String, Map<String, dynamic>> _debtOps = {};
   late final DebtOpRunner _debtRunner = DebtOpRunner(_debtOps);
+  final _debtChargesAwaitingSave = <String>{};
 
   void _loadDebtOps() {
     _debtOps.clear();
@@ -1614,15 +1607,40 @@ class AppState extends ChangeNotifier {
     String note = '',
     required String opId,
   }) async {
+    if (!amount.isFinite || amount < 0) {
+      throw ArgumentError.value(amount, 'amount');
+    }
+    final old = _financialOperation(opId);
+    final current = debtFor(id, username: username);
+    if (old != null && old['removed'] == true) {
+      return DebtOpResult(current, amount, current, false);
+    }
+    if (old != null &&
+        (old['type'] != 'charge' ||
+            old['debtSubject'] != id || _num(old['amount']) != amount)) {
+      throw StateError('معرّف الدين مسجّل ببيانات مختلفة');
+    }
+    if (old != null && !_debtChargesAwaitingSave.contains(opId)) {
+      return DebtOpResult(_num(old['previousDebt']), amount, current, false);
+    }
     final r = await _debtRunner.run(
       opId: opId,
       amount: amount,
       currentDebt: () => debtFor(id, username: username),
-      apply: () => _chargeNow(id, username, amount, note),
+      apply: () {
+        // قد يكون سجل العملية المختصر حُذف بعد 300 عملية، بينما القيد نفسه باق.
+        if (old != null) return;
+        _chargeNow(id, username, amount, note, {
+          'opId': opId,
+          'debtSubject': id,
+          'previousDebt': current,
+        });
+        _debtChargesAwaitingSave.add(opId);
+      },
       persist: _persist,
     );
     notifyListeners();
-    if (amount > 0 && r.applied) {
+    if (amount > 0 && _debtChargesAwaitingSave.remove(opId)) {
       onDebtCharge?.call(id, opId, amount);
       logActivity('تسجيل دين',
           '${(username ?? id)} — ${amount.toStringAsFixed(0)} د.ع',
@@ -1641,30 +1659,55 @@ class AppState extends ChangeNotifier {
     String? username,
     required String chargeNote,
     String? payNote,
+    double? portalCost,
     required bool paid,
     required String opId,
   }) async {
     if (!amount.isFinite || amount < 0) {
       throw ArgumentError.value(amount, 'amount');
     }
+    if (portalCost != null && (!portalCost.isFinite || portalCost < 0)) {
+      throw ArgumentError.value(portalCost, 'portalCost');
+    }
+    final costId = '$opId|portal-cost';
     final chargeId = '$opId|charge';
     final payId = '$opId|pay';
-    final rows = [...transactions, ...portalHistory(id)];
-    final chargeEntry = rows.where((t) => t['opId'] == chargeId).firstOrNull;
+    if (_statusOf(_intents[opId] ?? const {}) == IntentStatus.dismissed) {
+      throw StateError('العملية أُغلقت مسبقاً');
+    }
+    final recordedRows = _financialOperations({chargeId, payId, costId});
+    final chargeEntry = recordedRows[chargeId];
+    final previousAmount = chargeEntry?['amount'] ?? _debtOps[chargeId]?['added'];
+    if ((previousAmount != null && _num(previousAmount) != amount) ||
+        (chargeEntry?['activationSubject'] != null &&
+            chargeEntry?['activationSubject'] != id) ||
+        (chargeEntry?['activationPaid'] != null &&
+            chargeEntry?['activationPaid'] != paid) ||
+        (!paid && (recordedRows.containsKey(payId) || _debtRunner.has(payId)))) {
+      throw StateError('معرّف التفعيل مسجّل ببيانات مختلفة');
+    }
     final previous = (_debtOps[chargeId]?['previous'] as num?)?.toDouble() ??
         (chargeEntry?['activationPreviousDebt'] as num?)?.toDouble() ??
         debtFor(id, username: username);
-    final deleted = settings['deletedOpIds'];
     bool recorded(String key) =>
         _debtRunner.has(key) ||
-        rows.any((t) => t['opId'] == key) ||
-        (deleted is List && deleted.contains(key));
+        recordedRows.containsKey(key);
+    final existingCost = recordedRows[costId];
+    if (existingCost != null &&
+        existingCost['removed'] != true &&
+        portalCost != null &&
+        (_num(existingCost['amount']) - portalCost).abs() > 0.000001) {
+      throw StateError('تكلفة البوابة المحفوظة تختلف عن العملية');
+    }
+    final addCost = portalCost != null && portalCost > 0 && !recorded(costId);
     final addCharge = !recorded(chargeId);
     final addPayment = paid && !recorded(payId);
-    // المرحلتان تُجهّزان قبل أي انتظار وتُحفظان مع معرّفاتهما في كتابة واحدة.
+    // تجهّز حركات العملية قبل أي انتظار وتُحفظان مع معرّفاتهما في كتابة واحدة.
     if (addCharge) {
       _chargeNow(id, username, amount, chargeNote, {
         'opId': chargeId,
+        'activationSubject': id,
+        'activationPaid': paid,
         'activationPreviousDebt': previous,
       });
       _debtOps[chargeId] = {'previous': previous, 'added': amount};
@@ -1672,6 +1715,20 @@ class AppState extends ChangeNotifier {
     if (addPayment) {
       _payNow(id, username, amount, payNote ?? chargeNote, {'opId': payId});
       _debtOps[payId] = {'previous': previous + amount, 'added': -amount};
+    }
+    if (addCost) {
+      final subscriber = _matchConfirmed({
+        'self': {'id': id},
+        'username': username ?? '',
+      });
+      final confirmedAt = _intents[opId]?['confirmedAt'];
+      _addTransaction(subscriber ?? {'id': id, 'username': username},
+          'activation_cost', portalCost, chargeNote, {
+        'opId': costId,
+        'activationOpId': opId,
+        'costSource': 'portalQuote',
+        if (confirmedAt is String) 'createdAt': confirmedAt,
+      });
     }
     try {
       await _persist();
@@ -1681,7 +1738,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     _debtAlertsSoon();
     return DebtOpResult(
-        previous, amount, debtFor(id, username: username), addCharge || addPayment);
+        previous, amount, debtFor(id, username: username), addCharge || addPayment || addCost);
   }
 
 
@@ -1726,10 +1783,14 @@ class AppState extends ChangeNotifier {
     required String chargeNote,
     required bool paid,
     String? payNote,
+    double? portalCost,
     String? username,
     String? name,
     DateTime? endBefore,
   }) async {
+    if (portalCost != null && (!portalCost.isFinite || portalCost < 0)) {
+      throw ArgumentError.value(portalCost, 'portalCost');
+    }
     if (id.trim().isEmpty || !amount.isFinite || amount < 0) {
       throw StateError('بيانات التفعيل غير صالحة');
     }
@@ -1742,6 +1803,7 @@ class AppState extends ChangeNotifier {
       'amount': amount,
       'chargeNote': chargeNote,
       'payNote': payNote,
+      if (portalCost != null) 'portalCost': portalCost,
       'paid': paid,
       'username': username ?? '',
       'name': name ?? '',
@@ -1760,6 +1822,9 @@ class AppState extends ChangeNotifier {
   Future<void> confirmDebtIntent(String opId) async {
     final intent = _intents[opId];
     if (intent == null) throw StateError('لا توجد نية تفعيل محفوظة');
+    if (_statusOf(intent) == IntentStatus.dismissed) {
+      throw StateError('العملية أُغلقت مسبقاً');
+    }
     intent['confirmedAt'] = DateTime.now().toUtc().toIso8601String();
     await _persist();
   }
@@ -1784,12 +1849,18 @@ class AppState extends ChangeNotifier {
   Future<DebtOpResult> _applyIntent(String opId, String source) async {
     final it = _intents[opId];
     if (it == null) throw StateError('intent not found');
+    if (_statusOf(it) == IntentStatus.dismissed) {
+      throw StateError('العملية أُغلقت مسبقاً');
+    }
     final r = await recordActivationCharge(
       '${it['id']}',
       _num(it['amount']),
       username: '${it['username'] ?? ''}',
       chargeNote: '${it['chargeNote'] ?? 'استحقاق تفعيل'}',
       payNote: it['payNote'] == null ? null : '${it['payNote']}',
+      portalCost: it['portalCost'] is num
+          ? (it['portalCost'] as num).toDouble()
+          : null,
       paid: it['paid'] == true,
       opId: opId,
     );
@@ -1821,7 +1892,7 @@ class AppState extends ChangeNotifier {
   }
 
   /// تفعيل خارجي سُجّل لهذا الاشتراك: أي نية نشطة له تُغلق حتى لا يُحتسب الدين مرتين.
-  Future<void> _dismissIntentsFor(String subId, String reason) async {
+  void _dismissIntentsFor(String subId, String reason) {
     var any = false;
     for (final it in _intents.values) {
       if ('${it['id']}' == subId && IntentStatus.isActive(_statusOf(it))) {
@@ -1858,6 +1929,10 @@ class AppState extends ChangeNotifier {
           try {
             proof = await prover({...it, 'opId': opId});
           } catch (_) {}
+        }
+        if (!identical(_intents[opId], it) ||
+            !IntentStatus.isActive(_statusOf(it))) {
+          continue;
         }
         final d = decideIntent(
           now: DateTime.now(),
@@ -1959,9 +2034,26 @@ eventKey: 'review',
     double target, {
     String? username,
     String note = '',
+    String? opId,
+    double? expectedDebt,
   }) async {
     if (!target.isFinite) throw ArgumentError.value(target, 'target');
     final t = target < 0 ? 0.0 : target;
+    final operation = opId ?? FinanceIds.next();
+    final old = _financialOperation(operation);
+    if (old != null) {
+      if (old['removed'] == true) return debtFor(id, username: username);
+      if (old['adjustmentSubject'] != id || _num(old['targetDebt']) != t) {
+        throw StateError('معرّف التعديل مسجّل ببيانات مختلفة');
+      }
+      await _persistFinancialOperation(operation);
+      notifyListeners();
+      return debtFor(id, username: username);
+    }
+    if (expectedDebt != null &&
+        (debtFor(id, username: username) - expectedDebt).abs() > 0.0001) {
+      throw StateError('تغيّر الدين بعد عرض المبلغ. افتح التعديل مجدداً');
+    }
     final current = _rawDebt(id, username: username);
     final diff = t - current;
     final local = _matchConfirmed({
@@ -1971,20 +2063,67 @@ eventKey: 'review',
     if (diff.abs() > 0.0001) {
       final type = diff > 0 ? 'charge' : 'waiver';
       final n = note.trim().isEmpty ? 'تعديل الدين' : note.trim();
+      final fields = {
+        'opId': operation,
+        'adjustmentSubject': id,
+        'targetDebt': t,
+      };
       if (local == null) {
-        _logPortal(id, type, diff.abs(), n);
+        _logPortal(id, type, diff.abs(), n, fields);
       } else {
-        _addTransaction(local, type, diff.abs(), n);
+        _addTransaction(local, type, diff.abs(), n, fields);
       }
     }
     if (local != null) local['debt'] = t;
-    await _persist();
+    await _persistFinancialOperation(operation);
     notifyListeners();
     if (t <= 0.0001) await _clearPromiseIfPaid(id, username);
     return t;
   }
 
   final Map<String, DateTime> _recentOps = {};
+  final _cashReceiptsAwaitingSave = <String>{};
+
+  Map<String, Map<String, dynamic>> _financialOperations(Set<String> ids) {
+    final found = <String, Map<String, dynamic>>{};
+    final saved = settings;
+    // السجل الملغى يبقى دليلاً دائماً على تنفيذ العملية حتى بعد الاسترجاع.
+    final deleted = saved['deletedOpIds'];
+    if (deleted is List) {
+      for (final id in deleted.whereType<String>()) {
+        if (ids.contains(id)) found[id] = {'opId': id, 'removed': true};
+      }
+    }
+    for (final source in [
+      localState['transactions'],
+      saved['ftthHistory'],
+      saved['deletedOps'],
+    ]) {
+      if (source is! List) continue;
+      for (final row in source.whereType<Map>()) {
+        final id = row['opId'];
+        if (id is String && ids.contains(id)) {
+          if (source == saved['deletedOps']) {
+            found[id] = {...Map<String, dynamic>.from(row), 'removed': true};
+          } else {
+            found.putIfAbsent(id, () => Map<String, dynamic>.from(row));
+          }
+        }
+      }
+    }
+    return found;
+  }
+
+  Map<String, dynamic>? _financialOperation(String opId) =>
+      _financialOperations({opId})[opId];
+
+  Future<void> _persistFinancialOperation(String opId) async {
+    try {
+      await _persist();
+    } catch (e) {
+      throw DebtSaveException(opId, e);
+    }
+  }
 
   void Function(String subscriberId, String opId, double amount,
       {bool archived})? onCashReceipt;
@@ -1996,25 +2135,95 @@ eventKey: 'review',
     String? username,
     String note = '',
     Map<String, dynamic> extra = const {},
+    String? opId,
+    double? expectedDebt,
   }) async {
     if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
     if (amount <= 0) return;
-    final local = _matchConfirmed({
-      'self': {'id': id},
-      'username': username ?? '',
-    });
-    final opId = FinanceIds.next();
-    final fields = {...extra, 'opId': opId};
-    if (local == null) {
-      _logPortal(id, 'income', amount, note, fields);
-    } else {
-      _addTransaction(local, 'income', amount, note, fields);
+    await _recordCashReceipts([(
+      opId: opId ?? FinanceIds.next(),
+      id: id,
+      amount: amount,
+      username: username,
+      note: note,
+      extra: extra,
+      expectedDebt: expectedDebt,
+    )]);
+  }
+
+  /// كل دفعات الاختيار الجماعي تُراجع قبل التسجيل وتُحفظ في كتابة واحدة.
+  Future<void> addFullPayments(
+    String batchId,
+    List<({String id, double amount, String? username})> payments,
+  ) async {
+    await _recordCashReceipts([
+      for (final p in payments)
+        (
+          opId: '$batchId|${p.id}',
+          id: p.id,
+          amount: p.amount,
+          username: p.username,
+          note: payments.length == 1 ? 'تسديد' : 'تسديد جماعي',
+          extra: const <String, dynamic>{},
+          expectedDebt: p.amount,
+        ),
+    ]);
+  }
+
+  Future<Set<String>> _recordCashReceipts(List<_CashReceipt> receipts) async {
+    if (receipts.isEmpty) return {};
+    final ids = {for (final p in receipts) p.opId};
+    final subjects = {for (final p in receipts) p.id};
+    if (ids.contains('') || subjects.contains('') ||
+        ids.length != receipts.length || subjects.length != receipts.length) {
+      throw StateError('توجد بيانات دفعات ناقصة أو مكررة');
     }
-    await _persist();
-    onCashReceipt?.call(id, opId, amount, archived: extra['archiveCycleId'] != null);
+    final existing = _financialOperations(ids);
+    final additions = <_CashReceipt>[];
+    for (final p in receipts) {
+      if (!p.amount.isFinite || p.amount <= 0) {
+        throw StateError('المبلغ يجب أن يكون أكبر من صفر');
+      }
+      final old = existing[p.opId];
+      if (old != null) {
+        if (old['removed'] == true) continue;
+        if (old['type'] != 'income' ||
+            old['paymentSubject'] != p.id ||
+            old['archiveCycleId'] != p.extra['archiveCycleId'] ||
+            _num(old['amount']) != p.amount) {
+          throw StateError('معرّف الدفعة مسجّل ببيانات مختلفة');
+        }
+        continue;
+      }
+      final expected = p.expectedDebt;
+      if (expected != null &&
+          (!expected.isFinite ||
+              (debtFor(p.id, username: p.username) - expected).abs() > 0.0001)) {
+        throw StateError('تغيّر الدين بعد عرض المبلغ. افتح التسديد مجدداً');
+      }
+      additions.add(p);
+    }
+    for (final p in additions) {
+      _payNow(p.id, p.username, p.amount, p.note,
+          {...p.extra, 'opId': p.opId, 'paymentSubject': p.id});
+      _cashReceiptsAwaitingSave.add(p.opId);
+    }
+    if (!ids.any(_cashReceiptsAwaitingSave.contains)) return {};
+    await _persistFinancialOperation(receipts.first.opId);
+    final saved = <String>{};
+    for (final p in receipts) {
+      if (!_cashReceiptsAwaitingSave.remove(p.opId)) continue;
+      if (existing[p.opId]?['removed'] == true) continue;
+      saved.add(p.opId);
+      onCashReceipt?.call(p.id, p.opId, p.amount,
+          archived: p.extra['archiveCycleId'] != null);
+    }
     notifyListeners();
     _debtAlertsSoon();
-    await _clearPromiseIfPaid(id, username);
+    for (final p in receipts) {
+      if (saved.contains(p.opId)) await _clearPromiseIfPaid(p.id, p.username);
+    }
+    return saved;
   }
 
   /// يلغي وعد التسديد تلقائياً إذا صار الدين صفر.
@@ -2037,21 +2246,37 @@ eventKey: 'review',
     if (!amount.isFinite || amount < 0) {
       throw ArgumentError.value(amount, 'amount');
     }
-    final local = _matchConfirmed(subscription);
-    final customer = _map(subscription['customer']);
     final now = DateTime.now();
     final id = '${_map(subscription['self'])['id'] ?? ''}';
-    final username = '${subscription['username'] ?? ''}';
     final opKey = 'act|$id|$onDebt|$amount';
     final lastOp = _recentOps[opKey];
     if (lastOp != null && now.difference(lastOp) < const Duration(seconds: 10)) {
       return;
     }
     _recentOps[opKey] = now;
+    _recordActivationNow(subscription, onDebt, amount, FinanceIds.next(now),
+        receivedFrom: receivedFrom, collectedBy: collectedBy);
+    await _persist();
+    notifyListeners();
+  }
+
+  void _recordActivationNow(
+    Map<String, dynamic> subscription,
+    bool onDebt,
+    double amount,
+    String opId, {
+    String? receivedFrom,
+    String? collectedBy,
+  }) {
+    final local = _matchConfirmed(subscription);
+    final customer = _map(subscription['customer']);
+    final now = DateTime.now();
+    final id = '${_map(subscription['self'])['id'] ?? ''}';
+    final username = '${subscription['username'] ?? ''}';
     final records = _list(localState['transactions']);
     records.add({
       'id': now.microsecondsSinceEpoch.toString(),
-      'opId': FinanceIds.next(now),
+      'opId': opId,
       'customerId': '${local?['id'] ?? id}',
       'customerName':
           '${customer['displayValue'] ?? local?['name'] ?? username}',
@@ -2068,8 +2293,6 @@ eventKey: 'review',
         'collectedBy': collectedBy!.trim(),
     });
     localState['transactions'] = records;
-    await _persist();
-    notifyListeners();
   }
 
   /// FAT لكل اشتراك (من تفاصيل الجهاز) — يُجلب عند البحث ويُحفظ محلياً.
@@ -2731,7 +2954,7 @@ eventKey: 'review',
       if (i < 0) return 0;
       final first = tx[i];
       final type = '${first['type']}';
-      if (type == 'expense') {
+      if (type == 'expense' || type == 'portal_funding') {
         return await deleteExpense(first) ? 1 : 0;
       }
       tx.removeAt(i);
@@ -2893,14 +3116,16 @@ eventKey: 'review',
     required String category,
     required double amount,
     String note = '',
+    FinanceAccount fundingAccount = FinanceAccount.cash,
+    String? opId,
   }) async {
     if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
     if (amount <= 0) return;
     final now = DateTime.now();
-    final records = _list(localState['transactions']);
-    records.add({
+    final key = opId ?? FinanceIds.next(now);
+    final record = _normalizeTransaction({
       'id': now.microsecondsSinceEpoch.toString(),
-      'opId': FinanceIds.next(now),
+      'opId': key,
       'customerId': '',
       'type': 'expense',
       'category': category,
@@ -2908,9 +3133,19 @@ eventKey: 'review',
       'date': _date(now),
       'createdAt': now.toUtc().toIso8601String(),
       'description': note.trim(),
+      if (category == portalFundingCategory) 'fundingAccount': fundingAccount.name,
     });
-    localState['transactions'] = records;
-    await _persist();
+    final previous = _financialOperation(key);
+    if (previous == null) {
+      localState['transactions'] = [...transactions, record];
+    } else if (previous['type'] != record['type'] ||
+        previous['category'] != record['category'] ||
+        previous['amount'] != record['amount'] ||
+        previous['description'] != record['description'] ||
+        previous['fundingAccount'] != record['fundingAccount']) {
+      throw StateError('تختلف هذه الحركة عن الحركة المحفوظة بالمعرّف نفسه');
+    }
+    await _persistFinancialOperation(key);
     notifyListeners();
   }
 
@@ -2918,7 +3153,8 @@ eventKey: 'review',
     final records = _list(localState['transactions']);
     final id = '${expense['id'] ?? ''}'.trim();
     final index = records.indexWhere((record) {
-      if (_normalizeTransaction(record)['type'] != 'expense') return false;
+      final kind = finKindForTransaction(_normalizeTransaction(record));
+      if (kind != FinKind.expense && kind != FinKind.portalFunding) return false;
       if (id.isNotEmpty) return '${record['id'] ?? ''}' == id;
       return '${record['category'] ?? ''}' == '${expense['category'] ?? ''}' &&
           _txKey(record) == _txKey(expense);
@@ -3363,12 +3599,70 @@ eventKey: expires,
   List<Map<String, dynamic>> get pendingExternal =>
       List.unmodifiable(_pending);
 
+  /// يُحفظ التفعيل الخارجي والدين المرتبط به وإغلاق الإشعار معاً.
+  Future<void> confirmExternalActivation({
+    required Map<String, dynamic> subscription,
+    required bool onDebt,
+    required double amount,
+    String note = '',
+    String? receivedFrom,
+    String? collectedBy,
+  }) async {
+    final id = '${_map(subscription['self'])['id'] ?? ''}';
+    final expiry = '${subscription['expires'] ?? ''}';
+    if (id.isEmpty || DateTime.tryParse(expiry) == null ||
+        !amount.isFinite || amount < 0 || (onDebt && amount == 0)) {
+      throw StateError('بيانات التفعيل غير صالحة');
+    }
+    // المفتاح الأول مستعمل منذ الإصدارات التي كانت تحفظ الدين قبل قيد التفعيل.
+    final event = 'ext|$id|$expiry';
+    final activation = '$event|activation';
+    final old = _financialOperation(activation);
+    if (old != null) {
+      if (old['removed'] != true &&
+          (old['type'] != (onDebt ? 'activation_debt' : 'activation_paid') ||
+              _num(old['amount']) != amount)) {
+        throw StateError('التفعيل مسجّل مسبقاً بمبلغ أو تصنيف آخر');
+      }
+      await _persistFinancialOperation(activation);
+      return;
+    }
+    if (!_pending.any((row) =>
+        '${_map(row['self'])['id'] ?? ''}' == id && row['expires'] == expiry)) {
+      throw StateError('تغيّر التفعيل المعروض أو انتهت مراجعته');
+    }
+    final confirmedDirect = _intents.entries.any((e) =>
+        '${e.value['id']}' == id && IntentStatus.isActive(_statusOf(e.value)) &&
+        (e.value['confirmedAt'] != null || _debtOps.containsKey('${e.key}|charge')));
+    if (confirmedDirect) {
+      throw StateError('لهذا الاشتراك تفعيل مؤكّد. راجع مركز العمليات المالية');
+    }
+    final legacyCharge = _debtOps[event];
+    if (legacyCharge != null &&
+        (!onDebt || _num(legacyCharge['added']) != amount)) {
+      throw StateError('يوجد دين مسجّل لهذا التفعيل بمبلغ مختلف');
+    }
+    if (onDebt && legacyCharge == null) {
+      final username = '${subscription['username'] ?? ''}';
+      _chargeNow(id, username, amount, note, {'opId': '$event|charge'});
+    }
+    _recordActivationNow(subscription, onDebt, amount, activation,
+        receivedFrom: receivedFrom, collectedBy: collectedBy);
+    _resolveExternalNow(id);
+    await _persistFinancialOperation(activation);
+    notifyListeners();
+  }
+
   Future<void> resolveExternal(String id) async {
-    _pending.removeWhere((e) => '${_map(e['self'])['id'] ?? ''}' == id);
-    _pendingIds.remove(id);
-    await _dismissIntentsFor(id, 'سُجّل عبر «تفعيل خارجي» (لا يُحتسب دين ثانٍ)');
+    _resolveExternalNow(id);
     await _persist();
     notifyListeners();
+  }
+
+  void _resolveExternalNow(String id) {
+    _pending.removeWhere((e) => '${_map(e['self'])['id'] ?? ''}' == id);
+    _pendingIds.remove(id);
+    _dismissIntentsFor(id, 'سُجّل عبر «تفعيل خارجي» (لا يُحتسب دين ثانٍ)');
   }
 
   Map<String, dynamic>? takePending() {
@@ -3782,7 +4076,9 @@ eventKey: expires,
           'balance',
         ]);
 
-    if (expenseType) {
+    if (type == 'activation_cost' || type == 'portal_funding') {
+      item['type'] = type;
+    } else if (expenseType) {
       if (type.isNotEmpty &&
           !['expense', 'expenses', 'expenditure', 'spending']
               .contains(typeKey)) {
@@ -4086,7 +4382,8 @@ eventKey: expires,
         if (r.contains(t.wall!)) legacyMonth += t.amount;
         if (FinRange.today().contains(t.wall!)) legacyToday += t.amount;
       }
-      if (t.kind == FinKind.expense && r.contains(t.wall!)) {
+      if ((t.kind == FinKind.expense || t.kind == FinKind.portalFunding) &&
+          r.contains(t.wall!)) {
         legacyExpenses += t.amount;
       }
     }
@@ -4128,6 +4425,12 @@ eventKey: expires,
         'cashActivations': m.cashActivations,
         'payers': m.payers,
         'expenses': m.expenses,
+        'portalFunding': m.portalFunding,
+        'activationCosts': m.activationCosts,
+        'fundingByAccount': {
+          for (final account in FinanceAccount.values)
+            account.name: m.fundingFrom(account),
+        },
         'rebateReceived': m.rebateReceived,
         'rebateExpected': rebateExpectedFor(month),
         'priorDebtCollected': m.priorDebtCollected,
@@ -4229,18 +4532,34 @@ eventKey: expires,
       ];
 
   /// تسوية رصيد دائن بعد تأكيد صريح من الواجهة: يضيف استحقاقاً مقابلاً للقبض (لا يمسّ القبض).
-  Future<void> settleCreditCustomer(String customerId, double amount) async {
+  Future<void> settleCreditCustomer(String customerId, double amount,
+      {String? opId}) async {
     if (!amount.isFinite || amount <= 0) {
       throw StateError('المبلغ يجب أن يكون أكبر من صفر');
     }
-    final matches = customers.where((c) => '${c['id']}' == customerId);
-    if (matches.isEmpty) throw StateError('الزبون غير موجود');
-    final c = matches.first;
+    final operation = opId ?? FinanceIds.next();
+    final old = _financialOperation(operation);
+    if (old != null) {
+      if (old['removed'] == true) return;
+      if (old['creditSettlementSubject'] != customerId ||
+          _num(old['amount']) != amount) {
+        throw StateError('معرّف التسوية مسجّل ببيانات مختلفة');
+      }
+      await _persistFinancialOperation(operation);
+      notifyListeners();
+      return;
+    }
+    final matches = customers.where((c) => '${c['id']}' == customerId).toList();
+    if (matches.length != 1) throw StateError('هوية الزبون غير مؤكدة');
+    final c = matches.single;
     if (-_customerRaw(c) + 0.5 < amount) {
       throw StateError('لا يوجد رصيد دائن بهذا المبلغ');
     }
-    _addTransaction(c, 'charge', amount, 'تسوية رصيد دائن (استحقاق مفقود)');
-    await _persist();
+    _addTransaction(c, 'charge', amount, 'تسوية رصيد دائن (استحقاق مفقود)', {
+      'opId': operation,
+      'creditSettlementSubject': customerId,
+    });
+    await _persistFinancialOperation(operation);
     notifyListeners();
   }
 
@@ -4346,22 +4665,33 @@ eventKey: expires,
     required double amount,
     required String date,
     String note = '',
+    String? opId,
   }) async {
     final err = OwnerLedger.validate(kind, amount);
     if (err != null) throw StateError(err);
+    final now = DateTime.now();
+    final id = opId ?? 'own_${now.microsecondsSinceEpoch}';
     final saved = settings;
-    final list = _list(saved['ownerLedger'])
-      ..add({
-        'id': 'own_${DateTime.now().microsecondsSinceEpoch}',
+    final list = _list(saved['ownerLedger']);
+    final previous = list.where((entry) => entry['id'] == id).firstOrNull;
+    if (previous == null) {
+      list.add({
+        'id': id,
         'kind': kind,
         'amount': amount,
         'date': date,
         'note': note.trim(),
-        'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'createdAt': now.toUtc().toIso8601String(),
       });
-    saved['ownerLedger'] = list;
-    localState['settings'] = saved;
-    await _persist();
+      saved['ownerLedger'] = list;
+      localState['settings'] = saved;
+    } else if (previous['kind'] != kind ||
+        previous['amount'] != amount ||
+        previous['date'] != date ||
+        previous['note'] != note.trim()) {
+      throw StateError('تختلف هذه الحركة عن الحركة المحفوظة بالمعرّف نفسه');
+    }
+    await _persistFinancialOperation(id);
     notifyListeners();
   }
 
@@ -4592,6 +4922,8 @@ eventKey: expires,
       // المقبوض والمصروف من المحرك الموحّد (المخزنان + تجديد نقدي + توقيت بغداد)
       'collected': unified.collected,
       'expenses': unified.expenses,
+      'portalFunding': unified.portalFunding,
+      'activationCosts': unified.activationCosts,
     };
   }
 
@@ -4606,6 +4938,8 @@ eventKey: expires,
       'collected': u.collected - u.priorDebtCollected,
       'priorDebtCollected': u.priorDebtCollected,
       'expenses': u.expenses,
+      'portalFunding': u.portalFunding,
+      'activationCosts': u.activationCosts,
       'rebateReceived': u.rebateReceived,
       'archivedDebtCollected': u.archivedDebtCollected,
       'netCashFlow': u.netCashFlow,
@@ -4643,14 +4977,33 @@ eventKey: expires,
     required double ownerDue,
     required double ownerPaid,
     String note = '',
+    DateTime? expectedFrom,
+    String? opId,
   }) async {
     _validateOwnerSettlement(ownerDue, ownerPaid);
     // منع التكرار (ضغطتان / استدعاءان متزامنان): واحد فقط يمر.
     if (_closing) throw StateError('الإقفال قيد التنفيذ');
     _closing = true;
     try {
+      final periods = _list(localState['closedPeriods']);
+      final previous = opId == null
+          ? null
+          : periods.where((period) => period['opId'] == opId).firstOrNull;
+      if (previous != null) {
+        if (_num(previous['ownerDue']) != ownerDue ||
+            _num(previous['ownerPaid']) != ownerPaid ||
+            previous['note'] != note.trim()) {
+          throw StateError('معرّف الإقفال مسجّل ببيانات مختلفة');
+        }
+        await _persistFinancialOperation(opId!);
+        notifyListeners();
+        return;
+      }
       finance; // يضبط FinRange.closedCycles من السجلات الحالية
       final open = FinRange.cycle();
+      if (expectedFrom != null && open.from != expectedFrom) {
+        throw StateError('تغيّرت الدورة. افتح معاينة الإقفال مجدداً');
+      }
       final to = BaghdadTime.nowWall();
       if (!to.isAfter(open.from)) {
         throw StateError('ما تكدر تقفل دورة بعدها ما بدت');
@@ -4660,10 +5013,10 @@ eventKey: expires,
       if (inCycle.isEmpty) {
         throw StateError('ماكو عمليات من آخر إقفال: ماكو حاجة لإقفال جديد');
       }
-      final periods = _list(localState['closedPeriods']);
       final debtors = currentDebtors();
       periods.add({
         'id': 'cycle-${open.from.toIso8601String()}',
+        if (opId != null) 'opId': opId,
         'month': BaghdadTime.monthKey(open.from),
         'cycleFrom': open.from.toIso8601String(),
         'cycleTo': to.toIso8601String(),
@@ -4679,7 +5032,7 @@ eventKey: expires,
       });
       // الإقفال يضيف سجل الدورة فقط: لا تعديل أرصدة ولا حذف عمليات.
       localState['closedPeriods'] = periods;
-      await _persist();
+      await _persistFinancialOperation(opId ?? 'cycle-${open.from.toIso8601String()}');
       notifyListeners();
     } finally {
       _closing = false;
@@ -4768,6 +5121,7 @@ eventKey: expires,
     required String cycleKey,
     required String debtorId,
     required double amount,
+    String? opId,
   }) async {
     if (_archivePaying) throw StateError('تسديد قيد التنفيذ');
     _archivePaying = true;
@@ -4781,8 +5135,9 @@ eventKey: expires,
       if (!amount.isFinite || amount <= 0) {
         throw StateError('المبلغ يجب أن يكون أكبر من صفر');
       }
+      final operation = opId ?? FinanceIds.next();
       final allowed = archiveAllowed(period, debtorId);
-      if (amount > allowed + 0.0001) {
+      if (_financialOperation(operation) == null && amount > allowed + 0.0001) {
         throw StateError('المبلغ أكبر من المتبقي المسموح (${allowed.round()})');
       }
       String? username;
@@ -4790,23 +5145,25 @@ eventKey: expires,
         final row = subs.where((s) => '${_map(s['self'])['id']}' == debtorId);
         if (row.isNotEmpty) username = '${row.first['username'] ?? ''}';
       }
-      await addPayment(
-        debtorId,
-        amount,
+      final saved = await _recordCashReceipts([(
+        opId: operation,
+        id: debtorId,
+        amount: amount,
         username: username,
         note: 'تسديد دين من أرشيف دورة ${'${period['cycleFrom'] ?? period['month'] ?? ''}'.split('T').first}',
-        extra: {
+        extra: <String, dynamic>{
           'archiveCycleId': cycleKey,
           'archiveSubject': debtorId,
           'customerName': '${d.first['name'] ?? ''}',
         },
-      );
-      if (!debtorId.startsWith('local:')) {
+        expectedDebt: null,
+      )]);
+      if (saved.contains(operation) && !debtorId.startsWith('local:')) {
         logActivity('تسديد دين من دورة مؤرشفة',
             '${d.first['name'] ?? ''} — ${amount.toStringAsFixed(0)} د.ع',
             type: NotifType.finance,
             link: NotifLink(NotifKind.subscriber, debtorId),
-            eventKey: 'arch:$cycleKey:${DateTime.now().millisecondsSinceEpoch ~/ 1000}');
+            eventKey: 'arch:$operation');
       }
     } finally {
       _archivePaying = false;

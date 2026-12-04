@@ -63,7 +63,11 @@ class FinanceMerge {
   }
 
   static bool _same(Map a, Map b) {
-    if (finKindOf(a['type']) != finKindOf(b['type'])) return false;
+    final kind = finKindForTransaction(a);
+    if (kind != finKindForTransaction(b)) return false;
+    if (kind == FinKind.portalFunding &&
+        FinanceAccount.fromField(a['fundingAccount']) !=
+            FinanceAccount.fromField(b['fundingAccount'])) return false;
     if ((_n(a['amount']) - _n(b['amount'])).abs() > 0.000001) return false;
     final sa = '${a['customerId'] ?? a['subId'] ?? ''}';
     final sb = '${b['customerId'] ?? b['subId'] ?? ''}';
@@ -144,6 +148,8 @@ class FinanceMerge {
     const fields = [
       'collected',
       'expenses',
+      'portalFunding',
+      'activationCosts',
       'activations',
       'activationsAmount',
       'ownerDue',

@@ -4,7 +4,9 @@
 // الفكرة: الخادم يحدّد السرعة بدقة، والمحرك يقيسها، ونقارن.
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wakeel_app/services/diag_engine.dart';
@@ -19,7 +21,8 @@ class _Lab {
   final List<HttpRequest> seen = [];
   final List<Map<String, String>> headers = [];
   final List<String> queries = [];
-  DateTime _free = DateTime.now();
+  final _clock = Stopwatch()..start();
+  int _free = 0;
   int active = 0; // طلبات قيد المعالجة بالخادم الآن
   int upBytes = 0; // بايتات مستلمة فعلاً بالخادم (/up)
   int downBytes = 0; // بايتات مكتوبة فعلاً بالخادم (/down)
@@ -27,11 +30,12 @@ class _Lab {
   _Lab({this.mbps = 40, this.delayMs = 0, this.failRatio = 0});
 
   int get port => server.port;
-  String get base => 'http://127.0.0.1:$port';
 
   Future<void> start() async {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final rnd = math.Random(1);
+    final paceBytes = piece;
+    final downloadBuffer = Uint8List(paceBytes)..fillRange(0, paceBytes, 7);
     server.listen((req) async {
       active++;
       try {
@@ -48,8 +52,6 @@ class _Lab {
       }
       if (req.uri.path == '/down') {
         final n = int.parse(req.uri.queryParameters['bytes'] ?? '1000');
-        final piece = this.piece;
-        final buf = List<int>.filled(piece, 7);
         // سوكيت خام: نكتشف إغلاق العميل فوراً (FIN) ونتوقف عن الكتابة. عبر HttpResponse
         // قد يستمر الكاتب بحجز الخط المشترك بعد انتهاء القياس ويسرق سرعة القياس التالي.
         // العميل قد يقطع الاتصال قبل فصل السوكيت (طلب ملغى): detachSocket يرمي حينها، وهذا ليس فشل اختبار.
@@ -68,10 +70,12 @@ class _Lab {
                   .codeUnits);
           var left = n;
           while (left > 0 && !gone) {
-            final k = math.min(piece, left);
+            final k = math.min(paceBytes, left);
             await _pace(k);
             if (gone) break;
-            socket.add(k == piece ? buf : buf.sublist(0, k));
+            socket.add(k == paceBytes
+                ? downloadBuffer
+                : Uint8List.sublistView(downloadBuffer, 0, k));
             await socket.flush();
             downBytes += k;
             left -= k;
@@ -83,9 +87,20 @@ class _Lab {
         }
       } else if (req.uri.path == '/up') {
         try {
+          // أحجام قراءات TCP غير ثابتة. نجمعها قبل حجز دورها على الخط،
+          // لتجنّب مؤقّت لكل قراءة صغيرة عند سرعة 1Gbps.
+          var pending = 0;
           await for (final c in req) {
-            upBytes += c.length;
-            await _pace(c.length);
+            pending += c.length;
+            if (pending >= paceBytes) {
+              await _pace(pending);
+              upBytes += pending;
+              pending = 0;
+            }
+          }
+          if (pending > 0) {
+            await _pace(pending);
+            upBytes += pending;
           }
           req.response.statusCode = 200;
           await req.response.close();
@@ -128,23 +143,15 @@ class _Lab {
   /// البايتات تُعدّ «وصلت» عند نهاية خانتها الزمنية لا بدايتها (خط فيزيائي): وإلا يُحسب
   /// آخر مقطع من كل طلب قبل أوانه فتظهر سرعة أعلى من الخط على السرعات البطيئة.
   Future<void> _pace(int bytes) async {
-    final now = DateTime.now();
-    final start = _free.isAfter(now) ? _free : now;
-    final dur = Duration(microseconds: (bytes * 8 / mbps).round());
-    _free = start.add(dur);
-    final wait = _free.difference(now);
-    if (wait > Duration.zero) await Future<void>.delayed(wait);
+    final now = _clock.elapsedMicroseconds;
+    _free = math.max(_free, now) + (bytes * 8 / mbps).round();
+    await Future<void>.delayed(Duration(microseconds: _free - now));
   }
 
   /// حجم المقطع يتناسب مع سرعة الخط (≈5ms): مؤقّتات الحدث بدقة ~1ms فلا تكفي 16KB للسرعات العالية.
   int get piece => (mbps * 125000 * 0.005).round().clamp(16384, 2000000);
 
-  DiagServer asServer({String name = 'lab'}) => DiagServer(
-        name,
-        (b) => '$base/down?bytes=$b',
-        '$base/up',
-        scope: 'intl',
-      );
+  DiagServer asServer({String name = 'lab'}) => _serverAt(port, name: name);
 
   /// يغلق الخادم بترتيب نظيف: لا قبول جديد، ثم ننتظر انتهاء المعالجات الجارية (سقف 3 ث)
   /// قبل إنهاء الاختبار، فلا يصل أي خطأ سوكيت بعد اكتماله. الأخطاء غير المتوقعة تُرمى هنا.
@@ -161,6 +168,61 @@ class _Lab {
     if (unexpected.isNotEmpty) {
       throw StateError('أخطاء غير متوقعة بخادم المختبر: ${unexpected.join('\n---\n')}');
     }
+  }
+}
+
+DiagServer _serverAt(int port, {String name = 'lab'}) {
+  final base = 'http://127.0.0.1:$port';
+  return DiagServer(name, (bytes) => '$base/down?bytes=$bytes', '$base/up',
+      scope: 'intl');
+}
+
+/// يستقبل خادم الرفع البيانات على حلقة أحداث مستقلة، كي لا يتقاسم تحليل
+/// جسم HTTP وإرساله وقت العازل نفسه عند قياس الوصلات السريعة.
+class _UploadLab {
+  final int _port;
+  final SendPort _control;
+  final Future<(int, int)> _done;
+  var _stopping = false;
+
+  _UploadLab(this._port, this._control, this._done);
+
+  static Future<_UploadLab> start(double mbps) async {
+    final ready = ReceivePort();
+    final reply = ready.sendPort;
+    final done = Isolate.run(() => _serve(mbps, reply));
+    try {
+      final (port, control) = await Future.any([
+        ready.first.then((value) => value as (int, SendPort)),
+        done.then<(int, SendPort)>(
+            (_) => throw StateError('Upload lab stopped before binding')),
+      ]);
+      return _UploadLab(port, control, done);
+    } finally {
+      ready.close();
+    }
+  }
+
+  static Future<(int, int)> _serve(double mbps, SendPort ready) async {
+    final lab = _Lab(mbps: mbps);
+    await lab.start();
+    final control = ReceivePort();
+    ready.send((lab.port, control.sendPort));
+    await control.first;
+    control.close();
+    final stats = (lab.upBytes, lab.active);
+    await lab.stop();
+    return stats;
+  }
+
+  DiagServer asServer() => _serverAt(_port);
+
+  Future<(int, int)> stop() {
+    if (!_stopping) {
+      _stopping = true;
+      _control.send(null);
+    }
+    return _done;
   }
 }
 
@@ -185,17 +247,19 @@ void main() {
       }, timeout: const Timeout(Duration(seconds: 40)), tags: ['perf']);
 
       test('رفع $target Mbps ضمن ±15%', () async {
-        final lab = _Lab(mbps: target);
-        await lab.start();
+        final lab = await _UploadLab.start(target);
         addTearDown(lab.stop);
         final r = await DiagEngine.upload(
             lab.asServer(), spec, CancelToken(), (_, __) {});
         expect(r, isNotNull);
         final err = (r!.mbps - target).abs() / target;
+        final (upBytes, active) = await lab.stop();
+        expect(r.bytes, lessThanOrEqualTo(upBytes),
+            reason: 'الخادم لا يؤكد دفعة قبل استلامها وانتظار موعدها على الخط');
         // ignore: avoid_print
         print('up target=$target measured=${r.mbps.toStringAsFixed(2)} '
-            'err=${(err * 100).toStringAsFixed(1)}% serverGot=${lab.upBytes} clientSentDone=${r.bytes} '
-            'streams=${r.streams} activeAtEnd=${lab.active}');
+            'err=${(err * 100).toStringAsFixed(1)}% serverAccepted=$upBytes clientConfirmed=${r.bytes} '
+            'streams=${r.streams} activeAtEnd=$active');
         expect(err, lessThan(0.15));
       }, timeout: const Timeout(Duration(seconds: 40)), tags: ['perf']);
     }

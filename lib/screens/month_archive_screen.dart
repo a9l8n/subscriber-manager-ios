@@ -54,7 +54,9 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
               Text('مقبوض الدورة: ${_m(_n(summary['collected']))}'),
               if (_n(summary['priorDebtCollected']) > 0)
                 Text('تحصيل دين سابق: ${_m(_n(summary['priorDebtCollected']))}'),
-              Text('المصاريف: ${_m(_n(summary['expenses']))}'),
+              Text('مصاريف التشغيل: ${_m(_n(summary['expenses']))}'),
+              Text('تعبئة البوابة: ${_m(_n(summary['portalFunding']))}'),
+              Text('تكلفة الاستهلاك المسجّلة: ${_m(_n(summary['activationCosts']))}'),
               Text('صافي التدفق النقدي: ${_m(_n(summary['netCashFlow']))}',
                   style: const TextStyle(fontWeight: FontWeight.w800)),
               Text('الديون الحالية: ${debtors.length} مدين (${_m(debtTotal)})'),
@@ -173,7 +175,8 @@ class _MonthDetail extends StatelessWidget {
     final due = _n(p['ownerDue']);
     final paid = _n(p['ownerPaid']);
     final expenses = _n(p['expenses']);
-    final net = _n(p['activationsAmount']) - due - expenses;
+    final activationCosts = _n(p['activationCosts']);
+    final net = _n(p['activationsAmount']) - due - expenses - activationCosts;
     final debtors = (p['debtors'] as List? ?? const [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
@@ -237,6 +240,10 @@ class _MonthDetail extends StatelessWidget {
                       if (_n(p['priorDebtCollected']) > 0)
                         Text('تحصيل دين سابق: ${_m(_n(p['priorDebtCollected']))}'),
                       Text('المصاريف: ${_m(expenses)}'),
+                      if (p.containsKey('portalFunding'))
+                        Text('تعبئة البوابة: ${_m(_n(p['portalFunding']))}'),
+                      if (p.containsKey('activationCosts'))
+                        Text('تكلفة الاستهلاك المسجّلة: ${_m(activationCosts)}'),
                       const Divider(),
                       Text('المستحق للمالك: ${_m(due)}'),
                       Text('المدفوع للمالك: ${_m(paid)}'),

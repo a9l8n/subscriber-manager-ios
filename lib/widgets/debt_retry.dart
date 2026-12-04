@@ -2,6 +2,47 @@ import 'package:flutter/material.dart';
 
 import '../services/debt_ops.dart';
 
+/// Reuses the caller's operation ID when only the local save failed.
+Future<bool> saveConfirmedFinanceOperation(
+  BuildContext context,
+  Future<void> Function() save,
+) async {
+  while (context.mounted) {
+    try {
+      await save();
+      return true;
+    } on DebtSaveException {
+      if (!context.mounted) return false;
+      final retry = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('تعذّر الحفظ'),
+          content: const Text('يمكنك إعادة حفظ العملية نفسها.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('إغلاق'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('إعادة الحفظ'),
+            ),
+          ],
+        ),
+      );
+      if (retry != true) return false;
+    } on StateError catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+      return false;
+    }
+  }
+  return false;
+}
+
 /// ينفّذ عملية دين؛ إن فشل الحفظ بعد نجاح التفعيل يعرض إعادة المحاولة
 /// (بنفس معرّف العملية: لا تفعيل ولا خصم ولا دين مكرر). null = أجّلها المستخدم.
 Future<DebtOpResult?> runDebtWithRetry(

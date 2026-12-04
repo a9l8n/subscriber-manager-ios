@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/semantic_colors.dart';
 import '../widgets/fx.dart';
+import '../widgets/debt_retry.dart';
 import '../widgets/glass_nav.dart';
 import '../widgets/nav_hub.dart';
 import '../services/smart/smart_index.dart';
@@ -19,6 +20,7 @@ import 'ops_log_screen.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
 import '../services/finance/finance_engine.dart';
+import '../services/finance/finance_ids.dart';
 import '../services/finance/finance_time.dart';
 import 'finance_detail_screen.dart';
 import '../services/message_templates.dart';
@@ -925,7 +927,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
     ('الكل', Icons.apps_rounded, Color(0xFF6654C7)),
     ('أخرى', Icons.more_horiz_rounded, Color(0xFF299C91)),
     ('رواتب', Icons.payments_rounded, Color(0xFFA94FC2)),
-    ('شراء الرصيد', Icons.add_card_rounded, Color(0xFF208F7E)),
+    (portalFundingCategory, Icons.add_card_rounded, Color(0xFF208F7E)),
     ('شراء مواد', Icons.shopping_bag_rounded, Color(0xFF59A86D)),
     ('صيانة', Icons.build_circle_rounded, Color(0xFFE68A38)),
     ('وير', Icons.cable_rounded, Color(0xFF7A6FD0)),
@@ -934,6 +936,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
   String _category = 'الكل';
   String _period = 'الكل';
   bool _sortByDate = true;
+  bool _adding = false;
   final Set<String> _deletingExpenses = {};
 
   @override
@@ -960,7 +963,8 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
   List<Map<String, dynamic>> get _entries {
     final result = AppState.i.transactions
         .where((item) =>
-            item['type'] == 'expense' &&
+            (item['type'] == 'expense' ||
+                finKindForTransaction(item) == FinKind.portalFunding) &&
             !_deletingExpenses.contains(_expenseKey(item)) &&
             (_category == 'الكل' || _expenseCategory(item) == _category) &&
             _inLocalPeriod(item, _period))
@@ -973,6 +977,9 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
   }
 
   String _expenseCategory(Map<String, dynamic> item) {
+    if (finKindForTransaction(item) == FinKind.portalFunding) {
+      return portalFundingCategory;
+    }
     final category = '${item['category'] ?? ''}'.trim();
     final description = '${item['description'] ?? ''}'.trim();
     final normalized = '$category $description'.toLowerCase();
@@ -980,9 +987,6 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
         normalized.contains('راتب') ||
         normalized.contains('salary')) {
       return 'رواتب';
-    }
-    if (normalized.contains('رصيد') || normalized.contains('balance')) {
-      return 'شراء الرصيد';
     }
     if (normalized.contains('نقل') ||
         normalized.contains('مواصلات') ||
@@ -1006,23 +1010,46 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
     return category;
   }
 
-  double get _selectedExpenses => _entries.fold<double>(
-      0, (sum, item) => sum + _localAmount(item['amount']));
-
   Future<void> _add() async {
-    final result = await showDialog<(String, double, String)>(
+    if (_adding) return;
+    _adding = true;
+    try {
+      final result = await showDialog<(String, double, String, FinanceAccount)>(
         context: context,
         builder: (dialogContext) =>
-            _ExpenseEntryDialog(initialCategory: _category));
-    if (result == null) return;
-    await AppState.i
-        .addExpense(category: result.$1, amount: result.$2, note: result.$3);
-    if (!mounted) return;
-    await showSuccessCheck(context, 'تم تسجيل الحركة');
+            _ExpenseEntryDialog(initialCategory: _category),
+      );
+      if (result == null || !mounted) return;
+      final opId = FinanceIds.next();
+      final saved = await saveConfirmedFinanceOperation(
+        context,
+        () => AppState.i.addExpense(
+          category: result.$1,
+          amount: result.$2,
+          note: result.$3,
+          fundingAccount: result.$4,
+          opId: opId,
+        ),
+      );
+      if (saved && mounted) await showSuccessCheck(context, 'تم تسجيل الحركة');
+    } finally {
+      _adding = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final entries = _entries;
+    var expenses = 0.0, funding = 0.0;
+    for (final item in entries) {
+      final amount = _localAmount(item['amount']);
+      if (finKindForTransaction(item) == FinKind.portalFunding) {
+        funding += amount;
+      } else {
+        expenses += amount;
+      }
+    }
+    final fundingOnly = _category == portalFundingCategory;
     return Scaffold(
       appBar:
           AppBar(title: const Text('المصروفات'), centerTitle: true, actions: [
@@ -1053,18 +1080,22 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                            _category == 'الكل'
-                                ? 'إجمالي المصروفات $_period'
-                                : 'إجمالي مصروفات $_category $_period',
+                            fundingOnly
+                                ? 'إجمالي تعبئة رصيد البوابة $_period'
+                                : _category == 'الكل'
+                                    ? 'إجمالي المصروفات $_period'
+                                    : 'إجمالي مصروفات $_category $_period',
                             style: TextStyle(
                                 color: Color(0xFF1A5D9F),
                                 fontWeight: FontWeight.bold)),
                         const SizedBox(height: 8),
-                        Text(_localMoney(_selectedExpenses),
+                        Text(_localMoney(fundingOnly ? funding : expenses),
                             style: TextStyle(
                                 fontSize: 27,
                                 color: Theme.of(context).colorScheme.primary,
-                                fontWeight: FontWeight.w800))
+                                fontWeight: FontWeight.w800)),
+                        if (!fundingOnly && funding > 0)
+                          Text('تعبئة البوابة ${_localMoney(funding)}'),
                       ])),
               const SizedBox(height: 12),
               GridView.count(
@@ -1083,7 +1114,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                         : 'الترتيب حسب التاريخ',
                     onPressed: () => setState(() => _sortByDate = !_sortByDate),
                     icon: const Icon(Icons.sort_rounded)),
-                Text('$_period | ${_entries.length} عنصر',
+                Text('$_period | ${entries.length} عنصر',
                     style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurfaceVariant)),
                 const Spacer(),
@@ -1094,7 +1125,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                     style: const TextStyle(
                         fontWeight: FontWeight.bold, fontSize: 17))
               ]),
-              if (_entries.isEmpty)
+              if (entries.isEmpty)
                 SizedBox(
                     height: 225,
                     child: Center(
@@ -1108,7 +1139,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                               style:
                                   TextStyle(color: Colors.grey, fontSize: 15))
                         ]))),
-              if (_entries.isNotEmpty) ..._entries.map(_expenseTile),
+              if (entries.isNotEmpty) ...entries.map(_expenseTile),
             ])),
         Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
@@ -1284,7 +1315,9 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 3),
-                    Text(category,
+                    Text(category == portalFundingCategory
+                            ? '$category · ${FinanceAccount.fromField(item['fundingAccount']).label}'
+                            : category,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
@@ -1354,6 +1387,7 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
   final _amount = TextEditingController();
   final _note = TextEditingController();
   late String _category;
+  FinanceAccount _fundingAccount = FinanceAccount.cash;
 
   @override
   void initState() {
@@ -1371,7 +1405,9 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-          title: const Text('إضافة مصروف'),
+          title: Text(_category == portalFundingCategory
+              ? 'تعبئة رصيد البوابة'
+              : 'إضافة مصروف'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             DropdownButtonFormField<String>(
                 value: _category,
@@ -1382,7 +1418,7 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
                   'إيجار',
                   'صيانة',
                   'شراء مواد',
-                  'شراء الرصيد',
+                  portalFundingCategory,
                   'رواتب',
                   'وير',
                   'راوتر',
@@ -1393,6 +1429,18 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
                     .toList(),
                 onChanged: (value) =>
                     setState(() => _category = value ?? _category)),
+            if (_category == portalFundingCategory)
+              DropdownButtonFormField<FinanceAccount>(
+                initialValue: _fundingAccount,
+                decoration: const InputDecoration(labelText: 'مصدر تعبئة الرصيد'),
+                items: [
+                  for (final account in FinanceAccount.values)
+                    DropdownMenuItem(value: account, child: Text(account.label)),
+                ],
+                onChanged: (account) {
+                  if (account != null) setState(() => _fundingAccount = account);
+                },
+              ),
             TextField(
                 controller: _amount,
                 keyboardType: TextInputType.number,
@@ -1413,7 +1461,7 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
                   final amount = parseMoney(_amount.text);
                   if (amount == null || amount <= 0) return;
                   Navigator.pop(
-                      context, (_category, amount, _note.text.trim()));
+                      context, (_category, amount, _note.text.trim(), _fundingAccount));
                 },
                 child: const Text('حفظ'))
           ]);
@@ -1813,7 +1861,8 @@ class _MonthsComparison extends StatelessWidget {
       rows.add((
         label: '${d.month}',
         income: (m['collected'] as num).toDouble(),
-        cost: (m['expenses'] as num).toDouble(),
+        cost: (m['expenses'] as num).toDouble() +
+            (m['activationCosts'] as num).toDouble(),
       ));
     }
     final top = rows.fold<double>(
@@ -1923,7 +1972,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
     // كل الأرقام من المحرك الموحّد وبتوقيت بغداد (انظر تعريفات finance_engine.dart).
     final fin = state.finance.summarize(_finRangeOfPeriod(_period));
     final income = fin.collected;
-    final costs = fin.expenses;
+    final costs = fin.recognizedCosts;
     final plans = <String, List<Map<String, dynamic>>>{};
     for (final subscription in state.subs) {
       final bundle = subscription['bundle'];
@@ -1983,7 +2032,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                               icon: const Icon(Icons.close))
                         ]),
                         const Text(
-                            '• اختر الفترة الزمنية لعرض الإحصائيات (توقيت بغداد).\n• الإيرادات = المقبوض الفعلي: تسديد + تجديد نقدي (من المخزنين).\n• التكاليف هي المصروفات المسجلة.\n• صافي الربح المحاسبي = تجديدات نقدية + ديون مُنشأة − إعفاءات + راجع الشهر − المصروفات (لا يتأثر بتسديد الديون السابقة).\n• صافي التدفق النقدي = المقبوض + الراجع المستلم − المصروفات.\n• اضغط أي مبلغ لترى الحركات التي تكوّنه.\n• أسعار الاشتراكات تُقرأ من إعدادات التطبيق.',
+                            '• اختر الفترة الزمنية لعرض الإحصائيات (توقيت بغداد).\n• الإيرادات = المقبوض الفعلي: تسديد + تجديد نقدي (من المخزنين).\n• تكلفة استهلاك البوابة تُحتسب من التفعيلات المسجلة بسعر العملية.\n• الربح المحاسبي يخصم مصاريف التشغيل والاستهلاك المسجّل.\n• التدفق النقدي يخصم مصاريف التشغيل وتعبئة رصيد البوابة.\n• اضغط أي مبلغ لترى الحركات التي تكوّنه.\n• أسعار الاشتراكات تُقرأ من إعدادات التطبيق.',
                             textAlign: TextAlign.right)
                       ]))),
         const SizedBox(height: 10),
@@ -2002,9 +2051,9 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                   Row(children: [
                     Expanded(
                         child: FinanceTap(
-                            title: 'المصروفات',
+                            title: 'المصاريف وتكاليف استهلاك البوابة',
                             period: _finPeriodOf(_period),
-                            kinds: const {FinKind.expense},
+                            kinds: const {FinKind.expense, FinKind.activationCost},
                             child: _profitMetric('التكاليف', costs,
                                 SemanticColors.of(context).bad, Icons.trending_down))),
                     const SizedBox(width: 10),
@@ -2024,7 +2073,14 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                       Icons.account_balance_wallet_outlined,
                       wide: true),
                   const SizedBox(height: 10),
-                  _profitLine('صافي التدفق النقدي (ليس ربحاً)', fin.netCashFlow),
+                  _profitLine('صافي التدفق النقدي', fin.netCashFlow),
+                  FinanceTap(
+                    title: 'تعبئة رصيد البوابة',
+                    period: _finPeriodOf(_period),
+                    kinds: const {FinKind.portalFunding},
+                    child: _profitLine('تعبئة رصيد البوابة', fin.portalFunding),
+                  ),
+                  _profitLine('تكلفة الاستهلاك المسجّلة', fin.activationCosts),
                   _profitLine('منه: تسديد ديون سابقة (ليس إيراداً جديداً)', fin.priorDebtCollected),
                   if (fin.archivedDebtCount > 0)
                     _profitLine('تسديد ديون دورات مؤرشفة (${fin.archivedDebtCount}) — منفصل عن المقبوضات',
@@ -4831,6 +4887,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
   List<Map<String, dynamic>> _queue = [];
   int _qi = 0;
   bool _openMessageAfterPay = true;
+  bool _savingPayments = false;
 
   bool get _isPay => widget.mode == DebtorsMode.payment;
   String get _templateKey =>
@@ -4923,6 +4980,16 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
   }
 
   Future<void> _pay() async {
+    if (_savingPayments) return;
+    setState(() => _savingPayments = true);
+    try {
+      await _confirmPayments();
+    } finally {
+      if (mounted) setState(() => _savingPayments = false);
+    }
+  }
+
+  Future<void> _confirmPayments() async {
     final rows = _chosen;
     if (rows.isEmpty) return;
     final ok = await showDialog<bool>(
@@ -4936,25 +5003,30 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
               onPressed: () => Navigator.pop(c, false),
               child: const Text('إلغاء')),
           FilledButton(
-              onPressed: () => Navigator.pop(c, true),
+              onPressed: () {
+                if (ModalRoute.of(c)?.isCurrent == true) Navigator.pop(c, true);
+              },
               child: const Text('تسجيل')),
         ],
       ),
     );
-    if (ok != true) return;
-    for (final r in rows) {
-      await AppState.i.addPayment(
-        '${r['id']}',
-        _localAmount(r['debt']),
-        username: '${r['username']}',
-        note: rows.length == 1 ? 'تسديد' : 'تسديد جماعي',
-      );
-    }
+    if (ok != true || !mounted) return;
+    final batchId = FinanceIds.next();
+    final receipts = [
+      for (final r in rows)
+        (
+          id: '${r['id']}',
+          amount: _localAmount(r['debt']),
+          username: r['username']?.toString(),
+        ),
+    ];
+    if (!await saveConfirmedFinanceOperation(
+        context, () => AppState.i.addFullPayments(batchId, receipts))) return;
     if (!mounted) return;
     await showSuccessCheck(context, 'تم تسجيل ${rows.length} دفعة');
     if (!mounted) return;
     setState(() {
-      _all.removeWhere((r) => _selected.contains('${r['id']}'));
+      _all.removeWhere(rows.contains);
       _selected.clear();
     });
     if (_openMessageAfterPay) {
@@ -5112,7 +5184,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
                   Expanded(
                     flex: 2,
                     child: FilledButton.icon(
-                      onPressed: _selected.isEmpty
+                      onPressed: _selected.isEmpty || _savingPayments
                           ? null
                           : _isPay
                               ? _pay

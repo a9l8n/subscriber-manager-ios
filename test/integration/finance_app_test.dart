@@ -69,6 +69,37 @@ void main() {
 
   final month = FinRange.month();
 
+  test('portal funding and activation cost stay separate after restart', () async {
+    final db = await _seed(_base());
+    final s = await _open(db);
+    await s.addExpense(category: portalFundingCategory, amount: 22000,
+        fundingAccount: FinanceAccount.zainCash);
+    await s.recordActivationCharge('S2', 30000, portalCost: 18000,
+        chargeNote: 'fixture', paid: true, opId: 'wallet-activation');
+    final reopened = await _open(db);
+    await reopened.recordActivationCharge('S2', 30000, portalCost: 18000,
+        chargeNote: 'fixture', paid: true, opId: 'wallet-activation');
+    final totals = reopened.finance.summarize(month);
+    expect(totals.fundingFrom(FinanceAccount.zainCash), 22000);
+    expect(totals.fundingFrom(FinanceAccount.cash), 0);
+    expect(totals.expenses, 0);
+    expect(totals.activationCosts, 18000);
+  });
+
+  test('payment operation is retained after restart and equal independent receipts remain valid', () async {
+    final db = await _seed(_base());
+    final s = await _open(db);
+    await Future.wait([
+      s.addPayment('S2', 500, opId: 'first-receipt'),
+      s.addPayment('S2', 500, opId: 'first-receipt'),
+    ]);
+    final reopened = await _open(db);
+    await reopened.addPayment('S2', 500, opId: 'first-receipt');
+    await reopened.addPayment('S2', 500, opId: 'second-receipt');
+    expect(reopened.finance.summarize(month).payments, 1000);
+    expect(reopened.debtFor('S2'), 2000);
+  });
+
   test('تسديد مشترك بوابة (بلا عميل محلي) يدخل المقبوض؛ كان يُهمل قبل التوحيد', () async {
     final s = await _open(await _seed(_base()));
     await s.addPayment('S2', 1000, note: 'p');
