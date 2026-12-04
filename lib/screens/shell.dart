@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 
 import 'package:excel/excel.dart' as xl;
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -4165,6 +4166,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final order = _navigationOrder();
+    final windows = defaultTargetPlatform == TargetPlatform.windows;
+    final wide = windows && MediaQuery.sizeOf(context).width >= 900;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final bg = Theme.of(context).scaffoldBackgroundColor;
     // الرئيسية والمشتركون بلا AppBar: المحتوى كان يمرّ تحت الساعة والبطارية أثناء
@@ -4172,23 +4175,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     // أيقونات شريط الحالة حسب الثيم حتى ما تضيع الساعة فوق خلفية مشابهة.
     final statusInset = MediaQuery.viewPaddingOf(context).top;
     final noAppBar = _index == 0 || _index == 1;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-      child: Scaffold(
-        extendBody: true,
-        backgroundColor: bg,
-        // الرئيسية والمشتركون لها عنوانها وزر القائمة داخل الصفحة
-        appBar: noAppBar
-            ? null
-            : AppBar(
-                title: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  child: Text(_titles[_index], key: ValueKey('t-$_index')),
-                ),
-                centerTitle: true,
-              ),
-        drawer: _drawer(context),
-        body: Stack(children: [
+    final content = Stack(children: [
           Positioned.fill(
             child: TabFade(
               index: _index,
@@ -4206,11 +4193,74 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               height: statusInset,
               child: IgnorePointer(child: ColoredBox(color: bg)),
             ),
-        ]),
-        bottomNavigationBar: _glassNav(context, order),
+    ]);
+    final shell = AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        extendBody: true,
+        backgroundColor: bg,
+        // الرئيسية والمشتركون لها عنوانها وزر القائمة داخل الصفحة
+        appBar: noAppBar
+            ? null
+            : AppBar(
+                title: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  child: Text(_titles[_index], key: ValueKey('t-$_index')),
+                ),
+                centerTitle: true,
+              ),
+        drawer: _drawer(context),
+        body: windows
+            ? Row(children: [
+                if (wide) _desktopNavigation(context),
+                Expanded(key: const ValueKey('desktop-content'), child: content),
+              ])
+            : content,
+        bottomNavigationBar: wide ? null : _glassNav(context, order),
       ),
     );
+    if (!windows) return shell;
+    const keys = [
+      LogicalKeyboardKey.digit1, LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.digit3, LogicalKeyboardKey.digit4,
+      LogicalKeyboardKey.digit5,
+    ];
+    return CallbackShortcuts(
+      bindings: {
+        for (var i = 0; i < keys.length; i++)
+          SingleActivator(keys[i], control: true): () => _selectTab(i),
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
+          Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => GlobalSearchScreen(settingsTools: _settingsTools(context)),
+          )),
+      },
+      child: Focus(autofocus: true, child: shell),
+    );
   }
+
+  Widget _desktopNavigation(BuildContext context) => NavigationRail(
+        groupAlignment: -1,
+        scrollable: true,
+        labelType: NavigationRailLabelType.all,
+        selectedIndex: _index,
+        onDestinationSelected: _selectTab,
+        leading: IconButton(
+          tooltip: 'إضافة',
+          icon: const Icon(Icons.add_circle_outline),
+          onPressed: () => _showQuickAdd(context),
+        ),
+        destinations: [
+          for (final (index, icon) in [
+            (0, Icons.home_outlined),
+            (1, Icons.people_outline),
+            (2, Icons.account_balance_wallet_outlined),
+            (3, Icons.router_outlined),
+            (4, Icons.settings_outlined),
+          ])
+            NavigationRailDestination(icon: Icon(icon), label: Text(_titles[index])),
+        ],
+      );
+
 
   /// شريط سفلي عائم زجاجي (يتكيّف مع الداكن والفاتح)
   Widget _glassNav(BuildContext context, List<int> order) => GlassNavBar(

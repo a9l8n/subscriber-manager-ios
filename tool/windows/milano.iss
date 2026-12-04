@@ -30,6 +30,7 @@ CloseApplications=yes
 [Files]
 Source: "{#ReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#RuntimeDir}\vc_redist.x64.exe"; Flags: dontcopy
+Source: "{#RuntimeDir}\WebView2Setup.exe"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\MILANO Smart Control"; Filename: "{app}\wakeel_app.exe"
@@ -43,7 +44,7 @@ begin
     and (Installed = 1);
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function InstallVcRuntime(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
@@ -65,4 +66,32 @@ begin
   end;
   if not VcRuntimePresent() then
     Result := Format('Microsoft Visual C++ x64 Runtime installation failed (exit %d).', [Code]);
+end;
+
+function WebView2Present(): Boolean;
+var
+  Version: String;
+begin
+  Result := (
+    RegQueryStringValue(HKLM32, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version)
+    or RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version)
+  ) and (Version <> '') and (Version <> '0.0.0.0');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Result := InstallVcRuntime(NeedsRestart);
+  if (Result <> '') or WebView2Present() then
+    exit;
+  ExtractTemporaryFile('WebView2Setup.exe');
+  if not Exec(ExpandConstant('{tmp}\WebView2Setup.exe'), '/silent /install',
+      '', SW_HIDE, ewWaitUntilTerminated, Code) then
+  begin
+    Result := 'Could not start the Microsoft Edge WebView2 Runtime installer.';
+    exit;
+  end;
+  if not WebView2Present() then
+    Result := Format('WebView2 Runtime was not detected after installation (exit %d). Check internet and retry.', [Code]);
 end;

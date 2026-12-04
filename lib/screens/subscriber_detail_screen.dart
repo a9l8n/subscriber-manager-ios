@@ -1,3 +1,4 @@
+import 'windows_webview_screen.dart';
 import '../services/smart/debt_service_policy.dart';
 import '../services/messaging/operation_delivery.dart';
 import '../services/notification_center.dart' show NotifType, NotifLink, NotifKind;
@@ -398,16 +399,11 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       .showSnackBar(SnackBar(content: Text(message)));
 
   void _openPanel() {
-    // الويندوز: لا يوجد WebView مدمج، فتُفتح اللوحة بالمتصفح
-    if (Platform.isWindows) {
-      launchUrl(Uri.parse('https://admin.ftth.iq'),
-          mode: LaunchMode.externalApplication);
-      return;
-    }
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const RenewWebViewScreen()),
-    );
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => Platform.isWindows
+          ? WindowsWebViewScreen(url: Uri.parse('https://admin.ftth.iq'))
+          : const RenewWebViewScreen(),
+    ));
   }
 
   /// دفع التجديد/التمديد ببطاقة عبر تبادل. تُرجع true فقط إذا تأكد التجديد من البوابة.
@@ -429,40 +425,19 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (!mounted) return false;
     // علامة «تجديد داخلي» قبل الدفع حتى لا يُحسب التحديث التلقائي تفعيلاً خارجياً
     AppState.i.markInAppRenewal(sub.portalId);
-    var reached = false;
-    if (Platform.isWindows) {
-      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-      if (!mounted) return false;
-      reached = await showDialog<bool>(
-            context: context,
-            barrierDismissible: false,
-            builder: (_) => AlertDialog(
-              title: const Text('الدفع عبر تبادل'),
-              content: const Text('أكمل الدفع في المتصفح ثم اضغط «تحقق».'),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: const Text('إلغاء')),
-                FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('تحقق')),
-              ],
-            ),
-          ) ??
-          false;
-    } else {
-      reached = await Navigator.of(context).push<bool>(MaterialPageRoute(
-            fullscreenDialog: true,
-            builder: (_) => TabadulPaymentScreen(paymentUrl: url),
-          )) ??
-          false;
-    }
+    final reached = await Navigator.of(context).push<bool>(MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => Platform.isWindows
+              ? WindowsWebViewScreen(url: Uri.tryParse(url), payment: true)
+              : TabadulPaymentScreen(paymentUrl: url),
+        )) ??
+        false;
     if (!mounted) return false;
     _fresh = null;
     await _loadFreshAfterRenewal();
     final ok = _fresh != null && _fresh!.end.isAfter(sub.end);
     if (!ok && mounted) {
-      if (reached) {
+      if (reached || Platform.isWindows) {
         // الدفع تم لكن الشركة تتأخر بالتفعيل (5–10 دقائق): لا نسجّل شيئاً الآن،
         // وعند ظهور التفعيل يصلك إشعار «تفعيل خارجي» لتسجله دين أو مقبوض.
         AppState.i.unmarkInAppRenewal(sub.portalId);
@@ -470,9 +445,12 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           context: context,
           builder: (_) => AlertDialog(
             title: const Text('بانتظار تفعيل الشركة'),
-            content: const Text(
-                'تمّ الدفع، والتفعيل يتأخر عادةً 5–10 دقائق. لا تعيد الدفع. '
-                'أول ما يتفعل يوصلك إشعار «تفعيل خارجي» وتسجله دين أو مقبوض.'),
+            content: Text(
+              Platform.isWindows
+                  ? 'لم تؤكد البوابة التجديد بعد. لا تعيد الدفع قبل مراجعة حالة العملية.'
+                  : 'تمّ الدفع، والتفعيل يتأخر عادةً 5–10 دقائق. لا تعيد الدفع. '
+                    'أول ما يتفعل يوصلك إشعار «تفعيل خارجي» وتسجله دين أو مقبوض.'
+            ),
             actions: [
               FilledButton(
                   onPressed: () => Navigator.pop(context),

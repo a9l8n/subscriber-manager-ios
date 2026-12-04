@@ -29,6 +29,11 @@ class NotificationService {
     tzdata.initializeTimeZones();
     tz.setLocalLocation(tz.getLocation('Asia/Baghdad'));
     await _plugin.initialize(const InitializationSettings(
+      windows: WindowsInitializationSettings(
+        appName: 'MILANO Smart Control',
+        appUserModelId: 'Milano.SmartControl.Desktop',
+        guid: '8b226c90-04eb-4f78-8e11-edca32e1dd04',
+      ),
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       iOS: DarwinInitializationSettings(
         requestAlertPermission: false,
@@ -103,6 +108,9 @@ class NotificationService {
   /// وآخر تنبيه يوم الانتهاء نفسه. (آيفون يسمح بـ 64 تنبيه معلّق كحد أقصى.)
   Future<void> scheduleExpiry(List<({String name, DateTime end})> subs,
       {int leadDays = 1}) async {
+    // Inno Setup has no MSIX identity. Avoid stale reminders that Windows
+    // may be unable to remove when subscriber or financial data changes.
+    if (defaultTargetPlatform == TargetPlatform.windows) return;
     await init();
     // نلغي المجدولة فقط (لا cancelAll) حتى لا تُمسح إشعارات وصلت فعلاً
     // مثل «تفعيل خارجي» وعطل الفات والتذاكر قبل أن تقرأها.
@@ -131,8 +139,7 @@ class NotificationService {
         _details,
         payload: 'sync:portal',
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
+
       );
     }
   }
@@ -166,6 +173,9 @@ class NotificationService {
   }
 
   Future<void> scheduleDigest(List<DateTime> ends) async {
+    // Inno Setup has no MSIX identity. Avoid stale reminders that Windows
+    // may be unable to remove when subscriber or financial data changes.
+    if (defaultTargetPlatform == TargetPlatform.windows) return;
     await init();
     final now = tz.TZDateTime.now(tz.local);
     for (var i = 0; i < 7; i++) {
@@ -185,8 +195,7 @@ class NotificationService {
         _details,
         payload: 'sync:portal',
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
+
       );
     }
   }
@@ -204,6 +213,9 @@ class NotificationService {
 
   /// تذكير يوم 18 من كل شهر (الساعة 10 صباحاً): سجّل راجع الشركة.
   Future<void> scheduleRebateReminder() async {
+    // Inno Setup has no MSIX identity. Avoid stale reminders that Windows
+    // may be unable to remove when subscriber or financial data changes.
+    if (defaultTargetPlatform == TargetPlatform.windows) return;
     await init();
     final now = tz.TZDateTime.now(tz.local);
     var at = tz.TZDateTime(tz.local, now.year, now.month, 18, 10);
@@ -216,8 +228,7 @@ class NotificationService {
       _details,
       payload: 'sync:portal',
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
+
       matchDateTimeComponents: DateTimeComponents.dayOfMonthAndTime,
     );
   }
@@ -225,6 +236,9 @@ class NotificationService {
   /// تنبيه مرور مدة الدين (7/10/15 يوم) — الساعة 10 صباحاً
   Future<void> scheduleDebtOverdue(
       List<({String name, DateTime day})> list, int days) async {
+    // Inno Setup has no MSIX identity. Avoid stale reminders that Windows
+    // may be unable to remove when subscriber or financial data changes.
+    if (defaultTargetPlatform == TargetPlatform.windows) return;
     await init();
     for (var k = 600; k < 612; k++) {
       await _plugin.cancel(k);
@@ -242,8 +256,7 @@ class NotificationService {
         _details,
         payload: 'sync:portal',
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
+
       );
     }
   }
@@ -251,6 +264,9 @@ class NotificationService {
   /// تذكير يوم وعد التسديد (الساعة 10 صباحاً).
   Future<void> scheduleDebtPromises(
       List<({String name, DateTime day})> list) async {
+    // Inno Setup has no MSIX identity. Avoid stale reminders that Windows
+    // may be unable to remove when subscriber or financial data changes.
+    if (defaultTargetPlatform == TargetPlatform.windows) return;
     await init();
     for (var k = 400; k < 412; k++) {
       await _plugin.cancel(k);
@@ -268,8 +284,7 @@ class NotificationService {
         _details,
         payload: 'sync:portal',
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
+
       );
     }
   }
