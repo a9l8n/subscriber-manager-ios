@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'debt_control_screen.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -409,7 +410,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               ),
             );
           }
-          return Stack(children: [
+          final content = Stack(children: [
             RefreshIndicator(
               onRefresh: state.refresh,
               edgeOffset: inset.top,
@@ -446,6 +447,14 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             ),
             if (_selecting) _selectionBar(view, inset.bottom),
           ]);
+          if (defaultTargetPlatform != TargetPlatform.windows) return content;
+          return CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+                  _searchFocus.requestFocus,
+            },
+            child: Focus(autofocus: true, child: content),
+          );
         },
       );
 
@@ -1065,7 +1074,15 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     return Material(
       color: colors.surface,
       child: InkWell(
-        onTap: _selecting ? null : () => _openDetail(sub),
+        onTap: () {
+          if (!_selecting) {
+            _openDetail(sub);
+            return;
+          }
+          setState(() {
+            if (!_selected.remove(sub.id)) _selected.add(sub.id);
+          });
+        },
         onSecondaryTap: () => _actionsSheet(row),
         child: DecoratedBox(
           decoration: BoxDecoration(

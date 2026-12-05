@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -211,6 +212,52 @@ void main() {
         SubscribersScreen(state: s));
     expect(tester.takeException(), isNull);
     await snap(tester, key, 'subscribers_narrow_priority');
+  });
+
+  testWidgets('جدول Windows يعرض الأعمدة ويحتفظ بالبحث عند تغيير الحجم',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    late AppState state;
+    await tester.runAsync(() async {
+      state = AppState.forTest(
+        api: FtthApi(client: MockClient((_) async => http.Response('{}', 404))),
+        dbName: await _seed(_state()),
+      );
+      state.notifier = (id, title, body, {String payload = ''}) async {};
+      await state.loadLocal();
+      state.subs = _subs();
+    });
+
+    final key = GlobalKey();
+    await pumpScreen(tester, key, _light(), const Size(1280, 800),
+        SubscribersScreen(state: state));
+    expect(find.text('RX dBm'), findsOneWidget);
+    expect(find.text(_names.first.$1), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await snap(tester, key, 'windows_subscribers_light');
+
+    await pumpScreen(tester, key, themes['midnight']!, const Size(1280, 800),
+        SubscribersScreen(state: state));
+    expect(tester.takeException(), isNull);
+    await snap(tester, key, 'windows_subscribers_dark');
+
+    final search = find.byType(TextField).first;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    final editable = find.descendant(of: search, matching: find.byType(EditableText));
+    expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
+    await tester.enterText(search, 'زينب');
+    await tester.pump(const Duration(milliseconds: 750));
+    expect(find.text(_names.first.$1), findsNothing);
+    await pumpScreen(tester, key, themes['midnight']!, const Size(780, 800),
+        SubscribersScreen(state: state));
+    expect(find.text('RX dBm'), findsNothing);
+    expect(find.text('زينب'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('لقطات الرئيسية: كل الثيمات', (tester) async {
