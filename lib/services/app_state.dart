@@ -4009,7 +4009,8 @@ eventKey: expires,
     Map<String, dynamic> source, {
     bool expenseCollection = false,
   }) {
-    final item = normalizeFinanceFlags(source, const ['priorDebtPayment', 'removed']);
+    final item = normalizeFinanceFlags(Map<String, dynamic>.from(source),
+        const ['priorDebtPayment', 'removed']);
     if ('${item['customerId'] ?? ''}'.trim().isEmpty) {
       final legacyCustomerId = _firstText([
         item['clientId'],

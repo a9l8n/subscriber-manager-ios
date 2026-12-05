@@ -642,7 +642,9 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
           'الفرق للمراجعة ويتأثر ببقية الالتزامات والأرباح. رصيد البوابة والديون خارج الأموال المتاحة للدفع.',
         ),
       ]);
-      final ownerSection = _section('ملخص حساب المالك', [
+      final ownerSection = _section('ملخص حساب المالك الحالي', [
+        Text('وقت احتساب القيم الحالية: ${_time(DateTime.now().toUtc().toIso8601String())} · بغداد'),
+
         _explained(
           'رأس المال الذي دفعه المالك',
           s.capitalIn,
