@@ -1,3 +1,5 @@
+import 'finance_values.dart';
+
 /// دفتر المالك والصندوق: حركات خارج المبيعات (رأس مال، مسحوبات، افتتاحي، تحويلات).
 /// منفصل عن الأرباح وعن حركات المشتركين؛ الإلغاء void لا يحذف.
 enum OwnerKind {
@@ -68,13 +70,14 @@ class OwnerLedger {
 
   /// entries: {id, kind, amount, date, note, voided?, toCard?}
   /// capitalIn/capitalOut/withdrawal يؤثران على النقد؛ التحويلات تنقل بين النقد والماستر وزين كاش.
-  static OwnerSummary summarize(Iterable<Map<String, dynamic>> entries) {
-    double cin = 0, cout = 0, wd = 0, oc = 0, ocd = 0, ow = 0, cash = 0, card = 0;
-    var oz = 0.0, zainCash = 0.0, share = 0.0, settlements = 0.0;
+  static OwnerSummary summarize(Iterable<Map<String, dynamic>> entries,
+      {double carriedCapital = 0, double carriedOtherDue = 0}) {
+    double cin = carriedCapital, cout = 0, wd = 0, oc = 0, ocd = 0, ow = 0, cash = 0, card = 0;
+    var oz = 0.0, zainCash = 0.0, share = carriedOtherDue, settlements = 0.0;
     var electronic = 0.0;
     final openings = <OwnerKind>{};
     for (final e in entries) {
-      if (e['voided'] == true) continue;
+      if (e['voided'] != null && readFinanceFlag(e['voided']) != false) continue;
       final k = ownerKindOf(e['kind']);
       final a = e['amount'] is num ? (e['amount'] as num).toDouble() : double.tryParse('${e['amount']}') ?? double.nan;
       if (k == null || !a.isFinite || a < 0 ||
@@ -137,7 +140,7 @@ class OwnerLedger {
   static String? validate(String kind, double amount) {
     final k = ownerKindOf(kind);
     if (k == null) return 'نوع الحركة غير معروف';
-    if (!amount.isFinite || amount < 0 ||
+    if (readWholeDinars(amount) == null ||
         (amount == 0 && !openingKinds.contains(k))) return 'المبلغ غير صالح';
     return null;
   }

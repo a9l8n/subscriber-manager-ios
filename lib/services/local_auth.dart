@@ -53,6 +53,11 @@ class LocalAuthService extends ChangeNotifier {
     return true;
   }
 
+  Future<bool> verifyLocalPassword(String input) async {
+    final saved = await _storage.read(key: _passwordKey);
+    return authenticated && saved != null && saved.isNotEmpty && saved == input;
+  }
+
   final LocalAuthentication _bio = LocalAuthentication();
 
   /// هل الجهاز يدعم بصمة الوجه/الإصبع أو رمز القفل

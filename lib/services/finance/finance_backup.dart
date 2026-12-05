@@ -59,6 +59,8 @@ class FinanceBackup {
     ownerOpeningKey,
     ownerOpeningHistoryKey,
     ownerMatchesKey,
+    ownerCycleKey,
+    financeResetHistoryKey,
     'auditCorrections',
     'debtIntents',
     'debtOps',
@@ -181,6 +183,11 @@ class FinanceBackup {
     if (oldOpening is Map) st.putIfAbsent(ownerOpeningKey, () => oldOpening);
     st[ownerMatchesKey] = mergeOwnerEntries(
         _list(st[ownerMatchesKey]), _list(bs[ownerMatchesKey]));
+    if (bs.containsKey(ownerCycleKey)) {
+      st.putIfAbsent(ownerCycleKey, () => bs[ownerCycleKey]);
+    }
+    st[financeResetHistoryKey] = mergeOwnerEntries(
+        _list(st[financeResetHistoryKey]), _list(bs[financeResetHistoryKey]));
     st['ownerLedger'] = mergeOwnerEntries(
         _list(st['ownerLedger']), _list(bs['ownerLedger']));
     st['financeMergeConflicts'] = [
