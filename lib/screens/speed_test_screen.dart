@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -831,39 +832,91 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     // DefaultTextStyle فيرسم Flutter الافتراضي (تسطير أصفر مزدوج). Material هنا يوفّره.
     // والسبب الجذري للتداخل مع Dynamic Island: SafeArea كانت top:false بلا AppBar.
     final canPop = Navigator.of(context).canPop();
+    final desktop = defaultTargetPlatform == TargetPlatform.windows;
+    final controls = [
+      ValueListenableBuilder<int>(
+          valueListenable: _tick, builder: (_, __, ___) => _gauge()),
+      _stages(),
+      _modeBar(),
+      const SizedBox(height: 12),
+      _mainButton(),
+      if (_error != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(_error!,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _red, fontSize: 12)),
+        ),
+    ];
+    final results = [
+      if (_phase == _Phase.done) ..._results(),
+      if (_phase == _Phase.done) ..._diagCards(),
+      ..._historyCard(),
+      const SizedBox(height: 16),
+      _onuCard(),
+    ];
+    final header = Row(children: [
+      if (canPop) const BackButton(),
+      Flexible(
+        child: Text(desktop ? 'MILANO Speed Intelligence' : 'فحص الإنترنت',
+            style: TextStyle(
+                color: _ink, fontSize: 16, fontWeight: FontWeight.w800)),
+      ),
+    ]);
     return Material(
       color: _bg,
       child: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(14, 8, 14, 128),
-          children: [
-            if (canPop)
-              Row(children: [
-                const BackButton(),
-                Text('فحص الإنترنت',
-                    style: TextStyle(
-                        color: _ink, fontSize: 16, fontWeight: FontWeight.w800)),
-              ]),
-            ValueListenableBuilder<int>(
-                valueListenable: _tick, builder: (_, __, ___) => _gauge()),
-            _stages(),
-            _modeBar(),
-            SizedBox(height: 12),
-            _mainButton(),
-            if (_error != null)
+        child: LayoutBuilder(builder: (context, constraints) {
+          if (!desktop || constraints.maxWidth < 920) {
+            return ListView(
+              padding: EdgeInsets.fromLTRB(14, 8, 14, desktop ? 24 : 128),
+              children: [if (canPop || desktop) header, ...controls, ...results],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text(_error!,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: _red, fontSize: 12)),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: header,
               ),
-            if (_phase == _Phase.done) ..._results(),
-            if (_phase == _Phase.done) ..._diagCards(),
-            ..._historyCard(),
-            SizedBox(height: 16),
-            _onuCard(),
-          ],
-        ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Text('يقيس الفحص اتصال هذا الجهاز. فحص ONU منفصل عن قياس السرعة.'),
+              ),
+              const Divider(),
+              Expanded(
+                child: Row(children: [
+                  Expanded(
+                    child: ListView(
+                      key: const PageStorageKey('desktop-speed-controls'),
+                      padding: const EdgeInsets.all(16),
+                      children: controls,
+                    ),
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(
+                    flex: 2,
+                    child: ListView(
+                      key: const PageStorageKey('desktop-speed-results'),
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        Text('النتائج والتشخيص',
+                            style: Theme.of(context).textTheme.titleLarge),
+                        if (_phase != _Phase.done)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 12),
+                            child: Text('تظهر القياسات هنا بعد اكتمال الفحص.'),
+                          ),
+                        ...results,
+                      ],
+                    ),
+                  ),
+                ]),
+              ),
+            ],
+          );
+        }),
       ),
     );
   }

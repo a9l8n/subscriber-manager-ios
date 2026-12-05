@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 /// عنصر في صفحة تجميعية (المالية / الشبكة): أيقونة + عنوان + وصف + شارة اختيارية.
@@ -43,8 +44,57 @@ class NavHubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final windows = defaultTargetPlatform == TargetPlatform.windows;
+    if (windows && MediaQuery.sizeOf(context).width >= 920) {
+      return LayoutBuilder(builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 1150 ? 3 : 2;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (stats.isNotEmpty) ...[
+              SizedBox(
+                width: 245,
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Text('الملخص', style: Theme.of(context).textTheme.titleMedium),
+                    for (final stat in stats)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: _stat(cs, stat),
+                      ),
+                  ],
+                ),
+              ),
+              const VerticalDivider(width: 1),
+            ],
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text('الأدوات', style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 12),
+                  LayoutBuilder(builder: (context, area) {
+                    final width = (area.maxWidth - (columns - 1) * 12) / columns;
+                    return Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        for (final tile in tiles)
+                          SizedBox(width: width, child: _tile(context, cs, tile)),
+                      ],
+                    );
+                  }),
+                  if (footer != null) ...[const SizedBox(height: 12), footer!],
+                ],
+              ),
+            ),
+          ],
+        );
+      });
+    }
     return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 120),
+      padding: EdgeInsets.fromLTRB(14, 12, 14, windows ? 24 : 120),
       children: [
         if (stats.isNotEmpty)
           Padding(

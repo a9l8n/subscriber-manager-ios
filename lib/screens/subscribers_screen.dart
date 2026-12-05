@@ -1,12 +1,15 @@
 import 'dart:ui' as ui;
 
 import 'debt_control_screen.dart';
+import 'desktop/subscriber_columns.dart';
+import '../services/smart/signal_cache.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/optical_signal.dart';
 import '../core/status_palette.dart';
 import '../core/theme.dart';
 import '../models/subscriber.dart';
@@ -82,9 +85,11 @@ class SubscribersScreen extends StatefulWidget {
     this.initialFilter,
     this.initialSort,
     this.openAdvancedFilters = false,
+    this.fiberMonitor = false,
     this.onNavigate,
   });
   final bool openAdvancedFilters;
+  final bool fiberMonitor;
 
   @override
   State<SubscribersScreen> createState() => _SubscribersScreenState();
@@ -105,6 +110,40 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   bool _selecting = false;
   final Set<String> _selected = <String>{};
 
+  SubscriberColumnLayout _columns = SubscriberColumnLayout.standard;
+  String? _detailId;
+  final _detailWidth = ValueNotifier<double>(420);
+
+  Future<void> _loadColumns() async {
+    try {
+      final layout = await SubscriberColumnLayout.load();
+      if (mounted) setState(() => _columns = layout);
+    } on MissingPluginException {
+      // The standard layout stays usable when preferences are unavailable.
+    } on PlatformException {
+      // The standard layout stays usable when preferences are unavailable.
+    }
+  }
+
+  Future<void> _editColumns() async {
+    final chosen = await showDialog<SubscriberColumnLayout>(
+      context: context,
+      builder: (_) => SubscriberColumnsDialog(layout: _columns),
+    );
+    if (chosen == null || !mounted) return;
+    try {
+      if (await chosen.save()) {
+        if (mounted) setState(() => _columns = chosen);
+        return;
+      }
+    } on MissingPluginException {
+      // Keep the last saved layout.
+    } on PlatformException {
+      // Keep the last saved layout.
+    }
+    if (mounted) _toast('تعذّر حفظ تفضيلات الأعمدة');
+  }
+
   String _viewKey = '';
   _View _viewCache = _View.empty;
 
@@ -112,6 +151,13 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   void initState() {
     super.initState();
     _debtOnly = widget.debtsOnly;
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      if (widget.fiberMonitor) {
+        _columns = SubscriberColumnLayout.fiber;
+      } else {
+        _loadColumns();
+      }
+    }
     if (widget.openAdvancedFilters) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && ModalRoute.of(context)?.isCurrent == true) {
@@ -180,6 +226,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   void dispose() {
     _search.dispose();
     _searchFocus.dispose();
+    _detailWidth.dispose();
     super.dispose();
   }
 
@@ -368,8 +415,15 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           final state = _state;
           final view = _view(state);
           final items = view.items;
-          final desktopTable = defaultTargetPlatform == TargetPlatform.windows &&
-              MediaQuery.sizeOf(context).width >= 900;
+          final desktop = defaultTargetPlatform == TargetPlatform.windows;
+          final width = MediaQuery.sizeOf(context).width;
+          final desktopTable = desktop && width >= 900;
+          final sideBySide = desktopTable && width >= 1180;
+          final detail = sideBySide && _detailId != null
+              ? SmartIndex.of(state).rows
+                  .where((row) => row.sub.id == _detailId)
+                  .firstOrNull?.sub
+              : null;
           // الظاهرون أولاً بمزامنة الباور (حقل عادي؛ لا يُعيد البناء)
           if (widget.onlyIds == null) {
             state.rxVisible = {
@@ -404,7 +458,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 child: RepaintBoundary(child: _SignalSubscriberCard(
                   state: state, row: items[i],
                   builder: (context, row) => desktopTable
-                      ? _desktopRow(context, row)
+                      ? _desktopRow(context, row: row, openInPanel: sideBySide)
                       : _card(context, row),
                 )),
               ),
@@ -426,7 +480,41 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                             child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                              if (widget.fiberMonitor)
+                                ListTile(
+                                  title: const Text('MILANO Fiber Monitor'),
+                                  subtitle: const Text('قراءات RX المحفوظة، وقت القياس واتجاه الإشارة. اختر مشتركاً لفحصه أو عرض سجله.'),
+                                  trailing: ListenableBuilder(
+                                    listenable: state.rxSync.progress,
+                                    builder: (context, _) => state.rxSync.running
+                                        ? OutlinedButton(
+                                            onPressed: state.cancelRxSync,
+                                            child: const Text('إلغاء الجولة'),
+                                          )
+                                        : OutlinedButton.icon(
+                                            onPressed: state.partnerId == null || items.isEmpty
+                                                ? null
+                                                : () => state.syncRx(visible: {
+                                                      for (final row in (_selected.isEmpty
+                                                          ? items.take(40)
+                                                          : items.where((row) => _selected.contains(row.sub.id))))
+                                                        row.sub.username,
+                                                    }),
+                                            icon: const Icon(Icons.refresh),
+                                            label: const Text('تحديث الإشارات'),
+                                          ),
+                                  ),
+                                ),
                               _header(state, view),
+                              if (desktopTable && !widget.fiberMonitor)
+                                Align(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: TextButton.icon(
+                                    onPressed: _editColumns,
+                                    icon: const Icon(Icons.view_column_outlined),
+                                    label: const Text('تخصيص الأعمدة'),
+                                  ),
+                                ),
                               RxSyncStrip(queue: state.rxSync),
                               if (desktopTable && items.isNotEmpty)
                                 _desktopRow(context),
@@ -452,8 +540,45 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             bindings: {
               const SingleActivator(LogicalKeyboardKey.keyF, control: true):
                   _searchFocus.requestFocus,
+              if (detail != null)
+                const SingleActivator(LogicalKeyboardKey.escape):
+                    () => setState(() => _detailId = null),
             },
-            child: Focus(autofocus: true, child: content),
+            child: Focus(
+              autofocus: true,
+              child: Row(children: [
+                Expanded(child: content),
+                if (detail != null) ...[
+                  MouseRegion(
+                    cursor: SystemMouseCursors.resizeColumn,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onHorizontalDragUpdate: (event) {
+                        final rtl = Directionality.of(context) == ui.TextDirection.rtl;
+                        final delta = rtl ? event.delta.dx : -event.delta.dx;
+                        _detailWidth.value =
+                            (_detailWidth.value + delta).clamp(360, width - 720);
+                      },
+                      child: const VerticalDivider(width: 12),
+                    ),
+                  ),
+                  ValueListenableBuilder<double>(
+                    valueListenable: _detailWidth,
+                    builder: (context, value, child) => SizedBox(
+                      width: value.clamp(360, width - 720),
+                      child: child,
+                    ),
+                    child: SubscriberDetailScreen(
+                      key: ValueKey(detail.id),
+                      sub: detail,
+                      state: state,
+                      onNavigate: widget.onNavigate,
+                      onClosePanel: () => setState(() => _detailId = null),
+                    ),
+                  ),
+                ],
+              ]),
+            ),
           );
         },
       );
@@ -939,6 +1064,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => SubscriberDetailScreen(
         sub: item,
+        state: _state,
         onNavigate: widget.onNavigate,
         autoRenew: renew,
         autoPayment: pay || widget.payMode,
@@ -995,31 +1121,41 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     return '${s.daysLeft} يوم';
   }
 
-  Widget _desktopRow(BuildContext context, [SmartRow? row]) {
+  Widget _desktopRow(BuildContext context, {
+    SmartRow? row,
+    bool openInPanel = false,
+  }) {
     final sub = row?.sub;
     final colors = Theme.of(context).colorScheme;
     final textStyle = sub == null
         ? Theme.of(context).textTheme.labelMedium
         : Theme.of(context).textTheme.bodyMedium;
-    final connection = sub == null
-        ? 'الاتصال'
-        : sub.connected
-            ? 'متصل'
-            : sub.panelId == null
-                ? 'غير محدد'
-                : 'غير متصل';
-    final values = sub == null
-        ? ['المشترك', 'الهاتف', 'الباقة', 'النفاذ', connection, 'الخدمة', 'الدين د.ع', 'RX dBm']
-        : [
-            sub.name,
-            sub.phone,
-            sub.planType,
-            _daysText(sub),
-            connection,
-            sub.suspended ? 'موقوفة' : 'مفعّلة',
-            sub.debt > 0 ? NumberFormat('#,##0', 'en').format(sub.debt) : '—',
-            row?.rxDbm?.toStringAsFixed(1) ?? '—',
-          ];
+    final reading = sub == null ? null : SignalCache.of(sub.username);
+    final visible = _columns.visible;
+    String value(SubscriberColumn column) {
+      if (sub == null) return column.label;
+      final displayed = switch (column) {
+        SubscriberColumn.name => sub.name,
+        SubscriberColumn.phone => sub.phone,
+        SubscriberColumn.username => sub.username,
+        SubscriberColumn.plan => sub.planType,
+        SubscriberColumn.expiry => _daysText(sub),
+        SubscriberColumn.expiryDate => DateFormat('yyyy-MM-dd', 'en').format(sub.end),
+        SubscriberColumn.connection => sub.connected ? 'متصل'
+            : sub.panelId == null ? 'غير محدد' : 'غير متصل',
+        SubscriberColumn.service => sub.suspended ? 'موقوفة' : 'مفعّلة',
+        SubscriberColumn.debt => sub.debt > 0
+            ? NumberFormat('#,##0', 'en').format(sub.debt) : '—',
+        SubscriberColumn.rx => row?.rxDbm?.toStringAsFixed(1) ?? '—',
+        SubscriberColumn.rxTime => reading == null || !SignalCache.validRx(reading.rxDbm)
+            ? '—' : DateFormat('dd/MM HH:mm', 'en').format(reading.at.toLocal()),
+        SubscriberColumn.rxAge => OpticalSignal.ageLabel(OpticalSignal.ageOf(
+            reading != null && SignalCache.validRx(reading.rxDbm) ? reading.at : null)),
+        SubscriberColumn.rxTrend => reading == null || !SignalCache.validRx(reading.rxDbm)
+            ? '—' : (reading.trend == TrendState.degraded ? 'متدهورة' : 'مستقرة'),
+      };
+      return displayed.isEmpty ? '—' : displayed;
+    }
     final cells = Row(children: [
       if (_selecting)
         SizedBox(
@@ -1037,19 +1173,15 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                   }),
                 ),
         ),
-      for (var i = 0; i < values.length; i++)
+      for (final column in visible)
         Expanded(
-          flex: i == 0 ? 3 : i <= 2 ? 2 : 1,
+          flex: _columns.weightOf(column),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
             child: Text(
-              values[i].isEmpty ? '—' : values[i],
+              value(column),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              textDirection: sub != null && (i == 1 || i >= 6)
-                  ? ui.TextDirection.ltr
-                  : null,
-              textAlign: TextAlign.start,
               style: textStyle,
             ),
           ),
@@ -1072,11 +1204,16 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       );
     }
     return Material(
-      color: colors.surface,
+      color: _detailId == sub.id && openInPanel
+          ? colors.secondaryContainer : colors.surface,
       child: InkWell(
         onTap: () {
           if (!_selecting) {
-            _openDetail(sub);
+            if (openInPanel) {
+              setState(() => _detailId = sub.id);
+            } else {
+              _openDetail(sub);
+            }
             return;
           }
           setState(() {

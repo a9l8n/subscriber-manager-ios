@@ -4114,10 +4114,22 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             tiles: [
               HubTile(
                   icon: Icons.speed_rounded,
-                  title: 'فحص السرعة',
+                  title: defaultTargetPlatform == TargetPlatform.windows
+                      ? 'MILANO Speed Intelligence' : 'فحص السرعة',
                   subtitle: 'قياس التحميل والرفع والاستجابة',
                   primary: true,
                   onTap: () => _open(const SpeedTestScreen())),
+              if (defaultTargetPlatform == TargetPlatform.windows)
+                HubTile(
+                  icon: Icons.monitor_heart_outlined,
+                  title: 'MILANO Fiber Monitor',
+                  subtitle: 'RX ووقت القياس واتجاه الإشارة',
+                  badge: c.weakSignal,
+                  onTap: () => _open(Scaffold(
+                    appBar: AppBar(title: const Text('مراقبة إشارات الفايبر')),
+                    body: const SubscribersScreen(fiberMonitor: true),
+                  )),
+                ),
               HubTile(
                   icon: Icons.wifi_off_rounded,
                   title: 'غير المتصلين',

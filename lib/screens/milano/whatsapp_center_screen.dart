@@ -1,4 +1,5 @@
 import '../settings_screen.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../widgets/smart_amount_field.dart';
@@ -73,8 +74,11 @@ class _WhatsAppCenterScreenState extends State<WhatsAppCenterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    const labels = ['الحالة', 'الطابور', 'السجل', 'القواعد', 'القوالب', 'المكتب', 'الربط'];
+    final desktop = defaultTargetPlatform == TargetPlatform.windows &&
+        MediaQuery.sizeOf(context).width >= 920;
     return DefaultTabController(
-      length: 7,
+      length: labels.length,
       initialIndex: widget.initialTab,
       child: Scaffold(
         appBar: AppBar(
@@ -109,15 +113,13 @@ class _WhatsAppCenterScreenState extends State<WhatsAppCenterScreen> {
                       onPressed: () => _syncCenter(m)),
             ),
           ],
-          bottom: const TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
-            Tab(text: 'الحالة'),
-            Tab(text: 'الطابور'),
-            Tab(text: 'السجل'),
-            Tab(text: 'القواعد'),
-            Tab(text: 'القوالب'),
-            Tab(text: 'المكتب'),
-            Tab(text: 'الربط'),
-          ]),
+          bottom: desktop
+              ? null
+              : TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  tabs: [for (final label in labels) Tab(text: label)],
+                ),
         ),
         body: ListenableBuilder(
           listenable: m,
@@ -128,14 +130,40 @@ class _WhatsAppCenterScreenState extends State<WhatsAppCenterScreen> {
               child: Column(children: [
                 _EmergencyBar(m),
                 Expanded(
-                  child: TabBarView(children: [
-                    _StatusTab(m, queueFilterRequest),
-                    _QueueTab(m, queueFilterRequest),
-                    _LogTab(m),
-                    _RulesTab(m),
-                    _TemplatesTab(m),
-                    const _OfficeTab(),
-                    _ServersTab(m),
+                  child: Row(children: [
+                    if (desktop) ...[
+                      SizedBox(
+                        width: 200,
+                        child: Builder(builder: (context) {
+                          final tabs = DefaultTabController.of(context);
+                          return ListenableBuilder(
+                            listenable: tabs,
+                            builder: (context, _) => ListView.builder(
+                              itemCount: labels.length,
+                              itemBuilder: (context, index) => ListTile(
+                                dense: true,
+                                selected: tabs.index == index,
+                                title: Text(labels[index]),
+                                onTap: () => tabs.animateTo(index),
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                      const VerticalDivider(width: 1),
+                    ],
+                    Expanded(
+                      key: const ValueKey('whatsapp-tab-content'),
+                      child: TabBarView(children: [
+                        _StatusTab(m, queueFilterRequest),
+                        _QueueTab(m, queueFilterRequest),
+                        _LogTab(m),
+                        _RulesTab(m),
+                        _TemplatesTab(m),
+                        const _OfficeTab(),
+                        _ServersTab(m),
+                      ]),
+                    ),
                   ]),
                 ),
               ]),

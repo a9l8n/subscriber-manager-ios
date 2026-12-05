@@ -74,6 +74,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _busy = false;
   bool _iCloudAvailable = false;
+  int _desktopGroup = 0;
 
   @override
   void initState() {
@@ -1458,6 +1459,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ];
 
   String _query = '';
+  final _searchController = TextEditingController();
   final ValueNotifier<int> _rev = ValueNotifier<int>(0);
 
   @override
@@ -1477,6 +1479,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _rev.dispose();
     super.dispose();
   }
@@ -1586,6 +1589,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _searchField() => Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: TextField(
+          controller: _searchController,
           onChanged: (v) => setState(() => _query = v.trim()),
           decoration: InputDecoration(
             hintText: 'ابحث عن إعداد…',
@@ -1794,22 +1798,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           final results = q.isEmpty
               ? const <_Sec>[]
               : all.where((s) => !isMessaging(s) && s.title.contains(q)).toList();
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 128),
-            children: [
-              _searchField(),
-              if (q.isEmpty) ...[
-                _statusCard(settings),
-                _quickToggles(settings),
-                _groupGrid(all, settings),
-                if (widget.tools.isNotEmpty) _toolsCard(),
-              ] else if (results.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: Text('ماكو نتائج')),
-                )
-              else
-                for (final s in results) _sectionCard(s, expanded: false),
+          final accountActions = <Widget>[
               const SizedBox(height: 10),
               OutlinedButton.icon(
                 onPressed: _disconnectPortal,
@@ -1833,6 +1822,88 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 icon: const Icon(Icons.person_off_outlined),
                 label: const Text('تسجيل الخروج المحلي'),
               ),
+          ];
+          if (defaultTargetPlatform == TargetPlatform.windows &&
+              MediaQuery.sizeOf(context).width >= 920) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: _searchField(),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 245,
+                        child: ListView(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          children: [
+                            for (final (index, group) in _groups.indexed)
+                              ListTile(
+                                selected: _desktopGroup == index && q.isEmpty,
+                                leading: Icon(group.icon),
+                                title: Text(group.title),
+                                onTap: () {
+                                  setState(() {
+                                    _desktopGroup = index;
+                                    _query = '';
+                                    _searchController.clear();
+                                  });
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                      const VerticalDivider(width: 1),
+                      Expanded(
+                        child: ListView(
+                          key: PageStorageKey(('windows-settings', _desktopGroup, q.isEmpty)),
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            if (q.isEmpty) ...[
+                              Text(_groups[_desktopGroup].title,
+                                  style: Theme.of(context).textTheme.titleLarge),
+                              const SizedBox(height: 12),
+                              for (final section in _secsOf(all, _groups[_desktopGroup]))
+                                _sectionCard(section, expanded: true),
+                              _statusCard(settings),
+                              _quickToggles(settings),
+                              if (widget.tools.isNotEmpty) _toolsCard(),
+                              ...accountActions,
+                            ] else if (results.isEmpty)
+                              const ListTile(title: Text('ماكو نتائج'))
+                            else
+                              for (final section in results)
+                                _sectionCard(section, expanded: true),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          }
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 128),
+            children: [
+              _searchField(),
+              if (q.isEmpty) ...[
+                _statusCard(settings),
+                _quickToggles(settings),
+                _groupGrid(all, settings),
+                if (widget.tools.isNotEmpty) _toolsCard(),
+              ] else if (results.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: Text('ماكو نتائج')),
+                )
+              else
+                for (final s in results) _sectionCard(s, expanded: false),
+              ...accountActions,
             ],
           );
         },

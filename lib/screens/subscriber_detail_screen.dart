@@ -48,6 +48,8 @@ class SubscriberDetailScreen extends StatefulWidget {
   final bool autoPayment;
   final bool autoRenew;
   final bool autoSuspendToggle;
+  final VoidCallback? onClosePanel;
+  final AppState? state;
   const SubscriberDetailScreen({
     super.key,
     required this.sub,
@@ -55,6 +57,8 @@ class SubscriberDetailScreen extends StatefulWidget {
     this.autoPayment = false,
     this.autoRenew = false,
     this.autoSuspendToggle = false,
+    this.onClosePanel,
+    this.state,
   });
 
   @override
@@ -67,6 +71,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   double? _rxPower;
   bool _actionLoading = false;
 
+  AppState get _state => widget.state ?? AppState.i;
   Subscriber get sub => widget.sub;
   Subscriber? _fresh; // بيانات المشترك بعد التجديد (تاريخ الانتهاء الجديد)
 
@@ -75,9 +80,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final oldEnd = sub.end;
     for (var i = 0; i < 3; i++) {
       try {
-        await AppState.i.refresh().timeout(const Duration(seconds: 20));
+        await _state.refresh().timeout(const Duration(seconds: 20));
       } catch (_) {}
-      for (final item in AppState.i.subs) {
+      for (final item in _state.subs) {
         final self = item['self'];
         if (self is Map && '${self['id']}' == sub.portalId) {
           final f = Subscriber.fromPortal(item);
@@ -176,11 +181,11 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       return;
     }
     try {
-      final customer = await AppState.i.api.customerDetails(sub.customerId);
+      final customer = await _state.api.customerDetails(sub.customerId);
       final phone = _findPhone(customer);
       if (phone.isEmpty || !mounted) return;
       sub.phone = phone;
-      await AppState.i.savePortalCustomerPhone(
+      await _state.savePortalCustomerPhone(
         portalSubscriptionId: sub.portalId,
         username: sub.username,
         name: sub.name,
@@ -196,17 +201,17 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   Future<bool> _refreshTechnical() async {
     if (sub.panelId == null || sub.portalId.isEmpty) return false;
     try {
-      final device = await AppState.i.api.deviceDetails(sub.portalId);
+      final device = await _state.api.deviceDetails(sub.portalId);
       final ont = sub.username.isEmpty
           ? null
-          : await AppState.i.api.ontStatus(sub.username,
+          : await _state.api.ontStatus(sub.username,
               source: 'detail',
               subId: sub.portalId,
               deviceKey: rxDeviceKey(device));
-      if (ont != null) AppState.i.rxApplied({sub.username});
+      if (ont != null) _state.rxApplied({sub.username});
       if (!mounted) return false;
       _device = device;
-      AppState.i.rememberDeviceInfo(sub.portalId, device);
+      _state.rememberDeviceInfo(sub.portalId, device);
       if (ont != null) {
         _ontStatus = ont.status;
         _rxPower = ont.rxPower;
@@ -222,12 +227,12 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   Future<void> _refreshSuspensionState() async {
     if (sub.portalId.isEmpty || sub.customerId.isEmpty) return;
     try {
-      final suspended = await AppState.i.api.subscriptionSuspended(
+      final suspended = await _state.api.subscriptionSuspended(
         sub.portalId,
         sub.customerId,
       );
       if (suspended == null || !mounted) return;
-      await AppState.i.setSubscriptionSuspended(sub.portalId, suspended);
+      await _state.setSubscriptionSuspended(sub.portalId, suspended);
       if (mounted) setState(() => sub.suspended = suspended);
     } catch (_) {
       // Keep the last verified portal state if the status request is offline.
@@ -263,7 +268,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (ok != true || !mounted) return;
     setState(() => _actionLoading = true);
     try {
-      await AppState.i.api.disconnectSubscription(sub.portalId);
+      await _state.api.disconnectSubscription(sub.portalId);
       if (mounted) unawaited(showSuccessCheck(context, 'تم قطع الاتصال'));
     } on FtthApiException catch (e) {
       if (mounted) {
@@ -318,19 +323,19 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     setState(() => _actionLoading = true);
     var actionSent = false;
     try {
-      final saved = AppState.i.settings[debtServiceStops];
+      final saved = _state.settings[debtServiceStops];
       if (saved is Map && saved.containsKey(sub.portalId)) {
         final stops = Map<String, dynamic>.from(saved)..remove(sub.portalId);
-        await AppState.i.setSetting(debtServiceStops, stops);
+        await _state.setSetting(debtServiceStops, stops);
         if (!mounted) return;
       }
       if (shouldSuspend) {
-        await AppState.i.api.suspendSubscription(sub.portalId);
+        await _state.api.suspendSubscription(sub.portalId);
       } else {
-        await AppState.i.api.unsuspendSubscription(sub.portalId);
+        await _state.api.unsuspendSubscription(sub.portalId);
       }
       actionSent = true;
-      final verifiedState = await AppState.i.api.subscriptionSuspended(
+      final verifiedState = await _state.api.subscriptionSuspended(
         sub.portalId,
         sub.customerId,
       );
@@ -346,7 +351,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         }
         return;
       }
-      await AppState.i
+      await _state
           .setSubscriptionSuspended(sub.portalId, verifiedState,
               logName: sub.name,
               confirmedOperationId: verifiedState == shouldSuspend ? FinanceIds.next() : null);
@@ -411,7 +416,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   Future<bool> _payWithTabadul(RenewQuote quote) async {
     String url;
     try {
-      url = await AppState.i.api.startTabadul(quote);
+      url = await _state.api.startTabadul(quote);
     } on FtthApiException catch (e) {
       if (mounted) await _failedDialog(e.message, canOpenPanel: true);
       return false;
@@ -424,7 +429,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     }
     if (!mounted) return false;
     // علامة «تجديد داخلي» قبل الدفع حتى لا يُحسب التحديث التلقائي تفعيلاً خارجياً
-    AppState.i.markInAppRenewal(sub.portalId);
+    _state.markInAppRenewal(sub.portalId);
     final reached = await Navigator.of(context).push<bool>(MaterialPageRoute(
           fullscreenDialog: true,
           builder: (_) => Platform.isWindows
@@ -440,7 +445,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       if (reached || Platform.isWindows) {
         // الدفع تم لكن الشركة تتأخر بالتفعيل (5–10 دقائق): لا نسجّل شيئاً الآن،
         // وعند ظهور التفعيل يصلك إشعار «تفعيل خارجي» لتسجله دين أو مقبوض.
-        AppState.i.unmarkInAppRenewal(sub.portalId);
+        _state.unmarkInAppRenewal(sub.portalId);
         await showDialog<void>(
           context: context,
           builder: (_) => AlertDialog(
@@ -489,7 +494,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     setState(() => _actionLoading = true);
     RenewQuote quote;
     try {
-      quote = await AppState.i.api
+      quote = await _state.api
           .changeQuote(sub.portalId, sub.customerId, extend: extend);
     } on FtthApiException catch (e) {
       if (!mounted) return;
@@ -505,16 +510,16 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (!mounted) return;
     setState(() => _actionLoading = false);
 
-    final plans = await AppState.i.api.planVariants(sub.portalId);
+    final plans = await _state.api.planVariants(sub.portalId);
     if (!mounted) return;
     final choice = await showDirectRenewDialog(
       context,
       quote: quote,
       name: sub.name,
-      balance: AppState.i.balance,
+      balance: _state.balance,
       previousDebt: sub.debt,
       plans: plans,
-      requote: (months, service) => AppState.i.api.changeQuote(
+      requote: (months, service) => _state.api.changeQuote(
           sub.portalId, sub.customerId,
           extend: extend, months: months, service: service),
     );
@@ -529,7 +534,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final opId = 'ren|${sub.portalId}|$opStamp';
     // نية محفوظة قبل التفعيل: إن انقطع الاتصال/أُغلق التطبيق بعد نجاحه يُسجَّل الدين لاحقاً مرة واحدة
     try {
-      await AppState.i.beginDebtIntent(
+      await _state.beginDebtIntent(
         opId: opId,
         id: sub.portalId,
         amount: quote.price,
@@ -556,16 +561,16 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           return;
         }
       } else {
-        await AppState.i.api.renew(quote);
-        AppState.i.markInAppRenewal(sub.portalId);
+        await _state.api.renew(quote);
+        _state.markInAppRenewal(sub.portalId);
       }
-      await AppState.i.confirmDebtIntent(opId);
+      await _state.confirmDebtIntent(opId);
       // التفعيل نجح هنا. تسجيل الدين عملية مستقلة بمعرّف ثابت: إن فشل الحفظ تُعاد
       // محاولته فقط (بلا تفعيل ولا خصم ولا دين مكرر).
       if (!mounted) return;
       final debtRes = await runDebtWithRetry(
         context,
-        () => AppState.i.recordActivationCharge(
+        () => _state.recordActivationCharge(
           sub.portalId,
           quote.price,
           username: sub.username,
@@ -578,12 +583,12 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       );
       if (debtRes == null) {
         // أُجّل حفظ الدين: التفعيل تمّ، ولا نرسل رسالة بأرقام غير مكتملة
-        unawaited(AppState.i.refresh());
+        unawaited(_state.refresh());
         return;
       }
-      await AppState.i.finishDebtIntent(opId);
+      await _state.finishDebtIntent(opId);
       sub.debt = debtRes.total;
-      AppState.i.logActivity('نجح $verb الاشتراك',
+      _state.logActivity('نجح $verb الاشتراك',
           '${sub.name} — ${quote.planName}',
           type: NotifType.finance,
           link: NotifLink(NotifKind.subscriber, sub.portalId),
@@ -616,11 +621,11 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           eventType: extend ? 'extension' : 'renewal',
         ));
       } else {
-        unawaited(AppState.i.refresh());
+        unawaited(_state.refresh());
       }
     } on FtthApiException catch (e) {
       sent = !const {400, 401, 403, 404, 422}.contains(e.status);
-      AppState.i.logActivity(
+      _state.logActivity(
           sent ? 'نتيجة $verb الاشتراك غير مؤكدة' : 'فشل $verb الاشتراك',
           sent
               ? '${sub.name} — تحقق من اللوحة قبل إعادة المحاولة'
@@ -629,7 +634,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           link: NotifLink(NotifKind.subscriber, sub.portalId),
           eventKey: 'renewfail:$opId');
       if (!mounted) return;
-      if (!sent) await AppState.i.finishDebtIntent(opId);
+      if (!sent) await _state.finishDebtIntent(opId);
       await _failedDialog(
         sent
             ? 'لم يصل رد من البوابة. لا تُعد المحاولة قبل التحقق من اللوحة.'
@@ -680,7 +685,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   String get _pk => sub.portalId.isEmpty ? sub.id : sub.portalId;
 
   Future<void> _debtPromise({double? remaining}) async {
-    final cur = AppState.i.promiseFor(_pk);
+    final cur = _state.promiseFor(_pk);
     final days = await showModalBottomSheet<int>(
       context: context,
       showDragHandle: true,
@@ -714,9 +719,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     );
     if (days == null) return;
     if (days == 0) {
-      await AppState.i.setPromise(_pk, sub.name, null);
+      await _state.setPromise(_pk, sub.name, null);
     } else {
-      await AppState.i.setPromise(
+      await _state.setPromise(
           _pk, sub.name, DateTime.now().add(Duration(days: days)));
     }
     if (mounted) setState(() {});
@@ -738,7 +743,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final result = await showAddDebtDialog(context, sub.debt);
     if (result == null || !mounted) return;
     final opId = FinanceIds.next();
-    if (!await saveConfirmedFinanceOperation(context, () => AppState.i.addDebt(
+    if (!await saveConfirmedFinanceOperation(context, () => _state.addDebt(
       sub.portalId.isEmpty ? sub.id : sub.portalId,
       result.amount,
       username: sub.username,
@@ -746,11 +751,11 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       opId: opId,
     ))) return;
     if (!mounted) return;
-    setState(() => sub.debt = AppState.i.debtFor(_msgId, username: sub.username));
+    setState(() => sub.debt = _state.debtFor(_msgId, username: sub.username));
     await showSuccessCheck(context, 'تم تسجيل الدين');
     if (!mounted) return;
     if (!_notify('notifyOnDebt') || _milanoAuto(const ['debtAdded'])) return;
-    final after = AppState.i.debtFor(_msgId, username: sub.username);
+    final after = _state.debtFor(_msgId, username: sub.username);
     await _openWhatsAppMessage(
       _tpl(MessageTemplates.debtAdded,
           amount: result.amount,
@@ -773,7 +778,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final noteController = TextEditingController();
     final id = sub.portalId.isEmpty ? sub.id : sub.portalId;
     final expectedDebt = sub.debt;
-    var sendMessage = AppState.i.settings['paymentSendWhatsApp'] != false;
+    var sendMessage = _state.settings['paymentSendWhatsApp'] != false;
     FinanceAccount? account;
     final result = await showSmartAmountDialog<(double, String, bool, FinanceAccount?)>(
       context: context,
@@ -928,7 +933,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     noteController.dispose();
     if (result == null || !mounted) return;
     final opId = FinanceIds.next();
-    if (!await saveConfirmedFinanceOperation(context, () => AppState.i.addPayment(
+    if (!await saveConfirmedFinanceOperation(context, () => _state.addPayment(
       id,
       result.$1,
       username: sub.username,
@@ -938,16 +943,16 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       extra: {if (result.$4 != null) 'fundingAccount': result.$4!.name},
     ))) return;
     try {
-      await AppState.i.setSetting('paymentSendWhatsApp', result.$3);
+      await _state.setSetting('paymentSendWhatsApp', result.$3);
     } catch (_) {} // تفضيل مستقل عن الدفعة التي حُفظت بالفعل.
     if (!mounted) return;
-    setState(() => sub.debt = AppState.i.debtFor(id, username: sub.username));
+    setState(() => sub.debt = _state.debtFor(id, username: sub.username));
     await showSuccessCheck(context, 'تم تسديد ${_money(result.$1)}');
     if (!mounted) return;
     if (sub.debt > 0.5) {
       await _debtPromise(remaining: sub.debt);
       if (!mounted) return;
-    } else if (sub.suspended || AppState.i.subscriptionSuspended(_pk)) {
+    } else if (sub.suspended || _state.subscriptionSuspended(_pk)) {
       final resume = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -1041,7 +1046,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final live = res?.total ??
         (sub.portalId.isEmpty
             ? sub.debt
-            : AppState.i.debtFor(sub.portalId, username: sub.username));
+            : _state.debtFor(sub.portalId, username: sub.username));
     return MessageTemplates.render(
         key,
         name: sub.name,
@@ -1091,12 +1096,12 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       '${NumberFormat('#,##0', 'ar').format(amount)} د.ع';
 
   /// إعدادات رسائل واتساب: إخفاء الوقت / الساعات.
-  String _waDate(DateTime date) => AppState.i.settings['hideTimeInWhatsApp'] == true
+  String _waDate(DateTime date) => _state.settings['hideTimeInWhatsApp'] == true
       ? DateFormat('yyyy/MM/dd', 'en').format(date.toLocal())
       : _date(date);
 
   String _waRemaining() {
-    if (AppState.i.settings['hideHoursInWhatsApp'] != true) return _remaining();
+    if (_state.settings['hideHoursInWhatsApp'] != true) return _remaining();
     final s = _fresh ?? sub;
     if (s.status == SubStatus.expired) return 'منتهي';
     final left = s.end.difference(DateTime.now());
@@ -1109,7 +1114,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   String get _msgId => sub.portalId.isEmpty ? sub.id : sub.portalId;
 
   bool _milanoAuto(List<String> types) {
-    if (operationDelivery(AppState.i.settings) != OperationDelivery.legacy) return false;
+    if (operationDelivery(_state.settings) != OperationDelivery.legacy) return false;
     final m = MilanoConnect.i;
     if (!m.ready || !types.any((t) => m.handlesAutomatically(_msgId, t))) return false;
     if (mounted) {
@@ -1121,7 +1126,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
   /// هل نرسل إشعار واتساب لهذا الحدث؟ (يحترم وضع «إيقاف» ومفتاح الحدث)
   bool _notify(String key, {bool dflt = true}) {
-    final s = AppState.i.settings;
+    final s = _state.settings;
     if (!opensPhoneForOperation(s)) return false;
     final v = s[key];
     return v is bool ? v : dflt;
@@ -1214,7 +1219,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         : s.status == SubStatus.nearEnd
             ? 'قريب ينتهي'
             : 'فعّال';
-    final adminCut = sub.suspended || AppState.i.subscriptionSuspended(_pk);
+    final adminCut = sub.suspended || _state.subscriptionSuspended(_pk);
     final ontKnown = _ontStatus != null || sub.connected;
     final ontOnline = _ontStatus == 'Up' || (_ontStatus == null && sub.connected);
     final ontLabel = !ontKnown
@@ -1222,7 +1227,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         : ontOnline
             ? 'متصل'
             : 'مطفي';
-    final promise = AppState.i.promiseFor(_pk);
+    final promise = _state.promiseFor(_pk);
     final ip = sub.connected ? _value(_device?['ipAddress'] ?? sub.ip) : '';
     final ipValid = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(ip);
     final readingAt = _lastReadingAt;
@@ -1233,6 +1238,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: widget.onClosePanel == null ? null : CloseButton(onPressed: widget.onClosePanel),
         title: const Text('تفاصيل المشترك',
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
         actions: [
@@ -1384,7 +1390,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 OpticalRadar(
                   rxDbm: _rx,
                   spec: OnuSpec.resolve(null,
-                          userClass: '${AppState.i.settings['onuClass'] ?? ''}')
+                          userClass: '${_state.settings['onuClass'] ?? ''}')
                       .optical,
                   readingAt: readingAt,
                   refreshing: _techLoading,
@@ -1541,7 +1547,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (cleanPhone(sub.phone).isNotEmpty) return;
     final user = sub.username.trim().toLowerCase();
     final name = sub.name.trim();
-    for (final c in AppState.i.customers) {
+    for (final c in _state.customers) {
       final sameUser = user.isNotEmpty &&
           '${c['username'] ?? c['user'] ?? ''}'.trim().toLowerCase() == user;
       final samePortal = sub.portalId.isNotEmpty &&
@@ -1615,7 +1621,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (ok != true || !mounted || target == null) return;
     final id = sub.portalId.isEmpty ? sub.id : sub.portalId;
     if (phone.isNotEmpty && phone != sub.phone) {
-      await AppState.i.savePortalCustomerPhone(
+      await _state.savePortalCustomerPhone(
         portalSubscriptionId: id,
         username: sub.username,
         name: sub.name,
@@ -1644,7 +1650,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final expectedDebt = sub.debt;
     final opId = FinanceIds.next();
     Future<void> adjust() async {
-      sub.debt = await AppState.i.setDebt(id, target,
+      sub.debt = await _state.setDebt(id, target,
           username: sub.username, opId: opId, expectedDebt: expectedDebt);
     }
     if (target != sub.debt) {
@@ -1672,10 +1678,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         if (received == null || !mounted) return;
         if (received) {
           final saved = await saveConfirmedFinanceOperation(context, () =>
-              AppState.i.addPayment(id, diff, username: sub.username,
+              _state.addPayment(id, diff, username: sub.username,
                   note: 'دفعة من تعديل الدين', opId: opId, expectedDebt: expectedDebt));
           if (!saved) return;
-          sub.debt = AppState.i.debtFor(id, username: sub.username);
+          sub.debt = _state.debtFor(id, username: sub.username);
         } else {
           if (!await saveConfirmedFinanceOperation(context, adjust)) return;
         }
@@ -1755,9 +1761,14 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     );
     if (ok != true || !mounted) return;
     final id = sub.portalId.isEmpty ? sub.id : sub.portalId;
-    await AppState.i.deleteSubscriberData(id, username: sub.username);
+    await _state.deleteSubscriberData(id, username: sub.username);
     if (!mounted) return;
-    Navigator.of(context).pop();
+    final close = widget.onClosePanel;
+    if (close != null) {
+      close();
+    } else {
+      Navigator.of(context).pop();
+    }
   }
 
   /// اسم الجهاز: MAC، أو اسم الجهاز المحفوظ، أو الرقم التسلسلي للـ ONT، وأخيراً اليوزر.
@@ -1779,7 +1790,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
   /// FAT/FDT/VENDOR/SERIAL: الجديد من الجهاز مدموج فوق آخر قيمة محفوظة (فشل الجلب لا يمسحها).
   DeviceInfo get _info => DeviceInfo.fromJson(_device)
-      .mergedOver(AppState.i.deviceInfoFor(sub.portalId));
+      .mergedOver(_state.deviceInfoFor(sub.portalId));
 
   String _val(String s) => s.isEmpty ? '—' : s;
 

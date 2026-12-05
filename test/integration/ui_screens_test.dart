@@ -16,8 +16,17 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakeel_app/core/theme.dart';
 import 'package:wakeel_app/screens/home_screen.dart';
+import 'package:wakeel_app/screens/milano/whatsapp_center_screen.dart';
+import 'package:wakeel_app/screens/owner_ledger_screen.dart';
+import 'package:wakeel_app/screens/settings_screen.dart';
+import 'package:wakeel_app/screens/shell.dart';
+import '../milano_center_widget_test.dart' as whatsapp_fixture;
+import 'package:wakeel_app/screens/desktop/subscriber_columns.dart';
+import 'package:wakeel_app/screens/speed_test_screen.dart';
+import 'package:wakeel_app/services/smart/signal_cache.dart';
 import 'package:wakeel_app/screens/subscribers_screen.dart';
 import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/ftth_api.dart';
@@ -145,7 +154,15 @@ void main() {
         _fontLoaded = true;
       } catch (_) {}
     }
-    if (shotDir.isNotEmpty) Directory(shotDir).createSync(recursive: true);
+    if (shotDir.isNotEmpty) {
+      final iconFont = Platform.environment['SHOT_ICON_FONT'];
+      if (iconFont != null) {
+        final loader = FontLoader('MaterialIcons')
+          ..addFont(Future.value(ByteData.sublistView(File(iconFont).readAsBytesSync())));
+        await loader.load();
+      }
+      Directory(shotDir).createSync(recursive: true);
+    }
   });
 
   final themes = <String, ThemeData>{
@@ -229,6 +246,7 @@ void main() {
       state.subs = _subs();
     });
 
+    SharedPreferences.setMockInitialValues({});
     final key = GlobalKey();
     await pumpScreen(tester, key, _light(), const Size(1280, 800),
         SubscribersScreen(state: state));
@@ -241,6 +259,26 @@ void main() {
         SubscribersScreen(state: state));
     expect(tester.takeException(), isNull);
     await snap(tester, key, 'windows_subscribers_dark');
+
+    await tester.tap(find.text('زينب حسين'));
+    await tester.pump();
+    expect(find.text('تفاصيل المشترك'), findsOneWidget);
+    expect(find.text('RX dBm'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await snap(tester, key, 'windows_subscriber_panel');
+    await tester.tap(find.byType(CloseButton));
+    await tester.pump();
+    expect(find.text('تفاصيل المشترك'), findsNothing);
+
+    await tester.tap(find.text('تخصيص الأعمدة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('column-visible-phone')));
+    await tester.pump();
+    await tester.tap(find.text('حفظ الأعمدة'));
+    await tester.pumpAndSettle();
+    expect(find.text('الهاتف'), findsNothing);
+    expect((await SubscriberColumnLayout.load()).visible,
+        isNot(contains(SubscriberColumn.phone)));
 
     final search = find.byType(TextField).first;
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -257,6 +295,77 @@ void main() {
     expect(find.text('RX dBm'), findsNothing);
     expect(find.text('زينب'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Windows Fiber Monitor يعرض وقت القياس المحفوظ وفحص السرعة منفصل',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    late AppState state;
+    await tester.runAsync(() async {
+      state = AppState.forTest(
+        api: FtthApi(client: MockClient((_) async => http.Response('{}', 404))),
+        dbName: await _seed(_state()),
+      );
+      await state.loadLocal();
+      state.subs = _subs();
+    });
+    SignalCache.record('userp0', 'Up', -22.4, at: DateTime.now());
+    final key = GlobalKey();
+    await pumpScreen(tester, key, _light(), const Size(1280, 800),
+        SubscribersScreen(state: state, fiberMonitor: true));
+    expect(find.text('MILANO Fiber Monitor'), findsOneWidget);
+    expect(find.text('وقت قراءة RX'), findsOneWidget);
+    expect(find.text('قراءة حديثة'), findsOneWidget);
+    expect(find.text('-22.4'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await snap(tester, key, 'windows_fiber_monitor');
+
+    await pumpScreen(tester, key, themes['midnight']!, const Size(1280, 800),
+        const SpeedTestScreen());
+    expect(find.text('MILANO Speed Intelligence'), findsOneWidget);
+    expect(find.text('النتائج والتشخيص'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await snap(tester, key, 'windows_speed_intelligence');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('أقسام Windows المكتبية تفتح الإعدادات والمالية وطابور المراجعة',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState.i;
+    state.localState = _state();
+    state.subs = _subs();
+    final key = GlobalKey();
+    const size = Size(1280, 950);
+    await pumpScreen(tester, key, _light(), size, const Shell());
+    expect(find.text('مساحة العمل'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await snap(tester, key, 'windows_workspace');
+
+    await pumpScreen(tester, key, _light(), size, OwnerLedgerScreen(state: state));
+    expect(find.text('MILANO Smart Finance'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await snap(tester, key, 'windows_finance');
+
+    await pumpScreen(tester, key, themes['midnight']!, size,
+        WhatsAppCenterScreen(controller: whatsapp_fixture.controller()));
+    await tester.tap(find.text('الطابور'));
+    await tester.pumpAndSettle();
+    expect(find.text('علي'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await snap(tester, key, 'windows_whatsapp');
+
+    await pumpScreen(tester, key, _light(), size,
+        SettingsScreen(onLocalLogout: () {}));
+    await tester.tap(find.text('الأمان والنسخ'));
+    await tester.pumpAndSettle();
+    expect(find.text('الأمان والنسخ'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await snap(tester, key, 'windows_settings');
     await tester.pumpWidget(const SizedBox());
   });
 
