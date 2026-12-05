@@ -422,6 +422,22 @@ void main() {
       expect(s.archivePayments(key).every((t) => t.wall != null), isTrue);
     });
 
+    test('التأكيد المؤرشف لا يتكرر عند إعادة نفس العملية', () async {
+      final (s, key, id, _) = await closed();
+      final sent = <String>[];
+      s.onCashReceipt = (sub, operation, amount, {archived = false}) {
+        expect(archived, isTrue);
+        expect(amount, 300);
+        sent.add(operation);
+      };
+      expect(await s.payArchivedDebt(
+          cycleKey: key, debtorId: id, amount: 300, opId: 'archive-v2-test'), isTrue);
+      expect(await s.payArchivedDebt(
+          cycleKey: key, debtorId: id, amount: 300, opId: 'archive-v2-test'), isFalse);
+      expect(sent, ['archive-v2-test']);
+      expect(s.archivePayments(key), hasLength(1));
+    });
+
     test('ملخص الإقفال الأصلي لا يتغير، ولا تُعدّ متأخرة', () async {
       final (s, key, id, snap) = await closed();
       final before = jsonEncode(s.closedPeriods.single);

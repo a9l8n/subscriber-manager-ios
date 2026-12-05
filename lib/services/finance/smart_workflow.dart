@@ -98,7 +98,17 @@ class SmartWorkflow {
       }.contains(kind);
 
   SmartWorkflow(Iterable<Map> rows, {int? legacyCapital}) {
-    final entries = rows.where((row) => workflowKind(row) != null).toList();
+    final ordered =
+        rows.where((row) => workflowKind(row) != null).indexed.toList()
+          ..sort((left, right) {
+            final a = BaghdadTime.parse(left.$2['createdAt']);
+            final b = BaghdadTime.parse(right.$2['createdAt']);
+            final byTime = a == null || b == null
+                ? (a == null ? (b == null ? 0 : 1) : -1)
+                : a.compareTo(b);
+            return byTime != 0 ? byTime : left.$1.compareTo(right.$1);
+          });
+    final entries = ordered.map((row) => row.$2);
     reversed.addAll(entries
         .where((r) => workflowKind(r) == WorkKind.reversal)
         .map((r) => '${r['workRef']}'));
