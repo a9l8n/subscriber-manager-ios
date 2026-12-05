@@ -11,8 +11,8 @@
 [Setup]
 AppId={{9C1942F7-CA94-4981-A8A9-31243FF6F73F}
 AppName=MILANO Smart Control
-AppVersion=4.2.10.514
-VersionInfoVersion=4.2.10.514
+AppVersion=4.2.11.515
+VersionInfoVersion=4.2.11.515
 DefaultDirName={localappdata}\Programs\MILANO Smart Control
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest

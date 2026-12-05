@@ -1,4 +1,4 @@
-# MILANO Smart Control 4.2.10+514 على Windows
+# MILANO Smart Control 4.2.11+515 على Windows
 
 فرع `milano-windows` يشغّل التطبيق المشترك ومحركات المحاسبة والمشتركين وMILANO Connect Gateway 2.0.2. لم تتغير معرفات البيانات أو عقد Gateway. واجهة Windows تستخدم شريط تنقل جانبياً في النافذة الواسعة، والشريط المختصر في النافذة الضيقة. اختصارات `Ctrl+1` إلى `Ctrl+5` للتنقل و`Ctrl+F` للبحث الشامل.
 
