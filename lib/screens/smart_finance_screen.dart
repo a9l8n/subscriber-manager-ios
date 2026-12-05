@@ -45,6 +45,102 @@ class SmartFinanceScreen extends StatelessWidget {
               ? null
               : actualLiquid - expectedLiquid;
           final net = month?.complete == true ? month!.net : null;
+          final cards = <Widget>[
+            ExpansionTile(
+              leading: const Icon(Icons.account_balance_wallet_outlined),
+              title: const Text('الفلوس المتوفرة عندي'),
+              subtitle: Text(
+                  'آخر جرد ${_money(actualLiquid)} · المتوقع ${_money(expectedLiquid)}'),
+              children: [
+                _line('آخر جرد', '${last?['at'] ?? 'غير مسجّل'}'),
+                if (lastCount != null)
+                  ListTile(
+                    dense: true,
+                    title: Text('حركات بعد الجرد: $later'),
+                    onTap: () =>
+                        Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => _WorkHistory(app,
+                          after: lastCount,
+                          onReverse: (context, id) =>
+                              _add(context, app, reversal: id)),
+                    )),
+                  ),
+                _line('نقد فعلي / متوقع',
+                    '${_money(actual[BoxAccount.cash])} / ${_money(expected[BoxAccount.cash])}'),
+                _line('إلكتروني فعلي / متوقع',
+                    '${_money(actual[BoxAccount.electronic])} / ${_money(expected[BoxAccount.electronic])}'),
+                _line('الفرق منذ آخر جرد، وقد يشمل حركات لاحقة',
+                    _money(difference)),
+              ],
+            ),
+            ExpansionTile(
+              leading: const Icon(Icons.account_balance_outlined),
+              title: const Text('المطلوب للمالك'),
+              subtitle: Text(_money(app.ownerSummary.totalDue +
+                  work.ownerCapitalDelta +
+                  work.ownerRebateDue)),
+              children: [
+                _line('الدفتر السابق', _money(app.ownerSummary.totalDue)),
+                _line('صافي رأس المال من الحركات الجديدة',
+                    _money(work.ownerCapitalDelta)),
+                _line('راجع المالك غير المسلّم من الحركات الجديدة',
+                    _money(work.ownerRebateDue)),
+              ],
+            ),
+            ExpansionTile(
+              leading: const Icon(Icons.person_outline),
+              title: const Text('فلوسي الشخصية'),
+              subtitle: Text(_money(work.personalDue)),
+              children: [
+                _line('راتبي المتبقي', _money(work.salaryDue)),
+                _line('أرباح النواعم المقبوضة', _money(work.profitReceived)),
+                _line('الأرباح المستلمة', _money(work.profitPaid)),
+                _line('التمويل القابل للاسترداد',
+                    _money(work.personalRecoverable)),
+              ],
+            ),
+            ExpansionTile(
+              leading: const Icon(Icons.receipt_long_outlined),
+              title: const Text('راجع الشركة واستقطاعاته'),
+              subtitle: Text(net == null
+                  ? 'سجّل الراجع وحدّد الراتب والإيجار والكهرباء، حتى لو كان أحدها صفراً'
+                  : net < 0
+                      ? 'عجز ${_money(-net)}'
+                      : 'صافي المالك ${_money(net)}'),
+              children: [
+                _line('الشهر', now),
+                _line(
+                    'راجع مستلم ضمن السجل الجديد',
+                    _money(month?.hasRebateReceipt == true
+                        ? month?.rebate
+                        : null)),
+                _line('راتب مستحق / مستلم',
+                    '${_money(month?.salaryPlan)} / ${_money(month?.salaryPaid)}'),
+                _line('إيجار مستحق / مدفوع',
+                    '${_money(month?.rentPlan)} / ${_money(month?.rentPaid)}'),
+                _line('كهرباء مستحقة / مدفوعة',
+                    '${_money(month?.powerPlan)} / ${_money(month?.powerPaid)}'),
+                _line('مجموع الاستقطاعات', _money(month?.deductions)),
+              ],
+            ),
+            _line('ديون الاشتراك', _money(app.totalDebt)),
+            ExpansionTile(
+              leading: const Icon(Icons.inventory_2_outlined),
+              title: const Text('النواعم غير المسددة'),
+              subtitle: Text(
+                  'ديون ${_money(work.itemDebt)} · تكلفة غير مستردة ${_money(work.itemCostOutstanding)}'),
+              children: [
+                for (final item in work.items.values)
+                  _line(
+                      item.name,
+                      item.price == null
+                          ? 'سعر البيع غير محدد'
+                          : 'متبقي ${_money(item.remaining)}'),
+              ],
+            ),
+            _line('رصيد FTTH من البوابة', _money(app.balance)),
+            _line('آخر تحديث للبوابة', '${app.lastRefreshAt ?? 'غير مسجّل'}'),
+          ];
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -95,95 +191,25 @@ class SmartFinanceScreen extends StatelessWidget {
                   onTap: () => _add(context, app, initial: WorkKind.rent),
                 ),
               const SizedBox(height: 12),
-              ExpansionTile(
-                title: const Text('الفلوس المتوفرة عندي'),
-                subtitle: Text(
-                    'آخر جرد ${_money(actualLiquid)} · المتوقع ${_money(expectedLiquid)}'),
-                children: [
-                  _line('آخر جرد', '${last?['at'] ?? 'غير مسجّل'}'),
-                  if (lastCount != null)
-                    ListTile(
-                      dense: true,
-                      title: Text('حركات بعد الجرد: $later'),
-                      onTap: () =>
-                          Navigator.of(context).push(MaterialPageRoute<void>(
-                        builder: (_) => _WorkHistory(app,
-                            after: lastCount,
-                            onReverse: (context, id) =>
-                                _add(context, app, reversal: id)),
-                      )),
-                    ),
-                  _line('نقد فعلي / متوقع',
-                      '${_money(actual[BoxAccount.cash])} / ${_money(expected[BoxAccount.cash])}'),
-                  _line('إلكتروني فعلي / متوقع',
-                      '${_money(actual[BoxAccount.electronic])} / ${_money(expected[BoxAccount.electronic])}'),
-                  _line('الفرق منذ آخر جرد، وقد يشمل حركات لاحقة',
-                      _money(difference)),
-                ],
-              ),
-              ExpansionTile(
-                title: const Text('المطلوب للمالك'),
-                subtitle: Text(_money(app.ownerSummary.totalDue +
-                    work.ownerCapitalDelta +
-                    work.ownerRebateDue)),
-                children: [
-                  _line('الدفتر السابق', _money(app.ownerSummary.totalDue)),
-                  _line('صافي رأس المال من الحركات الجديدة',
-                      _money(work.ownerCapitalDelta)),
-                  _line('راجع المالك غير المسلّم من الحركات الجديدة',
-                      _money(work.ownerRebateDue)),
-                ],
-              ),
-              ExpansionTile(
-                title: const Text('فلوسي الشخصية'),
-                subtitle: Text(_money(work.personalDue)),
-                children: [
-                  _line('راتبي المتبقي', _money(work.salaryDue)),
-                  _line('أرباح النواعم المقبوضة', _money(work.profitReceived)),
-                  _line('الأرباح المستلمة', _money(work.profitPaid)),
-                  _line('التمويل القابل للاسترداد',
-                      _money(work.personalRecoverable)),
-                ],
-              ),
-              ExpansionTile(
-                title: const Text('راجع الشركة واستقطاعاته'),
-                subtitle: Text(net == null
-                    ? 'سجّل الراجع وحدّد الراتب والإيجار والكهرباء، حتى لو كان أحدها صفراً'
-                    : net < 0
-                        ? 'عجز ${_money(-net)}'
-                        : 'صافي المالك ${_money(net)}'),
-                children: [
-                  _line('الشهر', now),
-                  _line(
-                      'راجع مستلم ضمن السجل الجديد',
-                      _money(month?.hasRebateReceipt == true
-                          ? month?.rebate
-                          : null)),
-                  _line('راتب مستحق / مستلم',
-                      '${_money(month?.salaryPlan)} / ${_money(month?.salaryPaid)}'),
-                  _line('إيجار مستحق / مدفوع',
-                      '${_money(month?.rentPlan)} / ${_money(month?.rentPaid)}'),
-                  _line('كهرباء مستحقة / مدفوعة',
-                      '${_money(month?.powerPlan)} / ${_money(month?.powerPaid)}'),
-                  _line('مجموع الاستقطاعات', _money(month?.deductions)),
-                ],
-              ),
-              _line('ديون الاشتراك', _money(app.totalDebt)),
-              ExpansionTile(
-                title: const Text('النواعم غير المسددة'),
-                subtitle: Text(
-                    'ديون ${_money(work.itemDebt)} · تكلفة غير مستردة ${_money(work.itemCostOutstanding)}'),
-                children: [
-                  for (final item in work.items.values)
-                    _line(
-                        item.name,
-                        item.price == null
-                            ? 'سعر البيع غير محدد'
-                            : 'متبقي ${_money(item.remaining)}'),
-                ],
-              ),
-              _line('رصيد FTTH من البوابة', _money(app.balance)),
-              _line('آخر تحديث للبوابة', '${app.lastRefreshAt ?? 'غير مسجّل'}'),
+              LayoutBuilder(builder: (context, bounds) {
+                final wide = bounds.maxWidth >= 740;
+                final width =
+                    wide ? (bounds.maxWidth - 12) / 2 : bounds.maxWidth;
+                return Wrap(
+                  runSpacing: 8,
+                  spacing: 12,
+                  children: [
+                    for (final card in cards)
+                      SizedBox(
+                          width: width,
+                          child: Card(
+                            margin: EdgeInsets.zero,
+                            clipBehavior: Clip.antiAlias,
+                            child: card,
+                          )),
+                  ],
+                );
+              }),
             ],
           );
         },
