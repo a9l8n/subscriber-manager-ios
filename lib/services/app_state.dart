@@ -1,4 +1,5 @@
 import 'finance/finance_values.dart';
+import 'finance/smart_workflow.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'debt_intents.dart';
 import 'debt_ledger.dart';
@@ -4692,6 +4693,83 @@ eventKey: expires,
     );
   }
 
+  SmartWorkflow get smartWorkflow => SmartWorkflow(
+        finance.txs.map((entry) => entry.raw),
+      );
+
+  Future<void> saveSmartWork({
+    required String id,
+    required WorkKind kind,
+    required int amount,
+    required String month,
+    String? account,
+    String ref = '',
+    String item = '',
+    int? salePrice,
+    String subscriber = '',
+    String note = '',
+  }) async {
+    if (!_ready) await loadLocal();
+    final next = _persistTail.then((_) async {
+      if (id.trim().isEmpty || readWholeDinars(amount) == null ||
+          (amount == 0 && !{WorkKind.planSalary, WorkKind.planRent,
+            WorkKind.planPower, WorkKind.reversal}.contains(kind)) ||
+          !RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(month)) {
+        throw StateError('راجع المبلغ والشهر');
+      }
+      if (SmartWorkflow.needsAccount(kind) && !{'cash', 'electronic'}.contains(account)) {
+        throw StateError('اختر طريقة الدفع أو القبض');
+      }
+      if (kind == WorkKind.itemBuy &&
+          (item.trim().isEmpty || (salePrice != null &&
+              (salePrice <= 0 || readWholeDinars(salePrice) == null)))) {
+        throw StateError('راجع اسم المادة وسعر البيع');
+      }
+      final row = <String, dynamic>{
+        'id': id, 'opId': id, 'type': kind.transactionType, 'amount': amount,
+        'workKind': kind.name, 'workMonth': month, 'workRef': ref,
+        'itemName': item.trim(), 'salePrice': salePrice,
+        'workSubscriber': subscriber.trim(), 'note': note.trim(),
+        if (account != null) 'fundingAccount': account,
+        if (kind == WorkKind.rebate) 'rebateMonth': month,
+      };
+      final rows = transactions;
+      final existing = rows.where((r) => r['id'] == id || r['opId'] == id).firstOrNull;
+      if (existing != null) {
+        if (!row.entries.every((p) => existing[p.key] == p.value)) {
+          throw StateError('معرّف الحركة محفوظ بمحتوى مختلف');
+        }
+        return;
+      }
+      if (kind == WorkKind.reversal) {
+        final target = finance.txs.where((entry) => entry.rawId == ref &&
+          workflowKind(entry.raw) != null &&
+          workflowKind(entry.raw) != WorkKind.reversal).firstOrNull;
+        final storedOpening = _map(settings[ownerOpeningKey]);
+        final opening = BaghdadTime.parse(storedOpening['time'] == null
+            ? storedOpening['date']
+            : "${storedOpening['date']}T${storedOpening['time']}");
+        final lastMatch = BaghdadTime.parse(ownerMatches.firstOrNull?['at']);
+        if (target == null || note.trim().isEmpty ||
+            (lastMatch != null && (target.wall == null || target.wall!.isBefore(lastMatch))) ||
+            (opening != null && (target.wall == null || target.wall!.isBefore(opening)))) {
+          throw StateError('اختر حركة قائمة بعد الافتتاحي وآخر جرد واكتب سبب الإلغاء');
+        }
+      }
+      row['createdAt'] = DateTime.now().toUtc().toIso8601String();
+      SmartWorkflow([...finance.txs.map((t) => t.raw), row],
+          legacyCapital: ownerSummary.capitalOutstanding.toInt());
+      final updated = [...rows, row];
+      await _writeState(jsonEncode({...localState, 'transactions': updated}));
+      localState['transactions'] = updated;
+      _dataVersion++;
+      notifyListeners();
+      _scheduleCloudBackup();
+    });
+    _persistTail = next.catchError((_) {});
+    await next;
+  }
+
   double get ownerArchivedDebt {
     final archived = <String, double>{};
     for (final period in closedPeriods) {
@@ -5479,7 +5557,7 @@ eventKey: expires,
 
   /// تسديد جزئي/كامل لدين مؤرشف. يُسجَّل مرة واحدة كحركة تسديد بوسم الدورة الأصلية،
   /// فيتحدّث الرصيد الحقيقي مرة واحدة ولا يدخل مقبوضات الدورة المفتوحة.
-  Future<void> payArchivedDebt({
+  Future<bool> payArchivedDebt({
     required String cycleKey,
     required String debtorId,
     required double amount,
@@ -5527,6 +5605,7 @@ eventKey: expires,
             link: NotifLink(NotifKind.subscriber, debtorId),
             eventKey: 'arch:$operation');
       }
+      return saved.contains(operation);
     } finally {
       _archivePaying = false;
     }

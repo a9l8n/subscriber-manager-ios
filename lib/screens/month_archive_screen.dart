@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../services/app_state.dart';
+import '../models/subscriber.dart';
+import '../services/messaging/milano_connect.dart';
+import '../services/messaging/operation_delivery.dart';
 import '../services/finance/finance_time.dart';
 import '../services/finance/finance_ids.dart';
 import '../widgets/smart_amount_field.dart';
@@ -324,6 +327,7 @@ class _MonthDetail extends StatelessWidget {
       Map<String, dynamic> d, double allowed) async {
     final ctrl = SmartAmountController(dinars: allowed, minimum: 1, maximum: allowed.floor());
     final opId = FinanceIds.next();
+    double? confirmed;
     var busy = false;
     String? err;
     await showSmartAmountDialog<void>(
@@ -364,10 +368,11 @@ class _MonthDetail extends StatelessWidget {
                         err = null;
                       });
                       try {
-                        await AppState.i.payArchivedDebt(
+                        final saved = await AppState.i.payArchivedDebt(
                             cycleKey: AppState.archiveKeyOf(p),
                             debtorId: '${d['id']}',
                             amount: v, opId: opId);
+                        if (saved) confirmed = v;
                         if (ctx.mounted) Navigator.pop(ctx);
                       } catch (e) {
                         if (ctx.mounted) setS(() {
@@ -383,5 +388,37 @@ class _MonthDetail extends StatelessWidget {
       ),
     );
     ctrl.dispose();
+    final paid = confirmed;
+    if (paid == null || !context.mounted) return;
+    final state = AppState.i;
+    final route = operationDelivery(state.settings);
+    if (!opensPhoneForOperation(state.settings) ||
+        state.settings['notifyOnPayment'] == false) return;
+    final id = '${d['id']}';
+    final gateway = MilanoConnect.i;
+    if (route == OperationDelivery.legacy &&
+        gateway.ready && gateway.handlesAutomatically(id, 'archivedDebtPaid')) {
+      return;
+    }
+    final portalRow = state.subs.where((row) =>
+        Subscriber.fromPortal(row).portalId == id).firstOrNull;
+    final customer = state.customers.where((row) =>
+        'local:${row['id']}' == id || row['portalSubscriptionId'] == id).firstOrNull;
+    final phone = portalRow == null ? '' : Subscriber.fromPortal(portalRow).phone;
+    final mobile = phone.isNotEmpty ? phone : '${customer?['phone'] ?? customer?['line'] ?? ''}';
+    try {
+      final opened = await gateway.openManual(mobile,
+          'تم استلام ${_m(paid)} من دين الدورة المؤرشفة. '
+          'إجمالي دين الاشتراك المتبقي: ${_m(state.remainingFor(id))}.');
+      if (!opened && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('حُفظ التسديد. تعذّر فتح رسالة واتساب.')));
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('حُفظ التسديد. تعذّر فتح رسالة واتساب.')));
+      }
+    }
   }
 }

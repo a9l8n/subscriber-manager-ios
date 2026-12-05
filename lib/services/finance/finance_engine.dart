@@ -14,6 +14,7 @@
 //  • تفعيل بدين بلا «إضافة دين» مقترنة (1:1، نفس المشترك والمبلغ خلال 5 دقائق) لا يدخل الربح ويُعرض منفصلاً.
 //  • الراجع المتوقع لا يدخل أي مقبوض: يُحسب خارج المحرك ويُعرض منفصلاً.
 import 'finance_time.dart';
+import 'smart_workflow.dart';
 
 enum FinKind {
   payment,
@@ -243,6 +244,12 @@ class FinanceEngine {
 
   static bool _sameContent(FinTx a, FinTx b) =>
       a.kind == b.kind &&
+      a.raw['workKind'] == b.raw['workKind'] &&
+      a.raw['workRef'] == b.raw['workRef'] &&
+      a.raw['workMonth'] == b.raw['workMonth'] &&
+      a.raw['salePrice'] == b.raw['salePrice'] &&
+      a.raw['workSubscriber'] == b.raw['workSubscriber'] &&
+      a.raw['itemName'] == b.raw['itemName'] &&
       (a.kind != FinKind.portalFunding || a.fundingAccount == b.fundingAccount) &&
       (a.amount - b.amount).abs() < 0.000001 &&
       a.subject == b.subject &&
@@ -276,6 +283,12 @@ class FinanceEngine {
     final byKey = <String, FinTx>{};
     final noIdSeen = <String, int>{};
     var localCount = 0, portalCount = 0;
+    final reversals = {
+      for (final entry in transactions)
+        if (workflowKind(entry) == WorkKind.reversal &&
+            !tombstones.contains(entry['id']) && !tombstones.contains(entry['opId']))
+          entry['workRef'],
+    };
 
     void take(Map t, FinSource src) {
       if (src == FinSource.local) {
@@ -344,7 +357,7 @@ class FinanceEngine {
       if (rawId.isEmpty && opId.isEmpty) {
         issues.add(FinIssue('no_id', uid, 'حركة بلا معرّف: تُحتسب ولا يمكن إثبات تكرارها'));
       }
-      if (kind == FinKind.other) {
+      if (kind == FinKind.other && workflowKind(t) == null) {
         issues.add(FinIssue('unknown_type', uid, 'نوع غير معروف "${t['type']}" لا يدخل أي مجموع'));
       }
       if (wall == null) {
@@ -376,7 +389,11 @@ class FinanceEngine {
           byKey[key] = f;
         }
       }
-      counted.add(f);
+      if (workflowKind(t) != null && reversals.contains(t['id'])) {
+        excluded.add(f);
+      } else {
+        counted.add(f);
+      }
     }
 
     for (final t in transactions) {
