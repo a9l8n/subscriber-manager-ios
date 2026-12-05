@@ -14,6 +14,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/screens/smart_finance_screen.dart';
 import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/finance/finance_time.dart';
+import 'package:wakeel_app/services/finance/owner_reconciliation.dart';
 import 'package:wakeel_app/services/finance/smart_workflow.dart';
 import 'package:wakeel_app/services/ftth_api.dart';
 
@@ -46,6 +47,11 @@ void main() {
         dbName: 'smart_finance_ui_${DateTime.now().microsecondsSinceEpoch}.db',
       );
       await state.loadLocal();
+      await state.saveOwnerOpening(DateTime(2025), {
+        BoxAccount.cash: 0,
+        BoxAccount.electronic: 0,
+        BoxAccount.portal: 0,
+      });
       final month = BaghdadTime.monthKey(BaghdadTime.nowWall());
       for (final (kind, amount) in [
         (WorkKind.rebate, 832000),
@@ -61,15 +67,31 @@ void main() {
           account: kind == WorkKind.rebate ? 'cash' : null,
         );
       }
+      await state.saveSmartWork(
+        id: 'generator',
+        kind: WorkKind.expense,
+        amount: 10000,
+        month: month,
+        account: 'cash',
+        expenseCategory: WorkExpenseCategory.generator,
+      );
+      await state.saveOwnerMatch('actual-count', {
+        BoxAccount.cash: 817000,
+        BoxAccount.electronic: 0,
+      });
     });
 
-    tester.view.physicalSize = const Size(900, 1000);
+    tester.view.physicalSize =
+        Platform.environment['SMART_FINANCE_DESKTOP'] == '1'
+            ? const Size(1100, 950)
+            : const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final key = GlobalKey();
     await tester.pumpWidget(RepaintBoundary(
       key: key,
       child: MaterialApp(
+        debugShowCheckedModeBanner: false,
         theme:
             ThemeData(fontFamily: fontPath == null ? null : 'FinanceTestFont'),
         builder: (_, child) =>
@@ -99,7 +121,27 @@ void main() {
     await tester.tap(find.text('إضافة حركة مالية'));
     await tester.pumpAndSettle();
     expect(find.text('طريقة الدفع أو القبض'), findsOneWidget);
+    expect(find.text('المولدة'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await capture('smart-finance-movement');
+    await tester.tap(find.text('رجوع'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الفلوس المتوفرة عندي'));
+    await tester.pumpAndSettle();
+    expect(find.text('الفرق وقت الجرد'), findsOneWidget);
+    expect(find.text('-5,000 د.ع'), findsOneWidget);
+    await capture('smart-finance-inventory-review');
+    await tester.tap(find.text('الفلوس المتوفرة عندي'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('جرد الفلوس'));
+    await tester.pumpAndSettle();
+    expect(find.text('MILANO Smart Finance'), findsOneWidget);
+    await capture('smart-finance-count');
+    Navigator.of(tester.element(find.text('MILANO Smart Finance'))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('سجل الحركات'));
+    await tester.pumpAndSettle();
+    expect(find.text('صرفية مستقلة'), findsOneWidget);
+    await capture('smart-finance-history');
   });
 }

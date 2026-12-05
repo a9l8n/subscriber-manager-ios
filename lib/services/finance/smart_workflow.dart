@@ -1,6 +1,21 @@
 import 'finance_time.dart';
 import 'finance_values.dart';
 
+enum WorkExpenseCategory {
+  generator('المولدة'),
+  maintenance('الصيانة'),
+  transport('النقل'),
+  hospitality('الضيافة'),
+  office('مستلزمات المكتب'),
+  other('صرفية أخرى');
+
+  const WorkExpenseCategory(this.label);
+  final String label;
+
+  static WorkExpenseCategory? fromStored(Object? value) =>
+      values.where((category) => category.name == value).firstOrNull;
+}
+
 enum WorkKind {
   rebate('استلام راجع الشركة'),
   planSalary('استحقاق راتب الشهر'),
@@ -30,6 +45,8 @@ enum WorkKind {
 
   const WorkKind(this.label);
   final String label;
+
+  bool get acceptsExpenseCategory => this == expense || this == extraDeduction;
 
   String get transactionType => switch (this) {
         rebate => 'rebate',
