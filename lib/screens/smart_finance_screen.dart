@@ -44,7 +44,7 @@ class SmartFinanceScreen extends StatelessWidget {
           final difference = actualLiquid == null || expectedLiquid == null
               ? null
               : actualLiquid - expectedLiquid;
-          final net = month?.hasRebateReceipt == true ? month!.net : null;
+          final net = month?.complete == true ? month!.net : null;
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -148,7 +148,7 @@ class SmartFinanceScreen extends StatelessWidget {
               ExpansionTile(
                 title: const Text('راجع الشركة واستقطاعاته'),
                 subtitle: Text(net == null
-                    ? 'حركات الشهر الجديد غير مسجّلة'
+                    ? 'سجّل الراجع وحدّد الراتب والإيجار والكهرباء، حتى لو كان أحدها صفراً'
                     : net < 0
                         ? 'عجز ${_money(-net)}'
                         : 'صافي المالك ${_money(net)}'),
@@ -214,6 +214,7 @@ class _WorkEditor extends StatefulWidget {
 class _WorkEditorState extends State<_WorkEditor> {
   final amount = SmartAmountController(minimum: 0);
   final price = SmartAmountController(minimum: 1);
+  final capital = SmartAmountController(minimum: 1);
   final note = TextEditingController();
   final item = TextEditingController();
   final month =
@@ -226,7 +227,7 @@ class _WorkEditorState extends State<_WorkEditor> {
 
   @override
   void dispose() {
-    for (final controller in [amount, price, note, item, month]) {
+    for (final controller in [amount, price, capital, note, item, month]) {
       controller.dispose();
     }
     super.dispose();
@@ -257,6 +258,8 @@ class _WorkEditorState extends State<_WorkEditor> {
         ref: widget.reversal ?? ref ?? '',
         item: item.text,
         salePrice: sale?.toInt(),
+        capitalPart:
+            kind == WorkKind.ownerSplit ? capital.amount?.toInt() : null,
         subscriber: subscriber ?? '',
         note: note.text,
         confirmSimilar: confirmSimilar,
@@ -284,6 +287,7 @@ class _WorkEditorState extends State<_WorkEditor> {
       WorkKind.power,
       WorkKind.extraDeduction,
       WorkKind.ownerRebate,
+      WorkKind.ownerSplit,
     }.contains(kind);
     return AlertDialog(
       title: Text(widget.reversal == null ? 'إضافة حركة مالية' : 'إلغاء حركة'),
@@ -350,6 +354,12 @@ class _WorkEditorState extends State<_WorkEditor> {
                     enabled: !busy,
                     decoration: const InputDecoration(
                         labelText: 'سعر البيع (اختياري)')),
+              if (kind == WorkKind.ownerSplit)
+                SmartAmountField(
+                    controller: capital,
+                    enabled: !busy,
+                    decoration: const InputDecoration(
+                        labelText: 'الجزء من رأس المال، والباقي من الراجع')),
               if (monthly)
                 TextField(
                     controller: month,
