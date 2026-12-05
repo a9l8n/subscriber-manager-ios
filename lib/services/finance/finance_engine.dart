@@ -254,6 +254,8 @@ class FinanceEngine {
       a.raw['workSubscriber'] == b.raw['workSubscriber'] &&
       a.raw['itemName'] == b.raw['itemName'] &&
       (a.kind != FinKind.portalFunding || a.fundingAccount == b.fundingAccount) &&
+      (workflowKind(a.raw) == null ||
+          a.raw['fundingAccount'] == b.raw['fundingAccount']) &&
       (a.amount - b.amount).abs() < 0.000001 &&
       a.subject == b.subject &&
       ((a.wall == null && b.wall == null) ||
