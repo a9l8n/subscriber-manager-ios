@@ -2,6 +2,7 @@ import '../widgets/transition_dialog.dart';
 import '../core/app_version.dart';
 import '../services/smart/reminder_eligibility.dart';
 import 'debt_control_screen.dart';
+import 'desktop/workspace_frame.dart';
 import '../services/messaging/milano_connect.dart';
 import 'milano/whatsapp_center_screen.dart';
 import '../services/messaging/operation_delivery.dart';
@@ -3971,7 +3972,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   Future<void> _restorePortal() async {
-    if (await AppState.i.restore()) {
+    if (await AppState.i.restore() && mounted) {
       // البيانات المحلية المحفوظة تظهر فوراً؛ التحديث صامت إذا كانت موجودة.
       SyncCoordinator.i.start();
       if (AppState.i.subs.isNotEmpty) SyncStats.markCacheShown();
@@ -3995,7 +3996,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   final Map<int, Widget> _pageCache = {};
 
   Widget _cachedPage(int index) {
-    if (index > 3) return RepaintBoundary(child: _pageFor(index));
+    if (index == 4 && defaultTargetPlatform != TargetPlatform.windows) {
+      return RepaintBoundary(child: _pageFor(index));
+    }
     return _pageCache.putIfAbsent(
         index, () => RepaintBoundary(child: _pageFor(index)));
   }
@@ -4143,6 +4146,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       );
 
   Widget _pageFor(int index) => switch (index) {
+        5 => const WhatsAppCenterScreen(),
+        0 when defaultTargetPlatform == TargetPlatform.windows => _desktopHome(),
         0 => HomeScreen(
             globalSearch: GlobalSearchScreen(settingsTools: _settingsTools(context)),
             onOpenSubscribers: (debtsOnly, filter, sort) =>
@@ -4166,8 +4171,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final order = _navigationOrder();
-    final windows = defaultTargetPlatform == TargetPlatform.windows;
-    final wide = windows && MediaQuery.sizeOf(context).width >= 900;
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      return _desktopWorkspace(context);
+    }
     final dark = Theme.of(context).brightness == Brightness.dark;
     final bg = Theme.of(context).scaffoldBackgroundColor;
     // الرئيسية والمشتركون بلا AppBar: المحتوى كان يمرّ تحت الساعة والبطارية أثناء
@@ -4210,57 +4216,144 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                 centerTitle: true,
               ),
         drawer: _drawer(context),
-        body: windows
-            ? Row(children: [
-                if (wide) _desktopNavigation(context),
-                Expanded(key: const ValueKey('desktop-content'), child: content),
-              ])
-            : content,
-        bottomNavigationBar: wide ? null : _glassNav(context, order),
+        body: content,
+        bottomNavigationBar: _glassNav(context, order),
       ),
     );
-    if (!windows) return shell;
-    const keys = [
-      LogicalKeyboardKey.digit1, LogicalKeyboardKey.digit2,
-      LogicalKeyboardKey.digit3, LogicalKeyboardKey.digit4,
-      LogicalKeyboardKey.digit5,
-    ];
-    return CallbackShortcuts(
-      bindings: {
-        for (var i = 0; i < keys.length; i++)
-          SingleActivator(keys[i], control: true): () => _selectTab(i),
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
-          Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => GlobalSearchScreen(settingsTools: _settingsTools(context)),
-          )),
-      },
-      child: Focus(autofocus: true, child: shell),
-    );
+    return shell;
   }
 
-  Widget _desktopNavigation(BuildContext context) => NavigationRail(
-        groupAlignment: -1,
-        scrollable: true,
-        labelType: NavigationRailLabelType.all,
-        selectedIndex: _index,
-        onDestinationSelected: _selectTab,
-        leading: IconButton(
-          tooltip: 'إضافة',
-          icon: const Icon(Icons.add_circle_outline),
-          onPressed: () => _showQuickAdd(context),
-        ),
-        destinations: [
-          for (final (index, icon) in [
-            (0, Icons.home_outlined),
-            (1, Icons.people_outline),
-            (2, Icons.account_balance_wallet_outlined),
-            (3, Icons.router_outlined),
-            (4, Icons.settings_outlined),
-          ])
-            NavigationRailDestination(icon: Icon(icon), label: Text(_titles[index])),
-        ],
+  Widget _desktopHome() => ListenableBuilder(
+        listenable: AppState.i,
+        builder: (context, _) {
+          final counts = SmartIndex.of(AppState.i).counts();
+          final money = NumberFormat('#,##0', 'en');
+          return ListView(
+            key: const PageStorageKey('desktop-workspace-home'),
+            padding: const EdgeInsets.all(20),
+            children: [
+              Text('مساحة العمل',
+                  style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  Chip(label: Text('السارية: ${counts.active}')),
+                  Chip(label: Text('المنتهية: ${counts.expired}')),
+                  Chip(label: Text('قرب النفاذ: ${counts.nearEnd}')),
+                  Chip(label: Text('الخدمة الموقوفة: ${counts.suspended}')),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text('المتابعة اليومية',
+                  style: Theme.of(context).textTheme.titleLarge),
+              if (counts.expired > 0)
+                ListTile(
+                  leading: const Icon(Icons.autorenew),
+                  title: const Text('اشتراكات تحتاج تجديد'),
+                  trailing: Text('${counts.expired}'),
+                  onTap: () => _showSubscribersTab(filter: 'expired'),
+                ),
+              if (counts.debtors > 0)
+                ListTile(
+                  leading: const Icon(Icons.account_balance_wallet_outlined),
+                  title: Text('المديونون · ${money.format(counts.debtTotal)} د.ع'),
+                  trailing: Text('${counts.debtors}'),
+                  onTap: () => _open(const DebtControlScreen()),
+                ),
+              if (counts.weakSignal > 0)
+                ListTile(
+                  leading: const Icon(Icons.network_check),
+                  title: const Text('إشارات تحتاج تشخيص'),
+                  trailing: Text('${counts.weakSignal}'),
+                  onTap: () => _showSubscribersTab(filter: 'weak'),
+                ),
+              if (counts.expired + counts.debtors + counts.weakSignal == 0)
+                const ListTile(title: Text('لا توجد مهام في هذه القائمة')),
+              const Divider(),
+              Wrap(
+                spacing: 12,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => _open(const SpeedTestScreen()),
+                    icon: const Icon(Icons.speed),
+                    label: const Text('فحص الإنترنت'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _open(const OwnerLedgerScreen()),
+                    icon: const Icon(Icons.account_balance_outlined),
+                    label: const Text('دفتر المالك والصندوق'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _open(Scaffold(
+                      drawer: _drawer(context),
+                      body: HomeScreen(
+                      globalSearch: GlobalSearchScreen(settingsTools: _settingsTools(context)),
+                      onOpenSubscribers: (debts, filter, sort) {
+                        Navigator.of(context).pop();
+                        _showSubscribersTab(debtsOnly: debts, filter: filter, sort: sort);
+                      },
+                    ))),
+                    icon: const Icon(Icons.dashboard_outlined),
+                    label: const Text('لوحة المتابعة الكاملة'),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
       );
 
+  Widget _desktopWorkspace(BuildContext context) {
+    final state = AppState.i;
+    final gateway = MilanoConnect.i;
+    final office = '${state.settings['agentDisplayName'] ?? ''}'.trim();
+    const order = [0, 1, 2, 3, 5, 4];
+    return WorkspaceFrame(
+      drawer: _drawer(context),
+      sections: const [
+        'مساحة العمل', 'المشتركون', 'المالية', 'الشبكة', 'واتساب', 'الإعدادات',
+      ],
+      selected: order.indexOf(_index),
+      onSelect: (index) => _selectTab(order[index]),
+      sectionBuilder: (_, index) => _cachedPage(order[index]),
+      office: office.isEmpty ? 'المكتب' : office,
+      onSearch: () => _open(GlobalSearchScreen(settingsTools: _settingsTools(context))),
+      onNotifications: () => NotificationNavigator.ensureCenter(Navigator.of(context)),
+      onToggleTheme: () => state.setSetting('themeMode',
+          Theme.of(context).brightness == Brightness.dark ? 'light' : 'dark'),
+      onAdd: () => _showQuickAdd(context),
+      status: ListenableBuilder(
+        listenable: gateway,
+        builder: (context, _) {
+          final portal = state.partnerId == null ? 'غير مربوط'
+              : state.lastSyncFailed ? 'تعذّر آخر تحديث'
+              : state.lastRefreshAt == null ? 'غير معروف' : 'آخر تحديث ناجح';
+          final server = !gateway.ready ? 'غير معروف'
+              : !gateway.configured ? 'غير مربوط'
+              : gateway.lastError != null ? 'تعذّر الاتصال'
+              : gateway.statusAt == null ? 'غير معروف' : 'آخر فحص ناجح';
+          final format = DateFormat('dd/MM HH:mm', 'en');
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Row(children: [
+              Text('FTTH: $portal'),
+              if (state.lastRefreshAt case final at?)
+                Text(' · ${format.format(at.toLocal())}'),
+              const SizedBox(width: 20),
+              Text('MILANO Connect: $server'),
+              if (gateway.statusAt case final at?)
+                Text(' · ${format.format(at.toLocal())}'),
+              const SizedBox(width: 20),
+              if (gateway.synchronizing) const Text('مزامنة واتساب جارية'),
+            ]),
+          );
+        },
+      ),
+    );
+  }
 
   /// شريط سفلي عائم زجاجي (يتكيّف مع الداكن والفاتح)
   Widget _glassNav(BuildContext context, List<int> order) => GlassNavBar(

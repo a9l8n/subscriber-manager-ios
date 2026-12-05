@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'debt_control_screen.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -364,6 +367,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           final state = _state;
           final view = _view(state);
           final items = view.items;
+          final desktopTable = defaultTargetPlatform == TargetPlatform.windows &&
+              MediaQuery.sizeOf(context).width >= 900;
           // الظاهرون أولاً بمزامنة الباور (حقل عادي؛ لا يُعيد البناء)
           if (widget.onlyIds == null) {
             state.rxVisible = {
@@ -396,7 +401,10 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               itemBuilder: (context, i) => KeyedSubtree(
                 key: ValueKey<String>(items[i].sub.id),
                 child: RepaintBoundary(child: _SignalSubscriberCard(
-                  state: state, row: items[i], builder: (context, row) => _card(context, row),
+                  state: state, row: items[i],
+                  builder: (context, row) => desktopTable
+                      ? _desktopRow(context, row)
+                      : _card(context, row),
                 )),
               ),
             );
@@ -407,7 +415,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               edgeOffset: inset.top,
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
+                  constraints: BoxConstraints(maxWidth: desktopTable ? 1600 : 720),
                   child: CustomScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     slivers: [
@@ -419,6 +427,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                                 children: [
                               _header(state, view),
                               RxSyncStrip(queue: state.rxSync),
+                              if (desktopTable && items.isNotEmpty)
+                                _desktopRow(context),
                             ])),
                       ),
                       SliverPadding(
@@ -974,6 +984,97 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     if (s.status == SubStatus.expired) return 'منتهي';
     if (s.daysLeft <= 0) return 'اليوم';
     return '${s.daysLeft} يوم';
+  }
+
+  Widget _desktopRow(BuildContext context, [SmartRow? row]) {
+    final sub = row?.sub;
+    final colors = Theme.of(context).colorScheme;
+    final textStyle = sub == null
+        ? Theme.of(context).textTheme.labelMedium
+        : Theme.of(context).textTheme.bodyMedium;
+    final connection = sub == null
+        ? 'الاتصال'
+        : sub.connected
+            ? 'متصل'
+            : sub.panelId == null
+                ? 'غير محدد'
+                : 'غير متصل';
+    final values = sub == null
+        ? ['المشترك', 'الهاتف', 'الباقة', 'النفاذ', connection, 'الخدمة', 'الدين د.ع', 'RX dBm']
+        : [
+            sub.name,
+            sub.phone,
+            sub.planType,
+            _daysText(sub),
+            connection,
+            sub.suspended ? 'موقوفة' : 'مفعّلة',
+            sub.debt > 0 ? NumberFormat('#,##0', 'en').format(sub.debt) : '—',
+            row?.rxDbm?.toStringAsFixed(1) ?? '—',
+          ];
+    final cells = Row(children: [
+      if (_selecting)
+        SizedBox(
+          width: 48,
+          child: sub == null
+              ? null
+              : Checkbox(
+                  value: _selected.contains(sub.id),
+                  onChanged: (selected) => setState(() {
+                    if (selected == true) {
+                      _selected.add(sub.id);
+                    } else {
+                      _selected.remove(sub.id);
+                    }
+                  }),
+                ),
+        ),
+      for (var i = 0; i < values.length; i++)
+        Expanded(
+          flex: i == 0 ? 3 : i <= 2 ? 2 : 1,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Text(
+              values[i].isEmpty ? '—' : values[i],
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textDirection: sub != null && (i == 1 || i >= 6)
+                  ? ui.TextDirection.ltr
+                  : null,
+              textAlign: TextAlign.start,
+              style: textStyle,
+            ),
+          ),
+        ),
+      SizedBox(
+        width: 48,
+        child: row == null
+            ? null
+            : IconButton(
+                tooltip: 'إجراءات ${row.sub.name}',
+                onPressed: () => _actionsSheet(row),
+                icon: const Icon(Icons.more_horiz),
+              ),
+      ),
+    ]);
+    if (row == null || sub == null) {
+      return ColoredBox(
+        color: colors.surfaceContainerHighest,
+        child: SizedBox(height: 38, child: cells),
+      );
+    }
+    return Material(
+      color: colors.surface,
+      child: InkWell(
+        onTap: _selecting ? null : () => _openDetail(sub),
+        onSecondaryTap: () => _actionsSheet(row),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+          ),
+          child: SizedBox(height: 48, child: cells),
+        ),
+      ),
+    );
   }
 
   Widget _card(BuildContext context, SmartRow r) {
