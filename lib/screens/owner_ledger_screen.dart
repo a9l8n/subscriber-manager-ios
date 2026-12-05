@@ -748,7 +748,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                   children: [
                     for (final (i, row) in history.indexed)
                       ExpansionTile(
-                        key: PageStorageKey("owner-match-${row['id']}-$i"),
+                        key: PageStorageKey("owner-match-${row['id'] ?? 'legacy-$i'}"),
                         title: Text(_time(row['at'])),
                         children: [
                           for (final a in visibleBoxAccounts)
