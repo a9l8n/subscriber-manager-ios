@@ -23,6 +23,7 @@ enum WorkKind {
   refund('استرجاع تمويلي'),
   ownerCapital('إرجاع رأس مال للمالك'),
   ownerRebate('تسليم راجع للمالك'),
+  ownerSplit('تسليم للمالك من رأس المال والراجع'),
   cashToElectronic('تحويل نقد إلى إلكتروني'),
   electronicToCash('تحويل إلكتروني إلى نقد'),
   reversal('إلغاء موثق');
@@ -51,7 +52,12 @@ class WorkMonth {
   int salaryPaid = 0, rentPaid = 0, powerPaid = 0, extra = 0, delivered = 0;
   int get deductions => salary + rent + power + extra;
   int get net => rebate - deductions;
-  int get ownerDue => (net > 0 ? net : 0) - delivered;
+  bool get complete =>
+      hasRebateReceipt &&
+      salaryPlan != null &&
+      rentPlan != null &&
+      powerPlan != null;
+  int get ownerDue => (complete && net > 0 ? net : 0) - delivered;
 }
 
 class WorkItem {
@@ -81,6 +87,10 @@ class SmartWorkflow {
   int get personalDue =>
       salaryDue + profitReceived - profitPaid + personalRecoverable;
   int get ownerRebateDue => months.values.fold(0, (n, m) => n + m.ownerDue);
+  int itemDebtFor(String subscriber) => items.values
+      .where((item) => item.subscriber == subscriber)
+      .fold(0, (total, item) => total + item.remaining);
+
   int get itemDebt => items.values.fold(0, (n, i) => n + i.remaining);
   int get itemCostOutstanding =>
       items.values.fold(0, (n, i) => n + i.unrecovered);
@@ -181,6 +191,18 @@ class SmartWorkflow {
           if (amount > m.ownerDue)
             throw StateError('المبلغ أكبر من صافي الراجع المتاح لهذا الشهر');
           m.delivered += amount;
+        case WorkKind.ownerSplit:
+          final capital = readWholeDinars(r['capitalPart']);
+          if (capital == null ||
+              capital == 0 ||
+              capital >= amount ||
+              (legacyCapital != null &&
+                  capital > legacyCapital + ownerCapitalDelta) ||
+              amount - capital > m.ownerDue) {
+            throw StateError('راجع حصة رأس المال وصافي الراجع المتاحين');
+          }
+          ownerCapitalDelta -= capital;
+          m.delivered += amount - capital;
         case WorkKind.topUp ||
               WorkKind.expense ||
               WorkKind.cashToElectronic ||
@@ -220,7 +242,8 @@ class SmartWorkflow {
       WorkKind.profit ||
       WorkKind.refund ||
       WorkKind.ownerCapital ||
-      WorkKind.ownerRebate =>
+      WorkKind.ownerRebate ||
+      WorkKind.ownerSplit =>
         liquid(-amount),
       WorkKind.topUp => liquid(-amount, amount),
       WorkKind.ownerTopUp || WorkKind.personalTopUp => (0, 0, amount),

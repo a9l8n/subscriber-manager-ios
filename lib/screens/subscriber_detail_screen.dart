@@ -1316,6 +1316,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             _gap(),
             // 3) نوع الاشتراك
             BladePlanCard(plan: sub.planType),
+            if (AppState.i.smartWorkflow.itemDebtFor(_msgId) case final debt
+                when debt > 0)
+              ListTile(
+                dense: true,
+                title: Text('دين النواعم: ${_money(debt.toDouble())}'),
+                subtitle: Text('مجموع دين الاشتراك والنواعم: ${_money(sub.debt + debt)}'),
+              ),
             _gap(),
             // 4) دين | مبلغ التجديد | المدة
             Row(children: [

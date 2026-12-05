@@ -96,6 +96,21 @@ void main() {
     expect(engine.txs.last.fundingAccount, FinanceAccount.electronic);
   });
 
+  test('a split owner payout lowers the two liabilities from one movement', () {
+    final split = work(WorkKind.ownerSplit, 100000)..['capitalPart'] = 35000;
+    final data = SmartWorkflow([
+      work(WorkKind.ownerFunding, 80000),
+      work(WorkKind.rebate, 832000),
+      work(WorkKind.planSalary, 400000),
+      work(WorkKind.planRent, 215000),
+      work(WorkKind.planPower, 50000),
+      split,
+    ]);
+    expect(data.ownerCapitalDelta, 45000);
+    expect(data.ownerRebateDue, 102000);
+    expect(SmartWorkflow.effect(split), (-100000, 0, 0));
+  });
+
   test('unknown balances remain unknown', () {
     expect(confirmedLiquidAssets({BoxAccount.cash: 50}), isNull);
     expect(SmartWorkflow(const []).months, isEmpty);
