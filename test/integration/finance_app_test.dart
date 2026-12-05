@@ -230,7 +230,11 @@ void main() {
       for (final key in sections) {
         final tile = find.byKey(PageStorageKey(key));
         await tester.scrollUntilVisible(tile, 300, scrollable: vertical);
-        await tester.tap(tile);
+        final header = find.descendant(of: tile, matching: find.byType(ListTile)).first;
+        await tester.tap(header);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(header);
+        await tester.tap(header);
         await tester.pumpAndSettle();
       }
       theme.value = i.isEven ? ThemeMode.dark : ThemeMode.light;
