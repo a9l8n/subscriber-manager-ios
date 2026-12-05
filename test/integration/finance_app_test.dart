@@ -198,6 +198,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('لقطة قديمة لا تظهر كتطابق نهائي رغم اكتمال الأرصدة', (tester) async {
+    final data = _base();
+    final settings = data['settings'] as Map<String, dynamic>;
+    settings[ownerMatchesKey] = [
+      {
+        'id': 'old',
+        'at': '2000-01-01T00:00:00Z',
+        'actual': {'cash': 20, 'electronic': 0, 'portal': 0},
+        'snapshot': {'debt': 8000, 'archivedDebt': 0, 'ownerDue': 0},
+      },
+    ];
+    final s = await tester.runAsync(() async => _open(await _seed(data)));
+    await tester.pumpWidget(MaterialApp(home: OwnerLedgerScreen(state: s)));
+    await tester.pumpAndSettle();
+    expect(find.text('الأرصدة تحتاج تحديثاً'), findsWidgets);
+    expect(find.text('الموجودات تساوي مستحقات المالك'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('إلغاء معاينة التصفير لا يحفظ أي ضبط', (tester) async {
     final s = await tester.runAsync(() async => _open(await _seed(_base())));
     await tester.pumpWidget(MaterialApp(home: OwnerLedgerScreen(state: s)));
