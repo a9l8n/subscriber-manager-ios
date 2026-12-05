@@ -1,3 +1,4 @@
+import 'finance_values.dart';
 import 'finance_engine.dart';
 import 'finance_time.dart';
 import 'owner_ledger.dart';
@@ -42,8 +43,7 @@ Map<BoxAccount, double> readBoxAmounts(Object? raw, {bool calculated = false}) {
   final amounts = <BoxAccount, double>{
     if (raw is Map)
       for (final account in BoxAccount.values)
-        if (raw[account.name] case final num value
-            when value.isFinite && (calculated || value >= 0))
+        if (readWholeDinars(raw[account.name], signed: calculated) case final int value)
           account: value.toDouble(),
   };
   return withElectronicTotal(amounts);
@@ -75,7 +75,7 @@ Map<BoxAccount, double> expectedBoxAmounts({
   final ledger = OwnerLedger.summarize(ownerEntries.where((entry) {
     final raw = entry['effectiveAt'] ?? entry['date'] ?? entry['createdAt'];
     final date = BaghdadTime.parse(raw);
-    if (entry['voided'] == true ||
+    if ((entry['voided'] != null && readFinanceFlag(entry['voided']) != false) ||
         date == null ||
         OwnerLedger.openingKinds.contains(ownerKindOf(entry['kind'])))
       return false;
@@ -169,4 +169,18 @@ double? assetsBeforeElectronicBalance(
           actual.containsKey(BoxAccount.electronic)
       ? null
       : cash + portal + outstandingDebt;
+}
+
+const ownerCycleKey = 'ownerCurrentFinanceCycle';
+const financeResetHistoryKey = 'ownerFinanceResetHistory';
+
+Map<String, int>? readFinanceSnapshot(Object? raw) {
+  if (raw is! Map) return null;
+  final debt = readWholeDinars(raw['debt']);
+  final archived = readWholeDinars(raw['archivedDebt']);
+  final owner = readWholeDinars(raw['ownerDue'], signed: true);
+  if (debt == null || archived == null || archived > debt || owner == null) {
+    return null;
+  }
+  return {'debt': debt, 'archivedDebt': archived, 'ownerDue': owner};
 }

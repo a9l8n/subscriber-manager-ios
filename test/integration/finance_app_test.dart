@@ -112,6 +112,100 @@ void main() {
     expect(readBoxAmounts(restored.ownerMatches.single['actual'])[BoxAccount.master], 140000);
   });
 
+  test('لقطة المطابقة ثابتة بعد تغير مستحقات المالك', () async {
+    final s = await _open(await _seed(_base()));
+    await s.saveOwnerMatch('snapshot', {BoxAccount.cash: 123});
+    final captured = readFinanceSnapshot(s.ownerMatches.single['snapshot'])!;
+    expect(captured['debt'], s.totalDebt);
+    expect(captured['ownerDue'], 0);
+    await s.addOwnerEntry(kind: 'capitalIn', amount: 1200, date: '2026-01-01');
+    expect(s.ownerComparisonInputs?['ownerDue'], 1200);
+    expect(readFinanceSnapshot(s.ownerMatches.single['snapshot']), captured);
+  });
+
+  test('تصفير انتقائي وذرية النسخة واستعادة النطاق دون مس الديون', () async {
+    final db = await _seed(_base());
+    final s = await _open(db);
+    final debt = s.totalDebt;
+    await s.saveOwnerMatch('prior', {BoxAccount.cash: 380, BoxAccount.electronic: 20});
+    final revision = s.financeResetRevision;
+    final raw = await openDatabase('${await getDatabasesPath()}/$db');
+    final before = await raw.query('app_backup_history');
+    await raw.execute("CREATE TRIGGER reject_reset BEFORE INSERT ON app_state "
+        "WHEN NEW.id = 'app' BEGIN SELECT RAISE(ABORT, 'fixture'); END");
+    await expectLater(
+        s.resetOwnerFinance('one', revision: revision, zero: {BoxAccount.cash}),
+        throwsException);
+    expect(s.financeResetHistory, isEmpty);
+    expect(s.ownerMatches.first['id'], 'prior');
+    expect(await raw.query('app_backup_history'), before);
+    await raw.execute('DROP TRIGGER reject_reset');
+    await Future.wait([
+      s.resetOwnerFinance('one', revision: revision, zero: {BoxAccount.cash}),
+      s.resetOwnerFinance('one', revision: revision, zero: {BoxAccount.cash}),
+    ]);
+    expect(s.financeResetHistory, hasLength(1));
+    expect(readBoxAmounts(s.ownerMatches.first['actual']),
+        {BoxAccount.cash: 0, BoxAccount.electronic: 20});
+    expect(s.ownerMatches.first['snapshot'], isNull);
+    expect(s.totalDebt, debt);
+    await s.restoreLastOwnerReset('one', 'undo');
+    final reopened = await _open(db);
+    expect(readBoxAmounts(reopened.ownerMatches.first['actual']),
+        {BoxAccount.cash: 380, BoxAccount.electronic: 20});
+    expect(reopened.totalDebt, debt);
+    expect(reopened.transactions, isEmpty);
+  });
+
+  test('ترحيل رأس المال والأرصدة دون إنشاء حركة أو حذف الأرشيف', () async {
+    final s = await _open(await _seed(_base()));
+    final debt = s.totalDebt;
+    await s.addOwnerEntry(kind: 'capitalIn', amount: 700, date: '2026-01-01');
+    await s.addOwnerEntry(kind: 'rebateShare', amount: 100,
+        date: '2026-01-02', note: 'synthetic');
+    await s.saveOwnerMatch('measured', {BoxAccount.cash: 700});
+    await s.resetOwnerFinance('cycle', revision: s.financeResetRevision,
+        closeOwnerCycle: true, carryCapital: true, carryOpenings: {BoxAccount.cash});
+    expect(s.ownerSummary.totalDue, 700);
+    expect(s.ownerExpectedBalances[BoxAccount.cash], 700);
+    expect(s.ownerEntries, hasLength(2));
+    expect(s.financeResetHistory.single['archivedOwner']['totalDue'], 800);
+    expect(s.totalDebt, debt);
+    expect(s.transactions, isEmpty);
+  });
+
+  testWidgets('يُعاد فتح المالية بعد التمرير دون قراءة الموضع كحالة توسّع', (tester) async {
+    final bucket = PageStorageBucket();
+    Future<void> display() => tester.pumpWidget(MaterialApp(
+          home: PageStorage(bucket: bucket, child: const OwnerLedgerScreen()),
+        ));
+    await display();
+    final auditTile = find.byKey(const PageStorageKey('owner-credits-expansion'));
+    await tester.scrollUntilVisible(auditTile, 300);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('مراجعة الأرصدة الدائنة'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    await display();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(auditTile, 300);
+    expect(auditTile, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('إلغاء معاينة التصفير لا يحفظ أي ضبط', (tester) async {
+    final s = await tester.runAsync(() async => _open(await _seed(_base())));
+    await tester.pumpWidget(MaterialApp(home: OwnerLedgerScreen(state: s)));
+    await tester.tap(find.text('إدارة البيانات المالية'));
+    await tester.pumpAndSettle();
+    expect(find.text('تأكيد إعادة الضبط'), findsOneWidget);
+    await tester.tap(find.text('إلغاء'));
+    await tester.pumpAndSettle();
+    expect(s!.financeResetHistory, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('زر حفظ المطابقة وزر تم يظلان ظاهرين فوق لوحة iPhone', (tester) async {
     tester.view.physicalSize = const Size(1290, 2796);
     tester.view.devicePixelRatio = 3;

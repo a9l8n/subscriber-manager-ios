@@ -1,3 +1,4 @@
+import 'finance/finance_values.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'debt_intents.dart';
 import 'debt_ledger.dart';
@@ -3888,6 +3889,8 @@ eventKey: expires,
               jsonEncode(curS[ownerOpeningKey]) != jsonEncode(inS[ownerOpeningKey]))
             _map(inS[ownerOpeningKey]),
         ]);
+    settings[financeResetHistoryKey] = FinanceBackup.mergeOwnerEntries(
+        _list(curS[financeResetHistoryKey]), _list(inS[financeResetHistoryKey]));
     settings['ownerLedger'] = FinanceBackup.mergeOwnerEntries(
         _list(curS['ownerLedger']), _list(inS['ownerLedger']));
     final seenDel = <String>{};
@@ -4006,7 +4009,7 @@ eventKey: expires,
     Map<String, dynamic> source, {
     bool expenseCollection = false,
   }) {
-    final item = Map<String, dynamic>.from(source);
+    final item = normalizeFinanceFlags(source, const ['priorDebtPayment', 'removed']);
     if ('${item['customerId'] ?? ''}'.trim().isEmpty) {
       final legacyCustomerId = _firstText([
         item['clientId'],
@@ -4684,7 +4687,40 @@ eventKey: expires,
   // ───────── دفتر المالك والصندوق (settings['ownerLedger']) ─────────
   List<Map<String, dynamic>> get ownerEntries => _list(settings['ownerLedger']);
 
-  OwnerSummary get ownerSummary => OwnerLedger.summarize(ownerEntries);
+  OwnerSummary get ownerSummary {
+    final cycle = _map(settings[ownerCycleKey]);
+    final excluded = cycle['excludedIds'];
+    final ids = excluded is List ? excluded.whereType<String>().toSet() : <String>{};
+    return OwnerLedger.summarize(
+      ownerEntries.where((entry) => !ids.contains(entry['id'])),
+      carriedCapital: _num(cycle['capital']),
+      carriedOtherDue: _num(cycle['otherDue']),
+    );
+  }
+
+  double get ownerArchivedDebt {
+    final archived = <String, double>{};
+    for (final period in closedPeriods) {
+      if (readFinanceFlag(period['legacy']) == true ||
+          readFinanceFlag(period['isTest']) == true) continue;
+      final rows = period['debtors'];
+      if (rows is! List) continue;
+      for (final row in rows.whereType<Map>()) {
+        final id = '${row['id'] ?? ''}';
+        if (id.isEmpty) continue;
+        final amount = archiveAllowed(period, id);
+        if (amount > (archived[id] ?? 0)) archived[id] = amount;
+      }
+    }
+    return archived.values.fold<double>(0, (sum, amount) => sum + amount)
+        .clamp(0, totalDebt).toDouble();
+  }
+
+  Map<String, int>? get ownerComparisonInputs => readFinanceSnapshot({
+        'debt': totalDebt,
+        'archivedDebt': ownerArchivedDebt,
+        'ownerDue': ownerSummary.totalDue,
+      });
 
   List<Map<String, dynamic>> get ownerMatches =>
       _list(settings[ownerMatchesKey])..sort((a, b) =>
@@ -4704,7 +4740,8 @@ eventKey: expires,
     );
   }
 
-  Future<void> _saveOwnerReconciliation(Map<String, dynamic> Function() patch) async {
+  Future<void> _saveOwnerReconciliation(Map<String, dynamic> Function() patch,
+      {bool backUp = false}) async {
     if (!_ready) await loadLocal();
     final next = _persistTail.then((_) async {
       final updates = patch();
@@ -4713,8 +4750,18 @@ eventKey: expires,
         ...localState,
         'settings': {...settings, ...updates},
       });
-      await _writeState(encoded);
+      String? backup;
+      if (backUp) {
+        backup = jsonEncode(localState);
+        final verified = FinanceBackup.build(_map(jsonDecode(backup)));
+        if (FinanceBackup.verify(verified) != null) {
+          throw StateError('تعذّر التحقق من النسخة السابقة');
+        }
+      }
+      await _writeState(encoded, backup: backup);
       localState['settings'] = {...settings, ...updates};
+      _dataVersion++;
+      notifyListeners();
       _scheduleCloudBackup();
 
     });
@@ -4722,11 +4769,11 @@ eventKey: expires,
     await next;
   }
 
-  Map<String, double> _validatedBoxAmounts(Map<BoxAccount, double> amounts) {
-    if (amounts.isEmpty || amounts.values.any((v) => !v.isFinite || v < 0 || v != v.roundToDouble())) {
+  Map<String, int> _validatedBoxAmounts(Map<BoxAccount, double> amounts) {
+    if (amounts.isEmpty || amounts.values.any((v) => readWholeDinars(v) == null)) {
       throw StateError('أدخل رصيداً واحداً على الأقل بمبلغ صالح');
     }
-    return {for (final e in amounts.entries) e.key.name: e.value};
+    return {for (final e in amounts.entries) e.key.name: e.value.toInt()};
   }
 
   Future<void> saveOwnerOpening(DateTime date, Map<BoxAccount, double> amounts,
@@ -4765,6 +4812,7 @@ eventKey: expires,
         return {};
       }
       final expected = ownerExpectedBalances;
+      final snapshot = ownerComparisonInputs;
       return {
         ownerMatchesKey: [
           ...history,
@@ -4772,12 +4820,192 @@ eventKey: expires,
             'id': id,
             'at': DateTime.now().toUtc().toIso8601String(),
             'actual': actual,
+            if (snapshot != null) 'snapshot': snapshot,
             'expected': {for (final e in expected.entries) e.key.name: e.value},
           },
         ],
       };
     });
   }
+
+  List<Map<String, dynamic>> get financeResetHistory =>
+      _list(settings[financeResetHistoryKey]);
+
+  Map<String, dynamic> _financeResetScope() => {
+        'match': ownerMatches.firstOrNull,
+        'opening': settings[ownerOpeningKey],
+        'cycle': settings[ownerCycleKey],
+        'owner': ownerComparisonInputs?['ownerDue'],
+        'ownerEntries': FinanceBackup.checksum({'entries': ownerEntries}),
+      };
+
+  String get financeResetRevision => FinanceBackup.checksum(_financeResetScope());
+
+  Future<void> resetOwnerFinance(
+    String id, {
+    required String revision,
+    Set<BoxAccount> zero = const {},
+    bool clearOpening = false,
+    bool closeOwnerCycle = false,
+    bool carryCapital = false,
+    bool carryOwnerDue = false,
+    Set<BoxAccount> carryOpenings = const {},
+  }) =>
+      _saveOwnerReconciliation(() {
+        final audit = financeResetHistory;
+        if (audit.any((row) => row['id'] == id)) return {};
+        final before = _financeResetScope();
+        if (FinanceBackup.checksum(before) != revision) {
+          throw StateError('تغيرت البيانات. اعرض المعاينة مرة أخرى.');
+        }
+        if (zero.isEmpty && !clearOpening && !closeOwnerCycle) {
+          throw StateError('حدد البيانات المطلوب إعادة ضبطها.');
+        }
+        if (!visibleBoxAccounts.toSet().containsAll({...zero, ...carryOpenings}) ||
+            (!closeOwnerCycle && (carryCapital || carryOwnerDue || carryOpenings.isNotEmpty)) ||
+            (clearOpening && carryOpenings.isNotEmpty)) {
+          throw StateError('خيارات الترحيل غير متوافقة.');
+        }
+        final stamp = DateTime.now().toUtc().toIso8601String();
+        final history = ownerMatches;
+        final prior = history.firstOrNull;
+        final priorActual = readBoxAmounts(prior?['actual']);
+        final summary = ownerSummary;
+        final patch = <String, dynamic>{};
+        final after = {...before};
+        if (zero.isNotEmpty) {
+          final resetRecord = {
+            'id': id,
+            'at': stamp,
+            'reset': true,
+            'actual': {
+              for (final account in visibleBoxAccounts)
+                if (zero.contains(account))
+                  account.name: 0
+                else if (priorActual[account] case final double amount)
+                  account.name: amount.toInt(),
+            },
+          };
+          patch[ownerMatchesKey] = [...history, resetRecord];
+          after['match'] = resetRecord;
+        }
+        if (clearOpening || carryOpenings.isNotEmpty) {
+          final actual = <String, int>{};
+          final captured = readFinanceSnapshot(prior?['snapshot']);
+          final observed = DateTime.tryParse('${prior?['measuredAt'] ?? prior?['at']}');
+          final expectedNow = ownerExpectedBalances;
+          final expectedThen = readBoxAmounts(prior?['expected'], calculated: true);
+          if (carryOpenings.isNotEmpty &&
+              (observed == null ||
+                  DateTime.now().toUtc().difference(observed) > const Duration(hours: 24) ||
+                  captured == null ||
+                  observed.isAfter(DateTime.now().toUtc()) ||
+                  expectedNow.length != expectedThen.length ||
+                  expectedNow.entries.any((entry) => expectedThen[entry.key] != entry.value) ||
+                  jsonEncode(captured) != jsonEncode(ownerComparisonInputs) ||
+                  !carryOpenings.every(priorActual.containsKey))) {
+            throw StateError('حدّث المطابقة الفعلية قبل ترحيل الأرصدة.');
+          }
+          for (final account in carryOpenings) {
+            actual[account.name] = priorActual[account]!.toInt();
+          }
+          final wall = BaghdadTime.nowWall();
+          final opening = actual.isEmpty
+              ? null
+              : {
+                  'date': BaghdadTime.dayKey(wall),
+                  'time': wall.toIso8601String().split('T').last,
+                  'amounts': actual,
+                };
+          if (before['opening'] case final Map previous) {
+            patch[ownerOpeningHistoryKey] = FinanceBackup.mergeOwnerEntries(
+                _list(settings[ownerOpeningHistoryKey]), [_map(previous)]);
+          }
+          patch[ownerOpeningKey] = opening;
+          after['opening'] = opening;
+        }
+        if (closeOwnerCycle) {
+          final ids = ownerEntries.map((entry) => entry['id']).toList();
+          if (ids.any((value) => value is! String || value.isEmpty) ||
+              ids.toSet().length != ids.length) {
+            throw StateError('توجد حركات مالك بلا معرّفات موثوقة. لم تُغلق الدورة.');
+          }
+          final capital = carryCapital ? summary.capitalOutstanding : 0.0;
+          final other = carryOwnerDue ? summary.totalDue - summary.capitalOutstanding : 0.0;
+          if (readWholeDinars(capital, signed: true) == null ||
+              readWholeDinars(other, signed: true) == null) {
+            throw StateError('توجد مبالغ غير صالحة للترحيل بالدينار الكامل.');
+          }
+          final cycle = {
+            'id': id,
+            'at': stamp,
+            'capital': capital.toInt(),
+            'otherDue': other.toInt(),
+            'excludedIds': ids,
+          };
+          patch[ownerCycleKey] = cycle;
+          after['cycle'] = cycle;
+          after['owner'] = (capital + other).toInt();
+        }
+        patch[financeResetHistoryKey] = [
+          ...audit,
+          {
+            'id': id,
+            'at': stamp,
+            'before': before,
+            'after': after,
+            'checksum': FinanceBackup.checksum(before),
+            if (closeOwnerCycle)
+              'archivedOwner': {
+                'capitalIn': summary.capitalIn,
+                'capitalOut': summary.capitalOut,
+                'capitalOutstanding': summary.capitalOutstanding,
+                'withdrawals': summary.withdrawals,
+                'rebateShare': summary.rebateShare,
+                'settlements': summary.settlements,
+                'totalDue': summary.totalDue,
+                'debts': totalDebt,
+              },
+          },
+        ];
+        return patch;
+      }, backUp: true);
+
+  Future<void> restoreLastOwnerReset(String resetId, String id) =>
+      _saveOwnerReconciliation(() {
+        final audit = financeResetHistory;
+        if (audit.any((row) => row['id'] == id)) return {};
+        final reset = audit.lastOrNull;
+        final before = _map(reset?['before']);
+        final after = _map(reset?['after']);
+        if (reset?['id'] != resetId ||
+            reset?['restoreOf'] != null ||
+            reset?['checksum'] != FinanceBackup.checksum(before) ||
+            FinanceBackup.checksum(after) != financeResetRevision) {
+          throw StateError('تغير نطاق التصفير. لا يمكن استرجاعه دون مراجعة.');
+        }
+        final now = DateTime.now().toUtc().toIso8601String();
+        return {
+          ownerOpeningKey: before['opening'],
+          ownerCycleKey: before['cycle'],
+          if (jsonEncode(before['match']) != jsonEncode(after['match']))
+            ownerMatchesKey: [
+              ...ownerMatches,
+              {
+                ..._map(before['match']),
+                'id': id,
+                'at': now,
+                'measuredAt': _map(before['match'])['measuredAt'] ??
+                    _map(before['match'])['at'],
+                'reset': false,
+              },
+            ],
+          financeResetHistoryKey: [
+            ...audit,
+            {'id': id, 'at': now, 'restoreOf': resetId},
+          ],
+        };
+      }, backUp: true);
 
   Future<void> addOwnerEntry({
     required String kind,
@@ -4812,7 +5040,7 @@ eventKey: expires,
       }
       return {'ownerLedger': [
         ...list,
-        {'id': id, 'kind': kind, 'amount': amount, 'date': date, 'note': memo,
+        {'id': id, 'kind': kind, 'amount': amount.toInt(), 'date': date, 'note': memo,
          'createdAt': now.toUtc().toIso8601String(),
          if (effectiveAt != null) 'effectiveAt': effectiveAt},
       ]};

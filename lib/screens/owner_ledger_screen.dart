@@ -1,3 +1,5 @@
+import '../services/finance/finance_values.dart';
+import '../services/local_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
@@ -564,228 +566,588 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-      listenable: _state,
-      builder: (context, _) {
-        final st = _state;
-        final s = st.ownerSummary;
-        final expected = st.ownerExpectedBalances;
-        final history = st.ownerMatches;
-        final last = history.firstOrNull;
-        final actual = readBoxAmounts(last?['actual']);
-        final liquid = confirmedLiquidAssets(actual);
-        final portal = actual[BoxAccount.portal];
-        final archived = <String, double>{};
-        for (final period in st.closedPeriods) {
-          if (period['legacy'] == true || period['isTest'] == true) continue;
-          final rows = period['debtors'];
-          if (rows is! List) continue;
-          for (final row in rows.whereType<Map>()) {
-            final id = '${row['id'] ?? ''}';
-            if (id.isEmpty) continue;
-            final amount = st.archiveAllowed(period, id);
-            if (amount > (archived[id] ?? 0)) archived[id] = amount;
-          }
-        }
-        final old = archived.values
-            .fold<double>(0, (a, b) => a + b)
-            .clamp(0, st.totalDebt);
-        final assets = confirmedAssets(actual, st.totalDebt);
-        final knownAssets = assets == null
-            ? assetsBeforeElectronicBalance(actual, st.totalDebt)
-            : null;
-        String money(num? n) => n == null ? 'غير مكتمل' : _m(n);
-        return Directionality(
-            textDirection: TextDirection.rtl,
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _dirty,
-              builder: (context, dirty, child) => PopScope(
-                canPop: !dirty && !_saving,
-                onPopInvokedWithResult: (popped, _) {
-                  if (!popped) _confirmExit();
-                },
-                child: child!,
-              ),
-              child: Scaffold(
-                appBar: AppBar(title: const Text('MILANO Smart Finance')),
-                body: ListView(
-                  key: const PageStorageKey('owner-finance'),
-                  padding: const EdgeInsets.all(8),
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
+    listenable: _state,
+    builder: (context, _) {
+      final st = _state;
+      final s = st.ownerSummary;
+      final expected = st.ownerExpectedBalances;
+      final history = st.ownerMatches;
+      final last = history.firstOrNull;
+      final actual = readBoxAmounts(last?['actual']);
+      final liquid = confirmedLiquidAssets(actual);
+      final portal = actual[BoxAccount.portal];
+      final snapshot = readFinanceSnapshot(last?['snapshot']);
+      final observed = DateTime.tryParse(
+        '${last?['measuredAt'] ?? last?['at']}',
+      );
+      final current = st.ownerComparisonInputs;
+      final fresh =
+          snapshot != null &&
+          observed != null &&
+          !observed.isAfter(DateTime.now()) &&
+          DateTime.now().difference(observed) <= const Duration(hours: 24) &&
+          snapshot.entries.every(
+            (entry) => current?[entry.key] == entry.value,
+          ) &&
+          _sameBoxAmounts(
+            expected,
+            readBoxAmounts(last?['expected'], calculated: true),
+          );
+      final snapshotAssets = snapshot == null
+          ? null
+          : confirmedAssets(actual, snapshot['debt']!.toDouble());
+      final assets = fresh ? snapshotAssets : null;
+      final recordedDue = snapshot?['ownerDue'];
+      final difference = assets != null && recordedDue != null
+          ? assets - recordedDue
+          : null;
+      final status = switch ((snapshot, fresh, difference)) {
+        (null, _, _) => 'البيانات غير مكتملة',
+        (_, false, _) => 'الأرصدة تحتاج تحديثاً',
+        (_, _, null) => 'المطابقة جزئية',
+        (_, _, 0) => 'الأرصدة متطابقة',
+        _ => 'فرق يحتاج مراجعة',
+      };
+      String money(num? n) => n == null ? 'غير مكتمل' : _m(n);
+      final assetsSection = _section('الأموال والموجودات من آخر حفظ', [
+        _line(BoxAccount.cash.label, money(actual[BoxAccount.cash])),
+        _line(
+          BoxAccount.electronic.label,
+          money(actual[BoxAccount.electronic]),
+        ),
+        _line(
+          'إجمالي الأموال المقاسة المتوفرة للدفع',
+          money(last?['reset'] == true ? null : liquid),
+        ),
+        if (last?['reset'] == true)
+          const Text('هذه قيم ضبط محلية. احفظ قياساً فعلياً جديداً للمطابقة.'),
+        _line(BoxAccount.portal.label, money(portal)),
+        _line(
+          'ديون المشتركين عند المطابقة',
+          money(
+            snapshot == null
+                ? null
+                : snapshot['debt']! - snapshot['archivedDebt']!,
+          ),
+        ),
+        _line('الديون القديمة عند المطابقة', money(snapshot?['archivedDebt'])),
+        _line('إجمالي الموجودات عند المطابقة', money(snapshotAssets)),
+        _line('مستحقات المالك عند المطابقة', money(recordedDue)),
+        _line('حالة المطابقة', status),
+        if (fresh) _difference(context, difference),
+        Text(
+          'وقت لقطة الأرصدة والديون ومستحقات المالك: ${_time(observed?.toIso8601String())} · بغداد',
+        ),
+        const Text(
+          'الفرق للمراجعة ويتأثر ببقية الالتزامات والأرباح. رصيد البوابة والديون خارج الأموال المتاحة للدفع.',
+        ),
+      ]);
+      final ownerSection = _section('ملخص حساب المالك', [
+        _explained(
+          'رأس المال الذي دفعه المالك',
+          s.capitalIn,
+          'تمويل دفعه المالك للمكتب.',
+        ),
+        _explained(
+          'رأس المال الذي استرده المالك',
+          s.capitalOut,
+          'المبلغ الذي أُعيد من رأس المال.',
+        ),
+        _explained(
+          'رأس المال المتبقي للمالك',
+          s.capitalOutstanding,
+          'التمويل المدفوع بعد طرح ما استرده المالك.',
+        ),
+        _explained(
+          'حصة المالك من راجع الشركة',
+          s.rebateShare,
+          'التخصيص المسجّل للمالك من الراجع.',
+        ),
+        _explained(
+          'الأرباح التي استلمها المالك',
+          s.withdrawals,
+          'المبالغ المسلّمة والمسجّلة كمسحوبات.',
+        ),
+        _explained(
+          'التسويات الموثقة',
+          s.settlements,
+          'التسويات المطروحة من المستحقات.',
+        ),
+        _explained(
+          'إجمالي المبلغ المتبقي للمالك',
+          s.totalDue,
+          'رأس المال المتبقي وحصة الراجع بعد طرح المسحوبات والتسويات.',
+        ),
+      ]);
+      return Directionality(
+        textDirection: TextDirection.rtl,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _dirty,
+          builder: (context, dirty, child) => PopScope(
+            canPop: !dirty && !_saving,
+            onPopInvokedWithResult: (popped, _) {
+              if (!popped) _confirmExit();
+            },
+            child: child!,
+          ),
+          child: Scaffold(
+            appBar: AppBar(title: const Text('MILANO Smart Finance')),
+            body: ListView(
+              key: const PageStorageKey('owner-finance-scroll-v2'),
+              padding: const EdgeInsets.all(8),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              children: [
+                Wrap(
+                  spacing: 8,
                   children: [
-                    Wrap(spacing: 8, children: [
-                      OutlinedButton(
-                          onPressed: _opening,
-                          child: const Text('إعداد الأرصدة الافتتاحية')),
-                      OutlinedButton.icon(
-                          onPressed: _add,
-                          icon: const Icon(Icons.add),
-                          label: const Text('إضافة حركة')),
-                    ]),
-                    _section('الأموال والموجودات من آخر حفظ', [
-                      _line(BoxAccount.cash.label,
-                          money(actual[BoxAccount.cash])),
-                      _line(BoxAccount.electronic.label,
-                          money(actual[BoxAccount.electronic])),
-                      _line('إجمالي الأموال المتوفرة للدفع', money(liquid)),
-                      _line(BoxAccount.portal.label, money(portal)),
-                      _line('ديون المشتركين الحالية', _m(st.totalDebt - old)),
-                      _line('الديون القديمة المتبقية', _m(old)),
-                      _line('إجمالي الموجودات', money(assets)),
-                      _difference(
-                          context, assets == null ? null : assets - s.totalDue),
-                      if (knownAssets != null)
-                        _line(
-                            'فرق الموجودات المعروفة قبل تحديد الرصيد الإلكتروني',
-                            _m(knownAssets - s.totalDue)),
-                      Text('آخر تحديث للأرصدة: ${_time(last?['at'])} · بغداد'),
-                      const Text(
-                          'الأرصدة الفعلية من آخر حفظ والديون من السجل الحالي. الفرق للمراجعة ويتأثر ببقية الالتزامات والأرباح.'),
-                    ]),
-                    _section('ملخص حساب المالك', [
-                      _explained('رأس المال الذي دفعه المالك', s.capitalIn,
-                          'تمويل دفعه المالك للمكتب.'),
-                      _explained('رأس المال الذي استرده المالك', s.capitalOut,
-                          'المبلغ الذي أُعيد من رأس المال.'),
-                      _explained(
-                          'رأس المال المتبقي للمالك',
-                          s.capitalOutstanding,
-                          'التمويل المدفوع بعد طرح ما استرده المالك.'),
-                      _explained('حصة المالك من راجع الشركة', s.rebateShare,
-                          'التخصيص المسجّل للمالك من الراجع.'),
-                      _explained('الأرباح التي استلمها المالك', s.withdrawals,
-                          'المبالغ المسلّمة والمسجّلة كمسحوبات.'),
-                      _explained('التسويات الموثقة', s.settlements,
-                          'التسويات المطروحة من المستحقات.'),
-                      _explained('إجمالي المبلغ المتبقي للمالك', s.totalDue,
-                          'رأس المال المتبقي وحصة الراجع بعد طرح المسحوبات والتسويات.'),
-                    ]),
-                    _section('مطابقة الأرصدة', [
-                      Text(st.settings[ownerOpeningKey] == null
-                          ? 'حدّد تاريخ البداية والافتتاحيات لحساب المتوقع. يمكنك حفظ الفعلي الآن.'
-                          : 'تُحتسب الحركات من تاريخ البداية. قد يتعذر الحساب إذا كان مصدر حركة مجهولاً.'),
-                    ]),
-                    for (final a in visibleBoxAccounts)
-                      _balanceCard(context, a, expected[a], last),
-                    ExpansionTile(
-                        title: Text('سجل المطابقات (${history.length})'),
-                        children: [
-                          for (final row in history)
-                            ExpansionTile(
-                                title: Text(_time(row['at'])),
-                                children: [
-                                  for (final a in visibleBoxAccounts)
-                                    _line(a.label,
-                                        '${money(readBoxAmounts(row['actual'])[a])} / المتوقع ${money(readBoxAmounts(row['expected'], calculated: true)[a])}'),
-                                ]),
-                        ]),
-                    ExpansionTile(title: const Text('سجل الحركات'), children: [
-                      for (final e in st.ownerEntries.reversed)
-                        ListTile(
-                            dense: true,
-                            title: Text(
-                                '${_kindLabels[ownerKindOf(e['kind'])] ?? e['kind']} — ${e['amount']}'),
-                            subtitle: Text(
-                                '${e['effectiveAt'] == null ? e['date'] : _time(e['effectiveAt'])} ${e['note'] ?? ''}${e['voided'] == true ? ' · ملغاة' : ''}'),
-                            trailing: e['voided'] == true
-                                ? null
-                                : IconButton(
-                                    icon: const Icon(Icons.block),
-                                    onPressed: () => _void(e))),
-                    ]),
-                    ExpansionTile(
-                        title: const Text('مراجعة الأرصدة الدائنة'),
-                        children: [
-                          if (st.auditCorrectionPlan().ok)
-                            TextButton(
-                                onPressed: _applyCorrection,
-                                child: const Text('مراجعة تصحيح التدقيق')),
-                          for (final c in st.creditCustomers())
-                            ListTile(
-                                title: Text('${c['name']}'),
-                                trailing: TextButton(
-                                    onPressed: () => _settle(c),
-                                    child: const Text('تسوية مقترحة'))),
-                        ]),
+                    FilledButton.tonal(
+                      onPressed: _saving ? null : _manageFinance,
+                      child: const Text('إدارة البيانات المالية'),
+                    ),
+
+                    OutlinedButton(
+                      onPressed: _opening,
+                      child: const Text('إعداد الأرصدة الافتتاحية'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _add,
+                      icon: const Icon(Icons.add),
+                      label: const Text('إضافة حركة'),
+                    ),
                   ],
                 ),
-                bottomNavigationBar: Padding(
-                  padding: EdgeInsets.only(
-                      bottom: MediaQuery.viewInsetsOf(context).bottom),
-                  child: SafeArea(
-                    minimum: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                    child: Row(children: [
-                      if (MediaQuery.viewInsetsOf(context).bottom > 0)
-                        TextButton(
-                            onPressed: () =>
-                                FocusManager.instance.primaryFocus?.unfocus(),
-                            child: const Text('تم')),
-                      Expanded(
-                          child: FilledButton(
-                              onPressed: _saving ? null : _save,
-                              child: Text(_saving
-                                  ? 'جارٍ الحفظ…'
-                                  : 'حفظ ومطابقة الأرصدة'))),
-                    ]),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth < 850) {
+                      return Column(children: [assetsSection, ownerSection]);
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: assetsSection),
+                        const SizedBox(width: 12),
+                        Expanded(child: ownerSection),
+                      ],
+                    );
+                  },
+                ),
+                _section('مطابقة الأرصدة', [
+                  Text(
+                    st.settings[ownerOpeningKey] == null
+                        ? 'حدّد تاريخ البداية والافتتاحيات لحساب المتوقع. يمكنك حفظ الفعلي الآن.'
+                        : 'تُحتسب الحركات من تاريخ البداية. قد يتعذر الحساب إذا كان مصدر حركة مجهولاً.',
                   ),
+                ]),
+                for (final a in visibleBoxAccounts)
+                  _balanceCard(context, a, expected[a], last, fresh: fresh),
+                ExpansionTile(
+                  key: const PageStorageKey('owner-matching-expansion'),
+                  title: Text('سجل المطابقات (${history.length})'),
+                  children: [
+                    for (final (i, row) in history.indexed)
+                      ExpansionTile(
+                        key: PageStorageKey("owner-match-${row['id']}-$i"),
+                        title: Text(_time(row['at'])),
+                        children: [
+                          for (final a in visibleBoxAccounts)
+                            _line(
+                              a.label,
+                              '${money(readBoxAmounts(row['actual'])[a])} / المتوقع ${money(readBoxAmounts(row['expected'], calculated: true)[a])}',
+                            ),
+                        ],
+                      ),
+                  ],
+                ),
+                ExpansionTile(
+                  key: const PageStorageKey('owner-entries-expansion'),
+                  title: const Text('سجل الحركات'),
+                  children: [
+                    for (final e in st.ownerEntries.reversed)
+                      ListTile(
+                        dense: true,
+                        title: Text(
+                          '${_kindLabels[ownerKindOf(e['kind'])] ?? e['kind']} — ${e['amount']}',
+                        ),
+                        subtitle: Text(
+                          '${e['effectiveAt'] == null ? e['date'] : _time(e['effectiveAt'])} ${e['note'] ?? ''}${readFinanceFlag(e['voided']) == true ? ' · ملغاة' : ''}',
+                        ),
+                        trailing: readFinanceFlag(e['voided']) == true
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.block),
+                                onPressed: () => _void(e),
+                              ),
+                      ),
+                  ],
+                ),
+                ExpansionTile(
+                  key: const PageStorageKey('owner-cycles-expansion'),
+                  title: const Text('الدورات المالية المؤرشفة'),
+                  children: [
+                    for (final row in st.financeResetHistory.reversed)
+                      ListTile(
+                        title: Text(
+                          row['archivedOwner'] is Map
+                              ? 'دورة مغلقة — ${_time(row['at'])}'
+                              : 'إعادة ضبط أو استعادة — ${_time(row['at'])}',
+                        ),
+                        subtitle: row['archivedOwner'] is Map
+                            ? Text(
+                                (row['archivedOwner'] as Map).entries
+                                    .map(
+                                      (e) =>
+                                          '${_archiveLabels[e.key] ?? e.key}: ${money(readWholeDinars(e.value, signed: true))}',
+                                    )
+                                    .join(' · '),
+                              )
+                            : null,
+                      ),
+                  ],
+                ),
+                ExpansionTile(
+                  key: const PageStorageKey('owner-credits-expansion'),
+                  title: const Text('مراجعة الأرصدة الدائنة'),
+                  children: [
+                    if (st.auditCorrectionPlan().ok)
+                      TextButton(
+                        onPressed: _applyCorrection,
+                        child: const Text('مراجعة تصحيح التدقيق'),
+                      ),
+                    for (final c in st.creditCustomers())
+                      ListTile(
+                        title: Text('${c['name']}'),
+                        trailing: TextButton(
+                          onPressed: () => _settle(c),
+                          child: const Text('تسوية مقترحة'),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            bottomNavigationBar: Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: SafeArea(
+                minimum: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                child: Row(
+                  children: [
+                    if (MediaQuery.viewInsetsOf(context).bottom > 0)
+                      TextButton(
+                        onPressed: () =>
+                            FocusManager.instance.primaryFocus?.unfocus(),
+                        child: const Text('تم'),
+                      ),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: _saving ? null : _save,
+                        child: Text(
+                          _saving ? 'جارٍ الحفظ…' : 'حفظ ومطابقة الأرصدة',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ));
-      });
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  static bool _sameBoxAmounts(
+    Map<BoxAccount, double> a,
+    Map<BoxAccount, double> b,
+  ) =>
+      a.length == b.length &&
+      a.entries.every((entry) => b[entry.key] == entry.value);
+
+  static const _archiveLabels = {
+    'capitalIn': 'رأس المال المدفوع',
+    'capitalOut': 'رأس المال المسترد',
+    'capitalOutstanding': 'رأس المال المتبقي',
+    'withdrawals': 'الأرباح المستلمة',
+    'rebateShare': 'حصة المالك',
+    'settlements': 'التسويات',
+    'totalDue': 'المستحق',
+    'debts': 'الديون',
+  };
+
+  Future<bool> _authorizeReset() async {
+    final local = LocalAuthService.instance;
+    if (await local.biometricAvailable()) return local.verifyBiometric();
+    if (!mounted) return false;
+    final password = TextEditingController();
+    try {
+      final entered = await showSmartAmountDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('تأكيد كلمة مرور التطبيق'),
+          content: TextField(controller: password, obscureText: true),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, password.text),
+              child: const Text('تحقق'),
+            ),
+          ],
+        ),
+      );
+      return entered != null && await local.verifyLocalPassword(entered);
+    } finally {
+      password.dispose();
+    }
+  }
+
+  Future<void> _manageFinance() async {
+    if (_saving || _dirty.value) {
+      _toast('احفظ التعديلات الحالية أولاً.');
+      return;
+    }
+    final state = _state;
+    final revision = state.financeResetRevision;
+    final actual = readBoxAmounts(state.ownerMatches.firstOrNull?['actual']);
+    final summary = state.ownerSummary;
+    final latest = state.financeResetHistory.lastOrNull;
+    final zero = <BoxAccount>{};
+    final carry = <BoxAccount>{};
+    var opening = false, cycle = false, capital = false, due = false;
+    final phrase = TextEditingController();
+    try {
+      final action = await showSmartAmountDialog<String>(
+        context: context,
+        builder: (_) => StatefulBuilder(
+          builder: (ctx, update) {
+            final full =
+                zero.length == visibleBoxAccounts.length || (cycle && opening);
+            Widget toggle(
+              String label,
+              bool checked,
+              ValueChanged<bool?> onChange,
+            ) => CheckboxListTile(
+              dense: true,
+              title: Text(label),
+              value: checked,
+              onChanged: onChange,
+            );
+            return AlertDialog(
+              title: const Text('إدارة البيانات المالية'),
+              scrollable: true,
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'تُؤرشف القيم السابقة. تبقى الديون والتسديدات وسجل المشتركين.',
+                  ),
+                  for (final a in visibleBoxAccounts)
+                    toggle(
+                      '${a.label} · ${actual[a] == null ? 'غير مسجل' : _m(actual[a]!)} ← صفر',
+                      zero.contains(a),
+                      (v) => update(() {
+                        if (v == true) {
+                          zero.add(a);
+                          carry.remove(a);
+                        } else {
+                          zero.remove(a);
+                        }
+                      }),
+                    ),
+                  toggle(
+                    'إعادة ضبط الأرصدة الافتتاحية إلى غير مسجلة',
+                    opening,
+                    (v) => update(() {
+                      opening = v ?? false;
+                      if (opening) carry.clear();
+                    }),
+                  ),
+                  toggle(
+                    'أرشفة حساب المالك وبدء دورة جديدة · المستحق ${_m(summary.totalDue)}',
+                    cycle,
+                    (v) => update(() => cycle = v ?? false),
+                  ),
+                  if (cycle) ...[
+                    toggle(
+                      'ترحيل رأس المال المتبقي · ${_m(summary.capitalOutstanding)}',
+                      capital,
+                      (v) => update(() => capital = v ?? false),
+                    ),
+                    toggle(
+                      'ترحيل بقية المستحق · ${_m(summary.totalDue - summary.capitalOutstanding)}',
+                      due,
+                      (v) => update(() => due = v ?? false),
+                    ),
+                    if (!opening)
+                      for (final a in visibleBoxAccounts.where(
+                        (a) => actual.containsKey(a) && !zero.contains(a),
+                      ))
+                        toggle(
+                          'ترحيل افتتاحي ${a.label}',
+                          carry.contains(a),
+                          (v) => update(() {
+                            if (v == true) {
+                              carry.add(a);
+                            } else {
+                              carry.remove(a);
+                            }
+                          }),
+                        ),
+                  ],
+                  if (full)
+                    TextField(
+                      controller: phrase,
+                      onChanged: (_) => update(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'اكتب تصفير للتأكيد',
+                      ),
+                    ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('إلغاء'),
+                ),
+                if (latest != null && latest['restoreOf'] == null)
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, 'restore'),
+                    child: const Text('استعادة آخر ضبط'),
+                  ),
+                FilledButton(
+                  onPressed:
+                      (zero.isEmpty && !opening && !cycle) ||
+                          (full && phrase.text.trim() != 'تصفير')
+                      ? null
+                      : () => Navigator.pop(ctx, 'reset'),
+                  child: const Text('تأكيد إعادة الضبط'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if (action == null || !mounted || _saving) return;
+      setState(() => _saving = true);
+      try {
+        if (!await _authorizeReset() || !mounted) {
+          if (mounted) _toast('لم يكتمل التحقق المحلي.');
+          return;
+        }
+        final id = FinanceIds.next();
+        if (action == 'restore') {
+          await state.restoreLastOwnerReset('${latest!['id']}', id);
+        } else {
+          await state.resetOwnerFinance(
+            id,
+            revision: revision,
+            zero: zero,
+            clearOpening: opening,
+            closeOwnerCycle: cycle,
+            carryCapital: cycle && capital,
+            carryOwnerDue: cycle && due,
+            carryOpenings: cycle ? carry : const {},
+          );
+        }
+        if (!mounted) return;
+        final saved = readBoxAmounts(state.ownerMatches.firstOrNull?['actual']);
+        for (final account in visibleBoxAccounts) {
+          fields[account]!.setDinars(saved[account]);
+        }
+        _toast('حُفظت العملية في سجل التدقيق');
+      } catch (error) {
+        if (mounted)
+          _toast(error is StateError ? error.message : 'تعذّر الحفظ.');
+      } finally {
+        if (mounted) setState(() => _saving = false);
+      }
+    } finally {
+      phrase.dispose();
+    }
+  }
 
   void _markDirty() {
     _matchId = null;
     _dirty.value = true;
   }
 
-  Widget _balanceCard(BuildContext context, BoxAccount account,
-      double? expected, Map<String, dynamic>? last) {
+  Widget _balanceCard(
+    BuildContext context,
+    BoxAccount account,
+    double? expected,
+    Map<String, dynamic>? last, {
+    required bool fresh,
+  }) {
     final field = fields[account]!;
     return _section(account.label, [
       _line(
-          'المحسوب من السجلات',
-          expected == null
-              ? (_state.settings[ownerOpeningKey] == null
+        'المحسوب من السجلات',
+        expected == null
+            ? (_state.settings[ownerOpeningKey] == null
                   ? 'لم يُسجل الرصيد الافتتاحي'
                   : 'افتتاحي ناقص أو حركة بلا حساب أو وقت مؤكد')
-              : _m(expected)),
+            : _m(expected),
+      ),
       SmartAmountField(
-          controller: field,
-          enabled: !_saving,
-          decoration:
-              const InputDecoration(labelText: 'الرصيد الفعلي', isDense: true),
-          textInputAction: account == BoxAccount.portal
-              ? TextInputAction.done
-              : TextInputAction.next,
-          onChanged: (_) => _markDirty()),
+        controller: field,
+        enabled: !_saving,
+        decoration: const InputDecoration(
+          labelText: 'الرصيد الفعلي',
+          isDense: true,
+        ),
+        textInputAction: account == BoxAccount.portal
+            ? TextInputAction.done
+            : TextInputAction.next,
+        onChanged: (_) => _markDirty(),
+      ),
       if (account == BoxAccount.electronic)
         Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              onPressed: _saving
-                  ? null
-                  : () {
-                      field.setDinars(0);
-                      _markDirty();
-                    },
-              child: const Text('لا يوجد رصيد إلكتروني متبقٍ'),
-            )),
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: _saving
+                ? null
+                : () {
+                    field.setDinars(0);
+                    _markDirty();
+                  },
+            child: const Text('لا يوجد رصيد إلكتروني متبقٍ'),
+          ),
+        ),
       ListenableBuilder(
-          listenable: field,
-          builder: (context, _) {
-            final edited = field.amount;
-            return _difference(context,
-                edited == null || expected == null ? null : edited - expected,
-                missing: edited == null
-                    ? 'لم يتم إدخال الرصيد الفعلي'
-                    : 'المطابقة جزئية',
-                matched: 'الرصيد مطابق للسجل');
-          }),
+        listenable: field,
+        builder: (context, _) {
+          final measured = readBoxAmounts(last?['actual'])[account];
+          final recorded = readBoxAmounts(
+            last?['expected'],
+            calculated: true,
+          )[account];
+          final edited = field.amount;
+          if (edited != measured) {
+            return const Text('احفظ القيمة لمطابقتها مع السجلات الحالية.');
+          }
+          return _difference(
+            context,
+            fresh && measured != null && recorded != null
+                ? measured - recorded
+                : null,
+            missing: measured == null
+                ? 'لم يتم إدخال الرصيد الفعلي'
+                : fresh
+                ? 'المطابقة جزئية'
+                : 'الأرصدة تحتاج تحديثاً',
+            matched: 'الرصيد مطابق للسجل عند الحفظ',
+          );
+        },
+      ),
       Text(
-          readBoxAmounts(last?['actual']).containsKey(account)
-              ? 'آخر حفظ ${_time(last?['at'])} · بغداد'
-              : 'لا مطابقة محفوظة',
-          style: Theme.of(context).textTheme.bodySmall),
+        readBoxAmounts(last?['actual']).containsKey(account)
+            ? 'آخر حفظ ${_time(last?['at'])} · بغداد'
+            : 'لا مطابقة محفوظة',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
     ]);
   }
 

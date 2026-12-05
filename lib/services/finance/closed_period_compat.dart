@@ -1,3 +1,5 @@
+import 'finance_values.dart';
+
 /// توافق مخططات `closedPeriods`: يحوّل المخطط القديم
 /// ({label, from, to, summary, debts[{customerId,name,debt}], transactions})
 /// إلى الشكل الحالي للعرض فقط. لا يكتب شيئاً ولا يغيّر السجل الأصلي.
@@ -13,6 +15,7 @@ String _month(Object? iso) {
 
 /// نسخة عرض سليمة. السجل القديم يُوسم legacy=true و isTest=true ويُمنع تسديده من الأرشيف.
 Map<String, dynamic> normalizeClosedPeriod(Map<String, dynamic> p) {
+  p = normalizeFinanceFlags(p, const ['legacy', 'isTest']);
   if (!isLegacyClosedPeriod(p)) return p;
   final sum = p['summary'] is Map ? Map<String, dynamic>.from(p['summary'] as Map) : const <String, dynamic>{};
   final debts = p['debts'] is List ? p['debts'] as List : const [];
