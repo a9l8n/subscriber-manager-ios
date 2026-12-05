@@ -1300,7 +1300,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             _gap(),
             // 3) نوع الاشتراك
             BladePlanCard(plan: sub.planType),
-            if (AppState.i.smartWorkflow.itemDebtFor(_msgId) case final debt
+            if (_state.smartWorkflow.itemDebtFor(_msgId) case final debt
                 when debt > 0)
               ListTile(
                 dense: true,
