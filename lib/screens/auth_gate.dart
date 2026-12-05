@@ -1,3 +1,4 @@
+import '../widgets/cloud_backup_passphrase.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -175,7 +176,10 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
       if (json == null || json.isEmpty) {
         throw const FormatException('لم نعثر على نسخة احتياطية في السحابة');
       }
-      final decoded = jsonDecode(json);
+      if (!mounted) return;
+      final plain = await unlockCloudBackup(context, json);
+      if (plain == null) return;
+      final decoded = jsonDecode(plain);
       if (decoded is! Map) {
         throw const FormatException('ملف النسخة الاحتياطية غير صالح');
       }

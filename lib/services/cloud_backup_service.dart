@@ -1,17 +1,20 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/app_version.dart';
+import 'cloud_backup_envelope.dart';
 import 'desktop_drive_auth.dart';
+import 'drive_backup_store.dart';
 
 /// Google Drive backup on Android/iOS and iCloud Documents on iOS.
-/// OAuth access tokens are kept only in memory and are never written to disk.
+/// OAuth tokens are never included in backup snapshots.
 class CloudBackupService extends ChangeNotifier {
   CloudBackupService._();
   static final CloudBackupService instance = CloudBackupService._();
@@ -21,7 +24,12 @@ class CloudBackupService extends ChangeNotifier {
   static const _iosClientId =
       '62463972942-me29ccrhmnnhhhqev8mcum0tk5p1355n.apps.googleusercontent.com';
   static const _driveScope = 'https://www.googleapis.com/auth/drive.file';
-  static const _backupName = 'wakeel-app-backup.json';
+  static const _scopes = [
+    _driveScope,
+    'https://www.googleapis.com/auth/drive.appdata'
+  ];
+  static const _secure = FlutterSecureStorage();
+  static const _keyName = 'milanoCloudBackupPassphrase';
   static const _icloudChannel = MethodChannel(
     'com.subscribermanager.app/icloud_backup',
   );
@@ -33,8 +41,46 @@ class CloudBackupService extends ChangeNotifier {
   String? lastSuccess;
   String? lastError;
   Timer? _pendingUpload;
-  String? _lastUploadedJson;
-  String? _knownDriveFileId;
+  final _lastUploaded = <String, String>{};
+  final _successful = <String, String>{};
+  final _errors = <String, String>{};
+  Future<void>? _statusLoad;
+
+  String? get driveLastSuccess => _successful['drive'];
+  String? get iCloudLastSuccess => _successful['icloud'];
+  String? get driveError => _errors['drive'];
+  String? get iCloudError => _errors['icloud'];
+
+  Future<void> loadStatus() => _statusLoad ??= _restoreStatus();
+
+  Future<void> _restoreStatus() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final provider in ['drive', 'icloud']) {
+        final stamp = prefs.getString('milanoBackupAt.$provider');
+        if (stamp != null) _successful[provider] = stamp;
+      }
+      notifyListeners();
+    } catch (_) {
+      // A missing preference store must not block application navigation.
+    }
+  }
+
+  Future<String?> backupPassphrase() => _secure.read(key: _keyName);
+  Future<void> saveBackupPassphrase(String value) async {
+    if (value.length < 12) {
+      throw const FormatException('عبارة التشفير تحتاج 12 حرفاً على الأقل');
+    }
+    await _secure.write(key: _keyName, value: value);
+  }
+
+  Future<String> decodeBackup(String json, {String? passphrase}) async =>
+      CloudBackupEnvelope.open(
+          json,
+          passphrase ??
+              (CloudBackupEnvelope.isEncrypted(json)
+                  ? await backupPassphrase()
+                  : null));
 
   /// الويندوز: ربط Drive عبر المتصفح (google_sign_in لا يدعمه)
   bool get _desktop => !kIsWeb && Platform.isWindows;
@@ -50,10 +96,10 @@ class CloudBackupService extends ChangeNotifier {
   }
 
   Future<String> connectGoogleDrive() async {
+    if (uploading) throw const FormatException('انتظر اكتمال النسخ الجاري');
     if (_desktop) {
       final email = await DesktopDriveAuth.instance.signIn();
-      _knownDriveFileId = null;
-      _lastUploadedJson = null;
+      await _clearDriveStatus();
       lastError = null;
       notifyListeners();
       return email;
@@ -63,10 +109,9 @@ class CloudBackupService extends ChangeNotifier {
       throw const FormatException('تسجيل Google غير مدعوم على هذا الجهاز');
     }
     final previousEmail = _account?.email;
-    _account = await _google.authenticate(scopeHint: const [_driveScope]);
+    _account = await _google.authenticate(scopeHint: _scopes);
     if (previousEmail != _account!.email) {
-      _knownDriveFileId = null;
-      _lastUploadedJson = null;
+      await _clearDriveStatus();
     }
     await _accessToken(_account!, allowPrompt: true);
     lastError = null;
@@ -75,19 +120,27 @@ class CloudBackupService extends ChangeNotifier {
   }
 
   Future<void> disconnectGoogleDrive() async {
+    if (uploading) throw const FormatException('انتظر اكتمال النسخ الجاري');
     if (_desktop) {
       await DesktopDriveAuth.instance.signOut();
-      _knownDriveFileId = null;
-      _lastUploadedJson = null;
+      await _clearDriveStatus();
       notifyListeners();
       return;
     }
     await initialize();
     await _google.signOut();
     _account = null;
-    _knownDriveFileId = null;
-    _lastUploadedJson = null;
+    await _clearDriveStatus();
     notifyListeners();
+  }
+
+  Future<void> _clearDriveStatus() async {
+    await loadStatus();
+    _lastUploaded.remove('drive');
+    _successful.remove('drive');
+    _errors.remove('drive');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('milanoBackupAt.drive');
   }
 
   Future<GoogleSignInAccount?> _getAccount({required bool allowPrompt}) async {
@@ -102,7 +155,7 @@ class CloudBackupService extends ChangeNotifier {
       }
     }
     if (_account == null && allowPrompt && _google.supportsAuthenticate()) {
-      _account = await _google.authenticate(scopeHint: const [_driveScope]);
+      _account = await _google.authenticate(scopeHint: _scopes);
     }
     return _account;
   }
@@ -113,12 +166,12 @@ class CloudBackupService extends ChangeNotifier {
   }) async {
     final authorization =
         await account.authorizationClient.authorizationForScopes(
-      const [_driveScope],
+      _scopes,
     );
     if (authorization != null) return authorization.accessToken;
     if (!allowPrompt) return null;
     return (await account.authorizationClient.authorizeScopes(
-      const [_driveScope],
+      _scopes,
     ))
         .accessToken;
   }
@@ -170,25 +223,66 @@ class CloudBackupService extends ChangeNotifier {
     required bool iCloudEnabled,
     bool allowGooglePrompt = true,
   }) async {
-    _pendingUpload?.cancel();
+    if (uploading) throw StateError('النسخ الاحتياطي قيد التنفيذ');
     if (!googleDriveEnabled && !iCloudEnabled) {
-      throw const FormatException(
-          'فعّل النسخ التلقائي إلى Drive أو iCloud أولاً');
+      throw const FormatException('فعّل النسخ إلى Drive أو iCloud أولاً');
     }
+    _pendingUpload?.cancel();
     uploading = true;
     lastError = null;
     notifyListeners();
     try {
-      if (googleDriveEnabled) {
-        await _uploadGoogleDrive(json, allowPrompt: allowGooglePrompt);
+      await loadStatus();
+      final now = DateTime.now().toUtc();
+      bool due(String provider) {
+        if (allowGooglePrompt) return true;
+        if (_lastUploaded[provider] == json) return false;
+        final previous = DateTime.tryParse(_successful[provider] ?? '');
+        return previous == null ||
+            now.difference(previous) >= const Duration(hours: 2);
       }
-      if (iCloudEnabled) await uploadICloud(json);
-      _lastUploadedJson = json;
-      lastSuccess = DateTime.now().toLocal().toString().substring(0, 16);
-      try {
-        final sp = await SharedPreferences.getInstance();
-        await sp.setString('lastBackupAt', DateTime.now().toIso8601String());
-      } catch (_) {}
+
+      final providers = [
+        if (googleDriveEnabled && due('drive')) 'drive',
+        if (iCloudEnabled && due('icloud')) 'icloud',
+      ];
+      if (providers.isEmpty) return;
+      final passphrase = await backupPassphrase();
+      if (passphrase == null) {
+        for (final provider in providers) {
+          _errors[provider] = 'حدّد عبارة التشفير من إعدادات النسخ';
+        }
+        throw const FormatException('حدّد عبارة التشفير من إعدادات النسخ');
+      }
+      final encrypted = await CloudBackupEnvelope.seal(json, passphrase,
+          version: appVersion, now: now);
+      final failures = <String>[];
+      final prefs = await SharedPreferences.getInstance();
+      for (final provider in providers) {
+        try {
+          if (provider == 'drive') {
+            await _withDrive(
+                allowPrompt: allowGooglePrompt,
+                use: (drive) =>
+                    drive.upload(encrypted, version: appVersion, now: now));
+          } else {
+            await uploadICloud(encrypted, now: now);
+          }
+          final stamp = DateTime.now().toUtc().toIso8601String();
+          _successful[provider] = stamp;
+          _lastUploaded[provider] = json;
+          _errors.remove(provider);
+          await prefs.setString('milanoBackupAt.$provider', stamp);
+          await prefs.setString('lastBackupAt', stamp);
+          lastSuccess = stamp;
+        } catch (error) {
+          final message = _arabicError(error);
+          _errors[provider] = message;
+          failures.add(
+              '${provider == 'drive' ? 'Google Drive' : 'iCloud'}: $message');
+        }
+      }
+      if (failures.isNotEmpty) throw FormatException(failures.join(' · '));
     } catch (error) {
       lastError = _arabicError(error);
       rethrow;
@@ -198,292 +292,42 @@ class CloudBackupService extends ChangeNotifier {
     }
   }
 
-  /// يمنع جهاز قديم من استبدال نسخة Drive ببيانات أقدم: إذا كانت النسخة
-  /// الموجودة رُفعت من جهاز آخر نضمّ بياناتها إلى بيانات هذا الجهاز أولاً.
-  static Map<String, dynamic> Function(
-      Map<String, dynamic> local, Map<String, dynamic> remote)? merger;
-
-  Future<String> _deviceId() async {
-    final sp = await SharedPreferences.getInstance();
-    var id = sp.getString('backupDeviceId');
-    if (id == null || id.isEmpty) {
-      id = '${DateTime.now().microsecondsSinceEpoch}-${identityHashCode(this)}';
-      await sp.setString('backupDeviceId', id);
-    }
-    return id;
-  }
-
-  Future<String> _mergeIfOtherDevice(
-      String json, String fileId, String token) async {
-    try {
-      final deviceId = await _deviceId();
-      var local = Map<String, dynamic>.from(jsonDecode(json) as Map);
-      final r = await http.get(
-        Uri.https('www.googleapis.com', '/drive/v3/files/$fileId',
-            {'alt': 'media'}),
-        headers: {'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(seconds: 30));
-      if (r.statusCode == 200 && merger != null) {
-        final remote = jsonDecode(utf8.decode(r.bodyBytes));
-        if (remote is Map) {
-          final rs = remote['settings'] is Map ? remote['settings'] as Map : {};
-          if ('${rs['backupDeviceId'] ?? ''}' != deviceId) {
-            local = merger!(local, Map<String, dynamic>.from(remote));
-          }
-        }
-      }
-      final settings = local['settings'] is Map
-          ? Map<String, dynamic>.from(local['settings'] as Map)
-          : <String, dynamic>{};
-      settings['backupDeviceId'] = deviceId;
-      local['settings'] = settings;
-      return jsonEncode(local);
-    } catch (_) {
-      return json;
-    }
-  }
-
-  static const _snapPrefix = 'wakeel-snap-';
-  static const _snapKeep = 7;
-
-  Future<void> _uploadGoogleDrive(
-    String json, {
+  Future<T> _withDrive<T>({
     required bool allowPrompt,
+    required Future<T> Function(DriveBackupStore) use,
   }) async {
-    final unchanged = _lastUploadedJson == json;
-    await _uploadGoogleDriveMain(json, allowPrompt: allowPrompt);
-    if (unchanged) return;
-    try {
-      await _snapshotDrive(json, allowPrompt: allowPrompt);
-    } catch (_) {
-      // النسخ اليومية إضافية؛ فشلها لا يمنع النسخة الأساسية.
-    }
-  }
-
-  /// نسخة يومية مؤرَّخة (آخر 7 أيام) بجانب النسخة الأساسية؛ تُحدَّث كل ساعتين كحد أقصى.
-  Future<void> _snapshotDrive(String json, {required bool allowPrompt}) async {
-    final sp = await SharedPreferences.getInstance();
-    final last = DateTime.tryParse(sp.getString('lastSnapAt') ?? '');
-    final now = DateTime.now();
-    if (last != null && now.difference(last) < const Duration(hours: 2)) {
-      return;
-    }
-    final token = await _driveToken(allowPrompt: allowPrompt);
-    if (token == null || token.isEmpty) return;
-    final day = now.toIso8601String().substring(0, 10);
-    final name = '$_snapPrefix$day.json';
-    final found = await http.get(
-      Uri.https('www.googleapis.com', '/drive/v3/files', {
-        'q': "name = '$name' and trashed = false",
-        'spaces': 'drive',
-        'pageSize': '1',
-        'fields': 'files(id)',
-      }),
-      headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 30));
-    if (found.statusCode < 200 || found.statusCode >= 300) return;
-    final files = (jsonDecode(found.body) as Map)['files'];
-    if (files is List && files.isNotEmpty) {
-      final r = await http
-          .patch(
-            Uri.https('www.googleapis.com',
-                '/upload/drive/v3/files/${files.first['id']}',
-                {'uploadType': 'media'}),
-            headers: {
-              'Authorization': 'Bearer $token',
-              'Content-Type': 'application/json; charset=UTF-8',
-            },
-            body: utf8.encode(json),
-          )
-          .timeout(const Duration(seconds: 30));
-      if (r.statusCode < 200 || r.statusCode >= 300) return;
-    } else {
-      final boundary = 'snap_${now.microsecondsSinceEpoch}';
-      final body = <int>[
-        ...utf8.encode('--$boundary\r\n'),
-        ...utf8.encode('Content-Type: application/json; charset=UTF-8\r\n\r\n'),
-        ...utf8.encode('${jsonEncode({'name': name, 'mimeType': 'application/json'})}\r\n'),
-        ...utf8.encode('--$boundary\r\n'),
-        ...utf8.encode('Content-Type: application/json; charset=UTF-8\r\n\r\n'),
-        ...utf8.encode('$json\r\n'),
-        ...utf8.encode('--$boundary--'),
-      ];
-      final r = await http
-          .post(
-            Uri.https('www.googleapis.com', '/upload/drive/v3/files',
-                {'uploadType': 'multipart'}),
-            headers: {
-              'Authorization': 'Bearer $token',
-              'Content-Type': 'multipart/related; boundary=$boundary',
-            },
-            body: body,
-          )
-          .timeout(const Duration(seconds: 30));
-      if (r.statusCode < 200 || r.statusCode >= 300) return;
-    }
-    await sp.setString('lastSnapAt', now.toIso8601String());
-    // حذف ما زاد عن آخر 7 نسخ
-    final all = await listDriveSnapshots(allowPrompt: false);
-    for (final old in all.skip(_snapKeep)) {
-      try {
-        await http.delete(
-          Uri.https('www.googleapis.com', '/drive/v3/files/${old.id}'),
-          headers: {'Authorization': 'Bearer $token'},
-        ).timeout(const Duration(seconds: 30));
-      } catch (_) {}
-    }
-  }
-
-  /// قائمة النسخ اليومية على Drive، الأحدث أولاً.
-  Future<List<({String id, String name, DateTime time, int size})>>
-      listDriveSnapshots({bool allowPrompt = true}) async {
-    final token = await _driveToken(allowPrompt: allowPrompt);
-    if (token == null || token.isEmpty) return [];
-    final r = await http.get(
-      Uri.https('www.googleapis.com', '/drive/v3/files', {
-        'q': "name contains '$_snapPrefix' and trashed = false",
-        'spaces': 'drive',
-        'orderBy': 'name desc',
-        'pageSize': '30',
-        'fields': 'files(id,name,modifiedTime,size)',
-      }),
-      headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 30));
-    if (r.statusCode < 200 || r.statusCode >= 300) {
-      throw _driveException(r.statusCode);
-    }
-    final files = (jsonDecode(r.body) as Map)['files'];
-    if (files is! List) return [];
-    return [
-      for (final f in files)
-        (
-          id: '${f['id']}',
-          name: '${f['name']}',
-          time: DateTime.tryParse('${f['modifiedTime']}')?.toLocal() ??
-              DateTime.now(),
-          size: int.tryParse('${f['size'] ?? 0}') ?? 0,
-        ),
-    ];
-  }
-
-  Future<String?> downloadDriveSnapshot(String id) async {
-    final token = await _driveToken(allowPrompt: true);
-    if (token == null || token.isEmpty) return null;
-    final r = await http.get(
-      Uri.https('www.googleapis.com', '/drive/v3/files/$id', {'alt': 'media'}),
-      headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 30));
-    if (r.statusCode < 200 || r.statusCode >= 300) {
-      throw _driveException(r.statusCode);
-    }
-    return utf8.decode(r.bodyBytes);
-  }
-
-  Future<void> _uploadGoogleDriveMain(
-    String json, {
-    required bool allowPrompt,
-  }) async {
-    if (_lastUploadedJson == json) return;
     final token = await _driveToken(allowPrompt: allowPrompt);
     if (token == null || token.isEmpty) {
       throw const FormatException('انتهى تفويض Drive؛ أعد ربط حساب Google');
     }
-
-    final fileId = _knownDriveFileId ?? await _findDriveBackup(token);
-    if (fileId != null) {
-      json = await _mergeIfOtherDevice(json, fileId, token);
+    final client = http.Client();
+    try {
+      return await use(DriveBackupStore(client, token));
+    } finally {
+      client.close();
     }
-    if (fileId == null) {
-      final boundary = 'wakeel_${DateTime.now().microsecondsSinceEpoch}';
-      final metadata = jsonEncode({
-        'name': _backupName,
-        'mimeType': 'application/json',
+  }
+
+  Future<List<DriveSnapshot>> listDriveSnapshots({bool allowPrompt = true}) =>
+      _withDrive(allowPrompt: allowPrompt, use: (drive) => drive.snapshots());
+
+  Future<String?> downloadDriveSnapshot(String id) =>
+      _withDrive(allowPrompt: true, use: (drive) => drive.download(id));
+
+  Future<Uri> driveFolderUri() => _withDrive(
+      allowPrompt: true,
+      use: (drive) async {
+        final id = await drive.folder(create: true);
+        return Uri.https('drive.google.com', '/drive/folders/$id');
       });
-      final body = <int>[
-        ...utf8.encode('--$boundary\r\n'),
-        ...utf8.encode('Content-Type: application/json; charset=UTF-8\r\n\r\n'),
-        ...utf8.encode('$metadata\r\n'),
-        ...utf8.encode('--$boundary\r\n'),
-        ...utf8.encode('Content-Type: application/json; charset=UTF-8\r\n\r\n'),
-        ...utf8.encode('$json\r\n'),
-        ...utf8.encode('--$boundary--'),
-      ];
-      final response = await http
-          .post(
-            Uri.https('www.googleapis.com', '/upload/drive/v3/files', {
-              'uploadType': 'multipart',
-              'fields': 'id,name,modifiedTime',
-            }),
-            headers: {
-              'Authorization': 'Bearer $token',
-              'Content-Type': 'multipart/related; boundary=$boundary',
-            },
-            body: body,
-          )
-          .timeout(const Duration(seconds: 30));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw _driveException(response.statusCode);
-      }
-      _knownDriveFileId = (jsonDecode(response.body) as Map)['id']?.toString();
-      return;
-    }
 
-    final response = await http
-        .patch(
-          Uri.https('www.googleapis.com', '/upload/drive/v3/files/$fileId', {
-            'uploadType': 'media',
-            'fields': 'id,name,modifiedTime',
-          }),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json; charset=UTF-8',
-          },
-          body: utf8.encode(json),
-        )
-        .timeout(const Duration(seconds: 30));
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      if (response.statusCode == 404) _knownDriveFileId = null;
-      throw _driveException(response.statusCode);
-    }
-    _knownDriveFileId = fileId;
-  }
-
-  Future<String?> _findDriveBackup(String token) async {
-    final response = await http.get(
-      Uri.https('www.googleapis.com', '/drive/v3/files', {
-        'q': "name = '$_backupName' and trashed = false",
-        'spaces': 'drive',
-        'orderBy': 'modifiedTime desc',
-        'pageSize': '1',
-        'fields': 'files(id,name,modifiedTime)',
-      }),
-      headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 30));
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw _driveException(response.statusCode);
-    }
-    final files = (jsonDecode(response.body) as Map)['files'];
-    if (files is! List || files.isEmpty) return null;
-    _knownDriveFileId = '${files.first['id']}';
-    return _knownDriveFileId;
-  }
-
-  Future<String?> downloadGoogleDriveBackup({bool allowPrompt = true}) async {
-    final token = await _driveToken(allowPrompt: allowPrompt);
-    if (token == null || token.isEmpty) return null;
-    final id = _knownDriveFileId ?? await _findDriveBackup(token);
-    if (id == null) return null;
-    final response = await http.get(
-      Uri.https('www.googleapis.com', '/drive/v3/files/$id', {
-        'alt': 'media',
-      }),
-      headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 30));
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw _driveException(response.statusCode);
-    }
-    return utf8.decode(response.bodyBytes);
-  }
+  Future<String?> downloadGoogleDriveBackup({bool allowPrompt = true}) =>
+      _withDrive(
+          allowPrompt: allowPrompt,
+          use: (drive) async {
+            final id = (await drive.snapshots()).firstOrNull?.id;
+            return id == null ? null : drive.download(id);
+          });
 
   Future<bool> isICloudAvailable() async {
     if (kIsWeb || !Platform.isIOS) return false;
@@ -496,12 +340,16 @@ class CloudBackupService extends ChangeNotifier {
     }
   }
 
-  Future<void> uploadICloud(String json) async {
+  Future<void> uploadICloud(String json, {required DateTime now}) async {
     if (kIsWeb || !Platform.isIOS) {
       throw const FormatException('نسخ iCloud متاح على iPhone وiPad بس');
     }
     try {
-      await _icloudChannel.invokeMethod<void>('saveBackup', {'json': json});
+      await _icloudChannel.invokeMethod<void>('saveBackup', {
+        'json': json,
+        'name':
+            'milano-backup-${now.toUtc().toIso8601String().replaceAll(':', '-')}-v$appVersion',
+      });
     } on PlatformException catch (error) {
       throw FormatException(error.message ?? 'ما نجح الحفظ في iCloud Drive');
     } on MissingPluginException {
@@ -516,15 +364,6 @@ class CloudBackupService extends ChangeNotifier {
     } on PlatformException catch (error) {
       throw FormatException(error.message ?? 'ما نجح قراءة نسخة iCloud');
     }
-  }
-
-  FormatException _driveException(int statusCode) {
-    if (statusCode == 401 || statusCode == 403) {
-      return const FormatException(
-        'رفض Google الوصول إلى Drive؛ أعد ربط الحساب وتأكد من صلاحيات النسخ',
-      );
-    }
-    return FormatException('ما نجح الاتصال بـ Google Drive (رمز $statusCode)');
   }
 
   String _arabicError(Object error) {

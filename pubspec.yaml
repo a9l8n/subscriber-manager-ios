@@ -33,6 +33,7 @@ dependencies:
   flutter_local_notifications: ^19.5.0
   timezone: ^0.10.1
   flutter_inappwebview: ^6.1.5
+  cryptography: ^2.7.0
   # أضف لاحقاً (المرحلة 2): firebase_core, firebase_auth, cloud_firestore, firebase_storage
 dev_dependencies:
   flutter_test:

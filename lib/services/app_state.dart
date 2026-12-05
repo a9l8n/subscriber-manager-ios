@@ -560,12 +560,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  static bool _mergerSet = (() {
-    CloudBackupService.merger = (local, remote) =>
-        _mergeState(_normalize(local), _normalize(remote));
-    return true;
-  })();
-
   /// آخر بيانات بوابة محفوظة محلياً: تظهر فور فتح التطبيق قبل اكتمال الشبكة.
   Future<void> _loadPortalCache() async {
     try {
@@ -614,7 +608,6 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _persistNow() async {
-    if (!_mergerSet) return;
     if (!_ready) await loadLocal();
     _migrateLedger();
     final savedSettings = settings;

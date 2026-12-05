@@ -1,3 +1,5 @@
+import '../widgets/cloud_backup_passphrase.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../widgets/transition_dialog.dart';
 import '../core/app_version.dart';
 import 'milano/whatsapp_center_screen.dart' show adoptOfficialTemplates, restorePreviousTemplates;
@@ -30,7 +32,6 @@ import '../services/desktop_drive_auth.dart';
 
 enum _ImportAction { merge, replace }
 
-enum _DriveLinkChoice { restore, upload, cancel }
 
 class _Sec {
   final String title;
@@ -77,7 +78,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    if (!widget.messagingOnly) _checkICloud();
+    if (!widget.messagingOnly) {
+      _checkICloud();
+      CloudBackupService.instance.loadStatus();
+    }
   }
 
   Future<void> _checkICloud() async {
@@ -143,91 +147,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await AppState.i.setSetting('cloudBackupGoogleEmail', email);
       await AppState.i.setSetting('cloudBackupGoogleDriveEnabled', true);
 
-      final remoteJson = await cloud.downloadGoogleDriveBackup(
-        allowPrompt: false,
-      );
-      final local = AppState.i.exportBackup();
-      final localHasData = (local['customers'] as List).isNotEmpty ||
-          (local['transactions'] as List).isNotEmpty;
-      if (remoteJson != null) {
-        final decoded = jsonDecode(remoteJson);
-        if (decoded is! Map ||
-            decoded['version'] != 1 ||
-            decoded['customers'] is! List ||
-            decoded['transactions'] is! List) {
-          throw const FormatException('النسخة الموجودة في Drive غير صالحة');
-        }
-        final remote = Map<String, dynamic>.from(decoded);
-        final remoteHasData = (remote['customers'] as List).isNotEmpty ||
-            (remote['transactions'] as List).isNotEmpty;
-        if (!localHasData && remoteHasData) {
-          await AppState.i.importBackup(remote, merge: false);
-          if (mounted) _message('تم تنزيل واستعادة نسخة Drive تلقائياً');
-        } else if (localHasData && remoteHasData) {
-          if (!mounted) return;
-          final choice = await showDialog<_DriveLinkChoice>(
-            context: context,
-            builder: (dialogContext) => AlertDialog(
-              title: const Text('نسخة موجودة في Google Drive'),
-              content: const Text(
-                'اكو بيانات على هذا الجهاز وفي Drive. تريد تدمج نسخة Drive ويا الجهاز لو تستبدلها بالنسخة الموجودة هنا؟',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(
-                    dialogContext,
-                    _DriveLinkChoice.cancel,
-                  ),
-                  child: const Text('لاحقاً'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(
-                    dialogContext,
-                    _DriveLinkChoice.restore,
-                  ),
-                  child: const Text('دمج نسخة Drive'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(
-                    dialogContext,
-                    _DriveLinkChoice.upload,
-                  ),
-                  child: const Text('استخدام بيانات الجهاز'),
-                ),
-              ],
-            ),
-          );
-          if (choice == _DriveLinkChoice.restore) {
-            await AppState.i.importBackup(remote, merge: true);
-          } else if (choice == _DriveLinkChoice.upload) {
-            await cloud.uploadNow(
-              json: const JsonEncoder.withIndent('  ')
-                  .convert(AppState.i.exportBackup()),
-              googleDriveEnabled: true,
-              iCloudEnabled:
-                  AppState.i.settings['cloudBackupICloudEnabled'] == true,
-              allowGooglePrompt: false,
-            );
-          }
-        } else {
-          await cloud.uploadNow(
-            json: const JsonEncoder.withIndent('  ')
-                .convert(AppState.i.exportBackup()),
-            googleDriveEnabled: true,
-            iCloudEnabled:
-                AppState.i.settings['cloudBackupICloudEnabled'] == true,
-            allowGooglePrompt: false,
-          );
-        }
-      } else {
-        await cloud.uploadNow(
-          json: const JsonEncoder.withIndent('  ')
-              .convert(AppState.i.exportBackup()),
-          googleDriveEnabled: true,
-          iCloudEnabled:
-              AppState.i.settings['cloudBackupICloudEnabled'] == true,
-          allowGooglePrompt: false,
-        );
+      if (mounted) {
+        _message('تم ربط Google Drive. يمكنك رفع نسخة أو اختيار نسخة للاستعادة.');
       }
       if (mounted) setState(() {});
     } catch (error) {
@@ -257,6 +178,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _uploadCloudNow() async {
     setState(() => _busy = true);
     try {
+      final cloud = CloudBackupService.instance;
+      if (await cloud.backupPassphrase() == null) {
+        if (!mounted) return;
+        final phrase = await askBackupPassphrase(context, create: true);
+        if (phrase == null) return;
+        await cloud.saveBackupPassphrase(phrase);
+      }
       await AppState.i.loadLocal();
       await CloudBackupService.instance.uploadNow(
         json: const JsonEncoder.withIndent('  ')
@@ -444,7 +372,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (mounted) _message('ماكو نسخة في Google Drive');
         return;
       }
-      final decoded = jsonDecode(json);
+      if (!mounted) return;
+      final plain = await unlockCloudBackup(context, json);
+      if (plain == null) return;
+      final decoded = jsonDecode(plain);
       if (decoded is! Map ||
           decoded['customers'] is! List ||
           decoded['transactions'] is! List) {
@@ -1408,24 +1339,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     leading: Icon(Icons.info_outline_rounded),
                     title: Text('iCloud Drive متاح على iPhone وiPad بس'),
                   ),
+                ListTile(
+                  leading: const Icon(Icons.folder_open),
+                  title: const Text('فتح مجلد النسخ في Google Drive'),
+                  onTap: _busy ? null : () async {
+                    try {
+                      final uri = await CloudBackupService.instance.driveFolderUri();
+                      if (mounted && !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+                        if (mounted) _message('تعذّر فتح مجلد Drive');
+                      }
+                    } catch (error) {
+                      if (mounted) _message(_cloudError(error));
+                    }
+                  },
+                ),
                 ListenableBuilder(
                   listenable: CloudBackupService.instance,
                   builder: (context, _) {
                     final cloud = CloudBackupService.instance;
-                    final status = cloud.uploading
-                        ? 'دا يرفع النسخة…'
-                        : cloud.lastError ??
-                            (cloud.lastSuccess == null
-                                ? 'النسخ يصير تلقائياً بعد حفظ البيانات'
-                                : 'آخر رفع ناجح: ${cloud.lastSuccess}');
-                    return ListTile(
-                      leading: Icon(
-                        cloud.lastError == null
-                            ? Icons.cloud_done_outlined
-                            : Icons.cloud_off_outlined,
-                      ),
-                      title: Text(status),
-                    );
+                    Widget provider(String title, String? at, String? error) {
+                      final stamp = DateTime.tryParse(at ?? '');
+                      final label = stamp == null ? 'لا رفع ناجح مؤكد' :
+                        'آخر رفع مؤكد: ${DateFormat('yyyy/MM/dd HH:mm', 'en').format(
+                          stamp.toUtc().add(const Duration(hours: 3)))} · بغداد';
+                      return ListTile(
+                        leading: Icon(error == null ? Icons.cloud_outlined : Icons.cloud_off_outlined),
+                        title: Text(title),
+                        subtitle: Text(error == null ? label : '$label\n$error'),
+                      );
+                    }
+                    return Column(children: [
+                      provider('Google Drive', cloud.driveLastSuccess, cloud.driveError),
+                      provider('iCloud', cloud.iCloudLastSuccess, cloud.iCloudError),
+                      if (cloud.uploading) const LinearProgressIndicator(),
+                    ]);
                   },
                 ),
                 Padding(
@@ -1479,7 +1426,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _busy ? null : _pickSnapshot,
                       icon: const Icon(Icons.history_rounded),
-                      label: const Text('نسخ سابقة (آخر 7 أيام)'),
+                      label: const Text('النسخ السابقة في Drive'),
                     ),
                   ),
                 ),

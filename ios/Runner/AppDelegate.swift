@@ -32,13 +32,13 @@ private final class ICloudBackupPlugin: NSObject, FlutterPlugin {
   private static let channelName = "com.subscribermanager.app/icloud_backup"
   private static let backupPath = ["Documents", "Wakeel", "wakeel-app-backup.json"]
 
-  /// iCloud إذا كان متاحاً، وإلا مجلد Documents المحلي (يظهر في تطبيق الملفات).
   private static func baseDirectory() throws -> URL {
-    if let container = FileManager.default.url(forUbiquityContainerIdentifier: nil) {
-      return container
+    guard let container = FileManager.default.url(forUbiquityContainerIdentifier: nil) else {
+      throw NSError(domain: "MILANO.iCloud", code: 1, userInfo: [
+        NSLocalizedDescriptionKey: "لم تتوفر حاوية iCloud Drive"
+      ])
     }
-    // مسار backupPath يبدأ بـ Documents، فالأساس هو مجلد التطبيق
-    return URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+    return container
   }
 
   static func register(with registrar: FlutterPluginRegistrar) {
@@ -54,12 +54,15 @@ private final class ICloudBackupPlugin: NSObject, FlutterPlugin {
     switch call.method {
     case "isAvailable":
       DispatchQueue.global(qos: .utility).async {
-        DispatchQueue.main.async { result(true) }
+        let available = (try? Self.baseDirectory()) != nil
+        DispatchQueue.main.async { result(available) }
       }
     case "saveBackup":
       guard
         let arguments = call.arguments as? [String: Any],
-        let json = arguments["json"] as? String
+        let json = arguments["json"] as? String,
+        let name = arguments["name"] as? String,
+        name.range(of: "^milano-backup-[0-9TZ.\\-]+-v[0-9.+]+$", options: .regularExpression) != nil
       else {
         result(FlutterError(
           code: "invalid_backup",
@@ -78,9 +81,30 @@ private final class ICloudBackupPlugin: NSObject, FlutterPlugin {
             at: directory,
             withIntermediateDirectories: true
           )
-          let file = Self.backupPath.last!
+          let file = "\(name)-\(UUID().uuidString).json"
           let destination = directory.appendingPathComponent(file)
-          try Data(json.utf8).write(to: destination, options: .atomic)
+          let bytes = Data(json.utf8)
+          try bytes.write(to: destination, options: .atomic)
+          guard try Data(contentsOf: destination) == bytes else {
+            throw NSError(domain: "MILANO.iCloud", code: 2, userInfo: [
+              NSLocalizedDescriptionKey: "محتوى نسخة iCloud لا يطابق المصدر"
+            ])
+          }
+          var confirmed = false
+          for _ in 0..<30 {
+            var freshURL = destination
+            freshURL.removeAllCachedResourceValues()
+            if (try? freshURL.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey]).ubiquitousItemIsUploaded) == true {
+              confirmed = true
+              break
+            }
+            Thread.sleep(forTimeInterval: 1)
+          }
+          guard confirmed else {
+            throw NSError(domain: "MILANO.iCloud", code: 3, userInfo: [
+              NSLocalizedDescriptionKey: "حُفظت النسخة في حاوية iCloud ولم يؤكد النظام اكتمال الرفع بعد"
+            ])
+          }
           DispatchQueue.main.async { result(nil) }
         } catch {
           DispatchQueue.main.async {
@@ -96,10 +120,27 @@ private final class ICloudBackupPlugin: NSObject, FlutterPlugin {
       DispatchQueue.global(qos: .utility).async {
         do {
           let container = try Self.baseDirectory()
-          let file = Self.backupPath.reduce(container) {
-            $0.appendingPathComponent($1, isDirectory: $1 != Self.backupPath.last)
+          let directory = Self.backupPath.dropLast().reduce(container) {
+            $0.appendingPathComponent($1, isDirectory: true)
+          }
+          let old = directory.appendingPathComponent(Self.backupPath.last!)
+          let files = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil
+          )) ?? []
+          let newest = files.filter {
+            $0.lastPathComponent.hasPrefix("milano-backup-") &&
+              $0.pathExtension == "json"
+          }.max { $0.lastPathComponent < $1.lastPathComponent }
+          let file = newest ?? old
+          if FileManager.default.isUbiquitousItem(at: file) {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: file)
           }
           let json = try? String(contentsOf: file, encoding: .utf8)
+          if newest != nil && json == nil {
+            throw NSError(domain: "MILANO.iCloud", code: 4, userInfo: [
+              NSLocalizedDescriptionKey: "ينزّل iCloud أحدث نسخة. حاول مرة أخرى بعد اكتمال التنزيل"
+            ])
+          }
           DispatchQueue.main.async { result(json) }
         } catch {
           DispatchQueue.main.async {
