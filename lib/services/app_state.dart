@@ -4707,12 +4707,22 @@ eventKey: expires,
     return _workflowCache = value;
   }
 
+  WorkExpenseCategory get lastSmartExpenseCategory {
+    for (final tx in finance.query(kinds: const {FinKind.expense})) {
+      if (workflowKind(tx.raw)?.acceptsExpenseCategory != true) continue;
+      final category = WorkExpenseCategory.fromStored(tx.raw['workExpenseCategory']);
+      if (category != null) return category;
+    }
+    return WorkExpenseCategory.other;
+  }
+
   Future<void> saveSmartWork({
     required String id,
     required WorkKind kind,
     required int amount,
     required String month,
     String? account,
+    WorkExpenseCategory? expenseCategory,
     String ref = '',
     String item = '',
     int? salePrice,
@@ -4742,6 +4752,10 @@ eventKey: expires,
         'workKind': kind.name, 'workMonth': month, 'workRef': ref,
         'itemName': item.trim(), 'salePrice': salePrice,
         'capitalPart': capitalPart,
+        if (kind.acceptsExpenseCategory && expenseCategory != null) ...{
+          'workExpenseCategory': expenseCategory.name,
+          'category': expenseCategory.label,
+        },
         'workSubscriber': subscriber.trim(), 'note': note.trim(),
         if (account != null) 'fundingAccount': account,
         if (kind == WorkKind.rebate) 'rebateMonth': month,
@@ -4778,6 +4792,8 @@ eventKey: expires,
               other['amount'] == amount && other['workMonth'] == month &&
               other['fundingAccount'] == account && other['workRef'] == ref &&
               other['itemName'] == item.trim() &&
+              other['workExpenseCategory'] ==
+                  (kind.acceptsExpenseCategory ? expenseCategory?.name : null) &&
               (DateTime.tryParse('${other['createdAt']}')?.isAfter(recent) ?? false))) {
         throw StateError('هاي الحركة تشبه حركة قبل قليل. راجعها قبل تكرارها.');
       }

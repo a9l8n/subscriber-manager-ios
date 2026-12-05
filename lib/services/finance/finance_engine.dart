@@ -252,6 +252,7 @@ class FinanceEngine {
       a.raw['workMonth'] == b.raw['workMonth'] &&
       a.raw['salePrice'] == b.raw['salePrice'] &&
       a.raw['capitalPart'] == b.raw['capitalPart'] &&
+      a.raw['workExpenseCategory'] == b.raw['workExpenseCategory'] &&
       a.raw['workSubscriber'] == b.raw['workSubscriber'] &&
       a.raw['itemName'] == b.raw['itemName'] &&
       (a.kind != FinKind.portalFunding || a.fundingAccount == b.fundingAccount) &&

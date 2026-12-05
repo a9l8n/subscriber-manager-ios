@@ -135,6 +135,29 @@ void main() {
     expect(restored.transactions.where((r) => r['workKind'] != null), hasLength(2));
   });
 
+  test('تصنيف الصرفية يتذكر آخر حركة محفوظة بعد إعادة فتح قاعدة 4.2.11', () async {
+    final db = await _seed(_base());
+    final app = await _open(db);
+    final priorDebt = app.totalDebt;
+    await app.addOwnerEntry(kind: 'capitalIn', amount: 62000, date: '2025-04-01');
+    await app.closeCycle(ownerDue: 0, ownerPaid: 0);
+    final archiveBefore = jsonEncode(app.closedPeriods);
+    await app.saveSmartWork(id: 'expense-before-reopen', kind: WorkKind.expense,
+        amount: 2000, month: '2026-12', account: 'cash',
+        expenseCategory: WorkExpenseCategory.generator);
+    final reopened = await _open(db);
+    expect(reopened.lastSmartExpenseCategory, WorkExpenseCategory.generator);
+    await reopened.saveSmartWork(id: 'expense-after-reopen', kind: WorkKind.expense,
+        amount: 2000, month: '2026-12', account: 'cash',
+        expenseCategory: WorkExpenseCategory.transport);
+    final finalState = await _open(db);
+    expect(finalState.lastSmartExpenseCategory, WorkExpenseCategory.transport);
+    expect(finalState.finance.summarize(FinRange.all).expenses, 4000);
+    expect(finalState.ownerSummary.capitalOutstanding, 62000);
+    expect(finalState.totalDebt, priorDebt);
+    expect(jsonEncode(finalState.closedPeriods), archiveBefore);
+  });
+
   test('مطابقة صفرية تبقى بعد إعادة الفتح بلا حركة مالية أو تكرار', () async {
     final db = await _seed(_base());
     final state = await _open(db);

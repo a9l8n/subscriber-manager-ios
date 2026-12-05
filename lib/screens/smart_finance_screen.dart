@@ -3,6 +3,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 
 import '../services/app_state.dart';
 import '../services/finance/finance_ids.dart';
+import '../services/finance/inventory_review.dart';
 import '../services/finance/finance_time.dart';
 import '../services/finance/finance_engine.dart';
 import '../services/finance/owner_reconciliation.dart';
@@ -41,9 +42,8 @@ class SmartFinanceScreen extends StatelessWidget {
           final expected = app.ownerExpectedBalances;
           final actualLiquid = confirmedLiquidAssets(actual);
           final expectedLiquid = confirmedLiquidAssets(expected);
-          final difference = actualLiquid == null || expectedLiquid == null
-              ? null
-              : actualLiquid - expectedLiquid;
+          final review = InventoryReview.build(
+              match: last, finance: app.finance, workflow: work);
           final net = month?.complete == true ? month!.net : null;
           final cards = <Widget>[
             ExpansionTile(
@@ -69,8 +69,9 @@ class SmartFinanceScreen extends StatelessWidget {
                     '${_money(actual[BoxAccount.cash])} / ${_money(expected[BoxAccount.cash])}'),
                 _line('إلكتروني فعلي / متوقع',
                     '${_money(actual[BoxAccount.electronic])} / ${_money(expected[BoxAccount.electronic])}'),
-                _line('الفرق منذ آخر جرد، وقد يشمل حركات لاحقة',
-                    _money(difference)),
+                _line('الفرق وقت الجرد', _money(review.variance)),
+                if (review.clues.isNotEmpty)
+                  _line('للمراجعة فقط', review.clues.map(_clueText).join('\n')),
               ],
             ),
             ExpansionTile(
@@ -217,6 +218,24 @@ class SmartFinanceScreen extends StatelessWidget {
     );
   }
 
+  String _clueText(InventoryClue clue) => switch (clue) {
+        InventoryClue.timing =>
+          'أكو حركات بعد الجرد. قارن الموجود والمتوقع بنفس الوقت.',
+        InventoryClue.portalFunding =>
+          'راجع تعبئة البوابة المسجّلة ومصدر الدفع.',
+        InventoryClue.expenses => 'راجع الصرفيات المسجّلة وطريقة دفعها.',
+        InventoryClue.accessoryCost =>
+          'أكو تكلفة نواعم بعدها ما رجعت. راجع توقيتها.',
+        InventoryClue.financing =>
+          'راجع تاريخ التمويل والمبالغ المستلمة فعلاً.',
+        InventoryClue.possibleDuplicate =>
+          'أكو حركات متشابهة بوقت قريب. راجعها قبل اعتبارها مكررة.',
+        InventoryClue.unexplainedShortfall =>
+          'إذا بقى نقص، راجع الصرفيات أو السحوبات التي قد تكون غير مسجّلة.',
+        InventoryClue.unexplainedSurplus =>
+          'إذا بقى فائض، راجع المقبوضات أو التمويل الذي قد يكون غير مسجّل.',
+      };
+
   Widget _line(String title, String amount) =>
       ListTile(dense: true, title: Text(title), subtitle: Text(amount));
 }
@@ -248,6 +267,7 @@ class _WorkEditorState extends State<_WorkEditor> {
   final id = FinanceIds.next();
   late var kind = widget.reversal == null ? widget.initial : WorkKind.reversal;
   String? account, ref, subscriber, error;
+  late var expenseCategory = widget.app.lastSmartExpenseCategory;
   bool busy = false;
   bool confirmSimilar = false;
 
@@ -281,6 +301,7 @@ class _WorkEditorState extends State<_WorkEditor> {
         amount: value.toInt(),
         month: month.text.trim(),
         account: SmartWorkflow.needsAccount(kind) ? account : null,
+        expenseCategory: kind.acceptsExpenseCategory ? expenseCategory : null,
         ref: widget.reversal ?? ref ?? '',
         item: item.text,
         salePrice: sale?.toInt(),
@@ -392,6 +413,22 @@ class _WorkEditorState extends State<_WorkEditor> {
                     enabled: !busy,
                     decoration: const InputDecoration(
                         labelText: 'شهر الراجع أو الاستقطاع (YYYY-MM)')),
+              if (kind.acceptsExpenseCategory)
+                DropdownButtonFormField<WorkExpenseCategory>(
+                  initialValue: expenseCategory,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'تصنيف الصرفية'),
+                  items: [
+                    for (final entry in WorkExpenseCategory.values)
+                      DropdownMenuItem(value: entry, child: Text(entry.label)),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (entry) => setState(() {
+                            expenseCategory = entry!;
+                            confirmSimilar = false;
+                          }),
+                ),
               if (SmartWorkflow.needsAccount(kind))
                 DropdownButtonFormField<String>(
                   initialValue: account,
