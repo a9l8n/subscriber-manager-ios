@@ -13,3 +13,14 @@ bool opensPhoneForOperation(Map<String, dynamic> settings) =>
       OperationDelivery.phone || OperationDelivery.legacy => true,
       _ => false,
     };
+
+/// An enabled archive rule owns the legacy route even when it queues review.
+bool archivedReceiptOpensPhone(Map<String, dynamic> settings,
+        {required bool gatewayOwnsArchive, bool stopped = false}) =>
+    !stopped &&
+    settings['notifyOnPayment'] != false &&
+    switch (operationDelivery(settings)) {
+      OperationDelivery.phone => true,
+      OperationDelivery.legacy => !gatewayOwnsArchive,
+      _ => false,
+    };
