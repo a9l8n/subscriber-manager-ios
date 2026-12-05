@@ -93,6 +93,16 @@ void main() {
     expect(reopened.ownerExpectedBalances[BoxAccount.portal], 30000);
     expect(readBoxAmounts(reopened.ownerMatches.single['actual'])[BoxAccount.cash], 50000);
     expect(reopened.finance.summarize(FinRange.all).netCashFlow, 0);
+    await reopened.saveSmartWork(
+      id: 'salary-note', kind: WorkKind.personalFunding, amount: 100,
+      month: '2026-12', account: 'cash', note: 'دفعة شخصية من راتب سابق',
+    );
+    final again = await _open(db);
+    expect(again.transactions.singleWhere((r) => r['id'] == 'salary-note')['type'],
+        'smart_finance');
+    expect(again.finance.summarize(FinRange.all).expenses, 0);
+    expect(again.finance.summarize(FinRange.all).netCashFlow, 100);
+
   });
 
   test('مطابقة صفرية تبقى بعد إعادة الفتح بلا حركة مالية أو تكرار', () async {
