@@ -181,7 +181,9 @@ void main() {
         ));
     await display();
     final auditTile = find.byKey(const PageStorageKey('owner-credits-expansion'));
-    await tester.scrollUntilVisible(auditTile, 300);
+    await tester.scrollUntilVisible(auditTile, 300,
+        scrollable: find.byWidgetPredicate(
+            (widget) => widget is Scrollable && widget.axisDirection == AxisDirection.down));
     await tester.pumpAndSettle();
     await tester.tap(find.text('مراجعة الأرصدة الدائنة'));
     await tester.pumpAndSettle();
@@ -189,7 +191,9 @@ void main() {
     await display();
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.scrollUntilVisible(auditTile, 300);
+    await tester.scrollUntilVisible(auditTile, 300,
+        scrollable: find.byWidgetPredicate(
+            (widget) => widget is Scrollable && widget.axisDirection == AxisDirection.down));
     expect(auditTile, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
