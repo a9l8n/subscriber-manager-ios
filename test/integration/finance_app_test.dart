@@ -12,6 +12,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/services/app_state.dart';
+import 'package:wakeel_app/services/cloud_backup_envelope.dart';
 import 'package:wakeel_app/services/finance/finance_engine.dart';
 import 'package:wakeel_app/services/finance/smart_workflow.dart';
 import 'package:wakeel_app/services/finance/finance_time.dart';
@@ -103,6 +104,34 @@ void main() {
     expect(again.finance.summarize(FinRange.all).expenses, 0);
     expect(again.finance.summarize(FinRange.all).netCashFlow, 100);
 
+  });
+
+  test('نسخة مشفرة تحافظ على شراء النواعم وقبضها دون مضاعفة عند الدمج',
+      () async {
+    final source = await _open(await _seed(_base()));
+    await source.saveSmartWork(
+      id: 'router-purchase-backup', kind: WorkKind.itemBuy, amount: 30000,
+      month: '2026-12', account: 'cash', item: 'راوتر تجريبي', salePrice: 40000,
+    );
+    await source.saveSmartWork(
+      id: 'router-receipt-backup', kind: WorkKind.itemReceipt, amount: 35000,
+      month: '2026-12', account: 'electronic', ref: 'router-purchase-backup',
+    );
+    const phrase = 'synthetic finance test phrase';
+    final envelope = await CloudBackupEnvelope.seal(
+      jsonEncode(source.exportBackup()), phrase,
+    );
+    final payload = jsonDecode(await CloudBackupEnvelope.open(envelope, phrase))
+        as Map<String, dynamic>;
+    final targetDb = await _seed(_base());
+    final target = await _open(targetDb);
+    await target.importBackup(payload, merge: true);
+    await target.importBackup(payload, merge: true);
+    final restored = await _open(targetDb);
+    expect(restored.smartWorkflow.itemDebt, 5000);
+    expect(restored.smartWorkflow.profitReceived, 5000);
+    expect(restored.debtFor('S2'), source.debtFor('S2'));
+    expect(restored.transactions.where((r) => r['workKind'] != null), hasLength(2));
   });
 
   test('مطابقة صفرية تبقى بعد إعادة الفتح بلا حركة مالية أو تكرار', () async {
