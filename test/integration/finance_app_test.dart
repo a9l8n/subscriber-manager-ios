@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:wakeel_app/screens/owner_ledger_screen.dart';
 import 'package:http/http.dart' as http;
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/services/app_state.dart';
@@ -65,7 +66,8 @@ double _sum(Iterable<FinTx> l) => l.fold<double>(0, (a, t) => a + t.amount);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() {
+  setUpAll(() async {
+    await initializeDateFormatting('ar');
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
   });

@@ -27,9 +27,13 @@ Map<String, dynamic> normalizeFinanceFlags(
   Map<String, dynamic> row,
   Iterable<String> fields,
 ) {
-  return {
-    ...row,
-    for (final field in fields)
-      if (readFinanceFlag(row[field]) case final bool flag) field: flag,
-  };
+  Map<String, dynamic>? normalized;
+  for (final field in fields) {
+    final value = row[field];
+    if (value is! num) continue;
+    if (readFinanceFlag(value) case final bool flag) {
+      (normalized ??= {...row})[field] = flag;
+    }
+  }
+  return normalized ?? row;
 }
