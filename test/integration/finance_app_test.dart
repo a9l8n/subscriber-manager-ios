@@ -138,8 +138,10 @@ void main() {
   test('تصنيف الصرفية يتذكر آخر حركة محفوظة بعد إعادة فتح قاعدة 4.2.11', () async {
     final db = await _seed(_base());
     final app = await _open(db);
+    await app.addPayment('S2', 1000);
     final priorDebt = app.totalDebt;
     await app.addOwnerEntry(kind: 'capitalIn', amount: 62000, date: '2025-04-01');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
     await app.closeCycle(ownerDue: 0, ownerPaid: 0);
     final archiveBefore = jsonEncode(app.closedPeriods);
     await app.saveSmartWork(id: 'expense-before-reopen', kind: WorkKind.expense,
