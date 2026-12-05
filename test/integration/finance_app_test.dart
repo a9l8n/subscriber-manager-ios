@@ -120,6 +120,7 @@ void main() {
     const phrase = 'synthetic finance test phrase';
     final envelope = await CloudBackupEnvelope.seal(
       jsonEncode(source.exportBackup()), phrase,
+      version: "4.2.11+515", now: DateTime.utc(2026, 12, 5),
     );
     final payload = jsonDecode(await CloudBackupEnvelope.open(envelope, phrase))
         as Map<String, dynamic>;
