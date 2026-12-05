@@ -4293,7 +4293,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                     label: const Text('فحص الإنترنت'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: () => _open(const OwnerLedgerScreen()),
+                    onPressed: () => _open(const SmartFinanceScreen()),
                     icon: const Icon(Icons.account_balance_outlined),
                     label: const Text('دفتر المالك والصندوق'),
                   ),
