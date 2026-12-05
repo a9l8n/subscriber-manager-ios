@@ -7,6 +7,7 @@ import '../services/messaging/milano_connect.dart';
 import '../services/messaging/operation_delivery.dart';
 import '../services/finance/finance_time.dart';
 import '../services/finance/finance_ids.dart';
+import '../services/finance/finance_engine.dart';
 import '../widgets/smart_amount_field.dart';
 import 'finance_detail_screen.dart';
 
@@ -328,6 +329,7 @@ class _MonthDetail extends StatelessWidget {
     final ctrl = SmartAmountController(dinars: allowed, minimum: 1, maximum: allowed.floor());
     final opId = FinanceIds.next();
     double? confirmed;
+    FinanceAccount? account;
     var busy = false;
     String? err;
     await showSmartAmountDialog<void>(
@@ -343,6 +345,15 @@ class _MonthDetail extends StatelessWidget {
               controller: ctrl,
               enabled: !busy,
               decoration: const InputDecoration(labelText: 'المبلغ (جزئي أو كامل)'),
+            ),
+            DropdownButtonFormField<FinanceAccount>(
+              initialValue: account,
+              decoration: const InputDecoration(labelText: 'طريقة القبض'),
+              items: [
+                for (final method in [FinanceAccount.cash, FinanceAccount.electronic])
+                  DropdownMenuItem(value: method, child: Text(method.label)),
+              ],
+              onChanged: busy ? null : (value) => setS(() => account = value),
             ),
             if (err != null)
               Padding(
@@ -363,6 +374,10 @@ class _MonthDetail extends StatelessWidget {
                         setS(() => err = 'اكتب مبلغ صحيح');
                         return;
                       }
+                      if (account == null) {
+                        setS(() => err = 'اختر طريقة القبض');
+                        return;
+                      }
                       setS(() {
                         busy = true;
                         err = null;
@@ -371,7 +386,7 @@ class _MonthDetail extends StatelessWidget {
                         final saved = await AppState.i.payArchivedDebt(
                             cycleKey: AppState.archiveKeyOf(p),
                             debtorId: '${d['id']}',
-                            amount: v, opId: opId);
+                            amount: v, opId: opId, account: account);
                         if (saved) confirmed = v;
                         if (ctx.mounted) Navigator.pop(ctx);
                       } catch (e) {

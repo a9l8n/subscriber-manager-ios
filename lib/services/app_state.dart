@@ -4693,9 +4693,16 @@ eventKey: expires,
     );
   }
 
-  SmartWorkflow get smartWorkflow => SmartWorkflow(
-        finance.txs.map((entry) => entry.raw),
-      );
+  FinanceEngine? _workflowEngine;
+  SmartWorkflow? _workflowCache;
+
+  SmartWorkflow get smartWorkflow {
+    final engine = finance;
+    if (identical(engine, _workflowEngine)) return _workflowCache!;
+    final value = SmartWorkflow(engine.txs.map((entry) => entry.raw));
+    _workflowEngine = engine;
+    return _workflowCache = value;
+  }
 
   Future<void> saveSmartWork({
     required String id,
@@ -4708,6 +4715,7 @@ eventKey: expires,
     int? salePrice,
     String subscriber = '',
     String note = '',
+    bool confirmSimilar = false,
   }) async {
     if (!_ready) await loadLocal();
     final next = _persistTail.then((_) async {
@@ -4750,11 +4758,23 @@ eventKey: expires,
             ? storedOpening['date']
             : "${storedOpening['date']}T${storedOpening['time']}");
         final lastMatch = BaghdadTime.parse(ownerMatches.firstOrNull?['at']);
-        if (target == null || note.trim().isEmpty ||
+        final cycle = FinRange.cycle();
+
+        if (target == null || target.wall == null || !cycle.contains(target.wall!) ||
+            note.trim().isEmpty ||
             (lastMatch != null && (target.wall == null || target.wall!.isBefore(lastMatch))) ||
             (opening != null && (target.wall == null || target.wall!.isBefore(opening)))) {
-          throw StateError('اختر حركة قائمة بعد الافتتاحي وآخر جرد واكتب سبب الإلغاء');
+          throw StateError('اختر حركة قائمة في الدورة المفتوحة وبعد الافتتاحي وآخر جرد واكتب سبب الإلغاء');
         }
+      }
+      final recent = DateTime.now().toUtc().subtract(const Duration(minutes: 2));
+      if (!confirmSimilar && kind != WorkKind.reversal &&
+          rows.any((other) => workflowKind(other) == kind &&
+              other['amount'] == amount && other['workMonth'] == month &&
+              other['fundingAccount'] == account && other['workRef'] == ref &&
+              other['itemName'] == item.trim() &&
+              (DateTime.tryParse('${other['createdAt']}')?.isAfter(recent) ?? false))) {
+        throw StateError('هاي الحركة تشبه حركة قبل قليل. راجعها قبل تكرارها.');
       }
       row['createdAt'] = DateTime.now().toUtc().toIso8601String();
       SmartWorkflow([...finance.txs.map((t) => t.raw), row],
@@ -5562,6 +5582,7 @@ eventKey: expires,
     required String debtorId,
     required double amount,
     String? opId,
+    FinanceAccount? account,
   }) async {
     if (_archivePaying) throw StateError('تسديد قيد التنفيذ');
     _archivePaying = true;
@@ -5592,6 +5613,7 @@ eventKey: expires,
         username: username,
         note: 'تسديد دين من أرشيف دورة ${'${period['cycleFrom'] ?? period['month'] ?? ''}'.split('T').first}',
         extra: <String, dynamic>{
+          if (account != null) 'fundingAccount': account.name,
           'archiveCycleId': cycleKey,
           'archiveSubject': debtorId,
           'customerName': '${d.first['name'] ?? ''}',

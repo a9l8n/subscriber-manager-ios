@@ -29,6 +29,13 @@ class SmartFinanceScreen extends StatelessWidget {
           final work = app.smartWorkflow;
           final now = BaghdadTime.monthKey(BaghdadTime.nowWall());
           final month = work.months[now];
+          final lastCount =
+              BaghdadTime.parse(app.ownerMatches.firstOrNull?['at']);
+          final later = lastCount == null
+              ? 0
+              : app.finance.txs
+                  .where((entry) => entry.wall?.isAfter(lastCount) == true)
+                  .length;
           final last = app.ownerMatches.firstOrNull;
           final actual = readBoxAmounts(last?['actual']);
           final expected = app.ownerExpectedBalances;
@@ -62,6 +69,31 @@ class SmartFinanceScreen extends StatelessWidget {
                   child: const Text('سجل الحركات'),
                 ),
               ]),
+              if (work.itemCostOutstanding > 0)
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.inventory_2_outlined),
+                  title: Text(
+                      'تكلفة نواعم لم تستردها: ${_money(work.itemCostOutstanding)}'),
+                  onTap: () =>
+                      _add(context, app, initial: WorkKind.itemReceipt),
+                ),
+              if (work.personalRecoverable > 0)
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.account_balance_wallet_outlined),
+                  title: Text(
+                      'تمويل شخصي قابل للاسترجاع: ${_money(work.personalRecoverable)}'),
+                  onTap: () => _add(context, app, initial: WorkKind.refund),
+                ),
+              if (month != null && month.rent > month.rentPaid)
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.event_available_outlined),
+                  title: Text(
+                      'باقي إيجار هذا الشهر: ${_money(month.rent - month.rentPaid)}'),
+                  onTap: () => _add(context, app, initial: WorkKind.rent),
+                ),
               const SizedBox(height: 12),
               ExpansionTile(
                 title: const Text('الفلوس المتوفرة عندي'),
@@ -69,6 +101,18 @@ class SmartFinanceScreen extends StatelessWidget {
                     'آخر جرد ${_money(actualLiquid)} · المتوقع ${_money(expectedLiquid)}'),
                 children: [
                   _line('آخر جرد', '${last?['at'] ?? 'غير مسجّل'}'),
+                  if (lastCount != null)
+                    ListTile(
+                      dense: true,
+                      title: Text('حركات بعد الجرد: $later'),
+                      onTap: () =>
+                          Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => _WorkHistory(app,
+                            after: lastCount,
+                            onReverse: (context, id) =>
+                                _add(context, app, reversal: id)),
+                      )),
+                    ),
                   _line('نقد فعلي / متوقع',
                       '${_money(actual[BoxAccount.cash])} / ${_money(expected[BoxAccount.cash])}'),
                   _line('إلكتروني فعلي / متوقع',
@@ -151,16 +195,18 @@ class SmartFinanceScreen extends StatelessWidget {
       ListTile(dense: true, title: Text(title), subtitle: Text(amount));
 }
 
-Future<void> _add(BuildContext context, AppState app, {String? reversal}) =>
+Future<void> _add(BuildContext context, AppState app,
+        {String? reversal, WorkKind initial = WorkKind.expense}) =>
     showSmartAmountDialog<void>(
       context: context,
-      builder: (_) => _WorkEditor(app, reversal: reversal),
+      builder: (_) => _WorkEditor(app, reversal: reversal, initial: initial),
     );
 
 class _WorkEditor extends StatefulWidget {
-  const _WorkEditor(this.app, {this.reversal});
+  const _WorkEditor(this.app, {this.reversal, required this.initial});
   final AppState app;
   final String? reversal;
+  final WorkKind initial;
   @override
   State<_WorkEditor> createState() => _WorkEditorState();
 }
@@ -173,10 +219,10 @@ class _WorkEditorState extends State<_WorkEditor> {
   final month =
       TextEditingController(text: BaghdadTime.monthKey(BaghdadTime.nowWall()));
   final id = FinanceIds.next();
-  late var kind =
-      widget.reversal == null ? WorkKind.expense : WorkKind.reversal;
+  late var kind = widget.reversal == null ? widget.initial : WorkKind.reversal;
   String? account, ref, subscriber, error;
   bool busy = false;
+  bool confirmSimilar = false;
 
   @override
   void dispose() {
@@ -213,6 +259,7 @@ class _WorkEditorState extends State<_WorkEditor> {
         salePrice: sale?.toInt(),
         subscriber: subscriber ?? '',
         note: note.text,
+        confirmSimilar: confirmSimilar,
       );
       if (mounted) Navigator.pop(context);
     } catch (e) {
@@ -259,6 +306,7 @@ class _WorkEditorState extends State<_WorkEditor> {
                       ? null
                       : (value) => setState(() {
                             kind = value!;
+                            confirmSimilar = false;
                             ref = null;
                             error = null;
                           }),
@@ -332,6 +380,15 @@ class _WorkEditorState extends State<_WorkEditor> {
               Text(kind == WorkKind.reversal
                   ? 'تبقى الحركة في السجل مع مرجع الإلغاء.'
                   : kind.label),
+              if (error?.contains('تشبه حركة') == true)
+                CheckboxListTile(
+                  value: confirmSimilar,
+                  title: const Text('راجعت الحركة وأريد تسجيل حركة منفصلة'),
+                  onChanged: busy
+                      ? null
+                      : (value) =>
+                          setState(() => confirmSimilar = value ?? false),
+                ),
               if (error != null)
                 Text(error!,
                     style:
@@ -349,9 +406,10 @@ class _WorkEditorState extends State<_WorkEditor> {
 }
 
 class _WorkHistory extends StatefulWidget {
-  const _WorkHistory(this.app, {required this.onReverse});
+  const _WorkHistory(this.app, {required this.onReverse, this.after});
   final AppState app;
   final Future<void> Function(BuildContext, String) onReverse;
+  final DateTime? after;
   @override
   State<_WorkHistory> createState() => _WorkHistoryState();
 }
@@ -364,12 +422,22 @@ class _WorkHistoryState extends State<_WorkHistory> {
         body: ListenableBuilder(
           listenable: widget.app,
           builder: (context, _) {
-            final entries = widget.app.finance.query().where((tx) {
+            final engine = widget.app.finance;
+            final reversed = widget.app.smartWorkflow.reversed;
+            final entries = [
+              ...engine.query(),
+              ...engine.excluded.where((tx) => reversed.contains(tx.rawId)),
+            ].where((tx) {
+              if (widget.after != null &&
+                  tx.wall?.isAfter(widget.after!) != true) return false;
               final label =
                   workflowKind(tx.raw)?.label ?? finKindLabel(tx.kind);
               return '$label ${tx.month ?? ''} ${tx.name} ${tx.note}'
                   .contains(query);
-            }).toList();
+            }).toList()
+              ..sort((a, b) => (b.wall ??
+                      DateTime.fromMillisecondsSinceEpoch(0))
+                  .compareTo(a.wall ?? DateTime.fromMillisecondsSinceEpoch(0)));
             return Column(children: [
               TextField(
                   onChanged: (value) => setState(() => query = value.trim()),
@@ -383,13 +451,16 @@ class _WorkHistoryState extends State<_WorkHistory> {
                         final tx = entries[index];
                         final kind = workflowKind(tx.raw);
                         return ListTile(
-                          title: Text(kind?.label ?? finKindLabel(tx.kind)),
+                          title: Text(
+                              '${kind?.label ?? finKindLabel(tx.kind)}${reversed.contains(tx.rawId) ? ' · ملغاة' : ''}'),
                           subtitle: Text(
                               '${tx.month ?? 'تاريخ غير معروف'} · ${tx.raw['fundingAccount'] ?? '—'} · ${tx.note}'),
                           trailing:
                               Row(mainAxisSize: MainAxisSize.min, children: [
                             Text(_money(tx.amount)),
-                            if (kind != null && kind != WorkKind.reversal)
+                            if (kind != null &&
+                                kind != WorkKind.reversal &&
+                                !reversed.contains(tx.rawId))
                               IconButton(
                                   tooltip: 'إلغاء موثق',
                                   icon: const Icon(Icons.undo),

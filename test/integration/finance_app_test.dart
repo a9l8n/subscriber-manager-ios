@@ -13,6 +13,7 @@ import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/finance/finance_engine.dart';
+import 'package:wakeel_app/services/finance/smart_workflow.dart';
 import 'package:wakeel_app/services/finance/finance_time.dart';
 import 'package:wakeel_app/services/finance/owner_reconciliation.dart';
 import 'package:wakeel_app/services/ftth_api.dart';
@@ -70,6 +71,28 @@ void main() {
     await initializeDateFormatting('ar');
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
+  });
+
+  test('الحركة الجديدة تحفظ مرة واحدة وتبقي أرصدة النسخة القديمة', () async {
+    final db = await _seed(_base());
+    final state = await _open(db);
+    final debt = state.debtFor('S2');
+    await state.saveOwnerOpening(DateTime(2025), {
+      BoxAccount.cash: 50000, BoxAccount.electronic: 0, BoxAccount.portal: 0,
+    });
+    await state.saveOwnerMatch('observed', {BoxAccount.cash: 50000});
+    Future<void> purchase() => state.saveSmartWork(
+        id: 'topup-v2', kind: WorkKind.personalTopUp, amount: 30000,
+        month: '2026-12');
+    await Future.wait([purchase(), purchase()]);
+    final reopened = await _open(db);
+    expect(reopened.transactions.where((row) => row['id'] == 'topup-v2'), hasLength(1));
+    expect(reopened.debtFor('S2'), debt);
+    expect(reopened.smartWorkflow.personalRecoverable, 30000);
+    expect(reopened.ownerExpectedBalances[BoxAccount.cash], 50000);
+    expect(reopened.ownerExpectedBalances[BoxAccount.portal], 30000);
+    expect(readBoxAmounts(reopened.ownerMatches.single['actual'])[BoxAccount.cash], 50000);
+    expect(reopened.finance.summarize(FinRange.all).netCashFlow, 0);
   });
 
   test('مطابقة صفرية تبقى بعد إعادة الفتح بلا حركة مالية أو تكرار', () async {

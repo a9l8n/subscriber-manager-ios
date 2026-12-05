@@ -154,6 +154,7 @@ class FinSummary {
   final double adjustCharges, adjustWaivers, rebateAccrued;
   final double unpairedDebtActivation, unclassifiedPayments;
   final double archivedDebtCollected;
+  final double workLiquidAdjustment, workCashAdjustment;
   final int archivedDebtCount;
   final int paymentsCount, cashActivationsCount, debtActivationsCount;
   final int expensesCount, payers, unclassifiedCount, unpairedCount;
@@ -174,6 +175,8 @@ class FinSummary {
     required this.unpairedDebtActivation,
     required this.unclassifiedPayments,
     this.archivedDebtCollected = 0,
+    this.workLiquidAdjustment = 0,
+    this.workCashAdjustment = 0,
     this.archivedDebtCount = 0,
     required this.paymentsCount,
     required this.cashActivationsCount,
@@ -192,12 +195,12 @@ class FinSummary {
 
   /// الأرصدة السائلة: النقد والماستر وزين كاش. رصيد البوابة أصل مدفوع مقدماً.
   double get netCashFlow =>
-      collected + archivedDebtCollected + rebateReceived - expenses - portalFunding;
+      collected + archivedDebtCollected + rebateReceived - expenses - portalFunding + workLiquidAdjustment;
 
   /// تُخصم من الصندوق النقدي التعبئة المموّلة منه فقط.
   double get cashBoxFlow =>
       collected + archivedDebtCollected + rebateReceived - expenses -
-      fundingFrom(FinanceAccount.cash);
+      fundingFrom(FinanceAccount.cash) + workCashAdjustment;
 
   /// الإيراد المحاسبي للفترة (استحقاق).
   double get accrualRevenue =>
@@ -502,11 +505,25 @@ class FinanceEngine {
     var arcAmt = 0.0, prior = 0.0;
     final funding = <FinanceAccount, double>{};
     var activationCosts = 0.0;
+    var workLiquidAdjustment = 0.0, workCashAdjustment = 0.0;
     final payers = <String>{};
     final paidBySubject = <String, double>{};
     for (final t in txs) {
       final w = t.wall;
       if (w == null || !r.contains(w)) continue;
+      if (workflowKind(t.raw) != null) {
+        final (cash, electronic, _) = SmartWorkflow.effect(t.raw);
+        final oldLiquid = switch (t.kind) {
+          FinKind.rebate => t.amount,
+          FinKind.expense || FinKind.portalFunding => -t.amount,
+          _ => 0.0,
+        };
+        final oldCash = t.kind == FinKind.portalFunding &&
+                t.fundingAccount != FinanceAccount.cash
+            ? 0.0 : oldLiquid;
+        workLiquidAdjustment += cash + electronic - oldLiquid;
+        workCashAdjustment += cash - oldCash;
+      }
       switch (t.kind) {
         case FinKind.payment:
           payments += t.amount;
@@ -573,6 +590,8 @@ class FinanceEngine {
       unclassifiedPayments: unclAmt,
       unclassifiedCount: unclN,
       archivedDebtCollected: arcAmt,
+      workLiquidAdjustment: workLiquidAdjustment,
+      workCashAdjustment: workCashAdjustment,
       archivedDebtCount: arcN,
       unpairedCount: unpN,
       payments: payments,
