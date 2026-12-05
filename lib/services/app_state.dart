@@ -4005,6 +4005,9 @@ eventKey: expires,
   }) {
     final item = normalizeFinanceFlags(Map<String, dynamic>.from(source),
         const ['priorDebtPayment', 'removed']);
+    // Typed workflow rows already declare their account and classification.
+    // Legacy free-text heuristics would turn a note about salary into an expense.
+    if (workflowKind(item) != null) return item;
     if ('${item['customerId'] ?? ''}'.trim().isEmpty) {
       final legacyCustomerId = _firstText([
         item['clientId'],
@@ -5308,7 +5311,7 @@ eventKey: expires,
     var changed = false;
     final records = _list(localState['transactions']);
     for (final r in records) {
-      if ('${r['type']}' != 'expense') continue;
+      if (workflowKind(r) != null || '${r['type']}' != 'expense') continue;
       if (!'${r['description'] ?? r['note'] ?? ''}'.contains('راجع')) continue;
       final d = DateTime.tryParse('${r['createdAt'] ?? ''}')?.toLocal();
       final base = d ?? DateTime.now();
