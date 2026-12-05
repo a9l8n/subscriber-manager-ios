@@ -1,5 +1,6 @@
 import 'finance_values.dart';
 import 'finance_engine.dart';
+import 'smart_workflow.dart';
 import 'finance_time.dart';
 import 'owner_ledger.dart';
 
@@ -109,6 +110,13 @@ Map<BoxAccount, double> expectedBoxAmounts({
       ledger.cardDelta + ledger.zainCashDelta + ledger.electronicDelta);
   var unknownLiquid = false;
   for (final tx in transactions) {
+    if (workflowKind(tx.raw) != null) {
+      final (cash, electronic, portal) = SmartWorkflow.effect(tx.raw);
+      apply(BoxAccount.cash, cash.toDouble());
+      apply(BoxAccount.electronic, electronic.toDouble());
+      apply(BoxAccount.portal, portal.toDouble());
+      continue;
+    }
     if (tx.kind == FinKind.activationCost) {
       apply(BoxAccount.portal, -tx.amount);
       continue;

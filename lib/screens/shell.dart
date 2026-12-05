@@ -36,7 +36,7 @@ import '../services/local_auth.dart';
 import 'global_search_screen.dart';
 import 'home_screen.dart';
 import 'insights_screens.dart';
-import 'owner_ledger_screen.dart';
+import 'smart_finance_screen.dart';
 import 'tickets_screen.dart';
 import '../services/sync_coordinator.dart';
 import '../services/notification_center.dart';
@@ -4048,7 +4048,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                   icon: Icons.account_balance_outlined,
                   title: 'دفتر المالك والصندوق',
                   subtitle: 'الأرصدة والمطابقة ومستحقات المالك',
-                  onTap: () => _open(const OwnerLedgerScreen())),
+                  onTap: () => _open(const SmartFinanceScreen())),
               HubTile(
                   icon: Icons.south_rounded,
                   title: 'تسجيل واصل',
@@ -4324,7 +4324,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           _showNotes(context);
         }),
         title('الإدارة المالية'),
-        item('دفتر المالك والصندوق', Icons.account_balance_outlined, (_) => const OwnerLedgerScreen()),
+        item('دفتر المالك والصندوق', Icons.account_balance_outlined, (_) => const SmartFinanceScreen()),
         item('الأرباح والراجع', Icons.attach_money, (_) => const ProfitStatsScreen()),
         item('سجل المصروفات', Icons.account_balance_wallet_outlined, (_) => const ExpenseLedgerScreen()),
         item('سجل العمليات المحلية', Icons.receipt_long_outlined, (_) => const OperationsLogScreen()),
