@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wakeel_app/services/finance/finance_engine.dart';
 import 'package:wakeel_app/services/finance/owner_reconciliation.dart';
 import 'package:wakeel_app/services/finance/smart_workflow.dart';
+import 'package:wakeel_app/services/messaging/operation_delivery.dart';
 
 Map<String, dynamic> work(
   WorkKind kind,
@@ -109,6 +110,22 @@ void main() {
     expect(data.ownerCapitalDelta, 45000);
     expect(data.ownerRebateDue, 102000);
     expect(SmartWorkflow.effect(split), (-100000, 0, 0));
+  });
+
+  test('archived receipts use one route even when Gateway queues review', () {
+    expect(archivedReceiptOpensPhone({}, gatewayOwnsArchive: true), isFalse);
+    expect(archivedReceiptOpensPhone({}, gatewayOwnsArchive: false), isTrue);
+    expect(
+        archivedReceiptOpensPhone({'mobileManualMessaging': true},
+            gatewayOwnsArchive: true),
+        isTrue);
+    expect(
+        archivedReceiptOpensPhone({'mobileManualMessaging': false},
+            gatewayOwnsArchive: false),
+        isFalse);
+    expect(
+        archivedReceiptOpensPhone({}, gatewayOwnsArchive: false, stopped: true),
+        isFalse);
   });
 
   test('unknown balances remain unknown', () {
