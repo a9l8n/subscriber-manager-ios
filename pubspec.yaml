@@ -32,6 +32,7 @@ dependencies:
   excel: ^4.0.0
   flutter_local_notifications: ^17.2.4
   timezone: ^0.9.4
+  cryptography: ^2.7.0
   # أضف لاحقاً (المرحلة 2): firebase_core, firebase_auth, cloud_firestore, firebase_storage
 dev_dependencies:
   flutter_test:

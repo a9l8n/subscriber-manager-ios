@@ -14,7 +14,7 @@ class DesktopDriveAuth {
   DesktopDriveAuth._();
   static final DesktopDriveAuth instance = DesktopDriveAuth._();
 
-  static const _scope = 'https://www.googleapis.com/auth/drive.file openid email';
+  static const _scope = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata openid email';
   static const _storage = FlutterSecureStorage();
   static const _kId = 'driveDesktopClientId';
   static const _kSecret = 'driveDesktopClientSecret';
