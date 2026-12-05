@@ -4781,7 +4781,9 @@ eventKey: expires,
           legacyCapital: ownerSummary.capitalOutstanding.toInt());
       final updated = [...rows, row];
       await _writeState(jsonEncode({...localState, 'transactions': updated}));
-      localState['transactions'] = updated;
+      // Legacy receipts can update the live list while SQLite is writing.
+      // Their queued write follows this one; keep them in memory for that write.
+      localState['transactions'] = [...transactions, row];
       _dataVersion++;
       notifyListeners();
       _scheduleCloudBackup();
