@@ -30,6 +30,13 @@ void main() {
             ByteData.sublistView(File(fontPath).readAsBytesSync())));
       await loader.load();
     }
+    final iconPath = Platform.environment['SMART_FINANCE_ICON_FONT'];
+    if (iconPath != null) {
+      final loader = FontLoader('MaterialIcons')
+        ..addFont(Future.value(
+            ByteData.sublistView(File(iconPath).readAsBytesSync())));
+      await loader.load();
+    }
     late AppState state;
     await tester.runAsync(() async {
       sqfliteFfiInit();
