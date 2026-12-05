@@ -159,6 +159,24 @@ void main() {
     expect(reopened.transactions, isEmpty);
   });
 
+  test('الضبط الشامل يؤرشف النطاق ويحافظ على حركة لاحقة بعد التراجع', () async {
+    final s = await _open(await _seed(_base()));
+    await s.addOwnerEntry(kind: 'capitalIn', amount: 700, date: '2026-01-01');
+    await s.saveOwnerOpening(DateTime(2026, 1, 1), {BoxAccount.cash: 10});
+    await s.saveOwnerMatch('before', {BoxAccount.cash: 700, BoxAccount.portal: 60});
+    await s.resetOwnerFinance('all', revision: s.financeResetRevision,
+        zero: visibleBoxAccounts.toSet(), clearOpening: true, closeOwnerCycle: true);
+    expect(s.ownerSummary.totalDue, 0);
+    expect(s.ownerExpectedBalances, isEmpty);
+    expect(s.ownerEntries, hasLength(1));
+    await s.setDebt('S2', 4100, opId: 'later-change');
+    final movements = jsonEncode(s.transactions);
+    await s.restoreLastOwnerReset('all', 'revert-all');
+    expect(s.ownerSummary.totalDue, 700);
+    expect(s.debtFor('S2'), 4100);
+    expect(jsonEncode(s.transactions), movements);
+  });
+
   test('ترحيل رأس المال والأرصدة دون إنشاء حركة أو حذف الأرشيف', () async {
     final s = await _open(await _seed(_base()));
     final debt = s.totalDebt;
@@ -176,27 +194,56 @@ void main() {
     expect(s.transactions, isEmpty);
   });
 
-  testWidgets('يُعاد فتح المالية بعد التمرير دون قراءة الموضع كحالة توسّع', (tester) async {
+  testWidgets('المالية تعود 30 مرة بعد التمرير والتوسيع وتبديل الثيم', (tester) async {
     final bucket = PageStorageBucket();
-    Future<void> display() => tester.pumpWidget(MaterialApp(
-          home: PageStorage(bucket: bucket, child: const OwnerLedgerScreen()),
+    final theme = ValueNotifier(ThemeMode.light);
+    addTearDown(theme.dispose);
+    final state = await tester.runAsync(() async => _open(await _seed(_base())));
+    final vertical = find.byWidgetPredicate(
+      (widget) => widget is Scrollable && widget.axisDirection == AxisDirection.down,
+    );
+    const sections = [
+      'owner-matching-expansion',
+      'owner-entries-expansion',
+      'owner-credits-expansion',
+    ];
+    Future<void> display() => tester.pumpWidget(ValueListenableBuilder(
+          valueListenable: theme,
+          builder: (context, mode, _) => MaterialApp(
+            theme: ThemeData.light(), darkTheme: ThemeData.dark(), themeMode: mode,
+            home: Scaffold(body: Builder(builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => PageStorage(bucket: bucket,
+                    child: OwnerLedgerScreen(state: state)),
+              )),
+              child: const Text('فتح المالية'),
+            ))),
+          ),
         ));
     await display();
-    final auditTile = find.byKey(const PageStorageKey('owner-credits-expansion'));
-    await tester.scrollUntilVisible(auditTile, 300,
-        scrollable: find.byWidgetPredicate(
-            (widget) => widget is Scrollable && widget.axisDirection == AxisDirection.down));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('مراجعة الأرصدة الدائنة'));
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 30; i++) {
+      await tester.tap(find.text('فتح المالية'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const PageStorageKey('owner-finance-scroll-v2')), findsOneWidget);
+      tester.state<ScrollableState>(vertical).position.jumpTo(0);
+      await tester.pumpAndSettle();
+      for (final key in sections) {
+        final tile = find.byKey(PageStorageKey(key));
+        await tester.scrollUntilVisible(tile, 300, scrollable: vertical);
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+      }
+      theme.value = i.isEven ? ThemeMode.dark : ThemeMode.light;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('فتح المالية'), findsOneWidget);
+    }
     await tester.pumpWidget(const SizedBox());
     await display();
+    await tester.tap(find.text('فتح المالية'));
     await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    await tester.scrollUntilVisible(auditTile, 300,
-        scrollable: find.byWidgetPredicate(
-            (widget) => widget is Scrollable && widget.axisDirection == AxisDirection.down));
-    expect(auditTile, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
