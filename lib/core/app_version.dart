@@ -1,2 +1,2 @@
 /// Release label shown by the app. Update together with pubspec.yaml.
-const appVersion = '4.3.3+519';
+const appVersion = '4.3.4+520';
