@@ -1,5 +1,6 @@
 import 'operation_delivery.dart';
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -25,6 +26,10 @@ abstract class TokenVault {
   Future<String?> read(String serverId);
   Future<void> write(String serverId, String token);
   Future<void> delete(String serverId);
+
+  /// نسخة غير سرية من قائمة السيرفرات (بلا مفاتيح) لاستعادتها بعد إعادة التثبيت.
+  Future<String?> readProfile();
+  Future<void> writeProfile(String json);
 }
 
 class SecureTokenVault implements TokenVault {
@@ -38,6 +43,10 @@ class SecureTokenVault implements TokenVault {
   Future<void> write(String id, String token) => _s.write(key: _key(id), value: token);
   @override
   Future<void> delete(String id) => _s.delete(key: _key(id));
+  @override
+  Future<String?> readProfile() => _s.read(key: 'milano_connect_profile');
+  @override
+  Future<void> writeProfile(String json) => _s.write(key: 'milano_connect_profile', value: json);
 }
 
 class MemoryTokenVault implements TokenVault {
@@ -53,6 +62,11 @@ class MemoryTokenVault implements TokenVault {
   Future<void> write(String id, String t) async => tokens[id] = t;
   @override
   Future<void> delete(String id) async => tokens.remove(id);
+  String? profile;
+  @override
+  Future<String?> readProfile() async => profile;
+  @override
+  Future<void> writeProfile(String json) async => profile = json;
 }
 
 /// بيانات الاعتماد لسيرفر معيّن، وتبقى هوية السيرفر ثابتة خلال الطلب.
@@ -79,6 +93,43 @@ class _StoreCredentials implements GatewayCredentials {
   Future<String?> token() async {
     final s = _server;
     return s == null ? null : vault.read(s.id);
+  }
+
+  /// آخر مسار ناجح أولاً؛ وإلا المحلي (http خاص) قبل البعيد.
+  @override
+  Future<List<Uri>> candidates() async {
+    final s = _server;
+    if (s == null) return const [];
+    final main = Uri.tryParse(GatewayInput.url(s.url));
+    final alt = s.altUrl.isEmpty ? null : Uri.tryParse(GatewayInput.url(s.altUrl));
+    final all = [
+      if (main != null && s.url.trim().isNotEmpty) main,
+      if (alt != null && alt != main) alt,
+    ];
+    if (all.length < 2) return all;
+    bool local(Uri u) => u.scheme == 'http';
+    final last = s.lastGood == 'alt' ? alt : main;
+    all.sort((a, b) {
+      if (local(a) != local(b)) return local(a) ? -1 : 1; // تفضيل المحلي عند توفره
+      return 0;
+    });
+    // إن لم يكن أحدهما محلياً، نبدأ بآخر ناجح.
+    if (local(all.first) == local(all.last) && last != null) {
+      all.remove(last);
+      all.insert(0, last);
+    }
+    return all;
+  }
+
+  @override
+  void markGood(Uri base) {
+    final s = _server;
+    if (s == null || s.altUrl.isEmpty) return;
+    final alt = Uri.tryParse(GatewayInput.url(s.altUrl));
+    final which = base == alt ? 'alt' : 'url';
+    if (which == s.lastGood) return;
+    store.servers = [for (final x in store.servers) x.id == s.id ? s.copyWith(lastGood: which) : x];
+    store.save();
   }
 }
 
@@ -265,6 +316,8 @@ class MilanoConnect extends ChangeNotifier {
   Future<void> _init() async {
     await store.load();
     if (_disposed) return;
+    await _restoreProfile();
+    if (_disposed) return;
     for (final s in store.servers) {
       final token = await vault.read(s.id);
       if (_disposed) return;
@@ -274,6 +327,27 @@ class MilanoConnect extends ChangeNotifier {
     if (_disposed) return;
     ready = true;
     notifyListeners();
+  }
+
+  /// بعد حذف التطبيق يبقى Keychain: نستعيد عناوين السيرفرات (بلا أسرار) إن فُقد الملف المحلي.
+  Future<void> _restoreProfile() async {
+    if (store.servers.isNotEmpty) return;
+    try {
+      final raw = await vault.readProfile();
+      if (raw == null || raw.isEmpty) return;
+      final d = jsonDecode(raw);
+      if (d is! List) return;
+      final list = d.map(GatewayServer.fromJson).whereType<GatewayServer>().toList();
+      if (list.isEmpty) return;
+      store.servers = list;
+      store.save();
+    } catch (_) {}
+  }
+
+  Future<void> _saveProfile() async {
+    try {
+      await vault.writeProfile(jsonEncode([for (final s in store.servers) s.toJson()]));
+    } catch (_) {}
   }
 
   /// يتابع تغيّرات بيانات التطبيق (تسديد، تجديد، تعديل رقم…) ويرسل الإلغاء/المزامنة بسرعة.
@@ -1406,16 +1480,20 @@ class MilanoConnect extends ChangeNotifier {
 
   /// إضافة/تعديل سيرفر. أول سيرفر يصير رئيسي، والباقي احتياطي (للمراقبة فقط).
   Future<GatewayServer> saveServer(
-      {String? id, required String name, required String url, String token = ''}) async {
+      {String? id, required String name, required String url, String token = '', String? altUrl}) async {
     final existing = store.servers.where((s) => s.id == id).firstOrNull;
     final GatewayServer s;
     if (existing != null) {
-      s = existing.copyWith(name: name.trim(), url: GatewayInput.url(url));
+      s = existing.copyWith(
+          name: name.trim(),
+          url: GatewayInput.url(url),
+          altUrl: altUrl == null ? null : GatewayInput.url(altUrl));
       store.servers = [for (final x in store.servers) x.id == s.id ? s : x];
     } else {
       final newId = store.servers.isEmpty ? 'main' : 's${now().microsecondsSinceEpoch}';
       s = GatewayServer(newId, name.trim().isEmpty ? 'سيرفر' : name.trim(), GatewayInput.url(url),
-          store.primary == null ? 'primary' : 'backup');
+          store.primary == null ? 'primary' : 'backup',
+          altUrl: GatewayInput.url(altUrl ?? ''));
       store.servers = [...store.servers, s];
     }
     final cleanToken = GatewayInput.token(token);
@@ -1423,6 +1501,7 @@ class MilanoConnect extends ChangeNotifier {
     _tokenSet[s.id] = ((await vault.read(s.id)) ?? '').isNotEmpty;
     _clients.remove(s.id);
     store.save();
+    await _saveProfile();
     notifyListeners();
     return s;
   }

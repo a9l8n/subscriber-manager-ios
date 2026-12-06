@@ -65,15 +65,31 @@ enum SendMode { manual, auto, dryRun, off }
 /// «الاحتياطي» للمراقبة واختبار الاتصال فقط — لا تحويل تلقائي بالمرحلة الحالية.
 class GatewayServer {
   final String id, name, url, role; // role: primary | backup | off
-  const GatewayServer(this.id, this.name, this.url, this.role);
-  GatewayServer copyWith({String? name, String? url, String? role}) =>
-      GatewayServer(id, name ?? this.name, url ?? this.url, role ?? this.role);
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'url': url, 'role': role};
+  /// العنوان الثاني لنفس السيرفر (مثلاً Tailscale HTTPS بجانب عنوان LAN). فارغ = غير مستعمل.
+  final String altUrl;
+  /// آخر مسار نجح: 'url' أو 'alt'.
+  final String lastGood;
+  const GatewayServer(this.id, this.name, this.url, this.role,
+      {this.altUrl = '', this.lastGood = 'url'});
+  GatewayServer copyWith(
+          {String? name, String? url, String? role, String? altUrl, String? lastGood}) =>
+      GatewayServer(id, name ?? this.name, url ?? this.url, role ?? this.role,
+          altUrl: altUrl ?? this.altUrl, lastGood: lastGood ?? this.lastGood);
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'url': url,
+        'role': role,
+        if (altUrl.isNotEmpty) 'altUrl': altUrl,
+        if (altUrl.isNotEmpty) 'lastGood': lastGood,
+      };
   static GatewayServer? fromJson(Object? v) {
     if (v is! Map || '${v['id'] ?? ''}'.isEmpty) return null;
     final role = '${v['role']}';
     return GatewayServer('${v['id']}', '${v['name'] ?? ''}', '${v['url'] ?? ''}',
-        const {'primary', 'backup', 'off'}.contains(role) ? role : 'off');
+        const {'primary', 'backup', 'off'}.contains(role) ? role : 'off',
+        altUrl: '${v['altUrl'] ?? ''}',
+        lastGood: '${v['lastGood']}' == 'alt' ? 'alt' : 'url');
   }
 }
 

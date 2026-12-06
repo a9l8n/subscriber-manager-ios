@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 
 import 'package:http/http.dart' as http;
 
@@ -11,6 +12,12 @@ import 'gateway_models.dart';
 abstract class GatewayCredentials {
   Future<Uri?> baseUrl();
   Future<String?> token();
+
+  /// عناوين نفس السيرفر بترتيب الأفضلية (محلي ثم Tailscale، أو آخر ناجح أولاً).
+  Future<List<Uri>> candidates();
+
+  /// يُستدعى بعد نجاح طلب عبر هذا العنوان لحفظه كآخر مسار ناجح.
+  void markGood(Uri base);
 }
 
 class MemoryCredentials implements GatewayCredentials {
@@ -21,6 +28,10 @@ class MemoryCredentials implements GatewayCredentials {
   Future<Uri?> baseUrl() async => url;
   @override
   Future<String?> token() async => key;
+  @override
+  Future<List<Uri>> candidates() async => url == null ? const [] : [url!];
+  @override
+  void markGood(Uri base) {}
 }
 
 /// تنظيف المدخلات الملصوقة: مسافات وأسطر ومحارف اتجاه/عرض صفري مخفية وأرقام عربية/فارسية.
@@ -60,6 +71,32 @@ class GatewayInput {
   }
 }
 
+/// رابط الربط الآمن (محتوى QR أو رابط ملصوق): milano://pair?u=<عنوان>&a=<عنوان ثانٍ>&k=<مفتاح>&exp=<unix>
+/// رمز مؤقت: يُرفض بعد انتهاء exp. لا يُسجَّل ولا يُحفظ إلا بعد نجاح اختبار الاتصال.
+class PairingLink {
+  final String url, altUrl, key;
+  const PairingLink(this.url, this.altUrl, this.key);
+
+  static PairingLink? parse(String raw, {DateTime? now}) {
+    final t = raw.replaceAll(RegExp(r'[\s\u200B-\u200F\u202A-\u202E\uFEFF]'), '');
+    final u = Uri.tryParse(t);
+    if (u == null || u.scheme != 'milano' || u.host != 'pair') return null;
+    final q = u.queryParameters;
+    final exp = int.tryParse(q['exp'] ?? '');
+    final at = (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+    if (exp == null || exp < at) return null; // منتهي أو بلا صلاحية
+    final url = GatewayInput.url(q['u'] ?? '');
+    final key = GatewayInput.token(q['k'] ?? '');
+    if (url.isEmpty || key.isEmpty) return null;
+    final main = Uri.tryParse(url);
+    if (main == null || !GatewayClient.isAllowedUrl(main)) return null;
+    final alt = GatewayInput.url(q['a'] ?? '');
+    final altUri = alt.isEmpty ? null : Uri.tryParse(alt);
+    if (alt.isNotEmpty && (altUri == null || !GatewayClient.isAllowedUrl(altUri))) return null;
+    return PairingLink(url, alt, key);
+  }
+}
+
 /// عميل REST مستقل لـ MILANO Connect Gateway.
 /// - لا يعيد أي طلب تلقائياً؛ إعادة وضع نفس الرسالة آمنة لأن السيرفر يمنع التكرار بـ idempotencyKey.
 /// - بعد انقطاع متكرر يتوقف عن الطلبات مؤقتاً (قاطع دائرة) حتى لا يستنزف البطارية.
@@ -70,6 +107,7 @@ class GatewayClient {
   final Duration timeout;
   final DateTime Function() _now;
 
+  static final _rng = Random();
   int _failures = 0;
   DateTime? _openUntil;
 
@@ -100,52 +138,71 @@ class GatewayClient {
 
   Future<Map<String, dynamic>> _send(String method, String path,
       {Map<String, String>? query, Object? body}) async {
-    final base = await creds.baseUrl();
+    final bases = await creds.candidates();
     final rawToken = await creds.token();
     final token = rawToken == null ? null : GatewayInput.token(rawToken);
-    if (base == null || token == null || token.isEmpty) {
+    if (bases.isEmpty || token == null || token.isEmpty) {
       throw const GatewayNotConfigured();
     }
-    if (!isAllowedUrl(base)) {
-      throw const GatewayInsecureUrl(
-          'استعمل HTTPS (مثلاً عبر Tailscale) أو عنوان شبكة محلية');
+    for (final b in bases) {
+      if (!isAllowedUrl(b)) {
+        throw const GatewayInsecureUrl(
+            'استعمل HTTPS (مثلاً عبر Tailscale) أو عنوان شبكة محلية');
+      }
     }
     final open = _openUntil;
     if (open != null && _now().isBefore(open)) {
       throw const GatewayOffline('السيرفر منقطع؛ ننتظر قبل المحاولة');
     }
-    final basePath = base.path.endsWith('/')
-        ? base.path.substring(0, base.path.length - 1)
-        : base.path;
-    final uri = base.replace(
-        path: '$basePath$path', queryParameters: (query?.isEmpty ?? true) ? null : query);
-    final req = http.Request(method, uri)
-      ..headers['Authorization'] = 'Bearer $token'
-      ..headers['Accept'] = 'application/json';
-    if (body != null) {
-      req.headers['Content-Type'] = 'application/json; charset=utf-8';
-      req.body = jsonEncode(body);
+    http.Response? res;
+    GatewayOffline? lastFail;
+    Uri? used;
+    for (final base in bases) {
+      final basePath = base.path.endsWith('/')
+          ? base.path.substring(0, base.path.length - 1)
+          : base.path;
+      final uri = base.replace(
+          path: '$basePath$path',
+          queryParameters: (query?.isEmpty ?? true) ? null : query);
+      final req = http.Request(method, uri)
+        ..headers['Authorization'] = 'Bearer $token'
+        ..headers['Accept'] = 'application/json';
+      if (body != null) {
+        req.headers['Content-Type'] = 'application/json; charset=utf-8';
+        req.body = jsonEncode(body);
+      }
+      // الانتقال لمسار آخر فقط إن لم يتأسس الاتصال أصلاً (آمن)، أو لطلب قراءة.
+      // المهلة بعد الإرسال لا تُعاد على مسار ثانٍ للكتابة: السيرفر قد يكون استلم.
+      var connectLevel = false;
+      try {
+        res = await http.Response.fromStream(await _http.send(req).timeout(timeout))
+            .timeout(timeout);
+        used = base;
+        break;
+      } on TimeoutException {
+        lastFail = const GatewayOffline('ما رد السيرفر خلال المهلة');
+        if (method != 'GET') break;
+      } on SocketException {
+        connectLevel = true;
+        lastFail = const GatewayOffline('ما نكدر نوصل للسيرفر');
+      } on HandshakeException {
+        // شهادة غير موثوقة/اسم لا يطابق: لا نخفف التحقق، ولا نعتبره خطأ مفتاح.
+        connectLevel = true;
+        lastFail = const GatewayOffline(
+            'تعذّر التحقق من شهادة HTTPS للسيرفر. تأكد من العنوان وTailscale');
+      } on http.ClientException {
+        lastFail = const GatewayOffline('انقطع الاتصال بالسيرفر');
+        if (method != 'GET') break;
+      } on FormatException {
+        throw const GatewayAuthFailed();
+      }
+      if (!connectLevel && method != 'GET') break;
     }
-    http.Response res;
-    try {
-      res = await http.Response.fromStream(await _http.send(req).timeout(timeout))
-          .timeout(timeout);
-    } on TimeoutException {
+    if (res == null) {
       _tripped();
-      throw const GatewayOffline('ما رد السيرفر خلال المهلة');
-    } on SocketException {
-      _tripped();
-      throw const GatewayOffline('ما نكدر نوصل للسيرفر');
-    } on HandshakeException {
-      // شهادة غير موثوقة/اسم لا يطابق: لا نخفف التحقق، ولا نعتبره خطأ مفتاح.
-      _tripped();
-      throw const GatewayOffline('تعذّر التحقق من شهادة HTTPS للسيرفر. تأكد من العنوان وTailscale');
-    } on http.ClientException {
-      _tripped();
-      throw const GatewayOffline('انقطع الاتصال بالسيرفر');
-    } on FormatException {
-      throw const GatewayAuthFailed();
+      throw lastFail ?? const GatewayOffline('ما نكدر نوصل للسيرفر');
     }
+    if (used != null) creds.markGood(used);
     _failures = 0;
     _openUntil = null;
     Map<String, dynamic> data = const {};
@@ -182,7 +239,9 @@ class GatewayClient {
   void _tripped() {
     _failures++;
     final secs = [5, 15, 30, 60, 120, 300][(_failures - 1).clamp(0, 5)];
-    _openUntil = _now().add(Duration(seconds: secs));
+    // Jitter ±20% حتى لا تتزامن المحاولات.
+    final jitter = 0.8 + _rng.nextDouble() * 0.4;
+    _openUntil = _now().add(Duration(milliseconds: (secs * 1000 * jitter).round()));
   }
 
   Future<GatewayStatus> status() async =>

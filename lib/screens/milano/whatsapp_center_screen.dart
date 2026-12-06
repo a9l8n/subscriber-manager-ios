@@ -1,5 +1,8 @@
 import '../settings_screen.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import '../../services/messaging/gateway_client.dart' show PairingLink;
 
 import '../../widgets/smart_amount_field.dart';
 import '../../core/semantic_colors.dart';
@@ -1681,6 +1684,7 @@ class _ServerEditorState extends State<_ServerEditor> {
   late final _name = TextEditingController(text: widget.s?.name ?? '');
   late final _url = TextEditingController(text: widget.s?.url ?? '');
   final _token = TextEditingController();
+  late final _alt = TextEditingController(text: widget.s?.altUrl ?? '');
   bool _hide = true, _busy = false;
   ({bool ok, String text})? _result;
 
@@ -1689,7 +1693,25 @@ class _ServerEditorState extends State<_ServerEditor> {
     _name.dispose();
     _url.dispose();
     _token.dispose();
+    _alt.dispose();
     super.dispose();
+  }
+
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final p = PairingLink.parse(data?.text ?? '');
+    if (!mounted) return;
+    if (p == null) {
+      setState(() => _result = (ok: false, text: 'رابط الربط غير صالح أو منتهي. أنشئ رابطاً جديداً'));
+      return;
+    }
+    setState(() {
+      _url.text = p.url;
+      _alt.text = p.altUrl;
+      _token.text = p.key;
+      _result = (ok: true, text: 'تم تعبئة بيانات الربط. اضغط حفظ لاختبارها وحفظها');
+    });
+    unawaited(Clipboard.setData(const ClipboardData(text: ''))); // لا يبقى المفتاح بالحافظة
   }
 
   Future<void> _test() async {
@@ -1718,7 +1740,7 @@ class _ServerEditorState extends State<_ServerEditor> {
       return;
     }
     await widget.m.saveServer(
-        id: widget.s?.id, name: _name.text, url: _url.text, token: _token.text);
+        id: widget.s?.id, name: _name.text, url: _url.text, token: _token.text, altUrl: _alt.text);
     if (mounted) Navigator.pop(context);
     await widget.m.refresh();
   }
@@ -1755,6 +1777,18 @@ class _ServerEditorState extends State<_ServerEditor> {
             ),
             const SizedBox(height: 10),
             TextField(
+              controller: _alt,
+              keyboardType: TextInputType.url,
+              textDirection: TextDirection.ltr,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'عنوان ثانٍ لنفس السيرفر (اختياري)',
+                hintText: 'http://192.168.1.10:8443 أو https://…ts.net',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
               controller: _token,
               obscureText: _hide,
               autocorrect: false,
@@ -1773,6 +1807,11 @@ class _ServerEditorState extends State<_ServerEditor> {
               ),
             ),
             const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: _busy ? null : _paste,
+              icon: const Icon(Icons.qr_code_2_rounded),
+              label: const Text('لصق رابط الربط (من QR)'),
+            ),
             Row(children: [
               Expanded(
                 child: OutlinedButton.icon(
