@@ -197,6 +197,17 @@ class FinSummary {
   double get netCashFlow =>
       collected + archivedDebtCollected + rebateReceived - expenses - portalFunding + workLiquidAdjustment;
 
+  /// تحصيل الديون السابقة (دورات سابقة + أرشيف الدورات المقفولة): يزيد الصندوق
+  /// ويخفض الدين القديم، ولا يُعدّ إيراد اشتراكات الدورة ولا ربحاً جديداً.
+  double get previousDebtCollected => priorDebtCollected + archivedDebtCollected;
+
+  /// مقبوضات اشتراكات الدورة الحالية فقط (بدون تحصيل الديون السابقة).
+  double get cycleSubscriptionReceipts => collected - priorDebtCollected;
+
+  /// صافي تدفق اشتراكات الدورة: لا يتأثر بتحصيل الديون السابقة ولا بالتفعيل بالدين.
+  double get subscriptionNetFlow =>
+      cycleSubscriptionReceipts + rebateReceived - expenses - portalFunding + workLiquidAdjustment;
+
   /// تُخصم من الصندوق النقدي التعبئة المموّلة منه فقط.
   double get cashBoxFlow =>
       collected + archivedDebtCollected + rebateReceived - expenses -

@@ -105,7 +105,8 @@ class OwnerLedger {
           share += a;
         case OwnerKind.settlement:
           settlements += a;
-          cash -= a;
+          // تسديد سابق سُجّل خروجه من الصندوق قبل ذلك: لا يُخصم مرتين.
+          if (e['cashAffected'] != false) cash -= a;
         case OwnerKind.cashToCard:
           cash -= a;
           card += a;

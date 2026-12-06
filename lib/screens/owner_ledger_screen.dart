@@ -192,6 +192,137 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
     }
   }
 
+  bool _paying = false;
+
+  /// تسديد حساب المالك: كامل أو جزئي، بتاريخ يحدده المستخدم، مع خيار تسجيل
+  /// تسديد سابق خرج من الصندوق أصلاً. لا يحذف شيئاً ويُظهر المتبقي فوراً.
+  Future<void> _payOwner() async {
+    if (_paying) return;
+    final due = _state.ownerSummary.totalDue;
+    if (due <= 0) {
+      _toast('لا يوجد مبلغ مستحق للمالك');
+      return;
+    }
+    _paying = true;
+    final amount = SmartAmountController(minimum: 1);
+    final note = TextEditingController();
+    final opId = FinanceIds.next();
+    var full = true;
+    var past = false;
+    var date = BaghdadTime.nowWall();
+    var saving = false;
+    String? error;
+    try {
+      await showSmartAmountDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, update) => PopScope(
+                canPop: !saving,
+                child: AlertDialog(
+                  title: const Text('تسديد حساب المالك'),
+                  scrollable: true,
+                  content: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text('المستحق الحالي: ${_m(due)}'),
+                    SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('تسديد كامل المبلغ'),
+                        value: full,
+                        onChanged:
+                            saving ? null : (v) => update(() => full = v)),
+                    if (!full)
+                      SmartAmountField(
+                          controller: amount,
+                          enabled: !saving,
+                          decoration: const InputDecoration(
+                              labelText: 'مبلغ التسديد الجزئي')),
+                    SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('تسديد سابق خرج من الصندوق أصلاً'),
+                        subtitle: const Text('يُسجَّل دون خصمه من الصندوق مرة ثانية'),
+                        value: past,
+                        onChanged:
+                            saving ? null : (v) => update(() => past = v)),
+                    TextButton(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final picked = await showDatePicker(
+                                    context: ctx,
+                                    initialDate: date,
+                                    firstDate: DateTime(1970),
+                                    lastDate: BaghdadTime.nowWall());
+                                if (picked != null && ctx.mounted) {
+                                  update(() => date = picked);
+                                }
+                              },
+                        child: Text('تاريخ التسديد: ${BaghdadTime.dayKey(date)}')),
+                    TextField(
+                        controller: note,
+                        enabled: !saving,
+                        decoration: const InputDecoration(
+                            labelText: 'ملاحظة (اختيارية)')),
+                    if (error != null)
+                      Text(error!,
+                          style:
+                              TextStyle(color: Theme.of(ctx).colorScheme.error)),
+                  ]),
+                  actions: [
+                    TextButton(
+                        onPressed: saving ? null : () => Navigator.pop(ctx),
+                        child: const Text('إلغاء')),
+                    FilledButton(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final value = full ? due : amount.amount;
+                                if (value == null || value <= 0) {
+                                  update(() => error = 'أدخل مبلغاً صحيحاً');
+                                  return;
+                                }
+                                if (value > due) {
+                                  update(() =>
+                                      error = 'المبلغ أكبر من المستحق للمالك');
+                                  return;
+                                }
+                                update(() {
+                                  saving = true;
+                                  error = null;
+                                });
+                                try {
+                                  final left = await _state.payOwnerAccount(
+                                      amount: value,
+                                      full: full,
+                                      date: BaghdadTime.dayKey(date),
+                                      recordedWall: DateTime.utc(date.year,
+                                          date.month, date.day, 12),
+                                      alreadyDeducted: past,
+                                      note: note.text,
+                                      opId: opId);
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  if (mounted) {
+                                    _toast('تم التسديد · المتبقي للمالك ${_m(left)}');
+                                  }
+                                } catch (e) {
+                                  if (ctx.mounted) {
+                                    update(() {
+                                      saving = false;
+                                      error = e is StateError
+                                          ? e.message
+                                          : 'تعذّر حفظ التسديد. أعد المحاولة.';
+                                    });
+                                  }
+                                }
+                              },
+                        child: const Text('تسديد')),
+                  ],
+                ))),
+      );
+    } finally {
+      _paying = false;
+    }
+  }
+
   Future<void> _add() async {
     if (_adding) return;
     _adding = true;
@@ -715,6 +846,11 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                     OutlinedButton(
                       onPressed: _opening,
                       child: const Text('إعداد الأرصدة الافتتاحية'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _payOwner,
+                      icon: const Icon(Icons.payments_outlined),
+                      label: const Text('تسديد حساب المالك'),
                     ),
                     OutlinedButton.icon(
                       onPressed: _add,

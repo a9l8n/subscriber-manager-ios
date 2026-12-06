@@ -2087,7 +2087,8 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                       Icons.account_balance_wallet_outlined,
                       wide: true),
                   const SizedBox(height: 10),
-                  _profitLine('صافي التدفق النقدي', fin.netCashFlow),
+                  _profitLine('صافي تدفق اشتراكات الدورة', fin.subscriptionNetFlow),
+                  _profitLine('صافي حركة الصندوق الفعلية (يشمل تحصيل الديون السابقة)', fin.netCashFlow),
                   FinanceTap(
                     title: 'تعبئة رصيد البوابة',
                     period: _finPeriodOf(_period),

@@ -757,9 +757,13 @@ class _HomeScreenState extends State<HomeScreen> {
     // المصاريف وصافي الربح: من سجل العمليات الفعلي فقط، ولا يُعرض صافٍ بلا مصاريف مسجلة
     final fin = state.finance.summarize(FinRange.cycle());
     final expenses = fin.expenses;
-    final hasCashMovements = fin.netCashFlow != 0 || fin.portalFunding > 0;
+    final todayFin = state.finance.summarize(FinRange.today());
+    final debtRows = state.cycleDebtRows();
+    double debtOf(bool carried) => debtRows
+        .where((r) => r.carried == carried)
+        .fold<double>(0, (n, r) => n + r.remaining);
+    final currentDebt = debtOf(false), previousDebt = debtOf(true);
     final hasExpenses = expenses > 0;
-    final net = fin.netCashFlow; // مقبوض + راجع مستلم − مصروفات (تدفق نقدي)
     String v(num x) => _hideBalances ? '••••' : _money(x);
     Widget mini(String label, String value, Color color, VoidCallback? onTap,
             {IconData? icon}) =>
@@ -871,19 +875,41 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 8),
         Row(children: [
-          mini('مقبوضات الدورة', v(m.current), cs.onSurface,
+          mini('مقبوضات اليوم', v(todayFin.collected - todayFin.priorDebtCollected),
+              cs.onSurface,
               () => FinanceDetailScreen.open(context,
-                  title: 'مقبوضات الدورة',
+                  title: 'مقبوضات اليوم',
+                  period: FinPeriod.today,
+                  kinds: finIncomeKinds),
+              icon: Icons.today_rounded),
+          mini('مقبوضات اشتراكات الدورة', v(fin.cycleSubscriptionReceipts),
+              cs.onSurface,
+              () => FinanceDetailScreen.open(context,
+                  title: 'مقبوضات اشتراكات الدورة',
                   period: FinPeriod.cycle,
                   kinds: finIncomeKinds),
               icon: Icons.south_rounded),
-          mini('إجمالي الديون', v(b.debt),
-              StatusPalette.of(cs, StatusKind.debt).fg,
-              () => _openSubscribers(debtsOnly: true),
-              icon: Icons.payments_outlined),
         ]),
         const SizedBox(height: 6),
         Row(children: [
+          mini('ديون الشهر الحالي', v(currentDebt),
+              StatusPalette.of(cs, StatusKind.debt).fg,
+              () => _openSubscribers(debtsOnly: true),
+              icon: Icons.payments_outlined),
+          mini('ديون الأشهر السابقة', v(previousDebt),
+              StatusPalette.of(cs, StatusKind.debt).fg,
+              () => _openSubscribers(debtsOnly: true),
+              icon: Icons.history_rounded),
+        ]),
+        const SizedBox(height: 6),
+        Row(children: [
+          mini('تحصيل الديون السابقة', v(fin.previousDebtCollected),
+              StatusPalette.of(cs, StatusKind.active).fg,
+              () => FinanceDetailScreen.open(context,
+                  title: 'تحصيل الديون السابقة',
+                  period: FinPeriod.cycle,
+                  kinds: const {FinKind.payment, FinKind.archivedDebt}),
+              icon: Icons.restore_rounded),
           mini('مصاريف الدورة', hasExpenses ? v(expenses) : 'لا مصاريف مسجلة',
               cs.onSurface,
               () => FinanceDetailScreen.open(context,
@@ -891,34 +917,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   period: FinPeriod.cycle,
                   kinds: const {FinKind.expense}),
               icon: Icons.north_rounded),
-          mini(
-              'صافي التدفق (الدورة)',
-              hasCashMovements ? v(net) : '—',
-              hasCashMovements
-                  ? (net >= 0
-                      ? StatusPalette.of(cs, StatusKind.active).fg
-                      : StatusPalette.of(cs, StatusKind.expired).fg)
-                  : cs.onSurfaceVariant,
-              () => FinanceDetailScreen.open(context,
-                  title: 'حركات صافي التدفق (الدورة)',
-                  period: FinPeriod.cycle,
-                  kinds: const {
-                    FinKind.payment,
-                    FinKind.cashActivation,
-                    FinKind.rebate,
-                    FinKind.expense,
-                    FinKind.portalFunding,
-                    FinKind.archivedDebt,
-                  }),
-              icon: Icons.savings_outlined),
         ]),
-        if (!hasCashMovements)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-                'يظهر صافي التدفق عند تسجيل قبض أو مصروف أو تعبئة رصيد البوابة.',
-                style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
-          ),
       ]),
     );
   }

@@ -5156,6 +5156,7 @@ eventKey: expires,
     String note = '',
     String? opId,
     DateTime? recordedWall,
+    bool cashAffected = true,
   }) async {
     final err = OwnerLedger.validate(kind, amount);
     if (err != null) throw StateError(err);
@@ -5171,7 +5172,8 @@ eventKey: expires,
       final previous = list.where((entry) => entry['id'] == id).firstOrNull;
       if (previous != null) {
         if (previous['kind'] != kind || previous['amount'] != amount ||
-            previous['date'] != date || previous['note'] != memo || previous['effectiveAt'] != effectiveAt) {
+            previous['date'] != date || previous['note'] != memo || previous['effectiveAt'] != effectiveAt ||
+            (previous['cashAffected'] != false) != cashAffected) {
           throw StateError('تختلف هذه الحركة عن الحركة المحفوظة بالمعرّف نفسه');
         }
         return {};
@@ -5184,10 +5186,46 @@ eventKey: expires,
         ...list,
         {'id': id, 'kind': kind, 'amount': amount.toInt(), 'date': date, 'note': memo,
          'createdAt': now.toUtc().toIso8601String(),
-         if (effectiveAt != null) 'effectiveAt': effectiveAt},
+         if (effectiveAt != null) 'effectiveAt': effectiveAt,
+         if (!cashAffected) 'cashAffected': false},
       ]};
     });
     notifyListeners();
+  }
+
+  /// تسديد حساب المالك (كلياً أو جزئياً). يسجّل حركة تسوية دائمة ولا يحذف شيئاً.
+  /// [full] يسدّد كامل المستحق الحالي. [alreadyDeducted] لتسديد سابق خرج من الصندوق فعلاً.
+  /// المعرّف [opId] يمنع التكرار عند الضغط المتكرر. يعيد المتبقي للمالك بعد التسديد.
+  Future<double> payOwnerAccount({
+    double? amount,
+    bool full = false,
+    String? date,
+    DateTime? recordedWall,
+    bool alreadyDeducted = false,
+    String note = '',
+    required String opId,
+  }) async {
+    final due = ownerSummary.totalDue;
+    final existing =
+        ownerEntries.where((e) => '${e['id']}' == opId).firstOrNull;
+    if (existing != null) return due;
+    if (due <= 0) throw StateError('لا يوجد مبلغ مستحق للمالك');
+    final pay = full ? due : amount;
+    if (pay == null || pay <= 0) throw StateError('المبلغ غير صالح');
+    if (pay > due) throw StateError('المبلغ أكبر من المستحق للمالك');
+    final wall = recordedWall ?? BaghdadTime.nowWall();
+    await addOwnerEntry(
+      kind: 'settlement',
+      amount: pay,
+      date: date ?? BaghdadTime.dayKey(wall),
+      note: note.trim().isEmpty
+          ? (full ? 'تسديد كامل حساب المالك' : 'تسديد جزئي لحساب المالك')
+          : note,
+      opId: opId,
+      recordedWall: recordedWall,
+      cashAffected: !alreadyDeducted,
+    );
+    return ownerSummary.totalDue;
   }
 
   /// إلغاء (void) لا حذف: تبقى الحركة ظاهرة بالسجل.
@@ -5454,6 +5492,8 @@ eventKey: expires,
       'rebateReceived': u.rebateReceived,
       'archivedDebtCollected': u.archivedDebtCollected,
       'netCashFlow': u.netCashFlow,
+      'previousDebtCollected': u.previousDebtCollected,
+      'subscriptionNetFlow': u.subscriptionNetFlow,
     };
   }
 
