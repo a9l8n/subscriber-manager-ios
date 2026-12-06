@@ -57,6 +57,10 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
               Text('التفعيلات: ${summary['activations']}'),
               Text('إجمالي التفعيلات: ${_m(_n(summary['activationsAmount']))}'),
               Text('مقبوض الدورة: ${_m(_n(summary['collected']))}'),
+              if (summary.containsKey('currentDebtCollected'))
+                Text('تحصيل ديون الدورة: ${_m(_n(summary['currentDebtCollected']))}'),
+              if (_n(summary['archivedDebtCollected']) > 0)
+                Text('تحصيل من الأرشيف: ${_m(_n(summary['archivedDebtCollected']))}'),
               if (_n(summary['priorDebtCollected']) > 0)
                 Text('تحصيل دين سابق: ${_m(_n(summary['priorDebtCollected']))}'),
               Text('مصاريف التشغيل: ${_m(_n(summary['expenses']))}'),
@@ -247,7 +251,11 @@ class _MonthDetail extends StatelessWidget {
                       Text('التفعيلات: ${p['activations']}'),
                       Text('إجمالي التفعيلات: ${_m(_n(p['activationsAmount']))}'),
                       Text('المقبوض: ${_m(_n(p['collected']))}'),
-                      if (_n(p['priorDebtCollected']) > 0)
+                      if (p.containsKey('currentDebtCollected'))
+                Text('تحصيل ديون الدورة: ${_m(_n(p['currentDebtCollected']))}'),
+              if (_n(p['archivedDebtCollected']) > 0)
+                Text('تحصيل من الأرشيف: ${_m(_n(p['archivedDebtCollected']))}'),
+              if (_n(p['priorDebtCollected']) > 0)
                         Text('تحصيل دين سابق: ${_m(_n(p['priorDebtCollected']))}'),
                       Text('المصاريف: ${_m(expenses)}'),
                       if (p.containsKey('portalFunding'))

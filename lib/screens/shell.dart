@@ -37,6 +37,7 @@ import 'global_search_screen.dart';
 import 'home_screen.dart';
 import 'insights_screens.dart';
 import 'smart_finance_screen.dart';
+import 'cycle_debt_rows.dart';
 import 'tickets_screen.dart';
 import '../services/sync_coordinator.dart';
 import '../services/notification_center.dart';
@@ -232,7 +233,7 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
               icon: Icons.account_balance_wallet_outlined,
               color: blue,
               rows: [
-                ('الدين الكلي', _localMoney(state.totalDebt), () => _openDebtors(context)),
+                ...cycleDebtMetrics(context, state),
                 ('المقبوض خلال الفترة', _localMoney(paid), () => FinanceDetailScreen.open(
                     context,
                     title: 'المقبوضات',
@@ -259,11 +260,7 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
     );
   }
 
-  void _openDebtors(BuildContext context) {
-    // الدين الكلي رصيد حالي (ليس حركة): يُعرض بقائمة المدينين.
-    Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => const DebtorsScreen(mode: DebtorsMode.payment)));
-  }
+
 
   Widget _accountSummaryCard(
           {required String title,
@@ -1987,6 +1984,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
     final state = AppState.i;
     // كل الأرقام من المحرك الموحّد وبتوقيت بغداد (انظر تعريفات finance_engine.dart).
     final fin = state.finance.summarize(_finRangeOfPeriod(_period));
+    final cycleDebtReceipts = state.finance.summarize(FinRange.cycle());
     final income = fin.collected;
     final costs = fin.recognizedCosts;
     final plans = <String, List<Map<String, dynamic>>>{};
@@ -2097,7 +2095,9 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                     child: _profitLine('تعبئة رصيد البوابة', fin.portalFunding),
                   ),
                   _profitLine('تكلفة الاستهلاك المسجّلة', fin.activationCosts),
-                  _profitLine('منه: تسديد ديون سابقة (ليس إيراداً جديداً)', fin.priorDebtCollected),
+                  _profitLine('تحصيل ديون نشأت في الدورة المفتوحة', cycleDebtReceipts.collectedOnCurrent),
+                  _profitLine('تحصيل ديون سابقة منذ آخر إقفال',
+                      cycleDebtReceipts.priorDebtCollected + cycleDebtReceipts.archivedDebtCollected),
                   if (fin.archivedDebtCount > 0)
                     _profitLine('تسديد ديون دورات مؤرشفة (${fin.archivedDebtCount}) — منفصل عن المقبوضات',
                         fin.archivedDebtCollected),

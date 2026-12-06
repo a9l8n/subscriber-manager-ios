@@ -13,6 +13,7 @@ import 'finance/finance_backup.dart';
 import 'finance/owner_ledger.dart';
 import 'finance/owner_reconciliation.dart';
 import 'finance/finance_engine.dart';
+import 'finance/cycle_debt.dart';
 import 'finance/finance_ids.dart';
 import 'finance/finance_merge.dart';
 import 'finance/finance_time.dart';
@@ -4813,23 +4814,49 @@ eventKey: expires,
     await next;
   }
 
-  double get ownerArchivedDebt {
-    final archived = <String, double>{};
-    for (final period in closedPeriods) {
-      if (readFinanceFlag(period['legacy']) == true ||
-          readFinanceFlag(period['isTest']) == true) continue;
-      final rows = period['debtors'];
-      if (rows is! List) continue;
-      for (final row in rows.whereType<Map>()) {
-        final id = '${row['id'] ?? ''}';
-        if (id.isEmpty) continue;
-        final amount = archiveAllowed(period, id);
-        if (amount > (archived[id] ?? 0)) archived[id] = amount;
-      }
-    }
-    return archived.values.fold<double>(0, (sum, amount) => sum + amount)
-        .clamp(0, totalDebt).toDouble();
+  String _cycleDebtSubject(String id) {
+    if (!id.startsWith('local:')) return id;
+    final customerId = id.substring(6);
+    final customer = customers.where((row) => '${row['id']}' == customerId).firstOrNull;
+    final portalId = '${customer?['portalSubscriptionId'] ?? ''}'.trim();
+    return portalId.isEmpty ? customerId : portalId;
   }
+
+  Map<String, DateTime> _archiveDebtEnds() => {
+    for (final period in closedPeriods)
+      if (readFinanceFlag(period['legacy']) != true &&
+          readFinanceFlag(period['isTest']) != true)
+        if (DateTime.tryParse('${period['cycleTo'] ?? ''}') case final DateTime end)
+          archiveKeyOf(period): end.toUtc(),
+  };
+
+  List<({String name, DateTime? originated, double remaining, bool carried})>
+      cycleDebtRows() {
+    final engine = finance;
+    final cycle = FinRange.cycle();
+    final from = cycle.from;
+    final ends = _archiveDebtEnds();
+    return [
+      for (final debtor in currentDebtors())
+        for (final lot in outstandingDebt(
+          engine,
+          _cycleDebtSubject('${debtor['id']}'),
+          _num(debtor['debt']),
+          ends,
+        ))
+          (
+            name: '${debtor['name']}',
+            originated: lot.originated,
+            remaining: lot.remaining,
+            carried: !FinRange.startsAtOrigin(cycle) &&
+                (lot.originated?.isBefore(from) ?? true),
+          )
+    ];
+  }
+
+  double get ownerArchivedDebt => cycleDebtRows()
+      .where((row) => row.carried)
+      .fold<double>(0, (sum, row) => sum + row.remaining);
 
   Map<String, int>? get ownerComparisonInputs => readFinanceSnapshot({
         'debt': totalDebt,
@@ -5420,6 +5447,7 @@ eventKey: expires,
       'activationsAmount': acts.fold<double>(0, (n, t) => n + t.amount),
       'collected': u.collected - u.priorDebtCollected,
       'priorDebtCollected': u.priorDebtCollected,
+      'currentDebtCollected': u.collectedOnCurrent,
       'expenses': u.expenses,
       'portalFunding': u.portalFunding,
       'activationCosts': u.activationCosts,
@@ -5594,8 +5622,13 @@ eventKey: expires,
     if (d.isEmpty) return 0;
     final left = _num(d.first['debt']) - archivedPaid(key, debtorId);
     final real = remainingFor(debtorId);
-    final v = left < real ? left : real;
-    return v > 0 ? v : 0;
+    final ends = _archiveDebtEnds();
+    final end = ends[key];
+    final eligible = end == null ? real : outstandingDebt(
+      finance, _cycleDebtSubject(debtorId), real, ends,
+    ).where((lot) => lot.originated?.isBefore(end) ?? true)
+        .fold<double>(0, (sum, lot) => sum + lot.remaining);
+    return left.clamp(0.0, eligible).toDouble();
   }
 
   /// تسديد جزئي/كامل لدين مؤرشف. يُسجَّل مرة واحدة كحركة تسديد بوسم الدورة الأصلية،

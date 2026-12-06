@@ -404,6 +404,35 @@ void main() {
       return (s, AppState.archiveKeyOf(p), '${d['id']}', (d['debt'] as num).toDouble());
     }
 
+    test('الإقفال يرحّل الدين دون نسخه والتسديد الجزئي يبقي تاريخ الدين', () async {
+      final s = await _open(await _seed(_base()));
+      await s.addDebt('S1', 1200);
+      final before = s.cycleDebtRows();
+      expect(before.every((row) => !row.carried), isTrue);
+      final dated = before.singleWhere((row) => row.originated != null);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await s.closeCycle(ownerDue: 0, ownerPaid: 0);
+      expect(s.cycleDebtRows().every((row) => row.carried), isTrue);
+      final old = s.ownerArchivedDebt;
+      final period = s.closedPeriods.single;
+      final id = ((period['debtors'] as List).first as Map)['id'] as String;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await s.addDebt('S1', 500);
+      await s.payArchivedDebt(cycleKey: AppState.archiveKeyOf(period),
+          debtorId: id, amount: 300, opId: 'debt-split-payment');
+      final backup = jsonDecode(jsonEncode(s.exportBackup())) as Map<String, dynamic>;
+      await s.importBackup(backup, merge: true);
+      final rows = s.cycleDebtRows();
+      expect(rows.where((row) => !row.carried).single.remaining, 500);
+      expect(s.ownerArchivedDebt, old - 300);
+      expect(rows.any((row) => row.originated == dated.originated), isTrue);
+      expect(rows.fold<double>(0, (sum, row) => sum + row.remaining), s.totalDebt);
+      final report = s.cycleSummary(FinRange.cycle());
+      expect(report['archivedDebtCollected'], 300);
+      expect(report['currentDebtCollected'], 0);
+      expect(report['netCashFlow'], 300);
+    });
+
     test('جزئي ثم كامل: الاسم يبقى، المسدّد والمتبقي يتحدثان، الرصيد يتغير مرة واحدة', () async {
       final (s, key, id, snap) = await closed();
       final realBefore = s.remainingFor(id);

@@ -13,6 +13,7 @@ import '../widgets/smart_amount_field.dart';
 import '../widgets/finance_surface.dart';
 import '../core/semantic_colors.dart';
 import 'owner_ledger_screen.dart';
+import 'cycle_debt_rows.dart';
 
 part 'smart_finance_history.dart';
 
@@ -326,22 +327,10 @@ class SmartFinanceScreen extends StatelessWidget {
                                   _money(month?.deductions)),
                             ]),
                       ),
-                      _SummaryRow(
-                        'ديون الاشتراك',
-                        Icons.groups_outlined,
-                        _money(app.totalDebt),
-                        onTap: () => _details(
-                          context,
-                          'ديون الاشتراك',
-                          Icons.groups_outlined,
-                          children: [
-                            _line('إجمالي الدين غير المسدّد',
-                                _money(app.totalDebt)),
-                            _line('منه ديون مؤرشفة متبقية',
-                                _money(app.ownerArchivedDebt)),
-                          ],
-                        ),
-                      ),
+                      for (final (label, amount, open)
+                          in cycleDebtMetrics(context, app))
+                        _SummaryRow(label, Icons.groups_outlined, amount,
+                            onTap: open),
                       _SummaryRow(
                         'النواعم غير المسددة',
                         Icons.inventory_2_outlined,

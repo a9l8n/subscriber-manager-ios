@@ -511,7 +511,7 @@ class FinanceEngine {
     var activationCosts = 0.0;
     var workLiquidAdjustment = 0.0, workCashAdjustment = 0.0;
     final payers = <String>{};
-    final paidBySubject = <String, double>{};
+    final reductions = <FinTx>[];
     for (final t in txs) {
       final w = t.wall;
       if (w == null || !r.contains(w)) continue;
@@ -535,15 +535,17 @@ class FinanceEngine {
           payers.add(t.subject.isEmpty ? 'tx:${t.uid}' : t.subject);
           if (t.raw['priorDebtPayment'] == true) {
             prior += t.amount;
+            if (t.subject.isNotEmpty) reductions.add(t);
           } else if (t.subject.isEmpty || ambiguous.contains(t.subject)) {
             unclAmt += t.amount;
             unclN++;
           } else {
-            paidBySubject[t.subject] = (paidBySubject[t.subject] ?? 0) + t.amount;
+            reductions.add(t);
           }
         case FinKind.archivedDebt:
           arcAmt += t.amount;
           arcN++;
+          if (t.subject.isNotEmpty) reductions.add(t);
         case FinKind.cashActivation:
           act += t.amount;
           ac++;
@@ -559,6 +561,7 @@ class FinanceEngine {
           if (isAdjustment(t)) adjCh += t.amount;
         case FinKind.waiver:
           wv += t.amount;
+          if (t.subject.isNotEmpty) reductions.add(t);
           if (isAdjustment(t)) adjWv += t.amount;
         case FinKind.expense:
           exp += t.amount;
@@ -574,10 +577,25 @@ class FinanceEngine {
           break;
       }
     }
-    paidBySubject.forEach((s, paid) {
-      final bal = _balanceBefore(s, r.from);
-      if (bal > 0) prior += paid < bal ? paid : bal;
+    final priorLeft = <String, double>{};
+    reductions.sort((a, b) {
+      final dates = a.wall!.compareTo(b.wall!);
+      if (dates != 0) return dates;
+      // With indistinguishable timestamps, honor explicit archived allocations first.
+      return (a.kind == FinKind.payment ? 1 : 0)
+          .compareTo(b.kind == FinKind.payment ? 1 : 0);
     });
+    for (final tx in reductions) {
+      final left = priorLeft.putIfAbsent(tx.subject, () {
+        final balance = _balanceBefore(tx.subject, r.from);
+        return balance > 0 ? balance : 0;
+      });
+      final used = tx.amount < left ? tx.amount : left;
+      priorLeft[tx.subject] = left - used;
+      if (tx.kind == FinKind.payment && tx.raw['priorDebtPayment'] != true) {
+        prior += used;
+      }
+    }
     // الراجع المستحق: لفترة شهر تقويمي كامل فقط (لا يمكن نسبته ليوم/أسبوع).
     var accrued = 0.0;
     if (r.from.day == 1 &&
