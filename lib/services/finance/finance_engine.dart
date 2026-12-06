@@ -156,6 +156,8 @@ class FinSummary {
   final double archivedDebtCollected;
   final double workLiquidAdjustment, workCashAdjustment;
   final int archivedDebtCount;
+  /// تفاصيل تحصيل الديون السابقة (الحركة + الجزء المحتسب منها): مجموعها = previousDebtCollected.
+  final List<({FinTx tx, double amount})> previousCollections;
   final int paymentsCount, cashActivationsCount, debtActivationsCount;
   final int expensesCount, payers, unclassifiedCount, unpairedCount;
   const FinSummary({
@@ -178,6 +180,7 @@ class FinSummary {
     this.workLiquidAdjustment = 0,
     this.workCashAdjustment = 0,
     this.archivedDebtCount = 0,
+    this.previousCollections = const [],
     required this.paymentsCount,
     required this.cashActivationsCount,
     required this.debtActivationsCount,
@@ -523,6 +526,7 @@ class FinanceEngine {
     var workLiquidAdjustment = 0.0, workCashAdjustment = 0.0;
     final payers = <String>{};
     final reductions = <FinTx>[];
+    final prevList = <({FinTx tx, double amount})>[];
     for (final t in txs) {
       final w = t.wall;
       if (w == null || !r.contains(w)) continue;
@@ -546,6 +550,7 @@ class FinanceEngine {
           payers.add(t.subject.isEmpty ? 'tx:${t.uid}' : t.subject);
           if (t.raw['priorDebtPayment'] == true) {
             prior += t.amount;
+            prevList.add((tx: t, amount: t.amount));
             if (t.subject.isNotEmpty) reductions.add(t);
           } else if (t.subject.isEmpty || ambiguous.contains(t.subject)) {
             unclAmt += t.amount;
@@ -556,6 +561,7 @@ class FinanceEngine {
         case FinKind.archivedDebt:
           arcAmt += t.amount;
           arcN++;
+          prevList.add((tx: t, amount: t.amount));
           if (t.subject.isNotEmpty) reductions.add(t);
         case FinKind.cashActivation:
           act += t.amount;
@@ -605,6 +611,7 @@ class FinanceEngine {
       priorLeft[tx.subject] = left - used;
       if (tx.kind == FinKind.payment && tx.raw['priorDebtPayment'] != true) {
         prior += used;
+        if (used > 0) prevList.add((tx: tx, amount: used));
       }
     }
     // الراجع المستحق: لفترة شهر تقويمي كامل فقط (لا يمكن نسبته ليوم/أسبوع).
@@ -626,6 +633,7 @@ class FinanceEngine {
       workLiquidAdjustment: workLiquidAdjustment,
       workCashAdjustment: workCashAdjustment,
       archivedDebtCount: arcN,
+      previousCollections: List.unmodifiable(prevList),
       unpairedCount: unpN,
       payments: payments,
       cashActivations: act,

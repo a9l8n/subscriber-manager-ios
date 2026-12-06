@@ -1,4 +1,5 @@
 import 'debt_control_screen.dart';
+import 'cycle_debt_rows.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -894,21 +895,18 @@ class _HomeScreenState extends State<HomeScreen> {
         Row(children: [
           mini('ديون الشهر الحالي', v(currentDebt),
               StatusPalette.of(cs, StatusKind.debt).fg,
-              () => _openSubscribers(debtsOnly: true),
+              () => openCycleDebtDetails(context, state, false),
               icon: Icons.payments_outlined),
           mini('ديون الأشهر السابقة', v(previousDebt),
               StatusPalette.of(cs, StatusKind.debt).fg,
-              () => _openSubscribers(debtsOnly: true),
+              () => openCycleDebtDetails(context, state, true),
               icon: Icons.history_rounded),
         ]),
         const SizedBox(height: 6),
         Row(children: [
           mini('تحصيل الديون السابقة', v(fin.previousDebtCollected),
               StatusPalette.of(cs, StatusKind.active).fg,
-              () => FinanceDetailScreen.open(context,
-                  title: 'تحصيل الديون السابقة',
-                  period: FinPeriod.cycle,
-                  kinds: const {FinKind.payment, FinKind.archivedDebt}),
+              () => openPreviousCollections(context, state, fin),
               icon: Icons.restore_rounded),
           mini('مصاريف الدورة', hasExpenses ? v(expenses) : 'لا مصاريف مسجلة',
               cs.onSurface,

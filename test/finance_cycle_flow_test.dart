@@ -18,6 +18,7 @@ Map<String, dynamic> _tx(String id, String type, num amount, String at,
     };
 
 void main() {
+  _more();
   final now = BaghdadTime.nowWall();
   final at = '${BaghdadTime.dayKey(now)}T10:00:00';
 
@@ -61,5 +62,20 @@ void main() {
     ]);
     expect(live.totalDue, 1077000);
     expect(live.cashDelta, 1077000);
+  });
+}
+
+void _more() {
+  test('تفاصيل تحصيل الديون السابقة تطابق مجموع الكارت', () {
+    final now = BaghdadTime.nowWall();
+    final at = '${BaghdadTime.dayKey(now)}T10:00:00';
+    final e = FinanceEngine.build(transactions: [
+      _tx('1', 'income', 20000, at, extra: {'priorDebtPayment': true}),
+      _tx('2', 'income', 5000, at, cid: 'c2'),
+    ], history: const []);
+    final s = e.summarize(FinRange.cycle());
+    expect(s.previousCollections.fold<double>(0, (n, c) => n + c.amount),
+        s.previousDebtCollected);
+    expect(s.previousCollections.length, 1);
   });
 }

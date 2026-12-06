@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import '../services/app_state.dart';
+import '../services/finance/finance_engine.dart';
 import '../widgets/finance_surface.dart';
 
 List<(String, String, VoidCallback)> cycleDebtMetrics(
@@ -26,6 +27,38 @@ List<(String, String, VoidCallback)> cycleDebtMetrics(
 
 String _money(double value) =>
     '${NumberFormat('#,##0', 'en').format(value)} د.ع';
+
+/// يفتح تفاصيل ديون الشهر الحالي (carried=false) أو الأشهر السابقة (true) أو الكل (null).
+void openCycleDebtDetails(BuildContext context, AppState app, bool? carried) {
+  final title = carried == null
+      ? 'إجمالي الديون المتبقية'
+      : carried
+          ? 'ديون الأشهر السابقة'
+          : 'ديون الشهر الحالي';
+  Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => _DebtDetails(app, title, carried)));
+}
+
+/// تسديدات الديون القديمة فقط؛ مجموعها يطابق خانة «تحصيل الديون السابقة».
+void openPreviousCollections(BuildContext context, AppState app, FinSummary s) {
+  Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+            appBar: AppBar(title: const Text('تحصيل الديون السابقة')),
+            body: s.previousCollections.isEmpty
+                ? const Center(child: Text('لا تسديدات لديون سابقة'))
+                : ListView(children: [
+                    for (final c in s.previousCollections)
+                      ListTile(
+                        title: Text(c.tx.name.isEmpty ? 'مشترك' : c.tx.name),
+                        subtitle: Text('${financeDateTime(c.tx.wall)} · بغداد'),
+                        trailing: Text(_money(c.amount)),
+                      ),
+                    ListTile(
+                        title: const Text('المجموع'),
+                        trailing: Text(_money(s.previousDebtCollected))),
+                  ]),
+          )));
+}
 
 class _DebtDetails extends StatelessWidget {
   const _DebtDetails(this.app, this.title, this.carried);
