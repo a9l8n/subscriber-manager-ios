@@ -1,7 +1,7 @@
 name: wakeel_app
 description: تطبيق إدارة مشتركي الإنترنت
 publish_to: none
-version: 4.3.4+520
+version: 4.3.5+521
 environment:
   sdk: ">=3.3.0 <4.0.0"
 dependencies:
