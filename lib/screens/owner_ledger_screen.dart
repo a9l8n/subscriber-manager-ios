@@ -11,6 +11,7 @@ import '../services/finance/finance_time.dart';
 import '../services/finance/owner_ledger.dart';
 import '../core/semantic_colors.dart';
 import '../widgets/smart_amount_field.dart';
+import '../widgets/finance_surface.dart';
 
 String _m(num v) => '${NumberFormat('#,###', 'en').format(v)} د.ع';
 
@@ -36,8 +37,9 @@ const _kindLabels = <OwnerKind, String>{
 
 /// دفتر المالك والصندوق: يدوي بالكامل، بلا أي قيمة افتراضية ولا تعديل تلقائي للبيانات.
 class OwnerLedgerScreen extends StatefulWidget {
-  const OwnerLedgerScreen({super.key, this.state});
+  const OwnerLedgerScreen({super.key, this.state, this.countOnly = false});
   final AppState? state;
+  final bool countOnly;
   @override
   State<OwnerLedgerScreen> createState() => _OwnerLedgerScreenState();
 }
@@ -593,6 +595,9 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
             expected,
             readBoxAmounts(last?['expected'], calculated: true),
           );
+      if (widget.countOnly) {
+        return _countWorkspace(context, expected, last, fresh: fresh);
+      }
       final snapshotAssets = snapshot == null
           ? null
           : confirmedAssets(actual, snapshot['debt']!.toDouble());
@@ -827,32 +832,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                 ),
               ],
             ),
-            bottomNavigationBar: Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(context).bottom,
-              ),
-              child: SafeArea(
-                minimum: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                child: Row(
-                  children: [
-                    if (MediaQuery.viewInsetsOf(context).bottom > 0)
-                      TextButton(
-                        onPressed: () =>
-                            FocusManager.instance.primaryFocus?.unfocus(),
-                        child: const Text('تم'),
-                      ),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: _saving ? null : _save,
-                        child: Text(
-                          _saving ? 'جارٍ الحفظ…' : 'حفظ ومطابقة الأرصدة',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            bottomNavigationBar: _saveBar(context),
           ),
         ),
       );
@@ -1071,6 +1051,185 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
     }
   }
 
+  Widget _saveBar(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: SafeArea(
+      minimum: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: Row(
+        children: [
+          if (MediaQuery.viewInsetsOf(context).bottom > 0)
+            TextButton(
+              onPressed: () => FocusManager.instance.primaryFocus?.unfocus(),
+              child: const Text('تم'),
+            ),
+          Expanded(
+            child: FilledButton(
+              onPressed: _saving ? null : _save,
+              child: Text(_saving ? 'جارٍ الحفظ…' : 'حفظ ومطابقة الأرصدة'),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _countWorkspace(
+    BuildContext context,
+    Map<BoxAccount, double> expected,
+    Map<String, dynamic>? last, {
+    required bool fresh,
+  }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _dirty,
+        builder: (context, dirty, child) => PopScope(
+          canPop: !dirty && !_saving,
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped) _confirmExit();
+          },
+          child: child!,
+        ),
+        child: Scaffold(
+          appBar: AppBar(title: const Text('جرد الفلوس')),
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 860;
+              final boxes = [
+                for (final account in visibleBoxAccounts)
+                  _balanceCard(
+                    context,
+                    account,
+                    expected[account],
+                    last,
+                    fresh: fresh,
+                  ),
+              ];
+              return ListView(
+                key: const PageStorageKey('smart-finance-count-scroll'),
+                padding: EdgeInsets.fromLTRB(
+                  wide ? 28 : 16,
+                  8,
+                  wide ? 28 : 16,
+                  20,
+                ),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                children: [
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1140),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 10,
+                        children: [
+                          FinanceSurface(
+                            color: Color.alphaBlend(
+                              scheme.primary.withValues(alpha: .10),
+                              scheme.surface,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.fact_check_outlined,
+                                  color: scheme.primary,
+                                  size: 22,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'الأرصدة الفعلية',
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                      Text(
+                                        (last == null || last['reset'] == true)
+                                            ? 'أدخل الموجود عندك واترك أي رصيد غير معروف فارغاً.'
+                                            : 'آخر جرد · ${financeDateTime(BaghdadTime.parse(last['measuredAt'] ?? last['at']))} · بغداد',
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Theme(
+                            data: financeFormTheme(context),
+                            child: wide
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      for (final (index, box)
+                                          in boxes.indexed) ...[
+                                        if (index != 0)
+                                          const SizedBox(width: 12),
+                                        Expanded(child: box),
+                                      ],
+                                    ],
+                                  )
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    spacing: 8,
+                                    children: boxes,
+                                  ),
+                          ),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Wrap(
+                              spacing: 10,
+                              children: [
+                                TextButton.icon(
+                                  onPressed: _saving ? null : _opening,
+                                  icon: const Icon(Icons.tune, size: 17),
+                                  label: const Text('إعداد الأرصدة الافتتاحية'),
+                                ),
+                                TextButton.icon(
+                                  onPressed: _saving
+                                      ? null
+                                      : () => Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) => OwnerLedgerScreen(
+                                              state: _state,
+                                            ),
+                                          ),
+                                        ),
+                                  icon: const Icon(Icons.history, size: 17),
+                                  label: const Text('دفتر المالك والمطابقات'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          bottomNavigationBar: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: _saveBar(context),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _markDirty() {
     _matchId = null;
     _dirty.value = true;
@@ -1084,9 +1243,9 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
     required bool fresh,
   }) {
     final field = fields[account]!;
-    return _section(account.label, [
+    final content = <Widget>[
       _line(
-        'المحسوب من السجلات',
+        widget.countOnly ? 'المتوقع حالياً' : 'المحسوب من السجلات',
         expected == null
             ? (_state.settings[ownerOpeningKey] == null
                   ? 'لم يُسجل الرصيد الافتتاحي'
@@ -1130,9 +1289,10 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
           if (edited != measured) {
             return const Text('احفظ القيمة لمطابقتها مع السجلات الحالية.');
           }
+          final comparable = widget.countOnly ? (last?['reset'] != true) : fresh;
           return _difference(
             context,
-            fresh && measured != null && recorded != null
+            comparable && measured != null && recorded != null
                 ? measured - recorded
                 : null,
             missing: measured == null
@@ -1144,13 +1304,29 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
           );
         },
       ),
-      Text(
+      if (!widget.countOnly) Text(
         readBoxAmounts(last?['actual']).containsKey(account)
-            ? 'آخر حفظ ${_time(last?['at'])} · بغداد'
+            ? 'آخر حفظ \u2066${_time(last?['at'])}\u2069 · بغداد'
             : 'لا مطابقة محفوظة',
         style: Theme.of(context).textTheme.bodySmall,
       ),
-    ]);
+    ];
+    if (!widget.countOnly) return _section(account.label, content);
+    return FinanceSurface(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
+        children: [
+          Text(
+            account.label,
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          ...content,
+        ],
+      ),
+    );
   }
 
   Widget _explained(String title, num amount, String help) => Row(children: [
