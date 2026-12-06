@@ -358,6 +358,8 @@ class MilanoConnect extends ChangeNotifier {
     AppState.i.onCashReceipt = notePayment;
     AppState.i.onDebtCharge = noteDebtCharge;
     AppState.i.onConfirmedServiceChange = noteServiceChange;
+    // تقييم دوري خفيف حتى لا تتأخر التذكيرات المجدولة إن لم يتغير شيء بالتطبيق.
+    if (_poll == null) startPolling(const Duration(seconds: 60));
     _onAppChanged();
   }
 
@@ -1014,7 +1016,10 @@ class MilanoConnect extends ChangeNotifier {
         if (ops) _dropOpReview(m0.eventId);
         continue;
       }
-      final at = quietAdjust(immediate && m0.scheduledAt.isBefore(t) ? t : m0.scheduledAt);
+      // تأكيد عملية نفّذها المستخدم للتو (تفعيل/تجديد/تسديد) لا يتأجل لنهاية ساعات الهدوء؛
+      // التذكيرات المجدولة فقط تحترمها. هذا كان سبب تأخر رسائل العمليات لساعات.
+      final base = immediate && m0.scheduledAt.isBefore(t) ? t : m0.scheduledAt;
+      final at = ops ? base : quietAdjust(base);
       if (!at.isBefore(m0.expiresAt)) {
         // وقت القاعدة داخل ساعات الهدوء وما يلحق قبل انتهاء صلاحية الرسالة
         skipped = [...skipped, Skip(m0.subscriberId, m0.eventType, 'quiet_hours')];

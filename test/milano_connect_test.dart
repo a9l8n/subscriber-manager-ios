@@ -486,6 +486,23 @@ void main() {
     expect(text, isNot(contains('بذمتكم: 0 د.ع')));
   });
 
+  test('رسالة تأكيد عملية لا تتأجل بساعات الهدوء', () async {
+    final e = Env()..enable('activation', mode: RuleMode.review);
+    e.store.quietEnabled = true;
+    e.store.quietStart = 0;
+    e.store.quietEnd = 1439; // اليوم كله هدوء تقريباً
+    final exp = t0.add(const Duration(days: 2));
+    e.subs = [fact('a', exp: exp, debt: 0)];
+    e.consent('a', 'granted', const {'activation'});
+    await e.m.refresh();
+    e.m.noteOperation('a',
+        type: 'activation', paidAmount: 35000, subscriptionAmount: 35000, previousDebt: 0, addedDebt: 0);
+    e.subs = [fact('a', exp: exp.add(const Duration(days: 30)), debt: 0)];
+    await e.m.refresh();
+    final c = e.m.review.single;
+    expect(c.message.scheduledAt.difference(e.clock).inMinutes.abs(), lessThan(2));
+  });
+
   test('الإيقاف الطارئ يُكتب فوراً للتخزين الدائم', () async {
     final e = Env();
     final before = e.persistence.writes;
