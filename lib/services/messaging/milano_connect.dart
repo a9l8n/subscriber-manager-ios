@@ -1288,7 +1288,9 @@ class MilanoConnect extends ChangeNotifier {
   Future<String?> setEmergency(bool on) async {
     store.emergencyStop = on;
     store.emergencyAt = on ? now() : null;
+    // يُكتب فوراً (بلا انتظار الـ debounce): إغلاق التطبيق مباشرة بعد الضغط لا يُفقد الإيقاف.
     store.save();
+    await store.flushNow();
     notifyListeners();
     if (!configured) return null;
     if (status != null && !supports('pause')) {

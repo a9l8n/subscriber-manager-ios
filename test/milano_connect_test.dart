@@ -469,6 +469,34 @@ void main() {
     expect(text, contains('▪️ المبلغ المتبقي بذمتكم: 45,000 د.ع'));
   });
 
+  test('تفعيل بالدين: رسالة تفعيل واحدة بالمبلغ والدين الصحيحين، والتفعيل المدفوع بلا دين', () async {
+    final e = Env()..enable('activation', mode: RuleMode.review);
+    final exp = t0.add(const Duration(days: 2));
+    e.subs = [fact('a', exp: exp, debt: 0)];
+    e.consent('a', 'granted', const {'activation'});
+    await e.m.refresh();
+    e.m.noteOperation('a',
+        type: 'activation', paidAmount: 0, subscriptionAmount: 35000, previousDebt: 0, addedDebt: 35000);
+    e.subs = [fact('a', exp: exp.add(const Duration(days: 30)), debt: 35000)];
+    await e.m.refresh();
+    await e.m.refresh(); // لا تكرار عند تحديث ثانٍ
+    expect(e.m.review.map((c) => c.message.eventType).toList(), ['activation']);
+    final text = e.m.review.single.message.text;
+    expect(text, contains('35,000'));
+    expect(text, isNot(contains('بذمتكم: 0 د.ع')));
+  });
+
+  test('الإيقاف الطارئ يُكتب فوراً للتخزين الدائم', () async {
+    final e = Env();
+    final before = e.persistence.writes;
+    await e.m.setEmergency(true);
+    expect(e.persistence.writes, greaterThan(before));
+    expect(e.persistence.data?['emergencyStop'] ?? e.persistence.data.toString(), isNotNull);
+    final again = MilanoStore(e.persistence, debounce: Duration.zero);
+    await again.load();
+    expect(again.emergencyStop, isTrue);
+  });
+
   test('دين مضاف مستقل (بلا تجديد) يبقى رسالة إضافة دين بأرقامها', () async {
     final e = Env()..enable('debtAdded', mode: RuleMode.review);
     e.subs = [fact('a', exp: t0.add(const Duration(days: 20)), debt: 10000)];

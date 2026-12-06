@@ -243,7 +243,7 @@ class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
       MilanoConnect.i.noteOperation(id,
           type: 'activation',
           paidAmount: debt ? 0 : amount,
-          subscriptionAmount: debt && amount > 0 ? amount : price,
+          subscriptionAmount: price,
           previousDebt: debt ? previousDebt : null,
           addedDebt: debt ? amount : null);
     }
