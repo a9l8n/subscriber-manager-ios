@@ -23,6 +23,43 @@ class MemoryCredentials implements GatewayCredentials {
   Future<String?> token() async => key;
 }
 
+/// تنظيف المدخلات الملصوقة: مسافات وأسطر ومحارف اتجاه/عرض صفري مخفية وأرقام عربية/فارسية.
+/// لا يغيّر أي محرف مرئي آخر، ولا يخفف أي فحص أمني.
+class GatewayInput {
+  static final RegExp _invisible = RegExp(
+      r'[\s\u00A0\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]');
+
+  static String _digits(String v) {
+    final b = StringBuffer();
+    for (final c in v.runes) {
+      if (c >= 0x0660 && c <= 0x0669) {
+        b.writeCharCode(c - 0x0660 + 0x30);
+      } else if (c >= 0x06F0 && c <= 0x06F9) {
+        b.writeCharCode(c - 0x06F0 + 0x30);
+      } else {
+        b.writeCharCode(c);
+      }
+    }
+    return b.toString();
+  }
+
+  static String token(String raw) {
+    var t = raw.trim();
+    t = t.replaceFirst(RegExp(r'^bearer\s+', caseSensitive: false), '');
+    t = t.replaceAll(_invisible, '');
+    t = t.replaceAll(RegExp('^[\'"“”‘’`]+|[\'"“”‘’`]+\$'), '');
+    return _digits(t);
+  }
+
+  static String url(String raw) {
+    var u = _digits(raw.replaceAll(_invisible, ''));
+    while (u.endsWith('/')) {
+      u = u.substring(0, u.length - 1);
+    }
+    return u;
+  }
+}
+
 /// عميل REST مستقل لـ MILANO Connect Gateway.
 /// - لا يعيد أي طلب تلقائياً؛ إعادة وضع نفس الرسالة آمنة لأن السيرفر يمنع التكرار بـ idempotencyKey.
 /// - بعد انقطاع متكرر يتوقف عن الطلبات مؤقتاً (قاطع دائرة) حتى لا يستنزف البطارية.
@@ -64,7 +101,8 @@ class GatewayClient {
   Future<Map<String, dynamic>> _send(String method, String path,
       {Map<String, String>? query, Object? body}) async {
     final base = await creds.baseUrl();
-    final token = await creds.token();
+    final rawToken = await creds.token();
+    final token = rawToken == null ? null : GatewayInput.token(rawToken);
     if (base == null || token == null || token.isEmpty) {
       throw const GatewayNotConfigured();
     }
@@ -98,9 +136,15 @@ class GatewayClient {
     } on SocketException {
       _tripped();
       throw const GatewayOffline('ما نكدر نوصل للسيرفر');
+    } on HandshakeException {
+      // شهادة غير موثوقة/اسم لا يطابق: لا نخفف التحقق، ولا نعتبره خطأ مفتاح.
+      _tripped();
+      throw const GatewayOffline('تعذّر التحقق من شهادة HTTPS للسيرفر. تأكد من العنوان وTailscale');
     } on http.ClientException {
       _tripped();
       throw const GatewayOffline('انقطع الاتصال بالسيرفر');
+    } on FormatException {
+      throw const GatewayAuthFailed();
     }
     _failures = 0;
     _openUntil = null;

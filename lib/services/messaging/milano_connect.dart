@@ -71,7 +71,7 @@ class _StoreCredentials implements GatewayCredentials {
 
   @override
   Future<Uri?> baseUrl() async {
-    final u = _server?.url.trim() ?? '';
+    final u = GatewayInput.url(_server?.url ?? '');
     return u.isEmpty ? null : Uri.tryParse(u);
   }
 
@@ -1374,11 +1374,12 @@ class MilanoConnect extends ChangeNotifier {
   /// فحص اتصال بقيم مؤقتة (ما تنحفظ). يرجع (نجاح، رسالة).
   Future<({bool ok, String text})> testConnection(String url, String token,
       {String? serverId}) async {
-    final u = Uri.tryParse(url.trim());
+    final u = Uri.tryParse(GatewayInput.url(url));
     if (u == null || !GatewayClient.isAllowedUrl(u)) {
       return (ok: false, text: 'العنوان لازم يكون https، أو http لعنوان شبكة محلية فقط');
     }
-    final t = token.trim().isEmpty && serverId != null ? await vault.read(serverId) : token.trim();
+    final clean = GatewayInput.token(token);
+    final t = clean.isEmpty && serverId != null ? await vault.read(serverId) : clean;
     if (t == null || t.isEmpty) return (ok: false, text: 'اكتب مفتاح الربط');
     final c = GatewayClient(MemoryCredentials(u, t), client: _http, now: now);
     try {
@@ -1409,15 +1410,16 @@ class MilanoConnect extends ChangeNotifier {
     final existing = store.servers.where((s) => s.id == id).firstOrNull;
     final GatewayServer s;
     if (existing != null) {
-      s = existing.copyWith(name: name.trim(), url: url.trim());
+      s = existing.copyWith(name: name.trim(), url: GatewayInput.url(url));
       store.servers = [for (final x in store.servers) x.id == s.id ? s : x];
     } else {
       final newId = store.servers.isEmpty ? 'main' : 's${now().microsecondsSinceEpoch}';
-      s = GatewayServer(newId, name.trim().isEmpty ? 'سيرفر' : name.trim(), url.trim(),
+      s = GatewayServer(newId, name.trim().isEmpty ? 'سيرفر' : name.trim(), GatewayInput.url(url),
           store.primary == null ? 'primary' : 'backup');
       store.servers = [...store.servers, s];
     }
-    if (token.trim().isNotEmpty) await vault.write(s.id, token.trim());
+    final cleanToken = GatewayInput.token(token);
+    if (cleanToken.isNotEmpty) await vault.write(s.id, cleanToken);
     _tokenSet[s.id] = ((await vault.read(s.id)) ?? '').isNotEmpty;
     _clients.remove(s.id);
     store.save();

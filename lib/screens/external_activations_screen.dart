@@ -2,6 +2,7 @@ import '../widgets/debt_retry.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../services/messaging/milano_connect.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -235,6 +236,16 @@ class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
         collectedBy: collector,
       ));
       if (!saved) return;
+      // أرقام العملية المؤكدة بعد نجاح حفظ الحركة المالية: رسالة MILANO التلقائية
+      // تقرأ منها المبلغ والدين الصحيحين بدل الصفر أو التخمين.
+      final listed = item['localPrice'];
+      final price = listed is num && listed > 0 ? listed.toDouble() : sub.price;
+      MilanoConnect.i.noteOperation(id,
+          type: 'activation',
+          paidAmount: debt ? 0 : amount,
+          subscriptionAmount: debt && amount > 0 ? amount : price,
+          previousDebt: debt ? previousDebt : null,
+          addedDebt: debt ? amount : null);
     }
     if (!context.mounted) return;
     unawaited(showSuccessCheck(
