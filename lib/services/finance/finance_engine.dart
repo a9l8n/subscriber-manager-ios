@@ -432,14 +432,13 @@ class FinanceEngine {
       }
     }
     final used = <String>{};
-    final acts = [
-      for (final t in counted)
-        if (t.kind == FinKind.debtActivation && t.amount > 0) t
-    ]..sort((a, b) {
-        final x = a.wall, y = b.wall;
-        if (x == null || y == null) return x == null ? 1 : -1;
-        return x.compareTo(y);
-      });
+    final acts = _stableSort(
+      [
+        for (final t in counted)
+          if (t.kind == FinKind.debtActivation && t.amount > 0) t
+      ],
+      (a, b) => compareWallAsc(a.wall, b.wall),
+    );
     for (final a in acts) {
       FinTx? best;
       Duration? bestGap;
@@ -595,13 +594,16 @@ class FinanceEngine {
       }
     }
     final priorLeft = <String, double>{};
-    reductions.sort((a, b) {
-      final dates = a.wall!.compareTo(b.wall!);
+    final sortedReductions = _stableSort(reductions, (a, b) {
+      final dates = compareWallAsc(a.wall, b.wall);
       if (dates != 0) return dates;
       // With indistinguishable timestamps, honor explicit archived allocations first.
       return (a.kind == FinKind.payment ? 1 : 0)
           .compareTo(b.kind == FinKind.payment ? 1 : 0);
     });
+    reductions
+      ..clear()
+      ..addAll(sortedReductions);
     for (final tx in reductions) {
       final left = priorLeft.putIfAbsent(tx.subject, () {
         final balance = _balanceBefore(tx.subject, r.from);
@@ -716,4 +718,25 @@ class FinanceEngine {
       ...extra,
     };
   }
+}
+
+/// ترتيب كلي متسق ومتعدٍّ للتواريخ: الأقدم أولاً، والمجهول (null) آخراً.
+/// لا يعيد أبداً نتيجة غير متسقة (كان `x == null ? 1 : -1` يخالف التعدّي
+/// عندما يكون الطرفان null فيسبب Stack Overflow في الفرز السريع).
+int compareWallAsc(DateTime? a, DateTime? b) {
+  if (identical(a, b)) return 0;
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return a.compareTo(b);
+}
+
+/// فرز مستقر: عند تساوي [compare] يُحتفظ بترتيب المصدر التاريخي.
+List<T> _stableSort<T>(List<T> items, int Function(T a, T b) compare) {
+  final indexed = [for (var i = 0; i < items.length; i++) (i, items[i])];
+  indexed.sort((a, b) {
+    final result = compare(a.$2, b.$2);
+    return result != 0 ? result : a.$1.compareTo(b.$1);
+  });
+  return [for (final entry in indexed) entry.$2];
 }
