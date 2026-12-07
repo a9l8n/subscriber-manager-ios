@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:wakeel_app/data/adapters/legacy_state_projector.dart';
 import 'package:wakeel_app/data/db/unit_of_work.dart';
+import 'package:wakeel_app/data/finance/financial_dashboard.dart';
 import 'package:wakeel_app/data/operations/financial_operation_service.dart';
 import 'package:wakeel_app/data/operations/financial_workflow_service.dart';
 import 'package:wakeel_app/data/write/financial_write_session.dart';
@@ -175,6 +176,83 @@ Map<String, dynamic> _closeFixture() => {
           ],
           'debtTotal': 10000,
         }
+      ],
+      'settings': <String, dynamic>{},
+    };
+
+/// دين حقيقي موزّع على كثيرات: 3000 قبل نهاية الدورة الأولى و7000 بعدها.
+Map<String, dynamic> _archiveAllocationFixture() => {
+      'version': 1,
+      'customers': [
+        {
+          'id': 'C1',
+          'portalSubscriptionId': 'S1',
+          'username': 'sub1',
+          'name': 'مشترك تجريبي',
+          'phone': '0000000001',
+          'openingDebt': 0,
+          'ledgerAdjust': 0,
+          'ledgerV': 1,
+          'debt': 0,
+        }
+      ],
+      'transactions': [
+        {
+          'id': 'AL1',
+          'opId': 'AL-1',
+          'customerId': 'C1',
+          'type': 'charge',
+          'amount': 3000,
+          'createdAt': '2026-01-15T10:00:00+03:00',
+          'description': 'دين قبل نهاية الدورة',
+        },
+        {
+          'id': 'AL2',
+          'opId': 'AL-2',
+          'customerId': 'C1',
+          'type': 'charge',
+          'amount': 7000,
+          'createdAt': '2026-03-10T10:00:00+03:00',
+          'description': 'دين بعد نهاية الدورة',
+        },
+      ],
+      'closedPeriods': [
+        {
+          'id': 'cycle-alloc-1',
+          'opId': 'ca-1',
+          'month': '2026-01',
+          'cycleFrom': '2026-01-01T00:00:00.000Z',
+          'cycleTo': '2026-02-01T00:00:00.000Z',
+          'closedAt': '2026-02-01T00:00:01.000Z',
+          'collected': 0,
+          'expenses': 0,
+          'uids': <Object>[],
+          'ownerDue': 0,
+          'ownerPaid': 0,
+          'note': '',
+          'debtors': [
+            {'id': 'S1', 'name': 'مشترك تجريبي', 'debt': 20000}
+          ],
+          'debtTotal': 20000,
+        },
+        {
+          'id': 'cycle-alloc-2',
+          'opId': 'ca-2',
+          'month': '2026-02',
+          'cycleFrom': '2026-02-01T00:00:00.000Z',
+          'cycleTo': '2026-03-01T00:00:00.000Z',
+          'closedAt': '2026-03-01T00:00:01.000Z',
+          'collected': 0,
+          'expenses': 0,
+          'uids': <Object>[],
+          'ownerDue': 0,
+          'ownerPaid': 0,
+          'note': '',
+          'debtors': [
+            {'id': 'S1', 'name': 'مشترك تجريبي', 'debt': 20000}
+          ],
+          'debtTotal': 20000,
+        },
       ],
       'settings': <String, dynamic>{},
     };
@@ -458,6 +536,7 @@ void main() {
       subscriberId: 'S1',
       amount: 4000,
       archiveCycleId: cycleKey,
+      allocationEngine: await FinancialDashboard(env.db).engine(),
       occurredAt: DateTime.utc(2026, 2, 5, 9, 30),
     );
     final summary = (await _projected(env))
@@ -489,6 +568,7 @@ void main() {
       subscriberId: 'S1',
       amount: 5000,
       archiveCycleId: cycleKey,
+      allocationEngine: await FinancialDashboard(env.db).engine(),
       fundingAccount: 'card',
       occurredAt: DateTime.parse('${created['createdAt']}'),
     );
@@ -507,6 +587,7 @@ void main() {
       subscriberId: 'S1',
       amount: 15000,
       archiveCycleId: cycleKey,
+      allocationEngine: await FinancialDashboard(env.db).engine(),
       fundingAccount: 'card',
       occurredAt: DateTime.parse('${created['createdAt']}'),
     );
@@ -523,7 +604,8 @@ void main() {
           opId: 'm6-arc-over',
           subscriberId: 'S1',
           amount: 99999,
-          archiveCycleId: cycleKey),
+          archiveCycleId: cycleKey,
+          allocationEngine: await FinancialDashboard(env.db).engine()),
       throwsStateError,
     );
 
@@ -532,6 +614,78 @@ void main() {
     final stored = await env.db.query('closed_periods',
         where: 'id = ?', whereArgs: ['cycle-arc-1']);
     expect(stored.single['raw_json'], periodBefore);
+  });
+
+  test('تخصيص دين الأرشيف: كثيرات الدين وحدود دورتين', () async {
+    final legacy = await _legacyWith(_archiveAllocationFixture());
+    await env.seed(legacy.exportBackup());
+    final workflow = FinancialWorkflowService(db: env.db);
+    final period1 = legacy.closedPeriods
+        .firstWhere((p) => '${p['id']}' == 'cycle-alloc-1');
+    final period2 = legacy.closedPeriods
+        .firstWhere((p) => '${p['id']}' == 'cycle-alloc-2');
+    final key = AppState.archiveKeyOf(period1);
+
+    // 3000 نشأت قبل نهاية الدورة و7000 بعدها → المؤهل 3000 لا 10000.
+    expect(legacy.archiveAllowed(period1, 'S1'), 3000);
+    expect(legacy.archiveAllowed(period2, 'S1'), 3000);
+
+    final engine = await FinancialDashboard(env.db).engine();
+    await expectLater(
+      workflow.collectArchivedDebt(
+          opId: 'alloc-over-1',
+          subscriberId: 'S1',
+          amount: 3001,
+          archiveCycleId: key,
+          allocationEngine: engine),
+      throwsStateError,
+    );
+    await expectLater(
+      legacy.payArchivedDebt(
+          cycleKey: key, debtorId: 'S1', amount: 3001, opId: 'alloc-over-legacy'),
+      throwsStateError,
+    );
+
+    var before = _txIds(legacy);
+    await legacy.payArchivedDebt(
+        cycleKey: key, debtorId: 'S1', amount: 1000, opId: 'alloc-p1');
+    final created = _newTx(legacy, before).single;
+    await workflow.collectArchivedDebt(
+      opId: 'alloc-p1',
+      subscriberId: 'S1',
+      amount: 1000,
+      archiveCycleId: key,
+      allocationEngine: engine,
+      occurredAt: DateTime.parse('${created['createdAt']}'),
+    );
+    _expectEquivalent(legacy, await _projected(env), 'أرشيف تخصيص جزئي');
+    expect(legacy.archiveAllowed(period1, 'S1'), 2000);
+
+    before = _txIds(legacy);
+    await legacy.payArchivedDebt(
+        cycleKey: key, debtorId: 'S1', amount: 2000, opId: 'alloc-p2');
+    final created2 = _newTx(legacy, before).single;
+    await workflow.collectArchivedDebt(
+      opId: 'alloc-p2',
+      subscriberId: 'S1',
+      amount: 2000,
+      archiveCycleId: key,
+      allocationEngine: await FinancialDashboard(env.db).engine(),
+      occurredAt: DateTime.parse('${created2['createdAt']}'),
+    );
+    _expectEquivalent(legacy, await _projected(env), 'أرشيف تخصيص كامل');
+    expect(legacy.archiveAllowed(period1, 'S1'), 0);
+
+    final replay = await workflow.collectArchivedDebt(
+        opId: 'alloc-p2',
+        subscriberId: 'S1',
+        amount: 2000,
+        archiveCycleId: key);
+    expect(replay.replayed, isTrue);
+    expect(
+        await env.db.query('transactions',
+            where: 'archive_cycle_id = ?', whereArgs: [key]),
+        hasLength(2));
   });
 
   test('تصحيح التدقيق: تكافؤ مع applyAuditCorrections وحفظ الأصل', () async {

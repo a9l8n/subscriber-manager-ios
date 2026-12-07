@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import '../../services/finance/audit_corrections.dart';
+import '../../services/finance/cycle_debt.dart';
+import '../../services/finance/finance_engine.dart';
 import '../../services/finance/finance_time.dart';
 import '../../services/finance/owner_ledger.dart';
 import 'financial_operation_service.dart';
@@ -133,6 +135,7 @@ class FinancialWorkflowService {
     String? fundingAccount,
     String? businessKey,
     DateTime? occurredAt,
+    FinanceEngine? allocationEngine,
   }) {
     if (!amount.isFinite || amount <= 0) {
       throw ArgumentError.value(amount, 'amount');
@@ -175,7 +178,50 @@ class FinancialWorkflowService {
         final left = ((debtor.first['debt'] as num).toDouble()) -
             ((collectedRows.first['s'] as num?)?.toDouble() ?? 0);
         final real = await session.totalDebtFor(subscriberId);
-        final allowed = (left < real ? left : real).clamp(0.0, double.infinity);
+
+        // حدود الدورات المؤرشفة (نفس `_archiveDebtEnds` القديم).
+        final ends = <String, DateTime>{};
+        for (final p in await session.operation
+            .query('closed_periods', orderBy: 'rowid ASC')) {
+          if (((p['legacy'] as num?) ?? 0) == 1) continue;
+          var isTest = false;
+          try {
+            final raw = jsonDecode('${p['raw_json'] ?? '{}'}');
+            isTest = raw is Map && raw['isTest'] == true;
+          } catch (_) {}
+          if (isTest) continue;
+          final end = DateTime.tryParse('${p['cycle_to'] ?? ''}');
+          if (end == null) continue;
+          final from = '${p['cycle_from'] ?? ''}'.trim();
+          final key = from.isNotEmpty
+              ? from
+              : '${p['id'] ?? p['month'] ?? ''}';
+          ends[key] = end.toUtc();
+        }
+        final end = ends[archiveCycleId];
+        var eligible = real;
+        if (end != null) {
+          final engine = allocationEngine;
+          if (engine == null) {
+            throw StateError(
+                'محرك التخصيص مطلوب لتخصيص دين الدورة المؤرشفة بدقة');
+          }
+          var subject = subscriberId;
+          if (subject.startsWith('local:')) {
+            final customerId = subject.substring(6);
+            final rows = await session.operation.query('subscribers',
+                where: 'id = ?', whereArgs: [customerId], limit: 1);
+            final portal = rows.isEmpty
+                ? ''
+                : '${rows.first['portal_subscription_id'] ?? ''}'.trim();
+            subject = portal.isEmpty ? customerId : portal;
+          }
+          // نفس `archiveAllowed`: كثيرات الدين التي نشأت قبل نهاية الدورة فقط.
+          eligible = outstandingDebt(engine, subject, real, ends)
+              .where((lot) => lot.originated?.isBefore(end) ?? true)
+              .fold<double>(0, (sum, lot) => sum + lot.remaining);
+        }
+        final allowed = left.clamp(0.0, eligible).toDouble();
         if (amount > allowed + 0.0001) {
           throw StateError('المبلغ أكبر من المتبقي المسموح (${allowed.round()})');
         }
