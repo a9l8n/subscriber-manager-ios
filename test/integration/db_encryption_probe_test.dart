@@ -65,6 +65,43 @@ void main() {
     expect(version, isNotEmpty);
   });
 
+  test('مصنع قاعدة التطبيق (WakeelDatabase) يعمل على محرك SQLCipher', () async {
+    final path = p('app-factory.db');
+    final wakeel = await WakeelDatabase.open(path: path);
+    try {
+      final version = await wakeel.db.rawQuery('PRAGMA cipher_version');
+      expect(version, isNotEmpty);
+      // ignore: avoid_print
+      print('FACTORY_CIPHER=${version.first.values.first}');
+      // ملاحظة: WakeelDatabase لا يضع مفتاحاً بعد؛ إثبات المحرك لا التشفير.
+    } finally {
+      await wakeel.close();
+    }
+  });
+
+  test('مسح كل ملفات مجلد القاعدة المشفرة: لا نص حساس', () async {
+    final cipher = SqlCipherDatabaseCipher(factory: databaseFactory);
+    final key = DatabaseKeyService(MemoryKeyManager()).generateKey();
+    final path = p('scan.db');
+    final db = await cipher.openEncrypted(path, key: key);
+    await db.execute('CREATE TABLE t (v TEXT)');
+    await db.insert('t', {'v': 'SYNTHETIC-DIR-SCAN-MARKER'});
+
+    Future<void> scan() async {
+      for (final entity in dir.listSync(recursive: true)) {
+        if (entity is! File) continue;
+        final text =
+            utf8.decode(await entity.readAsBytes(), allowMalformed: true);
+        expect(text, isNot(contains('SYNTHETIC-DIR-SCAN-MARKER')),
+            reason: entity.path);
+      }
+    }
+
+    await scan(); // أثناء الفتح: db و-wal و-shm
+    await db.close();
+    await scan();
+  });
+
   test('مفتاح صحيح يفتح، والخاطئ يُرفض، وSQLite العادي لا يفتح', () async {
     final cipher = SqlCipherDatabaseCipher(factory: databaseFactory);
     final key = DatabaseKeyService(MemoryKeyManager()).generateKey();
