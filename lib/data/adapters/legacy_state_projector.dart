@@ -232,10 +232,23 @@ class LegacyStateProjector {
 
   Future<List<Map<String, dynamic>>> _closedPeriods(
       ReadSession s, Map<String, Map<String, Object?>> unknown) async {
+    // قراءة مجمّعة بدل استعلامين لكل دورة (إزالة N+1).
+    final periods = await closedPeriods.all(s);
+    final debtorsByPeriod = <String, List<Map<String, Object?>>>{};
+    for (final row in await s.query('closed_period_debtors',
+        orderBy: 'period_id ASC, subscriber_id ASC')) {
+      (debtorsByPeriod['${row['period_id']}'] ??= []).add(row);
+    }
+    final uidsByPeriod = <String, List<String>>{};
+    for (final row in await s.query('closed_period_uids',
+        orderBy: 'period_id ASC, uid ASC')) {
+      (uidsByPeriod['${row['period_id']}'] ??= []).add('${row['uid']}');
+    }
+
     final out = <Map<String, dynamic>>[];
-    for (final row in await closedPeriods.all(s)) {
-      final debtors = await closedPeriods.debtors(s, row.id);
-      final uids = await closedPeriods.uids(s, row.id);
+    for (final row in periods) {
+      final debtors = debtorsByPeriod[row.id] ?? const <Map<String, Object?>>[];
+      final uids = uidsByPeriod[row.id] ?? const <String>[];
       final base = <String, dynamic>{
         'id': row.id,
         if (row.opId != null) 'opId': row.opId,
@@ -271,18 +284,18 @@ class LegacyStateProjector {
         merged['debts'] = [
           for (final debtor in debtors)
             {
-              'customerId': debtor.subscriberId,
-              if (debtor.values['name'] != null) 'name': debtor.values['name'],
-              'debt': debtor.debt,
+              'customerId': '${debtor['subscriber_id']}',
+              if (debtor['name'] != null) 'name': debtor['name'],
+              'debt': debtor['debt'],
             }
         ];
       } else {
         merged['debtors'] = [
           for (final debtor in debtors)
             {
-              'id': debtor.subscriberId,
-              if (debtor.values['name'] != null) 'name': debtor.values['name'],
-              'debt': debtor.debt,
+              'id': '${debtor['subscriber_id']}',
+              if (debtor['name'] != null) 'name': debtor['name'],
+              'debt': debtor['debt'],
             }
         ];
       }

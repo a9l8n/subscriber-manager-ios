@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
@@ -204,15 +205,18 @@ class BackupEnvelopeV2 {
       'createdAt': createdAt,
       'kdf': kdfName,
       'iterations': kdfIterations,
+      'compression': 'gzip',
       'salt': base64Encode(salt),
     };
     final key = await _kdf.deriveKey(
       secretKey: SecretKey(utf8.encode(passphrase)),
       nonce: salt,
     );
+    // الضغط قبل التشفير يقلّل حجم النسخة ووقت AES-GCM (القاعدة نفسها مضغوطة أصلاً).
+    final compressed = gzip.encode(databaseBytes);
     final plain = utf8.encode(jsonEncode({
       'manifest': manifest.toJson(),
-      'database': base64Encode(databaseBytes),
+      'database': base64Encode(compressed),
     }));
     final box = await _cipher.encrypt(
       plain,
@@ -249,11 +253,13 @@ class BackupEnvelopeV2 {
     if (salt.length != 24) {
       throw const BackupFormatException('ملح غير صالح');
     }
+    // نفس ترتيب مفاتيح AAD المستعمل في seal حرفياً (JSON حساس للترتيب).
     final metadata = {
       for (final key in const [
-        'format', 'version', 'createdAt', 'kdf', 'iterations', 'salt'
+        'format', 'version', 'createdAt', 'kdf', 'iterations', 'compression',
+        'salt',
       ])
-        key: value[key],
+        if (value[key] != null) key: value[key],
     };
     try {
       final key = await _kdf.deriveKey(
@@ -274,7 +280,13 @@ class BackupEnvelopeV2 {
         throw const BackupFormatException('محتوى النسخة غير صالح');
       }
       final manifest = BackupManifest.fromJson(decoded['manifest']);
-      final database = base64Decode('${decoded['database']}');
+      final stored = base64Decode('${decoded['database']}');
+      if (stored.length > _maxBytes) {
+        throw const BackupFormatException('حجم القاعدة أكبر من الحد');
+      }
+      final database = metadata['compression'] == 'gzip'
+          ? gzip.decode(stored)
+          : stored;
       if (database.length > _maxBytes) {
         throw const BackupFormatException('حجم القاعدة أكبر من الحد');
       }

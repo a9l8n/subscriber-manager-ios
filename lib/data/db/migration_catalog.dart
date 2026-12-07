@@ -6,6 +6,7 @@ import 'migrations/0004_operation_lifecycle.dart';
 import 'migrations/0005_business_operation_keys.dart';
 import 'migrations/0006_non_financial_domains.dart';
 import 'migrations/0007_backup_restore.dart';
+import 'migrations/0008_performance_indexes.dart';
 
 /// كل ترحيلات المخطط المعروفة، مرتبة. على التطبيق رفض أي قاعدة تحمل إصداراً
 /// غير موجود هنا (`SchemaTooNewException`).
@@ -17,4 +18,5 @@ final List<Migration> kMigrations = [
   migration0005BusinessOperationKeys,
   migration0006NonFinancialDomains,
   migration0007BackupRestore,
+  migration0008PerformanceIndexes,
 ];
