@@ -47,4 +47,19 @@ void main() {
     expect(OperationId.identityOf({'id': generated}),
         isNot(OperationId.identityOf({'id': '1234567890'})));
   });
+
+  test('توافق الهوية بين السجلات التاريخية والجديدة', () {
+    const historicalIds = ['12345', 'T1', 'op-legacy-7'];
+    final generated = {for (var i = 0; i < 500; i++) OperationId.generate()};
+    for (final legacy in historicalIds) {
+      expect(generated.contains(legacy), isFalse);
+    }
+    // opId يغلب id، ونفس opId يعطي نفس الهوية مهما اختلف الصف.
+    expect(OperationId.identityOf({'opId': '12345', 'id': 'T1'}), 'op:12345');
+    expect(OperationId.identityOf({'opId': '12345', 'id': 'T2'}), 'op:12345');
+    expect(OperationId.identityOf({'id': 'T1'}), 'id:T1');
+    // id يشبه opId لكنهما ليسا نفس الهوية.
+    expect(OperationId.identityOf({'opId': '12345'}),
+        isNot(OperationId.identityOf({'id': '12345'})));
+  });
 }

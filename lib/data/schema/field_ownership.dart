@@ -62,8 +62,10 @@ class FieldOwnership {
         OwnerKind.column),
     FieldOwner('transaction', 'subId', 'transactions.portal_subscription_id',
         OwnerKind.column),
-    FieldOwner('transaction', 'createdAt', 'transactions.occurred_at_raw',
-        OwnerKind.column),
+    // القيمة الأصلية هي المصدر (لأن المحرك يجرّب عدة مفاتيح تاريخ بالترتيب)؛
+    // عمود occurred_at_raw مشتق للفهرسة فقط.
+    FieldOwner('transaction', 'createdAt', 'raw_json#createdAt',
+        OwnerKind.immutablePassthrough),
     FieldOwner('transaction', 'date', 'raw_json#date',
         OwnerKind.immutablePassthrough),
     FieldOwner('transaction', 'timestamp', 'raw_json#timestamp',
