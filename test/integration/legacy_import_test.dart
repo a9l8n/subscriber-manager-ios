@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/data/adapters/legacy_state_projector.dart';
+import 'package:wakeel_app/data/db/migration_catalog.dart';
 import 'package:wakeel_app/data/import/legacy_importer.dart';
 import 'package:wakeel_app/data/import/legacy_source.dart';
 import 'package:wakeel_app/services/app_state.dart';
@@ -95,7 +96,7 @@ void main() {
       expect(report.integrity, 'ok');
       expect(report.foreignKeyViolations, 0);
       expect(report.importRunId, isNotNull);
-      expect(report.schemaVersion, 3);
+      expect(report.schemaVersion, kMigrations.last.version);
 
       final projected = await env.read(const LegacyStateProjector().project);
       final app = await _openFreshApp();

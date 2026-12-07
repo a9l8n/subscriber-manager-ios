@@ -9,6 +9,7 @@ import '../../services/finance/finance_values.dart';
 
 import 'legacy_field_policy.dart';
 import 'legacy_state_view.dart';
+import 'secret_scrubber.dart';
 
 class WriteStats {
   final Map<String, int> rows;
@@ -595,16 +596,5 @@ class RelationalStateWriter {
   static String _snake(String camel) => camel.replaceAllMapped(
       RegExp('[A-Z]'), (m) => '_${m.group(0)!.toLowerCase()}');
 
-  /// يحذف أي مفتاح يشبه سرّاً من أي عمق قبل التخزين.
-  static Object? _scrubSecrets(Object? value) {
-    if (value is Map) {
-      return {
-        for (final entry in value.entries)
-          if (!LegacyFieldPolicy.isSecretKey('${entry.key}'))
-            '${entry.key}': _scrubSecrets(entry.value)
-      };
-    }
-    if (value is List) return [for (final item in value) _scrubSecrets(item)];
-    return value;
-  }
+  static Object? _scrubSecrets(Object? value) => SecretScrubber.scrub(value);
 }

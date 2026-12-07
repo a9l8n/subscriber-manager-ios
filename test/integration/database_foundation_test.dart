@@ -12,8 +12,8 @@ import 'dart:isolate';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/data/db/database.dart';
+import 'package:wakeel_app/data/db/migration_catalog.dart';
 import 'package:wakeel_app/data/db/migration_runner.dart';
-import 'package:wakeel_app/data/db/migrations/0001_initial.dart';
 import 'package:wakeel_app/data/db/unit_of_work.dart';
 import 'package:wakeel_app/data/schema/field_ownership.dart';
 
@@ -35,6 +35,9 @@ const _expectedTables = {
   'deleted_operations',
   'expenses',
   'finance_reset_history',
+  'import_quarantine',
+  'import_runs',
+  'legacy_unknown_fields',
   'merge_conflicts',
   'notification_log',
   'notification_seen',
@@ -43,6 +46,7 @@ const _expectedTables = {
   'ont_readings',
   'ont_tried',
   'operation_conflicts',
+  'operation_events',
   'operations',
   'owner_documents',
   'owner_entries',
@@ -71,14 +75,17 @@ const _expectedTables = {
 const _expectedIndexes = {
   'ix_cp_cycle',
   'ix_deleted_ops_id',
+  'ix_import_runs_status',
   'ix_intents_status',
   'ix_ont_sub_at',
   'ix_ont_user_at',
   'ix_op_conflicts_status',
+  'ix_op_events',
   'ix_ops_status',
   'ix_owner_kind',
   'ix_ps_expires',
   'ix_ps_username',
+  'ix_quarantine_import',
   'ix_sub_name',
   'ix_sub_phone',
   'ix_sub_portal',
@@ -88,6 +95,7 @@ const _expectedIndexes = {
   'ix_tx_portal_time',
   'ix_tx_sub_time',
   'ix_tx_time',
+  'ix_unknown_entity',
   'ix_wa_comm',
   'ix_wa_outbox',
   'ux_cp_op',
@@ -162,7 +170,7 @@ void main() {
   Future<WakeelDatabase> openMigrated() async {
     final db = await WakeelDatabase.open(path: dbPath);
     opened.add(db);
-    await MigrationRunner(db: db.db, migrations: [migration0001Initial]).run();
+    await MigrationRunner(db: db.db, migrations: kMigrations).run();
     return db;
   }
 
@@ -182,7 +190,7 @@ void main() {
     expect(pragmas.foreignKeys, 1);
     expect(pragmas.synchronous, 2);
     expect(pragmas.busyTimeout, WakeelDatabase.busyTimeoutMs);
-    expect(pragmas.schemaVersion, 1);
+    expect(pragmas.schemaVersion, kMigrations.last.version);
     expect(await wakeel.db.rawQuery('PRAGMA integrity_check'),
         [
           {'integrity_check': 'ok'}
@@ -260,11 +268,10 @@ void main() {
     final second = await WakeelDatabase.open(path: dbPath);
     opened.add(second);
     final report =
-        await MigrationRunner(db: second.db, migrations: [migration0001Initial])
-            .run();
+        await MigrationRunner(db: second.db, migrations: kMigrations).run();
     expect(report.applied, isEmpty);
-    expect(await second.db.query('schema_migrations'), hasLength(1));
-    expect((await second.pragmas()).schemaVersion, 1);
+    expect(await second.db.query('schema_migrations'), hasLength(kMigrations.length));
+    expect((await second.pragmas()).schemaVersion, kMigrations.last.version);
   });
 
   test('فرض المفاتيح الأجنبية ومنع الحذف المتسلسل', () async {

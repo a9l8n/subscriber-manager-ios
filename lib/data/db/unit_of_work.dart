@@ -65,7 +65,9 @@ class UnitOfWorkTxn {
     String source = 'foreground',
     String? subjectId,
     double? amount,
+    String? intentJson,
   }) async {
+    final stamp = DateTime.now().toUtc().toIso8601String();
     try {
       await raw.insert(
         'operations',
@@ -77,7 +79,11 @@ class UnitOfWorkTxn {
           'subject_id': subjectId,
           'amount': amount,
           'payload_hash': payloadHash,
-          'created_at': DateTime.now().toUtc().toIso8601String(),
+          'intent_hash': payloadHash,
+          'intent_json': intentJson,
+          'attempts': 0,
+          'created_at': stamp,
+          'updated_at': stamp,
         },
         conflictAlgorithm: ConflictAlgorithm.abort,
       );
@@ -89,26 +95,68 @@ class UnitOfWorkTxn {
     }
   }
 
+  /// الانتقال pending → committed فقط. صفر صفوف = لقطة قديمة أو حالة غير مسموحة.
   Future<void> completeOperation(String opId, {String? resultJson}) async {
-    await raw.update(
+    final stamp = DateTime.now().toUtc().toIso8601String();
+    final changed = await raw.update(
       'operations',
       {
         'status': 'committed',
         'result_json': resultJson,
-        'committed_at': DateTime.now().toUtc().toIso8601String(),
+        'committed_at': stamp,
+        'updated_at': stamp,
       },
-      where: 'op_id = ?',
+      where: "op_id = ? AND status = 'pending'",
       whereArgs: [opId],
     );
+    if (changed != 1) {
+      throw StateError('لا يمكن إكمال العملية $opId من حالتها الحالية');
+    }
   }
 
+  /// pending أو needs_review → failed (قرار صريح فقط).
   Future<void> failOperation(String opId, String error) async {
-    await raw.update(
+    final changed = await raw.update(
       'operations',
-      {'status': 'failed', 'error': error},
-      where: 'op_id = ?',
+      {'status': 'failed', 'error': error, 'updated_at': DateTime.now().toUtc().toIso8601String()},
+      where: "op_id = ? AND status IN ('pending','needs_review')",
       whereArgs: [opId],
     );
+    if (changed != 1) {
+      throw StateError('لا يمكن إفشال العملية $opId من حالتها الحالية');
+    }
+  }
+
+  /// نتيجة خارجية غامضة: لا تُعاد المحاولة تلقائياً أبداً.
+  Future<void> markOperationNeedsReview(String opId, String reason) async {
+    final changed = await raw.update(
+      'operations',
+      {
+        'status': 'needs_review',
+        'needs_review_reason': reason,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: "op_id = ? AND status = 'pending'",
+      whereArgs: [opId],
+    );
+    if (changed != 1) {
+      throw StateError('لا يمكن تحويل العملية $opId للمراجعة من حالتها الحالية');
+    }
+  }
+
+  /// سجل أحداث دائم: يُكتب داخل المعاملة أو بمعاملة مستقلة بعد التراجع.
+  Future<void> appendOperationEvent(
+    String opId,
+    String event, {
+    String? detailJson,
+    DateTime? at,
+  }) async {
+    await raw.insert('operation_events', {
+      'op_id': opId,
+      'event': event,
+      'detail_json': detailJson,
+      'at': (at ?? DateTime.now()).toUtc().toIso8601String(),
+    });
   }
 
   Future<Map<String, Object?>?> operation(String opId) async {

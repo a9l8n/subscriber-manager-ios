@@ -1,5 +1,66 @@
 # PROGRESS — Data Architecture 2.0
 
+## M4 — الكتابة التشغيلية الذرية وإدارة العمليات الدائمة
+
+- **التاريخ:** 2026-12-07
+- **الحالة:** مكتمل ومُتحقق منه · **M5 لم يبدأ**.
+- **الإصدار:** `4.3.5+521` (لم يتغيّر) · غير مربوط بـ`AppState` الإنتاجي أو الواجهة.
+
+### الملفات
+
+**جديدة:** `lib/data/db/migrations/0004_operation_lifecycle.dart` · `lib/data/operations/operation_payload.dart` · `lib/data/operations/financial_operation_service.dart` · `lib/data/write/{write_errors, ledger_write_repository, subscriber_write_repository, settings_write_repository, debt_write_repository, owner_write_repository, closed_period_write_repository, auxiliary_write_repositories, financial_write_session}.dart` · `lib/data/readiness/activation_readiness_guard.dart` · `lib/data/import/secret_scrubber.dart` · `test/operation_payload_test.dart` · `test/integration/operation_service_test.dart` · `test/integration/activation_readiness_test.dart`.
+
+**مُعدَّلة:** `unit_of_work.dart` (دورة الحياة وCAS) · `migration_catalog.dart` · `relational_state_writer.dart` (تنقية الأسرار المشتركة) · `database_foundation_test.dart` و`legacy_import_test.dart` (ربط التوقعات بـ`kMigrations` بدل رقم مخطط قديم ثابت) · والوثائق الثلاث.
+
+### المخطط (الترحيل 0004)
+
+- حقول النية على `operations`: `intent_json`, `intent_hash`, `attempts`, `last_attempt_at`, `needs_review_reason`, `updated_at`.
+- `operation_events`: سجل أحداث غير قابل للتراجع (claimed/committed/failed/conflict/needs_review/replayed/manual_resolution).
+- `revision` للجداول القابلة للتعديل: `subscribers`, `settings`, `owner_entries`, `closed_periods`, `debt_intents` لمنع الكتابة من لقطة قديمة.
+
+### نتائج الاختبارات الفعلية
+
+| المجموعة | النتيجة |
+|---|---|
+| الوحدة | **650 ناجح · 0 فاشل** |
+| التكامل | **257 ناجح · 0 فاشل** |
+| التحليل | **نجاح** بلا error/warning |
+| اختبارات M4 الجديدة | 4 حمولة + 14 عملية + 7 جاهزية = **25 ناجحة** |
+
+**ملاحظة تشخيصية مسجّلة:** أثناء التشغيل الأول بعد إضافة الترحيل 0004 ظهرت 18 حالة فاشلة في التكامل، سببها توقعات قديمة مثبّتة على `schemaVersion = 3` وطول `schema_migrations = 1` في اختبارات M1/M3. أُصلحت بربط التوقعات بـ`kMigrations` (لا بإخفاء الاختبارات ولا بتخفيف الشروط)، ثم عادت المجموعة كاملة خضراء.
+
+### تحقق الذرية
+
+- فشل مُحقَن بعد كتابة الحركة: لا حركة، لا امتداد، لا صف عملية، لكن حدث `failed` بقي في `operation_events`.
+- الحجز + الأثر + الإكمال في معاملة واحدة؛ لا يُبلَّغ عن نجاح قبل اكتمالها.
+- الطلب الخارجي المُحاكى نُفِّذ **خارج** المعاملة (اختبار يفتح `BEGIN` على اتصال الخدمة أثناء النداء وينجح)، والنية كانت محفوظة ومنقّاة قبل النداء.
+
+### دورة حياة العملية
+
+`pending → committed` (نجاح) · `pending → failed` (رفض مؤكد) · `pending → needs_review` (نتيجة غامضة) · `needs_review → failed/committed` يدوياً فقط. الانتقالات مشروطة بالحالة الحالية، فلا تكتب لقطة قديمة فوق أحدث.
+
+### منع التكرار
+
+- نفس `op_id` ونفس الحمولة: النتيجة المحفوظة تُعاد بلا أثر ثانٍ.
+- نفس `op_id` بحمولة مختلفة: رفض + تعارض دائم في `operation_conflicts`.
+- `op_id` موجود في سجل تاريخي: رفض قبل أي أثر + تعارض مسجّل.
+- نقر مزدوج: أثر واحد. مطالبتان من عزلتين حقيقيتين لنفس المعرّف: واحدة تُنفَّذ والأخرى تُعاد.
+
+### المخاطر المتبقية
+
+- قفل الكتابة داخل نفس العزل ما زال قائماً (اتصالان بنفس العزل يظهر `database is locked`)؛ اختبار المطالبات المتزامنة هنا يستعمل عزلتين حقيقيتين، والتحقق الكامل إلزامي في M5.
+- `_appendEvent` يبتلع فشل السجل إن كانت القاعدة نفسها غير قابلة للكتابة؛ الخطأ الأصلي يظل ظاهراً للمستدعي.
+- `resolveReview` مُنفَّذ لكن غير مغطّى باختبار مباشر بعد.
+- بوابة الجاهزية تعتبر كل كيان غير `topLevel` جوهرياً (fail-closed).
+- SQLCipher غير مثبت على أي منصة.
+- لا ربط بالواجهة.
+
+### الجاهزية لـ M5
+
+**جاهز للموافقة.** الكتابة الذرية ودورة الحياة ومنع التكرار مغطاة. نطاق M5 المقترح: حل قفل نفس العزل بنيوياً (تسلسل اتصالات/معاملات)، والتحقق بمحركين Flutter حقيقيين، وقياس التداخل والاستعادة بعد المقاطعة.
+
+---
+
 ## M3 — استيراد البيانات القديمة بأمان والتحقق من الترحيل
 
 - **التاريخ:** 2026-12-07
