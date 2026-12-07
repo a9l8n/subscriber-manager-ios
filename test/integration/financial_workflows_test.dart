@@ -827,6 +827,96 @@ void main() {
     expect(outcome.state, OperationState.committed);
   });
 
+  test('تخصيص الأرشيف: تصحيح، دورة ثانية، وإصدار يغطي الحدود والهوية',
+      () async {
+    final legacy = await _legacyWith(_archiveAllocationFixture());
+    await env.seed(legacy.exportBackup());
+    final workflow = FinancialWorkflowService(db: env.db);
+    final period1 = legacy.closedPeriods
+        .firstWhere((p) => '${p['id']}' == 'cycle-alloc-1');
+    final period2 = legacy.closedPeriods
+        .firstWhere((p) => '${p['id']}' == 'cycle-alloc-2');
+    final key1 = AppState.archiveKeyOf(period1);
+    final key2 = AppState.archiveKeyOf(period2);
+
+    var before = _txIds(legacy);
+    await legacy.payArchivedDebt(
+        cycleKey: key1, debtorId: 'S1', amount: 1000, opId: 'corr-p1');
+    final paid = _newTx(legacy, before).single;
+    await workflow.collectArchivedDebt(
+      opId: 'corr-p1',
+      subscriberId: 'S1',
+      amount: 1000,
+      archiveCycleId: key1,
+      allocationSnapshot: await FinancialDashboard(env.db).snapshot(),
+      occurredAt: DateTime.parse('${paid['createdAt']}'),
+    );
+    _expectEquivalent(legacy, await _projected(env), 'أرشيف قبل التصحيح');
+
+    before = _txIds(legacy);
+    await legacy.addDebtOp('S1', 2000, opId: 'corr-charge');
+    final charge = _newTx(legacy, before).single;
+    await workflow.recordCharge(
+        opId: 'corr-charge',
+        subscriberId: 'S1',
+        amount: 2000,
+        occurredAt: DateTime.parse('${charge['createdAt']}'));
+    _expectEquivalent(legacy, await _projected(env), 'بعد تصحيح الدين');
+
+    final allowed1 = legacy.archiveAllowed(period1, 'S1');
+    final allowed2 = legacy.archiveAllowed(period2, 'S1');
+    final snapshot = await FinancialDashboard(env.db).snapshot();
+    for (final entry in [(key1, allowed1), (key2, allowed2)]) {
+      await expectLater(
+        workflow.collectArchivedDebt(
+            opId: 'over-${entry.$1}',
+            subscriberId: 'S1',
+            amount: entry.$2 + 1,
+            archiveCycleId: entry.$1,
+            allocationSnapshot: snapshot),
+        throwsStateError,
+      );
+    }
+    await legacy.payArchivedDebt(
+        cycleKey: key2, debtorId: 'S1', amount: allowed2, opId: 'corr-ok2');
+    await workflow.collectArchivedDebt(
+        opId: 'corr-ok2',
+        subscriberId: 'S1',
+        amount: allowed2,
+        archiveCycleId: key2,
+        allocationSnapshot: snapshot);
+    _expectEquivalent(legacy, await _projected(env), 'تحصيل الدورة الثانية');
+
+    // تغيير حدود دورة مقفلة يُبطل اللقطة.
+    final boundarySnapshot = await FinancialDashboard(env.db).snapshot();
+    await env.db.update('closed_periods',
+        {'cycle_to': '2026-02-02T00:00:00.000Z'},
+        where: 'id = ?', whereArgs: ['cycle-alloc-1']);
+    await expectLater(
+      workflow.collectArchivedDebt(
+          opId: 'boundary-stale',
+          subscriberId: 'S1',
+          amount: 1,
+          archiveCycleId: key1,
+          allocationSnapshot: boundarySnapshot),
+      throwsA(isA<StaleAllocationSnapshotException>()),
+    );
+
+    // تغيير ربط الهوية يُبطل اللقطة.
+    final identitySnapshot = await FinancialDashboard(env.db).snapshot();
+    await env.db.update('subscribers', {'portal_subscription_id': 'S1-renamed'},
+        where: 'id = ?', whereArgs: ['C1']);
+    await expectLater(
+      workflow.collectArchivedDebt(
+          opId: 'identity-stale',
+          subscriberId: 'S1',
+          amount: 1,
+          archiveCycleId: key1,
+          allocationSnapshot: identitySnapshot),
+      throwsA(isA<StaleAllocationSnapshotException>()),
+    );
+  });
+
   test('تصحيح التدقيق: تكافؤ مع applyAuditCorrections وحفظ الأصل', () async {
     final legacy = await _legacyWith(_auditFixture());
     final plan = legacy.auditCorrectionPlan();

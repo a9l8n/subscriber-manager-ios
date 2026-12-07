@@ -134,7 +134,8 @@ Future<DatasetInfo> generateSyntheticDataset(
         'source': i % 2 == 0 ? 'local' : 'portal',
         'description': 'حركة اصطناعية $i',
         'category': type == 'expense' ? 'نقل' : null,
-        'raw_json': '{"id":"$i","opId":"$opId"}',
+        'raw_json':
+            '{"id":"$i","opId":"$opId","createdAt":"${_stamp(i)}"}',
         'created_at': _stamp(i),
       });
       if (kind == 'payment') {
