@@ -7,6 +7,8 @@ import '../../services/finance/cycle_debt.dart';
 import '../../services/finance/finance_engine.dart';
 import '../../services/finance/finance_time.dart';
 import '../../services/finance/owner_ledger.dart';
+import '../finance/financial_revision.dart';
+import '../write/write_errors.dart';
 import 'financial_operation_service.dart';
 
 /// مدخلات إقفال فترة مالية (الدورة).
@@ -135,7 +137,7 @@ class FinancialWorkflowService {
     String? fundingAccount,
     String? businessKey,
     DateTime? occurredAt,
-    FinanceEngine? allocationEngine,
+    ({FinanceEngine engine, String revision})? allocationSnapshot,
   }) {
     if (!amount.isFinite || amount <= 0) {
       throw ArgumentError.value(amount, 'amount');
@@ -201,10 +203,16 @@ class FinancialWorkflowService {
         final end = ends[archiveCycleId];
         var eligible = real;
         if (end != null) {
-          final engine = allocationEngine;
-          if (engine == null) {
+          final snapshot = allocationSnapshot;
+          if (snapshot == null) {
             throw StateError(
-                'محرك التخصيص مطلوب لتخصيص دين الدورة المؤرشفة بدقة');
+                'لقطة التخصيص مطلوبة لتخصيص دين الدورة المؤرشفة بدقة');
+          }
+          // التحقق من الإصدار داخل نفس المعاملة: لا تُفوَّض اللقطة القديمة.
+          final current = await FinancialRevision.of(session.operation.raw);
+          if (current != snapshot.revision) {
+            throw StaleAllocationSnapshotException(
+                snapshot.revision, current);
           }
           var subject = subscriberId;
           if (subject.startsWith('local:')) {
@@ -217,7 +225,7 @@ class FinancialWorkflowService {
             subject = portal.isEmpty ? customerId : portal;
           }
           // نفس `archiveAllowed`: كثيرات الدين التي نشأت قبل نهاية الدورة فقط.
-          eligible = outstandingDebt(engine, subject, real, ends)
+          eligible = outstandingDebt(snapshot.engine, subject, real, ends)
               .where((lot) => lot.originated?.isBefore(end) ?? true)
               .fold<double>(0, (sum, lot) => sum + lot.remaining);
         }

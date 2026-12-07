@@ -536,7 +536,7 @@ void main() {
       subscriberId: 'S1',
       amount: 4000,
       archiveCycleId: cycleKey,
-      allocationEngine: await FinancialDashboard(env.db).engine(),
+      allocationSnapshot: await FinancialDashboard(env.db).snapshot(),
       occurredAt: DateTime.utc(2026, 2, 5, 9, 30),
     );
     final summary = (await _projected(env))
@@ -568,7 +568,7 @@ void main() {
       subscriberId: 'S1',
       amount: 5000,
       archiveCycleId: cycleKey,
-      allocationEngine: await FinancialDashboard(env.db).engine(),
+      allocationSnapshot: await FinancialDashboard(env.db).snapshot(),
       fundingAccount: 'card',
       occurredAt: DateTime.parse('${created['createdAt']}'),
     );
@@ -587,7 +587,7 @@ void main() {
       subscriberId: 'S1',
       amount: 15000,
       archiveCycleId: cycleKey,
-      allocationEngine: await FinancialDashboard(env.db).engine(),
+      allocationSnapshot: await FinancialDashboard(env.db).snapshot(),
       fundingAccount: 'card',
       occurredAt: DateTime.parse('${created['createdAt']}'),
     );
@@ -605,7 +605,7 @@ void main() {
           subscriberId: 'S1',
           amount: 99999,
           archiveCycleId: cycleKey,
-          allocationEngine: await FinancialDashboard(env.db).engine()),
+          allocationSnapshot: await FinancialDashboard(env.db).snapshot()),
       throwsStateError,
     );
 
@@ -630,14 +630,14 @@ void main() {
     expect(legacy.archiveAllowed(period1, 'S1'), 3000);
     expect(legacy.archiveAllowed(period2, 'S1'), 3000);
 
-    final engine = await FinancialDashboard(env.db).engine();
+    final snapshot = await FinancialDashboard(env.db).snapshot();
     await expectLater(
       workflow.collectArchivedDebt(
           opId: 'alloc-over-1',
           subscriberId: 'S1',
           amount: 3001,
           archiveCycleId: key,
-          allocationEngine: engine),
+          allocationSnapshot: snapshot),
       throwsStateError,
     );
     await expectLater(
@@ -655,7 +655,7 @@ void main() {
       subscriberId: 'S1',
       amount: 1000,
       archiveCycleId: key,
-      allocationEngine: engine,
+      allocationSnapshot: snapshot,
       occurredAt: DateTime.parse('${created['createdAt']}'),
     );
     _expectEquivalent(legacy, await _projected(env), 'أرشيف تخصيص جزئي');
@@ -670,7 +670,7 @@ void main() {
       subscriberId: 'S1',
       amount: 2000,
       archiveCycleId: key,
-      allocationEngine: await FinancialDashboard(env.db).engine(),
+      allocationSnapshot: await FinancialDashboard(env.db).snapshot(),
       occurredAt: DateTime.parse('${created2['createdAt']}'),
     );
     _expectEquivalent(legacy, await _projected(env), 'أرشيف تخصيص كامل');
@@ -686,6 +686,145 @@ void main() {
         await env.db.query('transactions',
             where: 'archive_cycle_id = ?', whereArgs: [key]),
         hasLength(2));
+  });
+
+  test('لقطة تخصيص قديمة تُرفض بلا أثر مالي', () async {
+    final legacy = await _legacyWith(_archiveAllocationFixture());
+    await env.seed(legacy.exportBackup());
+    final workflow = FinancialWorkflowService(db: env.db);
+    final key = AppState.archiveKeyOf(legacy.closedPeriods.first);
+    final snapshot = await FinancialDashboard(env.db).snapshot();
+
+    // كاتب آخر يغيّر السجل بعد أخذ اللقطة.
+    await UnitOfWork(env.db).run((txn) async {
+      await txn.insert('transactions', {
+        'row_uid': 'concurrent:1',
+        'legacy_seq': 500000,
+        'origin': 'new',
+        'id': 'CONC-1',
+        'op_id': 'CONC-OP-1',
+        'kind': 'charge',
+        'raw_type': 'charge',
+        'amount': 1000.0,
+        'occurred_at_raw': '2026-02-15T10:00:00.000Z',
+        'occurred_at_utc': '2026-02-15T10:00:00.000Z',
+        'subscriber_id': 'C1',
+        'source': 'local',
+        'raw_json':
+            '{"id":"CONC-1","type":"charge","amount":1000,"createdAt":"2026-02-15T10:00:00.000Z"}',
+        'created_at': 'now',
+      });
+    });
+
+    await expectLater(
+      workflow.collectArchivedDebt(
+          opId: 'stale-alloc',
+          subscriberId: 'S1',
+          amount: 100,
+          archiveCycleId: key,
+          allocationSnapshot: snapshot),
+      throwsA(isA<StaleAllocationSnapshotException>()),
+    );
+    expect(
+        await env.db.query('transactions',
+            where: 'op_id = ?', whereArgs: ['stale-alloc']),
+        isEmpty);
+
+    final fresh = await FinancialDashboard(env.db).snapshot();
+    final outcome = await workflow.collectArchivedDebt(
+        opId: 'fresh-alloc',
+        subscriberId: 'S1',
+        amount: 100,
+        archiveCycleId: key,
+        allocationSnapshot: fresh);
+    expect(outcome.state, OperationState.committed);
+  });
+
+  test('هوية عميل غامضة تُرفض ولا تُسند لدين خاطئ', () async {
+    for (final id in ['C1', 'C2']) {
+      await env.db.insert('subscribers', {
+        'id': id,
+        'portal_subscription_id': 'S1',
+        'username': 'user-$id',
+        'legacy_seq': id == 'C1' ? 0 : 1,
+        'raw_json': '{}',
+        'created_at': '',
+        'updated_at': '',
+      });
+    }
+    final workflow = FinancialWorkflowService(db: env.db);
+    await expectLater(
+      workflow.recordPayment(opId: 'amb-1', subscriberId: 'S1', amount: 100),
+      throwsA(isA<AmbiguousSubscriberException>()),
+    );
+    expect(await env.db.query('transactions'), isEmpty);
+  });
+
+  test('تسوية الترحيل لصف غير مرحَّل (ledgerV != 1) في تخصيص الأرشيف',
+      () async {
+    final fixture = {
+      'version': 1,
+      'customers': [
+        {
+          'id': 'C1',
+          'portalSubscriptionId': 'S1',
+          'username': 'sub1',
+          'name': 'مشترك تجريبي',
+          'openingDebt': 0,
+          'debt': 12000,
+        }
+      ],
+      'transactions': [
+        {
+          'id': 'LG1',
+          'opId': 'LG-1',
+          'customerId': 'C1',
+          'type': 'income',
+          'amount': 5000,
+          'createdAt': '2026-01-10T10:00:00+03:00',
+        }
+      ],
+      'closedPeriods': [
+        {
+          'id': 'cycle-legacy-1',
+          'month': '2026-01',
+          'cycleFrom': '2026-01-01T00:00:00.000Z',
+          'cycleTo': '2026-02-01T00:00:00.000Z',
+          'closedAt': '2026-02-01T00:00:01.000Z',
+          'uids': <Object>[],
+          'debtors': [
+            {'id': 'S1', 'name': 'مشترك تجريبي', 'debt': 20000}
+          ],
+          'debtTotal': 20000,
+        }
+      ],
+      'settings': <String, dynamic>{},
+    };
+    final legacy = await _legacyWith(fixture);
+    await env.seed(legacy.exportBackup());
+    final workflow = FinancialWorkflowService(db: env.db);
+    final period = legacy.closedPeriods.first;
+    final key = AppState.archiveKeyOf(period);
+    final allowed = legacy.archiveAllowed(period, 'S1');
+    expect(allowed, 12000);
+
+    final snapshot = await FinancialDashboard(env.db).snapshot();
+    await expectLater(
+      workflow.collectArchivedDebt(
+          opId: 'lg-over',
+          subscriberId: 'S1',
+          amount: allowed + 1,
+          archiveCycleId: key,
+          allocationSnapshot: snapshot),
+      throwsStateError,
+    );
+    final outcome = await workflow.collectArchivedDebt(
+        opId: 'lg-ok',
+        subscriberId: 'S1',
+        amount: allowed,
+        archiveCycleId: key,
+        allocationSnapshot: snapshot);
+    expect(outcome.state, OperationState.committed);
   });
 
   test('تصحيح التدقيق: تكافؤ مع applyAuditCorrections وحفظ الأصل', () async {

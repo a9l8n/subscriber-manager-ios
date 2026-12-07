@@ -15,6 +15,26 @@ class StaleWriteException implements Exception {
       'StaleWriteException($table/$key: expected=$expectedRevision actual=$actualRevision)';
 }
 
+/// أكثر من عميل محلي يطابق نفس الهوية: لا يُخمَّن أي عميل.
+class AmbiguousSubscriberException implements Exception {
+  final String subject;
+  final List<String> candidates;
+  const AmbiguousSubscriberException(this.subject, this.candidates);
+  @override
+  String toString() =>
+      'AmbiguousSubscriberException($subject → ${candidates.join(', ')})';
+}
+
+/// لقطة محرك قديمة: القاعدة تغيّرت منذ بنائها، فتُرفض العملية بلا أثر.
+class StaleAllocationSnapshotException implements Exception {
+  final String expected;
+  final String actual;
+  const StaleAllocationSnapshotException(this.expected, this.actual);
+  @override
+  String toString() =>
+      'StaleAllocationSnapshotException($expected != $actual)';
+}
+
 /// شرط مالي سابق (رصيد/دين متوقع) لم يعد صالحاً داخل المعاملة.
 class StaleBalanceException implements Exception {
   final String subject;

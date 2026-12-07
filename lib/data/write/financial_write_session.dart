@@ -113,12 +113,18 @@ class FinancialWriteSession {
     }
   }
 
-  /// أول عميل محلي مطابق لاشتراك البوابة أو للمعرّف المحلي (بلا مطابقة اسم).
+  /// عميل محلي واحد مطابق لاشتراك البوابة أو للمعرّف المحلي (بلا مطابقة اسم).
+  /// عند أكثر من مطابقة يرفض بدل تخمين عميل قد يكون خاطئاً.
   Future<String?> localCustomerIdFor(String subjectId) async {
     final rows = await operation.rawQuery(
-      'SELECT id FROM subscribers WHERE portal_subscription_id = ? OR id = ? ORDER BY legacy_seq ASC, id ASC LIMIT 1',
+      'SELECT DISTINCT id FROM subscribers '
+      'WHERE portal_subscription_id = ? OR id = ? ORDER BY id ASC',
       [subjectId, subjectId],
     );
+    if (rows.length > 1) {
+      throw AmbiguousSubscriberException(
+          subjectId, [for (final row in rows) '${row['id']}']);
+    }
     return rows.isEmpty ? null : '${rows.first['id']}';
   }
 
