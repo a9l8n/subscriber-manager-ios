@@ -535,6 +535,34 @@ void main() {
     );
   });
 
+  test('R05: تاريخ مفقود/مقطوع لا يُصنَّف انحرافاً', () async {
+    await env.db.insert('operation_events', {
+      'op_id': 'o1',
+      'event': 'claimed',
+      'at': 't1',
+    });
+    await env.db.insert('operation_events', {
+      'op_id': 'o1',
+      'event': 'committed',
+      'at': 't2',
+    });
+    final artifact = await backup().create();
+    // فقدان الأحداث بالكامل (تاريخ مقطوع): لا ادعاء انحراف.
+    await env.db.delete('operation_events');
+    final service = RestoreService(
+      targetPath: env.dbPath,
+      stagingPath: path('stage-r05.db'),
+      currentAgentId: _agent,
+    );
+    final verified = await service.verify(
+      envelopeJson: artifact.envelopeJson,
+      passphrase: _passphrase,
+      allowOlder: true,
+    );
+    expect(verified.stale, isFalse);
+    expect(verified.warnings.join(' '), contains('أحدث'));
+  });
+
   test('الاستعادة ترفض الاتصالات النشطة على الهدف', () async {
     final target = await copyTarget('live-coord.db');
     final artifact = await backup().create();
