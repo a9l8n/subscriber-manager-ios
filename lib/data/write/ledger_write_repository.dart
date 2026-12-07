@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../services/finance/finance_engine.dart';
+import '../../services/finance/finance_time.dart';
 import '../db/unit_of_work.dart';
 import '../import/secret_scrubber.dart';
 
@@ -8,7 +9,8 @@ import '../import/secret_scrubber.dart';
 ///
 /// - `origin='new'` دائماً، والمشغّلات تمنع إعادة استخدام `op_id` تاريخي.
 /// - لا تعديل ولا حذف لأي حركة قديمة.
-/// - `raw_json` لقطة تدقيق ثابتة منقّاة، لا تُحدَّث لاحقاً.
+/// - `raw_json` لقطة تدقيق ثابتة منقّاة (تحمل الحقول التي يقرأها المحرك فقط)،
+///   ولا تُحدَّث لاحقاً.
 class LedgerWriteRepository {
   LedgerWriteRepository(this.txn);
 
@@ -32,18 +34,39 @@ class LedgerWriteRepository {
     bool removed = false,
     String? rebateMonth,
     Map<String, Object?> extras = const {},
+    DateTime? occurredAt,
   }) async {
     if (opId.trim().isEmpty) {
       throw ArgumentError('opId مطلوب لكل حركة جديدة');
     }
     if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
+    final at = (occurredAt ?? DateTime.now()).toUtc();
+    final atText = at.toIso8601String();
+    final dayKey = BaghdadTime.dayKey(BaghdadTime.fromInstant(at));
     final seqRows = await txn.rawQuery(
         'SELECT COALESCE(MAX(legacy_seq), 0) + 1 AS next FROM transactions');
     final seq = ((seqRows.first['next'] as num?) ?? 1).toInt();
     final stamp = DateTime.now().toUtc().toIso8601String();
     final kind = finKindForTransaction({'type': type, 'category': category});
 
-    final row = <String, Object?>{
+    final raw = <String, Object?>{
+      'id': id,
+      'opId': opId,
+      'type': type,
+      'amount': amount,
+      'createdAt': atText,
+      'date': dayKey,
+      if (description != null) 'description': description,
+      if (category != null) 'category': category,
+      if (fundingAccount != null) 'fundingAccount': fundingAccount,
+      if (archiveCycleId != null) 'archiveCycleId': archiveCycleId,
+      if (archiveSubject != null) 'archiveSubject': archiveSubject,
+      if (priorDebtPayment == true) 'priorDebtPayment': true,
+      if (rebateMonth != null) 'rebateMonth': rebateMonth,
+      ...extras,
+    };
+
+    await txn.insert('transactions', {
       'row_uid': rowUid,
       'legacy_seq': seq,
       'origin': 'new',
@@ -52,8 +75,8 @@ class LedgerWriteRepository {
       'kind': kind.name,
       'raw_type': type,
       'amount': amount,
-      'occurred_at_raw': stamp,
-      'occurred_at_utc': stamp,
+      'occurred_at_raw': atText,
+      'occurred_at_utc': atText,
       'subscriber_id': subscriberId,
       'portal_subscription_id': portalSubscriptionId,
       'source': source,
@@ -65,11 +88,9 @@ class LedgerWriteRepository {
       'removed': removed ? 1 : 0,
       'rebate_month': rebateMonth,
       'category': category,
-      ...extras,
       'created_at': stamp,
-    };
-    row['raw_json'] = jsonEncode(SecretScrubber.scrub(row));
-    await txn.insert('transactions', row);
+      'raw_json': jsonEncode(SecretScrubber.scrub(raw)),
+    });
 
     if (const {
       FinKind.payment,

@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import '../../services/debt_ledger.dart';
+import '../../services/finance/owner_ledger.dart';
 import '../db/unit_of_work.dart';
 import 'auxiliary_write_repositories.dart';
 import 'closed_period_write_repository.dart';
@@ -108,5 +111,73 @@ class FinancialWriteSession {
       throw StaleBalanceException(
           subject: 'portal:$subscriptionId', expected: expected, actual: actual);
     }
+  }
+
+  /// أول عميل محلي مطابق لاشتراك البوابة أو للمعرّف المحلي (بلا مطابقة اسم).
+  Future<String?> localCustomerIdFor(String subjectId) async {
+    final rows = await operation.rawQuery(
+      'SELECT id FROM subscribers WHERE portal_subscription_id = ? OR id = ? ORDER BY legacy_seq ASC, id ASC LIMIT 1',
+      [subjectId, subjectId],
+    );
+    return rows.isEmpty ? null : '${rows.first['id']}';
+  }
+
+  /// إجمالي الدين المعروض (مخزن البوابة + العميل المحلي بسياسة الدمج).
+  Future<double> totalDebtFor(String subjectId) async {
+    final customerId = await localCustomerIdFor(subjectId);
+    var customer = 0.0;
+    if (customerId != null) {
+      try {
+        customer = await customerBalance(customerId);
+      } on StateError {
+        customer = 0;
+      }
+    }
+    final portal = await portalBalance(subjectId);
+    final policyRows = await operation.rawQuery(
+      'SELECT policy FROM debt_merge_policy WHERE subscription_id = ? LIMIT 1',
+      [subjectId],
+    );
+    final policy = policyRows.isEmpty ? null : '${policyRows.first['policy']}';
+    return DebtLedger.totalWithPolicy(
+        portal: portal, customer: customer, policy: policy);
+  }
+
+  Future<void> requireTotalDebt(
+    String subjectId, {
+    required double expected,
+    double tolerance = 0.0001,
+  }) async {
+    final actual = await totalDebtFor(subjectId);
+    if ((actual - expected).abs() > tolerance) {
+      throw StaleBalanceException(
+          subject: 'total:$subjectId', expected: expected, actual: actual);
+    }
+  }
+
+  /// ملخص المالك من الحركات المخزّنة (نفس OwnerLedger القائم).
+  Future<OwnerSummary> ownerSummary() async {
+    final rows = await operation.query('owner_entries', orderBy: 'rowid ASC');
+    Object? scalar(Object? value) {
+      if (value == null) return null;
+      try {
+        return jsonDecode('$value');
+      } catch (_) {
+        return value;
+      }
+    }
+
+    return OwnerLedger.summarize([
+      for (final row in rows)
+        {
+          'id': '${row['id'] ?? ''}',
+          'kind': '${row['kind'] ?? ''}',
+          'amount': row['amount'],
+          'date': row['entry_date'],
+          'note': row['note'],
+          if (row['voided'] != null) 'voided': scalar(row['voided']),
+          if (row['to_card'] != null) 'toCard': scalar(row['to_card']),
+        }
+    ]);
   }
 }

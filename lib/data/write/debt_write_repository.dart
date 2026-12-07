@@ -33,6 +33,24 @@ class DebtWriteRepository {
     );
   }
 
+  /// سجل عملية دين (نظير `_debtOps` القديم).
+  Future<void> putOperation({
+    required String opKey,
+    String? subscriberId,
+    required double added,
+  }) async {
+    await txn.insert(
+      'debt_operations',
+      {
+        'op_key': opKey,
+        'subscriber_id': subscriberId,
+        'added': added,
+        'raw_json': '{}',
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
   Future<void> putIntent({
     required String opId,
     required String subscriberId,

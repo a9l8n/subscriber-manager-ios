@@ -1,0 +1,611 @@
+import 'dart:convert';
+
+import 'package:sqflite/sqflite.dart';
+
+import '../../services/finance/finance_time.dart';
+import '../../services/finance/owner_ledger.dart';
+import 'financial_operation_service.dart';
+
+/// مدخلات إقفال فترة مالية (الدورة).
+class ClosedPeriodInput {
+  const ClosedPeriodInput({
+    required this.id,
+    required this.opId,
+    required this.month,
+    required this.cycleFrom,
+    required this.cycleTo,
+    required this.summary,
+    this.debtors = const [],
+    this.uids = const {},
+    this.ownerDue = 0,
+    this.ownerPaid = 0,
+    this.note = '',
+  });
+
+  final String id;
+  final String opId;
+  final String month;
+  final DateTime cycleFrom;
+  final DateTime cycleTo;
+  final Map<String, double> summary;
+  final List<({String id, String name, double debt})> debtors;
+  final Set<String> uids;
+  final double ownerDue;
+  final double ownerPaid;
+  final String note;
+}
+
+/// مسارات مالية عالية المستوى فوق [FinancialOperationService].
+///
+/// كل مسار:
+/// - معرّف عملية ثابت ودائم،
+/// - شروط مسبقة داخل نفس المعاملة،
+/// - كتابات سجلية ذرية،
+/// - بلا أي طلب شبكة.
+class FinancialWorkflowService {
+  FinancialWorkflowService({required this.db, DateTime Function()? now})
+      : _now = now ?? DateTime.now;
+
+  final Database db;
+  final DateTime Function() _now;
+
+  FinancialOperationService get _operations =>
+      FinancialOperationService(db: db, now: _now);
+
+  OperationRequest _request({
+    required String opId,
+    required String kind,
+    String? subjectId,
+    double? amount,
+    String? businessKey,
+    Map<String, dynamic> payload = const {},
+  }) =>
+      OperationRequest(
+        opId: opId,
+        kind: kind,
+        subjectId: subjectId,
+        amount: amount,
+        businessKey: businessKey,
+        payload: payload,
+      );
+
+  /// تسديد مشترك (كامل أو جزئي) مع تحقق اختياري من الدين المتوقع.
+  Future<OperationOutcome> recordPayment({
+    required String opId,
+    required String subscriberId,
+    required double amount,
+    double? expectedDebt,
+    String note = '',
+    String fundingAccount = 'cash',
+    bool priorDebt = false,
+    String? archiveCycleId,
+    String? businessKey,
+    DateTime? occurredAt,
+  }) {
+    if (!amount.isFinite || amount <= 0) {
+      throw ArgumentError.value(amount, 'amount');
+    }
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: 'payment',
+        subjectId: subscriberId,
+        amount: amount,
+        businessKey: businessKey,
+        payload: {'fundingAccount': fundingAccount, 'priorDebt': priorDebt},
+      ),
+      (session) async {
+        if (expectedDebt != null) {
+          await session.requireTotalDebt(subscriberId, expected: expectedDebt);
+        }
+        final localId =
+            await session.localCustomerIdFor(subscriberId) ?? subscriberId;
+        final rowUid = await session.ledger.insertEntry(
+          rowUid: '$opId:tx',
+          opId: opId,
+          type: 'income',
+          amount: amount,
+          subscriberId: localId,
+          fundingAccount: fundingAccount,
+          description: note,
+          priorDebtPayment: priorDebt ? true : null,
+          archiveCycleId: archiveCycleId,
+          occurredAt: occurredAt,
+        );
+        return {
+          'rowUid': rowUid,
+          'balanceAfter': await session.totalDebtFor(subscriberId),
+        };
+      },
+    );
+  }
+
+  /// تحصيل دين يعود لدورة سابقة/مؤرشفة: يُوسم بدورة الأصل فلا يُحتسب
+  /// إيراد اشتراكات جديداً (نفس تصنيف المحرك لحركات الأرشيف).
+  Future<OperationOutcome> collectArchivedDebt({
+    required String opId,
+    required String subscriberId,
+    required double amount,
+    required String archiveCycleId,
+    double? expectedDebt,
+    String note = 'تسديد دين مؤرشف',
+    String? businessKey,
+    DateTime? occurredAt,
+  }) {
+    if (!amount.isFinite || amount <= 0) {
+      throw ArgumentError.value(amount, 'amount');
+    }
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: 'archived_debt_payment',
+        subjectId: subscriberId,
+        amount: amount,
+        businessKey: businessKey,
+        payload: {'archiveCycleId': archiveCycleId},
+      ),
+      (session) async {
+        if (expectedDebt != null) {
+          await session.requireTotalDebt(subscriberId, expected: expectedDebt);
+        }
+        final rowUid = await session.ledger.insertEntry(
+          rowUid: '$opId:tx',
+          opId: opId,
+          type: 'income',
+          amount: amount,
+          subscriberId: subscriberId,
+          archiveCycleId: archiveCycleId,
+          archiveSubject: subscriberId,
+          description: note,
+          occurredAt: occurredAt,
+        );
+        return {
+          'rowUid': rowUid,
+          'balanceAfter': await session.totalDebtFor(subscriberId),
+        };
+      },
+    );
+  }
+
+  /// إضافة دين (استحقاق) على مشترك.
+  Future<OperationOutcome> recordCharge({
+    required String opId,
+    required String subscriberId,
+    required double amount,
+    String note = '',
+    double? expectedDebt,
+    String? businessKey,
+    DateTime? occurredAt,
+  }) {
+    if (!amount.isFinite || amount < 0) {
+      throw ArgumentError.value(amount, 'amount');
+    }
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: 'charge',
+        subjectId: subscriberId,
+        amount: amount,
+        businessKey: businessKey,
+      ),
+      (session) async {
+        if (expectedDebt != null) {
+          await session.requireTotalDebt(subscriberId, expected: expectedDebt);
+        }
+        final localId =
+            await session.localCustomerIdFor(subscriberId) ?? subscriberId;
+        final previous = await session.totalDebtFor(subscriberId);
+        final rowUid = await session.ledger.insertEntry(
+          rowUid: '$opId:tx',
+          opId: opId,
+          type: 'charge',
+          amount: amount,
+          subscriberId: localId,
+          description: note,
+          extras: {'debtSubject': subscriberId, 'previousDebt': previous},
+          occurredAt: occurredAt,
+        );
+        await session.debts.putOperation(
+          opKey: opId,
+          subscriberId: subscriberId,
+          added: amount,
+        );
+        return {
+          'rowUid': rowUid,
+          'balanceAfter': await session.totalDebtFor(subscriberId),
+        };
+      },
+    );
+  }
+
+  /// تفعيل/تجديد: استحقاق + قبض (إن مدفوع) + تكلفة البوابة، بمعرّفات مشتقة ثابتة.
+  Future<OperationOutcome> recordActivation({
+    required String opId,
+    required String subscriptionId,
+    required double amount,
+    required bool paid,
+    double? portalCost,
+    String chargeNote = '',
+    String? payNote,
+    String? username,
+    String? businessKey,
+    DateTime? occurredAt,
+  }) {
+    if (!amount.isFinite || amount < 0) {
+      throw ArgumentError.value(amount, 'amount');
+    }
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: 'activation',
+        subjectId: subscriptionId,
+        amount: amount,
+        businessKey: businessKey,
+        payload: {'paid': paid, if (portalCost != null) 'portalCost': portalCost},
+      ),
+      (session) async {
+        final at = occurredAt;
+        final localId =
+            await session.localCustomerIdFor(subscriptionId) ?? subscriptionId;
+        final previous = await session.totalDebtFor(subscriptionId);
+        final chargeId = '$opId|charge';
+        final payId = '$opId|pay';
+        final costId = '$opId|portal-cost';
+
+        await session.ledger.insertEntry(
+          rowUid: '$chargeId:tx',
+          opId: chargeId,
+          type: 'charge',
+          amount: amount,
+          subscriberId: localId,
+          description: chargeNote,
+          extras: {
+            'activationSubject': subscriptionId,
+            'activationPaid': paid,
+            'activationPreviousDebt': previous,
+          },
+          occurredAt: at,
+        );
+        if (paid) {
+          await session.ledger.insertEntry(
+            rowUid: '$payId:tx',
+            opId: payId,
+            type: 'income',
+            amount: amount,
+            subscriberId: localId,
+            description: payNote ?? chargeNote,
+            occurredAt: at,
+          );
+        }
+        if (portalCost != null && portalCost > 0) {
+          await session.ledger.insertEntry(
+            rowUid: '$costId:tx',
+            opId: costId,
+            type: 'activation_cost',
+            amount: portalCost,
+            subscriberId: localId,
+            description: chargeNote,
+            extras: {'activationOpId': opId, 'costSource': 'portalQuote'},
+            occurredAt: at,
+          );
+        }
+        return {
+          'previousDebt': previous,
+          'balanceAfter': await session.totalDebtFor(subscriptionId),
+        };
+      },
+    );
+  }
+
+  /// مصروف تشغيلي، أو تعبئة رصيد البوابة (ليست مصروفاً تشغيلياً في المحرك).
+  Future<OperationOutcome> recordExpense({
+    required String opId,
+    required double amount,
+    required String category,
+    String note = '',
+    String fundingAccount = 'cash',
+    String? businessKey,
+    DateTime? occurredAt,
+  }) {
+    if (!amount.isFinite || amount <= 0) {
+      throw ArgumentError.value(amount, 'amount');
+    }
+    final isPortalFunding = category == 'شراء الرصيد';
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: isPortalFunding ? 'portal_funding' : 'expense',
+        amount: amount,
+        businessKey: businessKey,
+        payload: {'category': category, 'fundingAccount': fundingAccount},
+      ),
+      (session) async {
+        final rowUid = await session.ledger.insertEntry(
+          rowUid: '$opId:tx',
+          opId: opId,
+          type: 'expense',
+          amount: amount,
+          category: category,
+          description: note,
+          fundingAccount: isPortalFunding ? fundingAccount : null,
+          occurredAt: occurredAt,
+        );
+        return {'rowUid': rowUid};
+      },
+    );
+  }
+
+  /// راجع الشركة لشهر محاسبي.
+  Future<OperationOutcome> recordRebate({
+    required String opId,
+    required double amount,
+    required String forMonth,
+    String note = '',
+    String? fundingAccount,
+    String? businessKey,
+    DateTime? occurredAt,
+  }) {
+    if (!amount.isFinite || amount <= 0) {
+      throw ArgumentError.value(amount, 'amount');
+    }
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: 'rebate',
+        amount: amount,
+        businessKey: businessKey,
+        payload: {'forMonth': forMonth},
+      ),
+      (session) async {
+        final rowUid = await session.ledger.insertEntry(
+          rowUid: '$opId:tx',
+          opId: opId,
+          type: 'rebate',
+          amount: amount,
+          rebateMonth: forMonth,
+          fundingAccount: fundingAccount,
+          description: note.trim().isEmpty ? 'راجع الشركة' : note.trim(),
+          occurredAt: occurredAt,
+        );
+        return {'rowUid': rowUid};
+      },
+    );
+  }
+
+  /// حركة دفتر المالك (رأس مال، مسحوبات، تحويلات، حصة راجع...).
+  Future<OperationOutcome> recordOwnerEntry({
+    required String opId,
+    required String kind,
+    required double amount,
+    required String date,
+    String note = '',
+    bool cashAffected = true,
+    String? businessKey,
+  }) {
+    final error = OwnerLedger.validate(kind, amount);
+    if (error != null) throw StateError(error);
+    if ((kind == 'settlement' || kind == 'rebateShare') && note.trim().isEmpty) {
+      throw StateError('وثّق الحركة بملاحظة تتضمن سببها ومرجعها');
+    }
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: 'owner_entry',
+        amount: amount,
+        businessKey: businessKey,
+        payload: {'ownerKind': kind, 'date': date, 'cashAffected': cashAffected},
+      ),
+      (session) async {
+        await session.owner.insertEntry(
+          id: opId,
+          kind: kind,
+          amount: amount.toInt().toDouble(),
+          date: date,
+          note: note.trim(),
+          // cashAffected وcreatedAt لا يملكهما المخطط الحالي؛ لا نخترع أعمدة.
+        );
+        return {'ownerEntry': opId};
+      },
+    );
+  }
+
+  /// تسديد حساب المالك (كامل أو جزئي) بتسوية دائمة.
+  Future<OperationOutcome> settleOwner({
+    required String opId,
+    double? amount,
+    bool full = false,
+    String? date,
+    bool alreadyDeducted = false,
+    String note = '',
+    String? businessKey,
+  }) {
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: 'owner_settlement',
+        amount: amount,
+        businessKey: businessKey,
+        payload: {'full': full, 'alreadyDeducted': alreadyDeducted},
+      ),
+      (session) async {
+        final due = (await session.ownerSummary()).totalDue;
+        if (due <= 0) throw StateError('لا يوجد مبلغ مستحق للمالك');
+        final pay = full ? due : amount;
+        if (pay == null || pay <= 0) throw StateError('المبلغ غير صالح');
+        if (pay > due + 0.0001) throw StateError('المبلغ أكبر من المستحق للمالك');
+        await session.owner.insertEntry(
+          id: opId,
+          kind: 'settlement',
+          amount: pay.toInt().toDouble(),
+          date: date ?? BaghdadTime.dayKey(BaghdadTime.nowWall(_now())),
+          note: note.trim().isEmpty
+              ? (full ? 'تسديد كامل حساب المالك' : 'تسديد جزئي لحساب المالك')
+              : note.trim(),
+        );
+        return {'remainingDue': (await session.ownerSummary()).totalDue};
+      },
+    );
+  }
+
+  /// عكس عملية سابقة بشكل تدقيقي: لا يُحذف ولا يُعدَّل أي صف تاريخي.
+  ///
+  /// يُضاف قيد تعويضي من نوع معاكس بملاحظة «تعديل الدين» (يستثنيه المحرك من
+  /// الإيراد المحاسبي عبر `isAdjustment`)، مع سجل تصحيح دائم. الأصل يبقى كما هو.
+  Future<OperationOutcome> reverseOperation({
+    required String opId,
+    required String targetRowUid,
+    required String reason,
+    String? businessKey,
+  }) {
+    if (reason.trim().isEmpty) {
+      throw ArgumentError('سبب العكس مطلوب');
+    }
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: 'reversal',
+        subjectId: targetRowUid,
+        businessKey: businessKey,
+      ),
+      (session) async {
+        final rows = await session.operation.query('transactions',
+            where: 'row_uid = ?', whereArgs: [targetRowUid], limit: 1);
+        if (rows.isEmpty) throw StateError('الحركة الأصلية غير موجودة');
+        final target = rows.first;
+        final targetId = '${target['id'] ?? ''}';
+        final targetOp = '${target['op_id'] ?? ''}';
+        final targetKind = '${target['kind'] ?? ''}';
+        final amount = (target['amount'] as num?)?.toDouble();
+        if (amount == null || !amount.isFinite) {
+          throw StateError('الحركة الأصلية بمبلغ غير صالح');
+        }
+        final compensation = switch (targetKind) {
+          'payment' || 'cashActivation' || 'archivedDebt' => 'charge',
+          'charge' => 'waiver',
+          'waiver' => 'charge',
+          _ => throw UnsupportedError(
+              'لا يمكن عكس نوع الحركة $targetKind آلياً؛ استخدم تصحيحاً صريحاً'),
+        };
+        final reference = targetOp.isNotEmpty ? targetOp : targetId;
+        await session.ledger.insertEntry(
+          rowUid: '$opId:tx',
+          opId: opId,
+          type: compensation,
+          amount: amount,
+          subscriberId: '${target['subscriber_id'] ?? ''}'.isEmpty
+              ? null
+              : '${target['subscriber_id']}',
+          portalSubscriptionId:
+              '${target['portal_subscription_id'] ?? ''}'.isEmpty
+                  ? null
+                  : '${target['portal_subscription_id']}',
+          description: 'تعديل الدين: عكس $reference — ${reason.trim()}',
+          occurredAt: _now(),
+        );
+        await session.audit.addCorrection(
+          opId,
+          jsonEncode({
+            'kind': 'reversal',
+            'targetRowUid': targetRowUid,
+            'targetId': targetId,
+            'targetOpId': targetOp,
+            'targetKind': targetKind,
+            'compensation': compensation,
+            'amount': amount,
+            'reason': reason.trim(),
+            'at': _now().toUtc().toIso8601String(),
+          }),
+          appliedAt: _now().toUtc().toIso8601String(),
+        );
+        return {'targetRowUid': targetRowUid, 'reversalOpId': opId};
+      },
+    );
+  }
+
+  /// إقفال دورة مالية: سجل تاريخي غير قابل للتعديل، مع مدينيها ولقطة عملياتها.
+  Future<OperationOutcome> recordClosedPeriod(ClosedPeriodInput input) {
+    if (input.id.trim().isEmpty || input.opId.trim().isEmpty) {
+      throw ArgumentError('معرّف الدورة والعمليات مطلوبان');
+    }
+    if (!input.cycleTo.isAfter(input.cycleFrom)) {
+      throw ArgumentError('نهاية الدورة يجب أن تكون بعد بدايتها');
+    }
+    final debtorTotal =
+        input.debtors.fold<double>(0, (sum, d) => sum + d.debt);
+    final declaredTotal = input.summary['debtTotal'];
+    if (declaredTotal != null && (declaredTotal - debtorTotal).abs() > 0.0001) {
+      throw ArgumentError('مجموع المدينين لا يطابق debtTotal');
+    }
+    return _operations.executeLocal(
+      _request(
+        opId: input.opId,
+        kind: 'closed_period',
+        subjectId: input.id,
+      ),
+      (session) async {
+        final existing = await session.operation.query('closed_periods',
+            where: 'id = ? OR op_id = ?',
+            whereArgs: [input.id, input.opId],
+            limit: 1);
+        if (existing.isNotEmpty) {
+          throw StateError('الدورة مقفلة مسبقاً');
+        }
+        const summaryColumns = {
+          'collected', 'expenses', 'portalFunding', 'activationCosts',
+          'activations', 'activationsAmount', 'priorDebtCollected',
+          'currentDebtCollected', 'rebateReceived', 'archivedDebtCollected',
+          'netCashFlow', 'previousDebtCollected', 'subscriptionNetFlow',
+        };
+        final summary = <String, Object?>{};
+        for (final entry in input.summary.entries) {
+          if (entry.key == 'debtTotal') continue; // يُحسب من المدينين
+          if (!summaryColumns.contains(entry.key)) {
+            throw ArgumentError('حقل ملخص غير معروف: ${entry.key}');
+          }
+          summary[_snake(entry.key)] = entry.value;
+        }
+        await session.closedPeriods.insertPeriod({
+          'id': input.id,
+          'op_id': input.opId,
+          'kind': 'cycle',
+          'month': input.month,
+          'cycle_from': input.cycleFrom.toUtc().toIso8601String(),
+          'cycle_to': input.cycleTo.toUtc().toIso8601String(),
+          'closed_at': _now().toUtc().toIso8601String(),
+          ...summary,
+          'owner_due': input.ownerDue,
+          'owner_paid': input.ownerPaid,
+          'note': input.note.trim(),
+          'debt_total': debtorTotal,
+          'raw_json': jsonEncode({
+            'id': input.id,
+            'opId': input.opId,
+            'month': input.month,
+            'cycleFrom': input.cycleFrom.toUtc().toIso8601String(),
+            'cycleTo': input.cycleTo.toUtc().toIso8601String(),
+            'summary': input.summary,
+            'ownerDue': input.ownerDue,
+            'ownerPaid': input.ownerPaid,
+            'note': input.note,
+          }),
+        });
+        for (final debtor in input.debtors) {
+          await session.closedPeriods.addDebtor(
+            periodId: input.id,
+            subscriberId: debtor.id,
+            debt: debtor.debt,
+            name: debtor.name,
+          );
+        }
+        for (final uid in input.uids) {
+          await session.closedPeriods.addUid(input.id, uid);
+        }
+        return {'periodId': input.id};
+      },
+    );
+  }
+}
+
+String _snake(String camel) => camel.replaceAllMapped(
+    RegExp('[A-Z]'), (m) => '_${m.group(0)!.toLowerCase()}');
+
