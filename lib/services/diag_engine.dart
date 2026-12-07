@@ -591,7 +591,9 @@ class DiagEngine {
           if (r.statusCode < 200 || r.statusCode >= 300) {
             throw const FormatException();
           }
-          if (ended || t.cancelled) return;
+          if (t.cancelled) return;
+          // تُحتسب الدفعة المكتملة حتى لو انتهت النافذة أثناءها: البايتات
+          // «في الطريق» عند القطع كانت تُسقط فتخفض الرفع. لا نبدأ دفعة جديدة بعد القطع.
           sent += mySize;
           lastDoneUs = sw.elapsedMicroseconds;
           if (warmAtUs < 0 && lastDoneUs >= warm * 1000) {
@@ -599,6 +601,7 @@ class DiagEngine {
             sentAtWarm = sent;
           }
           if (warmAtUs >= 0) marks.add([lastDoneUs, sent]);
+          if (ended) return;
           // حجم الدفعة التالية يتبع سرعة هذا الاتصال الفعلية (≈0.4 ث لكل دفعة):
           // دفعة أكبر من ذلك على خط بطيء تُدخل بايتات «في الطريق» بنافذة القياس فتضخّم الرفع.
           final secs = w.elapsedMicroseconds / 1e6;
@@ -661,9 +664,10 @@ class DiagEngine {
     });
     await done.future;
     ended = true;
-    client.close();
-    await Future.wait(live).timeout(const Duration(milliseconds: 1500),
+    // ننتظر الدفعات الجارية لتكتمل وتُحتسب قبل الإغلاق (بدل إسقاطها).
+    await Future.wait(live).timeout(const Duration(milliseconds: 2500),
         onTimeout: () => const <void>[]);
+    client.close();
     if (t.cancelled) return null;
     final spanUs = lastDoneUs - warmAtUs;
     if (warmAtUs < 0 || spanUs < 1000000 || sent <= sentAtWarm) return null;
