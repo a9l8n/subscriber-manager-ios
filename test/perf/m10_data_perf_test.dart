@@ -14,7 +14,12 @@ import 'package:wakeel_app/data/access/read_session.dart';
 import 'package:wakeel_app/data/adapters/legacy_state_projector.dart';
 import 'package:wakeel_app/data/backup/database_backup_service.dart';
 import 'package:wakeel_app/data/backup/restore_service.dart';
+import 'package:wakeel_app/data/db/database.dart';
+import 'package:wakeel_app/data/db/migration_catalog.dart';
+import 'package:wakeel_app/data/db/migration_runner.dart';
 import 'package:wakeel_app/data/db/unit_of_work.dart';
+import 'package:wakeel_app/data/import/legacy_importer.dart';
+import 'package:wakeel_app/data/import/legacy_source.dart';
 import 'package:wakeel_app/data/finance/financial_dashboard.dart';
 import 'package:wakeel_app/data/repositories/closed_period_repository.dart';
 
@@ -372,6 +377,61 @@ void main() {
       }
     }
   }, timeout: const Timeout(Duration(minutes: 25)));
+
+  test('R13: استيراد قديم كبير 5000 مشترك و100000 حركة', () async {
+    final env = RelationalEnv();
+    await env.setUp();
+    try {
+      await generateSyntheticDataset(env.db,
+          subscribers: 5000, transactions: 100000);
+      final state =
+          await ReadSession.run(env.db, const LegacyStateProjector().project);
+      final legacyPath =
+          '${env.dir.path}${Platform.pathSeparator}legacy-large.db';
+      final legacyDb = await databaseFactory.openDatabase(
+        legacyPath,
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      await legacyDb.execute(
+          'CREATE TABLE app_state (id TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at TEXT NOT NULL)');
+      await legacyDb.insert('app_state', {
+        'id': 'app',
+        'json': jsonEncode(state),
+        'updated_at': 'now',
+      });
+      await legacyDb.close();
+
+      final targetPath =
+          '${env.dir.path}${Platform.pathSeparator}target-large.db';
+      final target = await WakeelDatabase.open(path: targetPath);
+      try {
+        await MigrationRunner(db: target.db, migrations: kMigrations).run();
+        final rssBefore = ProcessInfo.currentRss;
+        final watch = Stopwatch()..start();
+        final report = await LegacyImporter(
+          source: LegacySource(legacyPath),
+          target: target.db,
+        ).run();
+        watch.stop();
+        final rssAfter = ProcessInfo.currentRss;
+        // ignore: avoid_print
+        print('R13|import_ms=${watch.elapsedMilliseconds}'
+            '|rssBefore=$rssBefore|rssAfter=$rssAfter'
+            '|customers=${report.writtenRows['customers']}'
+            '|transactions=${report.writtenRows['transactions']}'
+            '|portal=${report.writtenRows['portalHistory']}'
+            '|closed=${report.writtenRows['closedPeriods']}');
+        expect(report.completed, isTrue);
+        expect(report.integrity, 'ok');
+        expect((report.writtenRows['transactions'] ?? 0) +
+            (report.writtenRows['portalHistory'] ?? 0), greaterThan(0));
+      } finally {
+        await target.close();
+      }
+    } finally {
+      await env.tearDown();
+    }
+  }, timeout: const Timeout(Duration(minutes: 20)));
 
   test('M10: التنازع بين كاتب منفصل والقراءة', () async {
     final env = RelationalEnv();
