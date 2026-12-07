@@ -1,0 +1,19 @@
+# MILANO Connect Gateway (Windows) — فرع مستقل عن تطبيق الآيفون
+workflows:
+  milano-gateway-windows:
+    name: MILANO Connect Gateway 2.0.1 — Windows build + Quality Gate
+    instance_type: windows_x2
+    max_build_duration: 90
+    environment:
+      vars:
+        PUPPETEER_SKIP_DOWNLOAD: "true"
+        PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
+    scripts:
+      - name: Build, install and test on real Windows
+        script: powershell -NoProfile -ExecutionPolicy Bypass -File ci\windows-ci.ps1
+    artifacts:
+      - dist/*.exe
+      - dist/*.zip
+      - dist/*.txt
+      - dist/*.json
+      - dist/*.md

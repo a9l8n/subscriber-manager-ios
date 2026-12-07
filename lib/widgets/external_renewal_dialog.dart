@@ -1,0 +1,44 @@
+import 'package:flutter/material.dart';
+import '../core/semantic_colors.dart';
+
+enum RenewalChoice { debt, paid, ignore }
+
+/// تظهر عند اكتشاف تجديد تم من خارج التطبيق (مثلاً من Safari)
+Future<RenewalChoice> showExternalRenewalDialog(
+  BuildContext context,
+  String name,
+) async {
+  final r = await showDialog<RenewalChoice>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      title: const Text('تفعيل من تطبيق خارجي'),
+      content: Text(
+        'تم تجديد اشتراك «$name» من خارج التطبيق.\nتضيف دين لو واصل؟',
+      ),
+      actionsAlignment: MainAxisAlignment.center,
+      actions: [
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFF2A62C),
+          ),
+          onPressed: () => Navigator.pop(ctx, RenewalChoice.debt),
+          child: const Text('إضافة دين'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: SemanticColors.of(context).ok,
+          ),
+          onPressed: () => Navigator.pop(ctx, RenewalChoice.paid),
+          child: const Text('واصل'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, RenewalChoice.ignore),
+          child: const Text('تجاهل'),
+        ),
+      ],
+    ),
+  );
+  return r ?? RenewalChoice.ignore;
+}

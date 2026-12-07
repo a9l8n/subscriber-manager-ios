@@ -1,0 +1,178 @@
+workflows:
+  ios-wakeel-zeus:
+    name: Wakeel IPA for Zeus (unsigned)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+    scripts:
+      - name: Fill any missing iOS files (does not overwrite existing)
+        script: flutter create --platforms=ios --org com.subscribermanager --project-name wakeel_app .
+      - name: Remove flutter-create template test (not ours; references MyApp)
+        script: rm -f test/widget_test.dart
+      - name: Use CocoaPods instead of Swift Package Manager
+        script: flutter config --no-enable-swift-package-manager
+      - name: Get packages
+        script: flutter pub get
+      - name: Quality Gate (analyze + critical tests; fails the build)
+        script: bash tool/ci_quality_gate.sh
+      - name: Apply app icon
+        script: dart run flutter_launcher_icons
+      - name: Build unsigned iOS app
+        script: |
+          if ! flutter build ios --release --no-codesign > /tmp/ios_build.log 2>&1; then
+            echo "flutter build reported a signing check failure; building directly with xcodebuild (no signing)"
+            echo "----- flutter build log (errors/pods) -----"
+            grep -n -i "error\|pod install\|CocoaPods\|background_fetch\|\[!\]" /tmp/ios_build.log | head -40 || true
+            echo "----- end -----"
+            grep -n -i "development team\|requires a development\|Signing for" /tmp/ios_build.log | head -20 || true
+            xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner \
+              -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+              -derivedDataPath "$CM_BUILD_DIR/build/dd" \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              DEVELOPMENT_TEAM="" build > /tmp/xcb.log 2>&1 || { tail -80 /tmp/xcb.log; exit 1; }
+            APP="$CM_BUILD_DIR/build/dd/Build/Products/Release-iphoneos/Runner.app"
+            test -d "$APP"
+            mkdir -p "$CM_BUILD_DIR/build/ios/iphoneos"
+            rm -rf "$CM_BUILD_DIR/build/ios/iphoneos/Runner.app"
+            cp -R "$APP" "$CM_BUILD_DIR/build/ios/iphoneos/Runner.app"
+          fi
+      - name: Package IPA for Zeus
+        script: |
+          APP_PATH="$CM_BUILD_DIR/build/ios/iphoneos/Runner.app"
+          test -d "$APP_PATH"
+          mkdir -p "$CM_BUILD_DIR/build/Payload"
+          cp -R "$APP_PATH" "$CM_BUILD_DIR/build/Payload/"
+          cd "$CM_BUILD_DIR/build"
+          /usr/bin/zip -qry "$CM_BUILD_DIR/Wakeel-Zeus.ipa" Payload
+    artifacts:
+      - Wakeel-Zeus.ipa
+      - quality_reports/**
+
+  android-wakeel-apk:
+    name: Wakeel Android APK
+    max_build_duration: 45
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      java: 21
+    scripts:
+      - name: Write local.properties
+        script: |
+          echo "flutter.sdk=$FLUTTER_ROOT" > "$CM_BUILD_DIR/android/local.properties"
+          echo "sdk.dir=$ANDROID_SDK_ROOT" >> "$CM_BUILD_DIR/android/local.properties"
+      - name: Get packages
+        script: flutter pub get
+      - name: Quality Gate (analyze + critical tests; fails the build)
+        script: bash tool/ci_quality_gate.sh
+      - name: Apply app icon
+        script: dart run flutter_launcher_icons -f tools_android_icon.yaml
+      - name: Build APK (fixed release key)
+        script: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk "$CM_BUILD_DIR/Wakeel-Android.apk"
+    artifacts:
+      - Wakeel-Android.apk
+      - quality_reports/**
+
+  android-crash-probe:
+    name: Wakeel Android crash probe (emulator logcat)
+    max_build_duration: 40
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      java: 21
+    scripts:
+      - name: Write local.properties
+        script: |
+          echo "flutter.sdk=$FLUTTER_ROOT" > "$CM_BUILD_DIR/android/local.properties"
+          echo "sdk.dir=$ANDROID_SDK_ROOT" >> "$CM_BUILD_DIR/android/local.properties"
+      - name: Get packages
+        script: flutter pub get
+      - name: Build APK
+        script: flutter build apk --release
+      - name: Start emulator, launch app, dump logcat
+        script: |
+          set +e
+          export PATH="$ANDROID_SDK_ROOT/emulator:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null 2>&1
+          sdkmanager "system-images;android-34;google_apis;arm64-v8a" "emulator" > /tmp/sdk.log 2>&1 || tail -20 /tmp/sdk.log
+          echo no | avdmanager create avd -n probe -k "system-images;android-34;google_apis;arm64-v8a" --force
+          nohup emulator -avd probe -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/emu.log 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 90); do
+            [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break
+            sleep 5
+          done
+          adb install -r build/app/outputs/flutter-apk/app-release.apk
+          adb logcat -c
+          adb shell monkey -p com.subscribermanager.app -c android.intent.category.LAUNCHER 1
+          sleep 25
+          echo "=========== LOGCAT (crash related) ==========="
+          adb logcat -d -v time | grep -E "AndroidRuntime|FATAL|flutter|Flutter|com.subscribermanager|Exception|Error" | head -150
+          echo "=========== PROCESS ALIVE? ==========="
+          adb shell pidof com.subscribermanager.app || echo "NOT RUNNING"
+
+  windows-wakeel:
+    name: Wakeel Windows (zip)
+    max_build_duration: 60
+    instance_type: windows_x2
+    environment:
+      flutter: stable
+    scripts:
+      - name: Create Windows runner
+        script: flutter create --platforms=windows --org com.subscribermanager --project-name wakeel_app .
+      - name: Desktop database packages (build-time only)
+        script: flutter pub add sqflite_common_ffi sqlite3_flutter_libs
+      - name: Get packages
+        script: flutter pub get
+      - name: Apply app icon
+        script: dart run flutter_launcher_icons -f tools_windows_icon.yaml
+      - name: Build Windows app
+        script: flutter build windows --release -t lib/main_windows.dart
+      - name: Zip release folder
+        script: powershell -Command "Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Wakeel-Windows.zip"
+    artifacts:
+      - Wakeel-Windows.zip
+
+  zeus-quality-gate-tests-only:
+    name: ZEUS Quality Gate — Tests Only
+    # فحص فقط: لا بناء IPA ولا توقيع ولا نشر. يُشغَّل يدوياً من لوحة Codemagic (بلا triggering تلقائي).
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable # نفس إصدار workflow البناء ios-wakeel-zeus
+      xcode: latest
+    scripts:
+      - name: Show version under test
+        script: |
+          grep -n "^version:" pubspec.yaml
+          git log --oneline -1
+      - name: Fill any missing iOS files (does not overwrite existing)
+        script: flutter create --platforms=ios --org com.subscribermanager --project-name wakeel_app .
+      - name: Remove flutter-create template test only if it is not tracked in the repo
+        # test/widget_test.dart غير موجود بالمستودع (لم يُرفع قط)؛ يولّده flutter create بقالب MyApp فيُحذف.
+        # لو رُفع يوماً كاختبار حقيقي فلا يُحذف.
+        script: git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1 || rm -f test/widget_test.dart
+      - name: Use CocoaPods instead of Swift Package Manager
+        script: flutter config --no-enable-swift-package-manager
+      - name: Get packages
+        script: flutter pub get
+      - name: Quality Gate (analyze + critical + integration + performance)
+        # الشروط كما هي بلا تخفيف. نحفظ رمز الخروج لنُبقي التقارير ثم نُفشل الخطوة الأخيرة به،
+        # فتُرفع quality_reports حتى لو فشلت البوابة.
+        script: |
+          set +e
+          bash tool/ci_quality_gate.sh
+          rc=$?
+          mkdir -p "$CM_BUILD_DIR/quality_reports"
+          echo "$rc" > "$CM_BUILD_DIR/quality_reports/gate_exit_code.txt"
+          exit 0
+      - name: Fail the build if the gate failed
+        script: |
+          rc=$(cat "$CM_BUILD_DIR/quality_reports/gate_exit_code.txt" 2>/dev/null || echo 1)
+          echo "Quality Gate exit code: $rc"
+          exit "$rc"
+    artifacts:
+      - quality_reports/**
