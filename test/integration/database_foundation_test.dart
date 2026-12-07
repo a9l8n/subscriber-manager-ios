@@ -39,6 +39,7 @@ const _expectedTables = {
   'import_runs',
   'legacy_unknown_fields',
   'merge_conflicts',
+  'network_fats',
   'notification_log',
   'notification_seen',
   'ont_archived_devices',
@@ -55,6 +56,7 @@ const _expectedTables = {
   'rebates',
   'reconciliation_rows',
   'settings',
+  'subscriber_network',
   'subscribers',
   'suspended_subscriptions',
   'transactions',
@@ -68,6 +70,7 @@ const _expectedTables = {
   'wa_revisions',
   'wa_rules',
   'wa_servers',
+  'wa_state',
   'wa_stopped',
   'wa_templates',
 };
@@ -90,6 +93,7 @@ const _expectedIndexes = {
   'ix_sub_phone',
   'ix_sub_portal',
   'ix_sub_username',
+  'ix_subnet_fat',
   'ix_tx_kind_time',
   'ix_tx_op',
   'ix_tx_portal_time',
@@ -98,9 +102,12 @@ const _expectedIndexes = {
   'ix_unknown_entity',
   'ix_wa_comm',
   'ix_wa_outbox',
+  'ix_wa_outbox_sub',
   'ux_cp_op',
+  'ux_notif_event',
   'ux_ops_business',
   'ux_tx_new_op',
+  'ux_wa_outbox_business',
 };
 
 const _expectedViews = {

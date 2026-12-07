@@ -161,6 +161,28 @@ class FieldOwnership {
         OwnerKind.settingsKey),
     FieldOwner('settings', 'faceIdLock', 'settings.faceIdLock',
         OwnerKind.settingsKey),
+
+    // ───────── المجالات غير المالية (M7) ─────────
+    FieldOwner('whatsapp', 'consentStatus', 'wa_consents.status',
+        OwnerKind.column),
+    FieldOwner('whatsapp', 'outboxStatus', 'wa_outbox.status',
+        OwnerKind.column),
+    FieldOwner('whatsapp', 'emergencyStop', 'wa_state[emergency_stop]',
+        OwnerKind.settingsKey),
+    FieldOwner('whatsapp', 'payload', 'wa_outbox.payload_json',
+        OwnerKind.column),
+    FieldOwner('ont', 'rxPower', 'ont_readings.rx_power', OwnerKind.column),
+    FieldOwner('ont', 'validity', 'ont_readings.valid', OwnerKind.column),
+    FieldOwner('ont', 'readAt', 'ont_readings.read_at', OwnerKind.column),
+    FieldOwner('ont', 'deviceKey', 'ont_latest.device_key', OwnerKind.column),
+    FieldOwner('notification', 'eventKey', 'notification_log.event_key',
+        OwnerKind.column),
+    FieldOwner('notification', 'state', 'notification_log.state',
+        OwnerKind.column),
+    FieldOwner('network', 'fatId', 'subscriber_network.fat_id',
+        OwnerKind.column),
+    FieldOwner('network', 'revision', 'subscriber_network.revision',
+        OwnerKind.column),
   ];
 
   static List<String> validate() {
