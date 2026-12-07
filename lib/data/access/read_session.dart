@@ -12,6 +12,9 @@ import 'package:sqflite/sqflite.dart';
 class ReadSession {
   ReadSession._(this._db);
 
+  /// للاستعمال داخل معاملة قائمة (مثل تحقق الاستيراد) — لا يفتح معاملة جديدة.
+  ReadSession.inExecutor(this._db);
+
   final DatabaseExecutor _db;
 
   static Future<T> run<T>(

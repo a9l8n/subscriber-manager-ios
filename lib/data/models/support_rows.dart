@@ -81,3 +81,24 @@ class FinanceResetRow extends DbRow {
   String get id => text('id');
   String get rawJson => text('raw_json');
 }
+
+class ImportRunRow extends DbRow {
+  const ImportRunRow(super.values);
+  int? get id => intOrNull('id');
+  String get sourceFingerprint => text('source_fingerprint');
+  String? get sourceVersion => textOrNull('source_version');
+  String get startedAt => text('started_at');
+  String? get completedAt => textOrNull('completed_at');
+  String get status => text('status');
+  String? get reportJson => textOrNull('report_json');
+}
+
+class QuarantineRow extends DbRow {
+  const QuarantineRow(super.values);
+  int? get id => intOrNull('id');
+  String get importFingerprint => text('import_fingerprint');
+  String get entity => text('entity');
+  int? get legacyIndex => intOrNull('legacy_index');
+  String get reason => text('reason');
+  String get rawJson => text('raw_json');
+}

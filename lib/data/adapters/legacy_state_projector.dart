@@ -1,11 +1,10 @@
-import 'dart:convert';
-
 import '../access/read_session.dart';
 import '../models/ledger_rows.dart';
 import '../models/owner_rows.dart';
 import '../models/subscriber_rows.dart';
 import '../repositories/closed_period_repository.dart';
 import '../repositories/debt_repository.dart';
+import '../repositories/legacy_import_repository.dart';
 import '../repositories/ledger_repository.dart';
 import '../repositories/owner_repository.dart';
 import '../repositories/settings_repository.dart';
@@ -15,7 +14,7 @@ import 'legacy_passthrough.dart';
 /// يُعيد بناء خرائط الحالة القديمة (customers/transactions/closedPeriods/settings)
 /// من الجداول العلائقية، بنفس الأشكال التي يتوقعها المحرك المالي القائم.
 ///
-/// للقراءة فقط. يُستعمل حالياً في اختبارات التكافؤ فقط، ولا يُربط بـ AppState أو الواجهة.
+/// للقراءة فقط. لا يُربط بـ AppState أو الواجهة.
 class LegacyStateProjector {
   const LegacyStateProjector({
     this.settings = const SettingsRepository(),
@@ -24,6 +23,7 @@ class LegacyStateProjector {
     this.debts = const DebtRepository(),
     this.owner = const OwnerRepository(),
     this.closedPeriods = const ClosedPeriodRepository(),
+    this.legacyImport = const LegacyImportRepository(),
   });
 
   final SettingsRepository settings;
@@ -32,6 +32,7 @@ class LegacyStateProjector {
   final DebtRepository debts;
   final OwnerRepository owner;
   final ClosedPeriodRepository closedPeriods;
+  final LegacyImportRepository legacyImport;
 
   /// الحقول الوحيدة المسموح قراءتها من raw_json (مُعلنة في FieldOwnership).
   static const List<String> transactionPassthrough = [
@@ -46,6 +47,14 @@ class LegacyStateProjector {
 
   Future<Map<String, dynamic>> project(ReadSession s) async {
     final settingsMap = await settings.asMap(s);
+    final unknown = await legacyImport.unknownFields(s);
+
+    Map<String, dynamic> withUnknown(
+        Map<String, dynamic> base, String entity, String rowKey) {
+      final extra = unknown['$entity|$rowKey'];
+      // الأعمدة تغلب دائماً؛ الحقول غير المعروفة تملأ الغائب فقط.
+      return extra == null ? base : {...extra, ...base};
+    }
 
     final payments = await ledger.payments(s);
     final expenses = await ledger.expenses(s);
@@ -54,19 +63,29 @@ class LegacyStateProjector {
     final local = await ledger.localTransactions(s);
     final portal = await ledger.portalHistory(s);
 
-    Map<String, dynamic> projected(LedgerEntryRow row) => _transactionMap(
-          row,
-          payment: payments[row.rowUid],
-          expense: expenses[row.rowUid],
-          rebate: rebates[row.rowUid],
+    Map<String, dynamic> projected(LedgerEntryRow row) => withUnknown(
+          _transactionMap(
+            row,
+            payment: payments[row.rowUid],
+            expense: expenses[row.rowUid],
+            rebate: rebates[row.rowUid],
+          ),
+          'transaction',
+          row.rowUid,
         );
 
     settingsMap['ftthHistory'] = [for (final row in portal) projected(row)];
     settingsMap['ftthDebts'] = await debts.mirrorAsMap(s);
     settingsMap['ftthDebtBase'] = await debts.basisAsMap(s);
     settingsMap['debtMergePolicy'] = await debts.mergePolicyAsMap(s);
-    settingsMap['debtIntents'] = await debts.intentsAsMap(s);
-    settingsMap['debtOps'] = await debts.operationsAsMap(s);
+    settingsMap['debtIntents'] = await _intents(s, unknown);
+    settingsMap['debtOps'] = {
+      for (final row in await debts.operations(s))
+        row.opKey: {
+          ...?unknown['debt_operation|${row.opKey}'],
+          'added': row.added,
+        },
+    };
     settingsMap['deletedOps'] = [
       for (final row in await ledger.deletedOperations(s))
         {
@@ -78,22 +97,42 @@ class LegacyStateProjector {
     ];
     settingsMap['deletedOpIds'] = await ledger.deletedOperationIds(s);
     settingsMap['ownerLedger'] = [
-      for (final row in await owner.entries(s)) _ownerEntryMap(row)
+      for (final row in await owner.entries(s))
+        withUnknown(_ownerEntryMap(row), 'owner_entry', row.id)
     ];
     settingsMap['ftthInAppRenewals'] =
         await settings.appDocumentValue(s, 'ftthInAppRenewals');
     settingsMap['ftthExpiresSnapshot'] =
         await settings.appDocumentValue(s, 'ftthExpiresSnapshot');
+    settingsMap['debtServiceExceptions'] = {
+      for (final row in await debts.serviceExceptions(s))
+        row.exceptionKey: {
+          ...?unknown['debt_service_exception|${row.exceptionKey}'],
+        },
+    };
 
     return {
       'version': 1,
       'customers': [
-        for (final row in await subscribers.all(s)) _customerMap(row)
+        for (final row in await subscribers.all(s))
+          withUnknown(_customerMap(row), 'customer', row.id)
       ],
       'transactions': [for (final row in local) projected(row)],
-      'closedPeriods': await _closedPeriods(s),
+      'closedPeriods': await _closedPeriods(s, unknown),
       'settings': settingsMap,
     };
+  }
+
+  Future<Map<String, Object?>> _intents(ReadSession s,
+      Map<String, Map<String, Object?>> unknown) async {
+    final intents = await debts.intentsAsMap(s);
+    for (final key in intents.keys.toList()) {
+      final extra = unknown['debt_intent|$key'];
+      if (extra != null) {
+        intents[key] = {...extra, ...(intents[key] as Map)};
+      }
+    }
+    return intents;
   }
 
   Map<String, dynamic> _customerMap(SubscriberRow row) => {
@@ -179,24 +218,19 @@ class LegacyStateProjector {
     return m;
   }
 
-  Future<List<Map<String, dynamic>>> _closedPeriods(ReadSession s) async {
+  Future<List<Map<String, dynamic>>> _closedPeriods(
+      ReadSession s, Map<String, Map<String, Object?>> unknown) async {
     final out = <Map<String, dynamic>>[];
     for (final row in await closedPeriods.all(s)) {
-      if (row.kind == 'legacy') {
-        // سجل تاريخي غامض: يُحفظ ويُعاد حرفياً كما كان (immutable legacy document).
-        final decoded = jsonDecode(row.rawJson);
-        if (decoded is Map) {
-          out.add(Map<String, dynamic>.from(decoded));
-        }
-        continue;
-      }
-      final map = <String, dynamic>{
+      final debtors = await closedPeriods.debtors(s, row.id);
+      final uids = await closedPeriods.uids(s, row.id);
+      final base = <String, dynamic>{
         'id': row.id,
         if (row.opId != null) 'opId': row.opId,
         if (row.month != null) 'month': row.month,
         if (row.cycleFrom != null) 'cycleFrom': row.cycleFrom,
         if (row.cycleTo != null) 'cycleTo': row.cycleTo,
-        'closedAt': row.closedAt,
+        if (row.closedAt.isNotEmpty) 'closedAt': row.closedAt,
         for (final entry in <String, double?>{
           'collected': row.collected,
           'expenses': row.expenses,
@@ -213,20 +247,34 @@ class LegacyStateProjector {
         }.entries)
           if (entry.value != null) entry.key: entry.value,
         if (row.activations != null) 'activations': row.activations,
-        'uids': await closedPeriods.uids(s, row.id),
+        if (uids.isNotEmpty) 'uids': uids,
         'ownerDue': row.ownerDue ?? 0,
         'ownerPaid': row.ownerPaid ?? 0,
-        'note': row.note ?? '',
-        'debtors': [
-          for (final debtor in await closedPeriods.debtors(s, row.id))
-            {
-              'id': debtor.subscriberId,
-              'debt': debtor.debt,
-            }
-        ],
+        if (row.note != null) 'note': row.note,
         'debtTotal': row.debtTotal ?? 0,
       };
-      out.add(map);
+      final merged = {...?unknown['closed_period|${row.id}'], ...base};
+      if (row.kind == 'legacy') {
+        // الشكل القديم كان يحفظ قائمة debts؛ نعيد بناءها من الجدول مع الأسماء.
+        merged['debts'] = [
+          for (final debtor in debtors)
+            {
+              'customerId': debtor.subscriberId,
+              if (debtor.values['name'] != null) 'name': debtor.values['name'],
+              'debt': debtor.debt,
+            }
+        ];
+      } else {
+        merged['debtors'] = [
+          for (final debtor in debtors)
+            {
+              'id': debtor.subscriberId,
+              if (debtor.values['name'] != null) 'name': debtor.values['name'],
+              'debt': debtor.debt,
+            }
+        ];
+      }
+      out.add(merged);
     }
     return out;
   }
