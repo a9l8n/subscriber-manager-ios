@@ -608,8 +608,10 @@ void main() {
     await expectLater(
         service.commit(verified, authorized: true), throwsStateError);
     expect(File(staging).existsSync(), isTrue);
-    await service.recover();
-    await service.cleanupLeftovers();
-    expect(File(staging).existsSync(), isFalse);
+    final recovered = await service.recoverAndCleanupOnStartup();
+    expect(recovered, 'rolled-back');
+    expect(File(staging).existsSync(), isFalse,
+        reason: 'بقي ملف staging نصي بعد الاستعادة عند البدء');
+    expect(File(target).existsSync(), isTrue);
   });
 }

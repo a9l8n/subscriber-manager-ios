@@ -22,7 +22,37 @@ class RestoreCoordinator {
   const RestoreCoordinator._();
 
   static const String lockSuffix = '.restore.lock';
-  static String lockPathFor(String dbPath) => '$dbPath$lockSuffix';
+  static const String intentSuffix = '.restore.intent';
+
+  /// مسار قانوني واحد لنفس الملف مهما اختلفت صيغة الإدخال.
+  static String canonicalPath(String dbPath) {
+    final absolute = File(dbPath).absolute;
+    try {
+      if (absolute.existsSync()) return absolute.resolveSymbolicLinksSync();
+    } catch (_) {}
+    return absolute.uri.normalizePath().toFilePath();
+  }
+
+  static String lockPathFor(String dbPath) =>
+      '${canonicalPath(dbPath)}$lockSuffix';
+
+  static String intentPathFor(String dbPath) =>
+      '${canonicalPath(dbPath)}$intentSuffix';
+
+  static const Duration intentFreshness = Duration(seconds: 30);
+
+  /// نية استعادة حصرية معلّقة: تمنع اتصالات مشتركة جديدة من تجويعها.
+  static Future<bool> _freshIntent(String dbPath) async {
+    final file = File(intentPathFor(dbPath));
+    try {
+      if (!await file.exists()) return false;
+      final at = DateTime.tryParse(await file.readAsString());
+      if (at == null) return false;
+      return DateTime.now().toUtc().difference(at.toUtc()) < intentFreshness;
+    } catch (_) {
+      return false;
+    }
+  }
 
   static final Map<String, RandomAccessFile> _shared = {};
   static final Map<String, int> _sharedCounts = {};
@@ -39,6 +69,14 @@ class RestoreCoordinator {
     final raf = await File(lockPathFor(dbPath)).open(mode: FileMode.append);
     final watch = Stopwatch()..start();
     while (true) {
+      if (await _freshIntent(dbPath)) {
+        if (watch.elapsed >= timeout) {
+          await raf.close();
+          throw RestoreLockTimeout(dbPath, watch.elapsed);
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        continue;
+      }
       try {
         await raf.lock(FileLock.shared);
         _shared[dbPath] = raf;
@@ -74,15 +112,21 @@ class RestoreCoordinator {
     String dbPath, {
     Duration timeout = const Duration(seconds: 10),
   }) async {
+    final intent = File(intentPathFor(dbPath));
+    await intent.writeAsString(DateTime.now().toUtc().toIso8601String(),
+        flush: true);
     final raf = await File(lockPathFor(dbPath)).open(mode: FileMode.append);
     final watch = Stopwatch()..start();
     while (true) {
       try {
         await raf.lock(FileLock.exclusive);
-        return ExclusiveRestoreLock._(raf);
+        return ExclusiveRestoreLock._(raf, intent);
       } on FileSystemException {
         if (watch.elapsed >= timeout) {
           await raf.close();
+          try {
+            await intent.delete();
+          } catch (_) {}
           throw RestoreLockTimeout(dbPath, watch.elapsed);
         }
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -92,8 +136,9 @@ class RestoreCoordinator {
 }
 
 class ExclusiveRestoreLock {
-  ExclusiveRestoreLock._(this._raf);
+  ExclusiveRestoreLock._(this._raf, this._intent);
   final RandomAccessFile _raf;
+  final File _intent;
   bool _released = false;
 
   Future<void> release() async {
@@ -103,5 +148,8 @@ class ExclusiveRestoreLock {
       await _raf.unlock();
     } catch (_) {}
     await _raf.close();
+    try {
+      await _intent.delete();
+    } catch (_) {}
   }
 }

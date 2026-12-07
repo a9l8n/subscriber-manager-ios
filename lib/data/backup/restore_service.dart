@@ -265,7 +265,18 @@ class RestoreService {
   /// - إن اكتمل الاستبدال (الهدف الجديد موجود والـstaging مفقود) → يُثبَّت done.
   /// - إن حُرك الأصل ولم يُثبَّت الجديد → يُعاد الأصل.
   /// - لا يُحذف أي ملف.
-  Future<String> recover() async {
+  Future<String> recover() =>
+      DatabaseScheduler.exclusive(targetPath, _recoverImpl);
+
+  /// للاستدعاء عند بدء التطبيق: استعادة الحالة ثم حذف بقايا staging النصية.
+  Future<String> recoverAndCleanupOnStartup() =>
+      DatabaseScheduler.exclusive(targetPath, () async {
+        final result = await _recoverImpl();
+        await cleanupLeftovers();
+        return result;
+      });
+
+  Future<String> _recoverImpl() async {
     final journal = File('$targetPath.restore-journal.json');
     if (!await journal.exists()) return 'no-journal';
     final data = Map<String, dynamic>.from(

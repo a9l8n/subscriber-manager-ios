@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -142,5 +143,100 @@ void main() {
     final again = await RestoreCoordinator.acquireExclusive(path,
         timeout: const Duration(seconds: 2));
     await again.release();
+  });
+
+  // ───────── عمليات منفصلة فعلية (Windows) ─────────
+
+  Future<Process> startHolder(String path, String mode) async {
+    final process = await Process.start(
+      'dart',
+      ['run', 'tool/restore_lock_holder.dart', path, mode],
+      runInShell: true,
+      workingDirectory: Directory.current.path,
+    );
+    final ready = Completer<void>();
+    process.stdout.transform(utf8.decoder).listen((chunk) {
+      if (chunk.contains('locked') && !ready.isCompleted) ready.complete();
+    });
+    final errors = StringBuffer();
+    process.stderr.transform(utf8.decoder).listen(errors.write);
+    try {
+      await ready.future.timeout(const Duration(seconds: 60));
+    } catch (_) {
+      process.kill();
+      throw StateError('لم تحصل العملية المنفصلة على القفل: $errors');
+    }
+    return process;
+  }
+
+  Future<void> releaseHolder(Process process) async {
+    process.stdin.writeln('go');
+    await process.stdin.flush();
+    await process.exitCode.timeout(const Duration(seconds: 30));
+  }
+
+  test('عملية منفصلة بقفل مشترك تمنع الاستعادة الحصرية', () async {
+    final path = newPath();
+    final process = await startHolder(path, 'shared');
+    addTearDown(() => process.kill());
+    await expectLater(
+      DatabaseScheduler.exclusive(path, () async {},
+          lockTimeout: const Duration(milliseconds: 500)),
+      throwsA(isA<RestoreLockTimeout>()),
+    );
+    await releaseHolder(process);
+    await DatabaseScheduler.exclusive(path, () async {},
+        lockTimeout: const Duration(seconds: 5));
+  });
+
+  test('عملية منفصلة بقفل حصري تمنع الاتصالات الجديدة', () async {
+    final path = newPath();
+    final process = await startHolder(path, 'exclusive');
+    addTearDown(() => process.kill());
+    await expectLater(
+      RestoreCoordinator.acquireShared(path,
+          timeout: const Duration(milliseconds: 500)),
+      throwsA(isA<RestoreLockTimeout>()),
+    );
+    await releaseHolder(process);
+    await RestoreCoordinator.acquireShared(path,
+        timeout: const Duration(seconds: 5));
+    await RestoreCoordinator.releaseShared(path);
+  });
+
+  test('الإنهاء القسري للعملية يحرر الأقفال', () async {
+    final path = newPath();
+    final process = await startHolder(path, 'shared');
+    process.kill();
+    await process.exitCode.timeout(const Duration(seconds: 30));
+    await DatabaseScheduler.exclusive(path, () async {},
+        lockTimeout: const Duration(seconds: 10));
+  });
+
+  test('طلب حصري معلّق لا يُجوَّع باتصالات مشتركة جديدة', () async {
+    final path = newPath();
+    final process = await startHolder(path, 'shared');
+    addTearDown(() => process.kill());
+
+    final exclusive = DatabaseScheduler.exclusive(path, () async {},
+        lockTimeout: const Duration(seconds: 20));
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+
+    await expectLater(
+      RestoreCoordinator.acquireShared(path,
+          timeout: const Duration(milliseconds: 400)),
+      throwsA(isA<RestoreLockTimeout>()),
+      reason: 'اتصال مشترك جديد تجاوز طلباً حصرياً معلّقاً',
+    );
+    await releaseHolder(process);
+    await exclusive;
+  });
+
+  test('المسار القانوني يوحّد صيغ نفس الملف', () {
+    final sep = Platform.pathSeparator;
+    final a = '${env.dir.path}${sep}sub${sep}..${sep}coord.db';
+    final b = '${env.dir.path}${sep}coord.db';
+    expect(RestoreCoordinator.lockPathFor(a),
+        RestoreCoordinator.lockPathFor(b));
   });
 }
