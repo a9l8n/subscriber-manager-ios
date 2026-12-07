@@ -1,0 +1,486 @@
+// M9: النسخ المشفّر المتسق، الطابور الدائم، والاستعادة الآمنة (staging + تحقق + تأكيد).
+@Tags(['integration'])
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:wakeel_app/data/access/read_session.dart';
+import 'package:wakeel_app/data/adapters/legacy_state_projector.dart';
+import 'package:wakeel_app/data/backup/backup_format.dart';
+import 'package:wakeel_app/data/backup/backup_queue.dart';
+import 'package:wakeel_app/data/backup/database_backup_service.dart';
+import 'package:wakeel_app/data/backup/restore_service.dart';
+import 'package:wakeel_app/data/db/database.dart';
+import 'package:wakeel_app/data/operations/financial_operation_service.dart';
+import 'package:wakeel_app/services/app_state.dart';
+import 'package:wakeel_app/services/cloud_backup_envelope.dart';
+import 'package:wakeel_app/services/ftth_api.dart';
+
+import '../support/financial_fingerprint.dart';
+import '../support/financial_fixtures.dart';
+import '../support/relational_env.dart';
+
+const String _passphrase = 'synthetic backup passphrase';
+const String _agent = 'agent-synthetic-1';
+const String _deviceA = 'device-A';
+
+int _appSeq = 0;
+
+Future<AppState> _newApp() async {
+  final app = AppState.forTest(
+    api: FtthApi(client: MockClient((_) async => http.Response('{}', 404))),
+    dbName: 'm9_app_${DateTime.now().microsecondsSinceEpoch}_${_appSeq++}.db',
+  );
+  app.notifier = (id, title, body, {String payload = ''}) async {};
+  await app.loadLocal();
+  return app;
+}
+
+Future<AppState> _appFromPath(String path) async {
+  final db = await openDatabase(path, singleInstance: false);
+  try {
+    final projected =
+        await ReadSession.run(db, const LegacyStateProjector().project);
+    final app = await _newApp();
+    await app.importBackup(projected, merge: false);
+    return app;
+  } finally {
+    await db.close();
+  }
+}
+
+/// كاتب متزامن في عزل مستقل: يكتب أزواجاً ذرّية (إعداد + حركة بنفس المعرّف).
+Future<void> _pairedWriter(List<Object?> args) async {
+  final out = args[0] as SendPort;
+  final path = args[1] as String;
+  final count = args[2] as int;
+  sqfliteFfiInit();
+  final db = await databaseFactoryFfi.openDatabase(
+    path,
+    options: OpenDatabaseOptions(
+        singleInstance: false, onConfigure: WakeelDatabase.configure),
+  );
+  try {
+    for (var i = 0; i < count; i++) {
+      final op = 'pair-$i';
+      await db.transaction((txn) async {
+        await txn.insert('settings', {
+          'key': op,
+          'value_json': '1',
+          'updated_at': 'now',
+        });
+        await txn.insert('transactions', {
+          'row_uid': '$op:row',
+          'legacy_seq': 100000 + i,
+          'origin': 'new',
+          'id': op,
+          'op_id': op,
+          'kind': 'payment',
+          'raw_type': 'income',
+          'amount': 100.0,
+          'source': 'local',
+          'raw_json': '{}',
+          'created_at': 'now',
+        });
+      });
+      if (i == 0) out.send('started');
+    }
+    out.send('done');
+  } catch (error) {
+    out.send('error:${error.runtimeType}');
+  } finally {
+    await db.close();
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late RelationalEnv env;
+  setUp(() async {
+    env = RelationalEnv();
+    await env.setUp();
+    await env.seed(financialFixtures['local_ledger']!());
+  });
+  tearDown(() => env.tearDown());
+
+  String path(String name) => '${env.dir.path}${Platform.pathSeparator}$name';
+
+  DatabaseBackupService backup({
+    String passphrase = _passphrase,
+    String device = _deviceA,
+  }) =>
+      DatabaseBackupService(
+        db: env.db,
+        passphrase: passphrase,
+        context: BackupContext(
+            agentId: _agent, deviceId: device, appVersion: 'test'),
+      );
+
+  Future<String> writeEnvelope(BackupArtifact artifact, String name) async {
+    final file = File(path(name));
+    await file.writeAsString(artifact.envelopeJson);
+    return file.path;
+  }
+
+  Future<String> copyTarget(String name) async {
+    final target = path(name);
+    final escaped = target.replaceAll("'", "''");
+    await env.db.rawQuery("VACUUM INTO '$escaped'");
+    return target;
+  }
+
+  test('نسخة مشفّرة → staging → استبدال مؤكد → بصمة ذهبية', () async {
+    final artifact = await backup().create();
+    expect(artifact.envelopeJson, isNot(contains('مشترك تجريبي 1')));
+    expect(artifact.envelopeJson, isNot(contains('op-1')));
+    final target = await copyTarget('live.db');
+    final staging = path('restore-staging.db');
+
+    final service = RestoreService(
+      targetPath: target,
+      stagingPath: staging,
+      currentAgentId: _agent,
+    );
+    final verified = await service.verify(
+      envelopeJson: artifact.envelopeJson,
+      passphrase: _passphrase,
+    );
+    expect(verified.stale, isFalse);
+    expect(verified.manifest.deviceId, _deviceA);
+
+    // لا استبدال بلا تأكيد صريح.
+    await expectLater(service.commit(verified, authorized: false),
+        throwsStateError);
+
+    final outcome = await service.commit(verified, authorized: true);
+    expect(outcome.committed, isTrue);
+    expect(outcome.beforePath, isNotNull);
+    expect(File(outcome.beforePath!).existsSync(), isTrue);
+
+    final restored = await _appFromPath(target);
+    final golden = Map<String, dynamic>.from(jsonDecode(File(
+            'test/fixtures/financial_fingerprints.golden.json')
+        .readAsStringSync()) as Map);
+    final diff = financialDiff(
+        golden['local_ledger'], captureFinancialFingerprint(restored));
+    expect(diff, isEmpty, reason: diff.take(20).join('\n'));
+  });
+
+  test('مفتاح/كلمة مرور خاطئة ونسخة معدّلة ومبتورة تُرفض', () async {
+    final artifact = await backup().create();
+    final service = RestoreService(
+      targetPath: path('live.db'),
+      stagingPath: path('stage.db'),
+      currentAgentId: _agent,
+    );
+    await expectLater(
+      service.verify(envelopeJson: artifact.envelopeJson, passphrase: 'wrong passphrase'),
+      throwsA(isA<BackupAuthenticationFailed>()),
+    );
+
+    final value = jsonDecode(artifact.envelopeJson) as Map<String, dynamic>;
+    final data = '${value['data']}';
+    value['data'] = '${data.substring(0, data.length - 4)}AAAA';
+    await expectLater(
+      service.verify(envelopeJson: jsonEncode(value), passphrase: _passphrase),
+      throwsA(isA<BackupAuthenticationFailed>()),
+    );
+
+    await expectLater(
+      service.verify(
+          envelopeJson: artifact.envelopeJson.substring(
+              0, artifact.envelopeJson.length ~/ 2),
+          passphrase: _passphrase),
+      throwsA(isA<BackupFormatException>()),
+    );
+  });
+
+  test('هوية وكيل مختلفة أو إصدار غير مدعوم يُرفض قبل staging', () async {
+    final artifact = await backup().create();
+    final base = artifact.manifest.toJson();
+
+    Future<String> sealWith(Map<String, dynamic> changes) async {
+      final manifest = BackupManifest.fromJson({...base, ...changes});
+      return BackupEnvelopeV2.seal(
+        databaseBytes: Uint8List.fromList([1, 2, 3]),
+        manifest: manifest,
+        passphrase: _passphrase,
+      );
+    }
+
+    final otherAgent = await sealWith({'agentId': 'agent-other'});
+    final service = RestoreService(
+      targetPath: path('live.db'),
+      stagingPath: path('stage.db'),
+      currentAgentId: _agent,
+    );
+    await expectLater(
+      service.verify(envelopeJson: otherAgent, passphrase: _passphrase),
+      throwsA(isA<BackupOwnershipMismatch>()),
+    );
+    final newer = await sealWith({'schemaVersion': 999});
+    await expectLater(
+      service.verify(envelopeJson: newer, passphrase: _passphrase),
+      throwsA(isA<UnsupportedBackupVersion>()),
+    );
+  });
+
+  test('نسخة أقدم من عمليات أحدث تُرفض بلا تأكيد', () async {
+    final artifact = await backup().create();
+    await env.db.insert('settings', {
+      'key': 'newer',
+      'value_json': '1',
+      'updated_at': 'now',
+    });
+    final service = RestoreService(
+      targetPath: env.dbPath,
+      stagingPath: path('stage.db'),
+      currentAgentId: _agent,
+    );
+    await expectLater(
+      service.verify(envelopeJson: artifact.envelopeJson, passphrase: _passphrase),
+      throwsA(isA<StaleBackupException>()),
+    );
+    final older = await service.verify(
+      envelopeJson: artifact.envelopeJson,
+      passphrase: _passphrase,
+      allowOlder: true,
+    );
+    expect(older.stale, isTrue);
+    expect(older.warnings, isNotEmpty);
+  });
+
+  test('انقطاع أثناء إنشاء النسخة: لا ملف نصي دائم', () async {
+    final temp = Directory(path('backup-temp'))..createSync();
+    final service = DatabaseBackupService(
+      db: env.db,
+      passphrase: _passphrase,
+      context: BackupContext(
+          agentId: _agent, deviceId: _deviceA, appVersion: 'test'),
+      tempDirectory: temp,
+    );
+    await expectLater(
+      service.create(onStage: (stage) {
+        if (stage == 'snapshot') throw StateError('انقطاع مُحاكى');
+      }),
+      throwsStateError,
+    );
+    expect(temp.listSync(), isEmpty, reason: 'بقي ملف لقطة نصي');
+
+    final artifact = await service.create();
+    expect(artifact.envelopeJson, isNotEmpty);
+    expect(temp.listSync(), isEmpty);
+  });
+
+  test('الطابور: رفع وتحقق، انقطاع، استئناف، وبقاء آخر نسخة سليمة', () async {
+    final artifact = await backup().create();
+    final encryptedPath = await writeEnvelope(artifact, 'backup.enc');
+    final queue = BackupQueueService(db: env.db);
+    await queue.enqueue(artifact, encryptedPath: encryptedPath);
+    await expectLater(queue.enqueue(artifact, encryptedPath: encryptedPath),
+        throwsA(isA<DatabaseException>()));
+
+    final provider = MemoryCloudProvider()..offline = true;
+    await expectLater(queue.processNext(provider), throwsStateError);
+    expect((await queue.all()).single.status, 'interrupted');
+    expect(await queue.lastVerified(), isNull);
+
+    provider.offline = false;
+    final verified = await queue.processNext(provider);
+    expect(verified?.status, 'verified');
+    expect(provider.uploads, 1);
+    expect((await queue.lastVerified())?.backupId, artifact.backupId);
+    expect(await queue.processNext(provider), isNull);
+
+    // إعادة التشغيل: الطابور الدائم يقرأ من القاعدة.
+    final restarted = BackupQueueService(db: env.db);
+    expect((await restarted.all()).single.status, 'verified');
+  });
+
+  test('الطابور: لا استبدال لنسخة سحابية موجودة بمحتوى مختلف', () async {
+    final first = await backup().create();
+    final second = await backup().create();
+    final provider = MemoryCloudProvider();
+    provider.objects[second.backupId] = 'different-content';
+    final queue = BackupQueueService(db: env.db);
+    await queue.enqueue(second,
+        encryptedPath: await writeEnvelope(second, 'second.enc'));
+    await expectLater(queue.processNext(provider), throwsStateError);
+    expect(provider.objects[second.backupId], 'different-content');
+    expect((await queue.all()).single.status, 'interrupted');
+    expect(first.backupId, isNot(second.backupId));
+  });
+
+  test('انقطاع الاستعادة: استرجاع الأصل أو إكمال الأمام بأمان', () async {
+    final artifact = await backup().create();
+    final target = await copyTarget('live.db');
+    final original = await File(target).readAsBytes();
+    final staging = path('stage.db');
+
+    final verifyService = RestoreService(
+      targetPath: target,
+      stagingPath: staging,
+      currentAgentId: _agent,
+    );
+    final verified = await verifyService.verify(
+        envelopeJson: artifact.envelopeJson, passphrase: _passphrase);
+
+    // انقطاع بعد نقل الأصل وقبل تثبيت الجديد.
+    final interrupted = RestoreService(
+      targetPath: target,
+      stagingPath: staging,
+      currentAgentId: _agent,
+      onPhase: (phase) async {
+        if (phase == 'moved-before') throw StateError('انقطاع مُحاكى');
+      },
+    );
+    await expectLater(
+        interrupted.commit(verified, authorized: true), throwsStateError);
+    expect(File(target).existsSync(), isFalse);
+    expect(await interrupted.recover(), 'rolled-back');
+    expect(await File(target).readAsBytes(), original);
+
+    // إعادة التحقق ثم انقطاع بعد تثبيت الجديد.
+    final verified2 = await verifyService.verify(
+        envelopeJson: artifact.envelopeJson, passphrase: _passphrase);
+    final interrupted2 = RestoreService(
+      targetPath: target,
+      stagingPath: staging,
+      currentAgentId: _agent,
+      onPhase: (phase) async {
+        if (phase == 'moved-staging') throw StateError('انقطاع مُحاكى');
+      },
+    );
+    await expectLater(
+        interrupted2.commit(verified2, authorized: true), throwsStateError);
+    expect(await interrupted2.recover(), 'completed-forward');
+    final restored = await _appFromPath(target);
+    expect(restored.customers, isNotEmpty);
+  });
+
+  test('الاستعادة تحفظ النوايا المعلّقة ولا تعيد تشغيلها', () async {
+    final ops = FinancialOperationService(db: env.db);
+    await ops.beginExternal(OperationRequest(
+        opId: 'pending-op', kind: 'activation', subjectId: 'S1'));
+    final artifact = await backup().create();
+    final target = path('restore-target.db');
+    final service = RestoreService(
+      targetPath: target,
+      stagingPath: path('stage.db'),
+      currentAgentId: _agent,
+    );
+    final verified = await service.verify(
+        envelopeJson: artifact.envelopeJson, passphrase: _passphrase);
+    await service.commit(verified, authorized: true);
+
+    final restoredDb = await openDatabase(target, singleInstance: false);
+    try {
+      final pending = await restoredDb.query('operations',
+          where: "status = 'pending'");
+      expect(pending, hasLength(1));
+      expect(pending.single['op_id'], 'pending-op');
+      final events = await restoredDb.query('operation_events');
+      expect(events.map((e) => e['event']), ['claimed']);
+    } finally {
+      await restoredDb.close();
+    }
+  });
+
+  test('الأسرار تمنع النسخ ولا تظهر في النسخة', () async {
+    await env.db.insert('settings', {
+      'key': 'portalPassword',
+      'value_json': '"SYNTHETIC-SECRET"',
+      'updated_at': 'now',
+    });
+    final temp = Directory(path('secret-temp'))..createSync();
+    final service = DatabaseBackupService(
+      db: env.db,
+      passphrase: _passphrase,
+      context: BackupContext(
+          agentId: _agent, deviceId: _deviceA, appVersion: 'test'),
+      tempDirectory: temp,
+    );
+    await expectLater(
+        service.create(), throwsA(isA<BackupContainsSecretsException>()));
+    expect(temp.listSync(), isEmpty);
+  });
+
+  test('التوافق مع النسخ القديمة (v1/iCloud JSON)', () async {
+    final legacyState = {
+      'version': 1,
+      'customers': <Object>[],
+      'transactions': <Object>[],
+      'settings': {'themeName': 'rose'},
+    };
+    final envelope = await CloudBackupEnvelope.seal(
+        jsonEncode(legacyState), _passphrase,
+        version: 'legacy', now: DateTime.utc(2026));
+    expect(BackupEnvelopeV2.classify(envelope),
+        BackupPayloadKind.legacyEncryptedV1);
+    final opened =
+        await BackupEnvelopeV2.openLegacyJson(envelope, _passphrase);
+    expect((opened['settings'] as Map)['themeName'], 'rose');
+
+    final plain = jsonEncode(legacyState);
+    expect(BackupEnvelopeV2.classify(plain), BackupPayloadKind.legacyJson);
+    expect(
+        ((await BackupEnvelopeV2.openLegacyJson(plain, null))['settings']
+            as Map)['themeName'],
+        'rose');
+
+    final v2 = await backup().create();
+    await expectLater(
+        BackupEnvelopeV2.openLegacyJson(v2.envelopeJson, _passphrase),
+        throwsA(isA<BackupFormatException>()));
+  });
+
+  test('نسخة أثناء كتابة متزامنة: لقطة متماسكة بلا أزواج ناقصة', () async {
+    final port = ReceivePort();
+    addTearDown(port.close);
+    final iterator = StreamIterator<dynamic>(port);
+    final isolate = await Isolate.spawn(
+        _pairedWriter, [port.sendPort, env.dbPath, 40]);
+    addTearDown(isolate.kill);
+    await iterator.moveNext(); // started
+    expect(iterator.current, 'started');
+
+    final artifact = await backup().create();
+    while (await iterator.moveNext()) {
+      if ('${iterator.current}' == 'done') break;
+    }
+
+    final staging = path('concurrent-stage.db');
+    final service = RestoreService(
+      targetPath: path('unused-target.db'),
+      stagingPath: staging,
+      currentAgentId: _agent,
+    );
+    final verified = await service.verify(
+        envelopeJson: artifact.envelopeJson, passphrase: _passphrase);
+    expect(verified.manifest.tableCounts['transactions'], greaterThan(0));
+
+    final db = await openDatabase(staging, singleInstance: false);
+    try {
+      final pairs = await db.rawQuery('''
+        SELECT t.op_id AS op FROM transactions t
+        LEFT JOIN settings s ON s.key = t.op_id
+        WHERE t.op_id LIKE 'pair-%' AND s.key IS NULL
+      ''');
+      expect(pairs, isEmpty, reason: 'حركة بلا إعدادها: زوج غير مكتمل');
+      expect(await db.rawQuery('PRAGMA integrity_check'), [
+        {'integrity_check': 'ok'}
+      ]);
+    } finally {
+      await db.close();
+    }
+  });
+}

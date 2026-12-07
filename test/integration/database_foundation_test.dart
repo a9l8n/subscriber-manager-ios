@@ -20,6 +20,8 @@ import 'package:wakeel_app/data/schema/field_ownership.dart';
 const _expectedTables = {
   'app_documents',
   'audit_corrections',
+  'backup_history',
+  'backup_queue',
   'cache_entries',
   'closed_period_debtors',
   'closed_period_uids',
@@ -55,6 +57,7 @@ const _expectedTables = {
   'portal_subscriptions',
   'rebates',
   'reconciliation_rows',
+  'restore_history',
   'settings',
   'subscriber_network',
   'subscribers',
@@ -76,6 +79,8 @@ const _expectedTables = {
 };
 
 const _expectedIndexes = {
+  'ix_backup_history_id',
+  'ix_backup_queue_status',
   'ix_cp_cycle',
   'ix_deleted_ops_id',
   'ix_import_runs_status',

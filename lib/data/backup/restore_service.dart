@@ -1,0 +1,268 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:sqflite/sqflite.dart';
+
+import '../db/migration_catalog.dart';
+import 'backup_format.dart';
+import 'financial_integrity_fingerprint.dart';
+
+class BackupOwnershipMismatch extends BackupFormatException {
+  const BackupOwnershipMismatch(String message) : super(message);
+}
+
+class UnsupportedBackupVersion extends BackupFormatException {
+  const UnsupportedBackupVersion(String message) : super(message);
+}
+
+class StaleBackupException extends BackupFormatException {
+  const StaleBackupException(String message) : super(message);
+}
+
+class BackupVerificationException extends BackupFormatException {
+  final List<String> details;
+  const BackupVerificationException(String message, {this.details = const []})
+      : super(message);
+}
+
+class RestoreVerification {
+  const RestoreVerification({
+    required this.manifest,
+    required this.stagingPath,
+    required this.stale,
+    required this.warnings,
+    required this.financial,
+  });
+  final BackupManifest manifest;
+  final String stagingPath;
+  final bool stale;
+  final List<String> warnings;
+  final Map<String, dynamic> financial;
+}
+
+class RestoreOutcome {
+  const RestoreOutcome({
+    required this.backupId,
+    required this.committed,
+    this.beforePath,
+  });
+  final String backupId;
+  final bool committed;
+  final String? beforePath;
+}
+
+/// استعادة آمنة من نسخة مشفرة:
+///
+/// 1. فك تشفير ومصادقة (عبارة المستخدم فقط، بلا مفتاح جهاز).
+/// 2. رفض اختلاف هوية الوكيل أو إصدار المخطط غير المدعوم.
+/// 3. كتابة staging معزول، ثم التحقق: سلامة، مفاتيح أجنبية، أعداد، بصمة مالية.
+/// 4. رفض النسخة الأقدم من الحالة الحالية بلا تأكيد صريح.
+/// 5. الاستبدال فقط بتأكيد صريح، مع journal للاستعادة الآمنة والاحتفاظ بالأصل.
+class RestoreService {
+  RestoreService({
+    required this.targetPath,
+    required this.stagingPath,
+    required this.currentAgentId,
+    DateTime Function()? now,
+    this.onPhase,
+  }) : _now = now ?? DateTime.now;
+
+  final String targetPath;
+  final String stagingPath;
+  final String currentAgentId;
+  final DateTime Function() _now;
+  final Future<void> Function(String phase)? onPhase;
+
+  String get _stamp => _now().toUtc().toIso8601String().replaceAll(':', '-');
+
+  Future<RestoreVerification> verify({
+    required String envelopeJson,
+    required String passphrase,
+    bool allowOlder = false,
+  }) async {
+    final payload = await BackupEnvelopeV2.open(envelopeJson, passphrase);
+    final manifest = payload.manifest;
+
+    if (manifest.agentId != currentAgentId) {
+      throw const BackupOwnershipMismatch(
+          'النسخة تعود لوكيل مختلف عن هذا الحساب');
+    }
+    if (manifest.schemaVersion != kMigrations.last.version) {
+      throw UnsupportedBackupVersion(
+          'إصدار مخطط النسخة ${manifest.schemaVersion} غير مدعوم (المدعوم ${kMigrations.last.version})');
+    }
+
+    final staging = File(stagingPath);
+    if (await staging.exists()) {
+      await staging.rename('$stagingPath.stale-$_stamp');
+    }
+    await staging.writeAsBytes(payload.databaseBytes, flush: true);
+
+    final stagingDb =
+        await openDatabase(stagingPath, readOnly: true, singleInstance: false);
+    Map<String, int> counts;
+    Map<String, dynamic> financial;
+    try {
+      final integrity = await stagingDb.rawQuery('PRAGMA integrity_check');
+      final integrityValue = integrity.isEmpty
+          ? 'unknown'
+          : '${integrity.first.values.first}';
+      if (integrityValue.toLowerCase() != 'ok') {
+        throw BackupVerificationException('integrity_check: $integrityValue');
+      }
+      if ((await stagingDb.rawQuery('PRAGMA foreign_key_check')).isNotEmpty) {
+        throw const BackupVerificationException('foreign_key_check فشل');
+      }
+      counts = await _tableCounts(stagingDb);
+      financial = await FinancialIntegrityFingerprint.snapshot(stagingDb);
+    } finally {
+      await stagingDb.close();
+    }
+
+    for (final entry in manifest.tableCounts.entries) {
+      if ((counts[entry.key] ?? 0) != entry.value) {
+        throw BackupVerificationException(
+            'عدد صفوف ${entry.key} مختلف',
+            details: ['${counts[entry.key] ?? 0} != ${entry.value}']);
+      }
+    }
+    for (final key in counts.keys) {
+      if (!manifest.tableCounts.containsKey(key)) {
+        throw BackupVerificationException('جدول غير معروف في النسخة: $key');
+      }
+    }
+    final fingerprint = await FinancialIntegrityFingerprint.hash(financial);
+    if (fingerprint != manifest.financialFingerprint) {
+      throw const BackupVerificationException('البصمة المالية لا تطابق');
+    }
+
+    var stale = false;
+    if (await File(targetPath).exists()) {
+      final current =
+          await openDatabase(targetPath, readOnly: true, singleInstance: false);
+      try {
+        final live = await FinancialIntegrityFingerprint.snapshot(current);
+        stale = ((live['operationWatermark'] as num) >
+                manifest.operationWatermark) ||
+            ((live['ledgerEntries'] as num) > manifest.ledgerEntries) ||
+            ((live['committedOperations'] as num) >
+                manifest.committedOperations);
+        if (!stale) {
+          final liveCounts = await _tableCounts(current);
+          stale = liveCounts.entries.any(
+              (e) => e.value > (manifest.tableCounts[e.key] ?? 0));
+        }
+      } finally {
+        await current.close();
+      }
+    }
+    if (stale && !allowOlder) {
+      throw const StaleBackupException(
+          'النسخة أقدم من عمليات مسجلة حالياً؛ لا تُستبدل الحالة الأحدث بصمت');
+    }
+
+    return RestoreVerification(
+      manifest: manifest,
+      stagingPath: stagingPath,
+      stale: stale,
+      warnings: stale
+          ? ['النسخة أقدم من الحالة الحالية؛ الاستبدال يتطلب تأكيداً صريحاً']
+          : const [],
+      financial: financial,
+    );
+  }
+
+  /// الاستبدال الفعلي: لا يبدأ قبل [authorized]، ويحتفظ بالأصل دائماً.
+  Future<RestoreOutcome> commit(
+    RestoreVerification verification, {
+    required bool authorized,
+  }) async {
+    if (!authorized) {
+      throw StateError('الاستبدال يحتاج تأكيداً صريحاً من المستخدم');
+    }
+    final target = File(targetPath);
+    final staging = File(verification.stagingPath);
+    if (!await staging.exists()) {
+      throw StateError('ملف staging غير موجود');
+    }
+    final journal = File('$targetPath.restore-journal.json');
+    final beforePath = '$targetPath.before-restore-$_stamp';
+    final base = {
+      'target': targetPath,
+      'staging': verification.stagingPath,
+      'before': beforePath,
+      'backupId': verification.manifest.backupId,
+      'at': _stamp,
+    };
+    await journal.writeAsString(
+        jsonEncode({...base, 'phase': 'prepared'}),
+        flush: true);
+    if (await target.exists()) {
+      await target.rename(beforePath);
+    }
+    await onPhase?.call('moved-before');
+    await staging.rename(targetPath);
+    await onPhase?.call('moved-staging');
+    await journal.writeAsString(
+        jsonEncode({...base, 'phase': 'done'}),
+        flush: true);
+    return RestoreOutcome(
+      backupId: verification.manifest.backupId,
+      committed: true,
+      beforePath: beforePath,
+    );
+  }
+
+  /// استعادة بعد انهيار أثناء commit:
+  /// - إن اكتمل الاستبدال (الهدف الجديد موجود والـstaging مفقود) → يُثبَّت done.
+  /// - إن حُرك الأصل ولم يُثبَّت الجديد → يُعاد الأصل.
+  /// - لا يُحذف أي ملف.
+  Future<String> recover() async {
+    final journal = File('$targetPath.restore-journal.json');
+    if (!await journal.exists()) return 'no-journal';
+    final data = Map<String, dynamic>.from(jsonDecode(await journal.readAsString()) as Map);
+    final phase = '${data['phase']}';
+    if (phase == 'done') return 'already-done';
+    if (phase == 'rolled-back') return 'already-rolled-back';
+
+    final staging = File('${data['staging']}');
+    final before = File('${data['before']}');
+    final target = File('${data['target']}');
+
+    if (await target.exists() && !await staging.exists()) {
+      await journal.writeAsString(
+          jsonEncode({...data, 'phase': 'done'}),
+          flush: true);
+      return 'completed-forward';
+    }
+    if (!await target.exists() && await before.exists()) {
+      await before.rename(target.path);
+      await journal.writeAsString(
+          jsonEncode({...data, 'phase': 'rolled-back'}),
+          flush: true);
+      return 'rolled-back';
+    }
+    if (await target.exists() && await staging.exists()) {
+      // لم يبدأ الاستبدال بعد.
+      await journal.writeAsString(
+          jsonEncode({...data, 'phase': 'rolled-back'}),
+          flush: true);
+      return 'rolled-back';
+    }
+    return 'needs-manual';
+  }
+
+  static Future<Map<String, int>> _tableCounts(DatabaseExecutor db) async {
+    final tables = await db.rawQuery('''
+      SELECT name FROM sqlite_master
+      WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name
+    ''');
+    final out = <String, int>{};
+    for (final table in tables) {
+      final name = '${table['name']}';
+      final rows = await db.rawQuery('SELECT COUNT(*) AS n FROM $name');
+      out[name] = ((rows.first['n'] as num?) ?? 0).toInt();
+    }
+    return out;
+  }
+}
