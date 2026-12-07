@@ -102,6 +102,36 @@ void main() {
     await scan();
   });
 
+  test('تجربة: ماذا ينتج VACUUM INTO من قاعدة مشفرة؟', () async {
+    final cipher = SqlCipherDatabaseCipher(factory: databaseFactory);
+    final key = DatabaseKeyService(MemoryKeyManager()).generateKey();
+    final source = await cipher.openEncrypted(p('vsrc.db'), key: key);
+    await source.execute('CREATE TABLE t (v TEXT)');
+    await source.insert('t', {'v': 'M'});
+    final out = p('vout.db');
+    await source.rawQuery("VACUUM INTO '$out'");
+    await source.close();
+
+    var plainOk = false;
+    try {
+      final d = await openDatabase(out, singleInstance: false);
+      await d.query('t');
+      plainOk = true;
+      await d.close();
+    } catch (_) {}
+    var keyOk = false;
+    try {
+      final d = await cipher.openEncrypted(out, key: key);
+      await d.query('t');
+      keyOk = true;
+      await d.close();
+    } catch (_) {}
+    // VACUUM INTO يحافظ على تشفير المصدر بنفس مفتاحه: لهذا تحتاج النسخة
+    // المحمولة تصديراً نصياً مؤقتاً ثم تشفيرها بعبارة المستخدم.
+    expect(plainOk, isFalse);
+    expect(keyOk, isTrue);
+  });
+
   test('مفتاح صحيح يفتح، والخاطئ يُرفض، وSQLite العادي لا يفتح', () async {
     final cipher = SqlCipherDatabaseCipher(factory: databaseFactory);
     final key = DatabaseKeyService(MemoryKeyManager()).generateKey();

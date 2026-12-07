@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:cryptography/cryptography.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../crypto/database_cipher.dart';
 import '../db/migration_catalog.dart';
 import '../import/legacy_field_policy.dart';
 import 'backup_format.dart';
@@ -42,6 +43,8 @@ class DatabaseBackupService {
     required this.passphrase,
     required this.context,
     this.tempDirectory,
+    this.cipher,
+    this.databaseKey,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
@@ -49,6 +52,11 @@ class DatabaseBackupService {
   final String passphrase;
   final BackupContext context;
   final Directory? tempDirectory;
+
+  /// عند قاعدة مشفّرة: محرك SQLCipher ومفتاح الجهاز لفتح اللقطة المؤقتة.
+  /// المفتاح لا يدخل النسخة أبداً.
+  final DatabaseCipher? cipher;
+  final List<int>? databaseKey;
   final DateTime Function() _now;
 
   Future<BackupArtifact> create({void Function(String stage)? onStage}) async {
@@ -65,13 +73,40 @@ class DatabaseBackupService {
         await Directory.systemTemp.createTemp('wakeel_backup_');
     final tempPath =
         '${tempDir.path}${Platform.pathSeparator}snapshot-${_hex(8)}.db';
+    String? exportPath;
     try {
       final escaped = tempPath.replaceAll("'", "''");
       await db.rawQuery("VACUUM INTO '$escaped'");
       onStage?.call('snapshot');
 
-      final snapshot =
-          await openDatabase(tempPath, readOnly: true, singleInstance: false);
+      // VACUUM INTO من قاعدة مشفّرة ينتج قاعدة بنفس مفتاح الجهاز (مُثبت
+      // بالاختبار). نصدّرها نصية داخل مجلد مؤقت خاص ثم نشفّرها بالمغلف،
+      // فتكون النسخة محمولة بين الأجهزة ولا تحمل مفتاح الجهاز.
+      var snapshotPath = tempPath;
+      final cipher = this.cipher;
+      if (cipher != null) {
+        final key = databaseKey;
+        if (key == null) {
+          throw const BackupFormatException(
+              'مفتاح قاعدة مطلوب لنسخة قاعدة مشفّرة');
+        }
+        exportPath =
+            '${tempDir.path}${Platform.pathSeparator}export-${_hex(8)}.db';
+        final encrypted = await cipher.openEncrypted(tempPath, key: key);
+        try {
+          final out = exportPath.replaceAll("'", "''");
+          await encrypted
+              .rawQuery("ATTACH DATABASE '$out' AS plaintext KEY ''");
+          await encrypted.rawQuery("SELECT sqlcipher_export('plaintext')");
+          await encrypted.rawQuery('DETACH DATABASE plaintext');
+        } finally {
+          await encrypted.close();
+        }
+        snapshotPath = exportPath;
+      }
+
+      final snapshot = await openDatabase(snapshotPath,
+          readOnly: true, singleInstance: false);
       try {
         final integrity = await snapshot.rawQuery('PRAGMA integrity_check');
         final integrityValue =
@@ -87,7 +122,7 @@ class DatabaseBackupService {
             await FinancialIntegrityFingerprint.snapshot(snapshot);
         final fingerprint = await FinancialIntegrityFingerprint.hash(financial);
         final history = await OperationHistoryFingerprint.of(snapshot);
-        final bytes = await File(tempPath).readAsBytes();
+        final bytes = await File(snapshotPath).readAsBytes();
         final sha = await _sha256(bytes);
         final now = _now().toUtc();
         final manifest = BackupManifest(
@@ -126,6 +161,10 @@ class DatabaseBackupService {
     } finally {
       final temp = File(tempPath);
       if (await temp.exists()) await temp.delete();
+      if (exportPath != null) {
+        final exported = File(exportPath);
+        if (await exported.exists()) await exported.delete();
+      }
       if (tempDirectory == null) {
         try {
           await tempDir.delete(recursive: true);

@@ -20,6 +20,11 @@ import 'package:wakeel_app/data/backup/database_backup_service.dart';
 import 'package:wakeel_app/data/backup/restore_service.dart';
 import 'package:wakeel_app/data/db/database.dart';
 import 'package:wakeel_app/data/db/database_scheduler.dart';
+import 'package:wakeel_app/data/crypto/database_cipher.dart';
+import 'package:wakeel_app/data/crypto/encrypted_database_migration.dart';
+import 'package:wakeel_app/data/crypto/key_manager.dart';
+import 'package:wakeel_app/data/db/migration_catalog.dart';
+import 'package:wakeel_app/data/db/migration_runner.dart';
 import 'package:wakeel_app/data/operations/financial_operation_service.dart';
 import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/cloud_backup_envelope.dart';
@@ -27,6 +32,7 @@ import 'package:wakeel_app/services/ftth_api.dart';
 
 import '../support/financial_fingerprint.dart';
 import '../support/financial_fixtures.dart';
+import '../support/relational_fixture_seeder.dart';
 import '../support/relational_env.dart';
 
 const String _passphrase = 'synthetic backup passphrase';
@@ -442,6 +448,62 @@ void main() {
     await expectLater(
         BackupEnvelopeV2.openLegacyJson(v2.envelopeJson, _passphrase),
         throwsA(isA<BackupFormatException>()));
+  });
+
+  test('نسخة من قاعدة مشفّرة محمولة إلى جهاز بمفتاح مختلف', () async {
+    final plainPath = path('cipher-source-plain.db');
+    final source = await WakeelDatabase.open(path: plainPath);
+    await MigrationRunner(db: source.db, migrations: kMigrations).run();
+    await seedRelationalState(
+        source.db, financialFixtures['local_ledger']!());
+    await source.close();
+
+    final cipher = SqlCipherDatabaseCipher(factory: databaseFactory);
+    final deviceKey =
+        DatabaseKeyService(MemoryKeyManager()).generateKey();
+    final encryptedPath = path('cipher-source.db');
+    await EncryptedDatabaseMigration(
+      cipher: cipher,
+      keyService: DatabaseKeyService(MemoryKeyManager(deviceKey)),
+      migrations: kMigrations,
+    ).run(plaintextPath: plainPath, encryptedPath: encryptedPath);
+
+    final encryptedDb =
+        await cipher.openEncrypted(encryptedPath, key: deviceKey);
+    try {
+      final temp = Directory(path('cipher-backup-temp'))..createSync();
+      final artifact = await DatabaseBackupService(
+        db: encryptedDb,
+        passphrase: _passphrase,
+        context: const BackupContext(
+            agentId: _agent, deviceId: _deviceA, appVersion: 'test'),
+        tempDirectory: temp,
+        cipher: cipher,
+        databaseKey: deviceKey,
+      ).create();
+      expect(artifact.envelopeJson,
+          isNot(contains(DatabaseKeyService.hex(deviceKey))));
+      expect(temp.listSync(), isEmpty,
+          reason: 'بقيت لقطة نصية مؤقتة بعد النسخ');
+
+      // جهاز آخر: لا يملك مفتاح القاعدة الأصلي، يكفيه عبارة النسخة.
+      final service = RestoreService(
+        targetPath: path('no-such-target.db'),
+        stagingPath: path('cipher-stage.db'),
+        currentAgentId: _agent,
+      );
+      final verified = await service.verify(
+          envelopeJson: artifact.envelopeJson, passphrase: _passphrase);
+      final restored = await _appFromPath(verified.stagingPath);
+      final golden = Map<String, dynamic>.from(jsonDecode(File(
+              'test/fixtures/financial_fingerprints.golden.json')
+          .readAsStringSync()) as Map);
+      final diff = financialDiff(
+          golden['local_ledger'], captureFinancialFingerprint(restored));
+      expect(diff, isEmpty, reason: diff.take(20).join('\n'));
+    } finally {
+      await encryptedDb.close();
+    }
   });
 
   test('نسخة أثناء كتابة متزامنة: لقطة متماسكة بلا أزواج ناقصة', () async {
