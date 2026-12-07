@@ -9,14 +9,14 @@ import '../db/migration_catalog.dart';
 import '../import/legacy_field_policy.dart';
 import 'backup_format.dart';
 import 'financial_integrity_fingerprint.dart';
+import 'operation_history_fingerprint.dart';
 
 /// قاعدة تحوي حقولاً سرية: النسخ يُرفض ولا تُنشأ أي نسخة.
 class BackupContainsSecretsException implements Exception {
   final List<String> findings;
   const BackupContainsSecretsException(this.findings);
   @override
-  String toString() =>
-      'BackupContainsSecretsException(${findings.join(', ')})';
+  String toString() => 'BackupContainsSecretsException(${findings.join(', ')})';
 }
 
 class BackupContext {
@@ -53,7 +53,8 @@ class DatabaseBackupService {
 
   Future<BackupArtifact> create({void Function(String stage)? onStage}) async {
     if (passphrase.length < 12) {
-      throw const BackupFormatException('عبارة التشفير تحتاج 12 حرفاً على الأقل');
+      throw const BackupFormatException(
+          'عبارة التشفير تحتاج 12 حرفاً على الأقل');
     }
     final findings = await _secretFindings(db);
     if (findings.isNotEmpty) {
@@ -73,9 +74,8 @@ class DatabaseBackupService {
           await openDatabase(tempPath, readOnly: true, singleInstance: false);
       try {
         final integrity = await snapshot.rawQuery('PRAGMA integrity_check');
-        final integrityValue = integrity.isEmpty
-            ? 'unknown'
-            : '${integrity.first.values.first}';
+        final integrityValue =
+            integrity.isEmpty ? 'unknown' : '${integrity.first.values.first}';
         if (integrityValue.toLowerCase() != 'ok') {
           throw BackupFormatException('integrity_check فشل: $integrityValue');
         }
@@ -83,8 +83,10 @@ class DatabaseBackupService {
           throw const BackupFormatException('foreign_key_check فشل');
         }
         final counts = await _tableCounts(snapshot);
-        final financial = await FinancialIntegrityFingerprint.snapshot(snapshot);
+        final financial =
+            await FinancialIntegrityFingerprint.snapshot(snapshot);
         final fingerprint = await FinancialIntegrityFingerprint.hash(financial);
+        final history = await OperationHistoryFingerprint.of(snapshot);
         final bytes = await File(tempPath).readAsBytes();
         final sha = await _sha256(bytes);
         final now = _now().toUtc();
@@ -103,6 +105,8 @@ class DatabaseBackupService {
           databaseSha256: sha,
           financialFingerprint: fingerprint,
           integrity: 'ok',
+          operationEventWatermark: history.watermark,
+          operationEventChain: history.chain,
         );
         final envelope = await BackupEnvelopeV2.seal(
           databaseBytes: bytes,
@@ -196,7 +200,8 @@ class DatabaseBackupService {
       scanJsonText(row['value_json'], 'owner_documents.${row['key']}');
     }
     for (final row in await db.query('debt_service_exceptions')) {
-      scanJsonText(row['raw_json'], 'debt_service_exceptions.${row['exception_key']}');
+      scanJsonText(
+          row['raw_json'], 'debt_service_exceptions.${row['exception_key']}');
     }
     for (final row in await db.query('transactions')) {
       scanJsonText(row['raw_json'], 'transactions.${row['row_uid']}');
@@ -212,6 +217,7 @@ class DatabaseBackupService {
   static String _hex(int bytes) {
     final random = Random.secure();
     return List.generate(
-        bytes, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+            bytes, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'))
+        .join();
   }
 }

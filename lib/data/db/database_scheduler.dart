@@ -30,6 +30,36 @@ class DatabaseScheduler {
   static final Expando<AsyncMutex> _connectionLocks =
       Expando<AsyncMutex>('wakeel.connection');
   static final Map<String, AsyncMutex> _writeLocks = {};
+
+  /// الاتصالات المفتوحة المعروفة في هذا العزل (للتنسيق قبل استبدال ملف).
+  /// لا يرى اتصالات العزل الآخر: التنسيق بين المحركات يبقى مانعاً.
+  static final Map<String, Set<Database>> _openConnections = {};
+
+  static void register(Database db) =>
+      (_openConnections[db.path] ??= {}).add(db);
+
+  static void unregister(Database db) {
+    final set = _openConnections[db.path];
+    if (set == null) return;
+    set.remove(db);
+    if (set.isEmpty) _openConnections.remove(db.path);
+  }
+
+  static int activeConnections(String path) =>
+      _openConnections[path]?.length ?? 0;
+
+  /// يمنح وصولاً حصرياً لملف قاعدة: لا اتصالات مسجّلة، ولا كاتب آخر في العزل.
+  static Future<T> exclusive<T>(String path, Future<T> Function() action) {
+    return _writeLock(path).run(() async {
+      final active = activeConnections(path);
+      if (active > 0) {
+        throw StateError(
+            'يوجد $active اتصال قاعدة نشط على $path؛ أغلقها قبل الاستبدال');
+      }
+      return action();
+    });
+  }
+
   static final Object _connectionZoneKey = Object();
   static final Object _writeZoneKey = Object();
 
@@ -40,8 +70,7 @@ class DatabaseScheduler {
       _writeLocks.putIfAbsent(path, AsyncMutex.new);
 
   /// يضمن أن [action] هي الوحيدة على هذا الاتصال طوال تنفيذها.
-  static Future<T> onConnection<T>(
-      Database db, Future<T> Function() action) {
+  static Future<T> onConnection<T>(Database db, Future<T> Function() action) {
     if (Zone.current[_connectionZoneKey] != null) {
       throw const NestedDatabaseUseException(
           'استخدام متداخل لنفس اتصال قاعدة البيانات');

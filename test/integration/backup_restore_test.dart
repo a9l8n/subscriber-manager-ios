@@ -19,6 +19,7 @@ import 'package:wakeel_app/data/backup/backup_queue.dart';
 import 'package:wakeel_app/data/backup/database_backup_service.dart';
 import 'package:wakeel_app/data/backup/restore_service.dart';
 import 'package:wakeel_app/data/db/database.dart';
+import 'package:wakeel_app/data/db/database_scheduler.dart';
 import 'package:wakeel_app/data/operations/financial_operation_service.dart';
 import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/cloud_backup_envelope.dart';
@@ -482,5 +483,105 @@ void main() {
     } finally {
       await db.close();
     }
+  });
+
+  test('حداثة النسخة من سجل العمليات الدائم وكشف الانحراف', () async {
+    await env.db.insert('operation_events', {
+      'op_id': 'o1',
+      'event': 'claimed',
+      'at': 't1',
+    });
+    await env.db.insert('operation_events', {
+      'op_id': 'o1',
+      'event': 'committed',
+      'at': 't2',
+    });
+    final artifact = await backup().create();
+    final staging = path('stage-history.db');
+    final service = RestoreService(
+      targetPath: env.dbPath,
+      stagingPath: staging,
+      currentAgentId: _agent,
+    );
+
+    await env.db.insert('operation_events', {
+      'op_id': 'o2',
+      'event': 'claimed',
+      'at': 't3',
+    });
+    await expectLater(
+      service.verify(envelopeJson: artifact.envelopeJson, passphrase: _passphrase),
+      throwsA(isA<StaleBackupException>()),
+    );
+    expect(File(staging).existsSync(), isFalse,
+        reason: 'بقيت لقطة staging بعد فشل التحقق');
+    final older = await service.verify(
+      envelopeJson: artifact.envelopeJson,
+      passphrase: _passphrase,
+      allowOlder: true,
+    );
+    expect(older.stale, isTrue);
+
+    // انحراف: تعديل حدث قديم داخل البادئة (بلا تغيير العدد).
+    await env.db.update('operation_events', {'at': 'tampered'},
+        where: "op_id = 'o1' AND event = 'claimed'");
+    await expectLater(
+      service.verify(
+        envelopeJson: artifact.envelopeJson,
+        passphrase: _passphrase,
+        allowOlder: true,
+      ),
+      throwsA(isA<DivergentOperationHistoryException>()),
+    );
+  });
+
+  test('الاستعادة ترفض الاتصالات النشطة على الهدف', () async {
+    final target = await copyTarget('live-coord.db');
+    final artifact = await backup().create();
+    final service = RestoreService(
+      targetPath: target,
+      stagingPath: path('stage-coord.db'),
+      currentAgentId: _agent,
+    );
+    final verified = await service.verify(
+        envelopeJson: artifact.envelopeJson, passphrase: _passphrase);
+
+    final first = await databaseFactory
+        .openDatabase(target, options: OpenDatabaseOptions(singleInstance: false));
+    final second = await databaseFactory
+        .openDatabase(target, options: OpenDatabaseOptions(singleInstance: false));
+    DatabaseScheduler.register(first);
+    DatabaseScheduler.register(second);
+    await expectLater(
+        service.commit(verified, authorized: true), throwsStateError);
+
+    DatabaseScheduler.unregister(first);
+    DatabaseScheduler.unregister(second);
+    await first.close();
+    await second.close();
+    final outcome = await service.commit(verified, authorized: true);
+    expect(outcome.committed, isTrue);
+  });
+
+  test('تنظيف بقايا staging بعد انقطاع الاستعادة', () async {
+    final target = await copyTarget('live-clean.db');
+    final artifact = await backup().create();
+    final staging = path('stage-clean.db');
+    final service = RestoreService(
+      targetPath: target,
+      stagingPath: staging,
+      currentAgentId: _agent,
+      onPhase: (phase) async {
+        if (phase == 'moved-before') throw StateError('انقطاع مُحاكى');
+      },
+    );
+    final verified = await service.verify(
+        envelopeJson: artifact.envelopeJson, passphrase: _passphrase);
+    await expectLater(
+        service.commit(verified, authorized: true), throwsStateError);
+    expect(File(staging).existsSync(), isTrue);
+    await service.recover();
+    await service.cleanupLeftovers();
+    expect(File(staging).existsSync(), isFalse);
   });
 }

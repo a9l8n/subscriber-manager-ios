@@ -34,6 +34,8 @@ class BackupManifest {
     required this.databaseSha256,
     required this.financialFingerprint,
     required this.integrity,
+    this.operationEventWatermark = 0,
+    this.operationEventChain = '',
     this.manifestVersion = 1,
   });
 
@@ -55,6 +57,10 @@ class BackupManifest {
   final String financialFingerprint;
   final String integrity;
 
+  /// سجل العمليات الدائم: أكبر id وبصمة السلسلة (كشف الانحراف).
+  final int operationEventWatermark;
+  final String operationEventChain;
+
   Map<String, dynamic> toJson() => {
         'format': format,
         'manifestVersion': manifestVersion,
@@ -71,6 +77,9 @@ class BackupManifest {
         'databaseSha256': databaseSha256,
         'financialFingerprint': financialFingerprint,
         'integrity': integrity,
+        'operationEventWatermark': operationEventWatermark,
+        if (operationEventChain.isNotEmpty)
+          'operationEventChain': operationEventChain,
       };
 
   factory BackupManifest.fromJson(Object? json) {
@@ -115,6 +124,13 @@ class BackupManifest {
     if (counts is! Map) {
       throw const BackupFormatException('manifest: tableCounts');
     }
+    final historyWatermark =
+        (m['operationEventWatermark'] as num?)?.toInt() ?? 0;
+    final historyChain = '${m['operationEventChain'] ?? ''}';
+    if (historyChain.isNotEmpty &&
+        !RegExp(r'^[0-9a-f]{16}$').hasMatch(historyChain)) {
+      throw const BackupFormatException('manifest: operationEventChain');
+    }
     return BackupManifest(
       manifestVersion: version,
       backupId: text('backupId'),
@@ -127,11 +143,14 @@ class BackupManifest {
       committedOperations: number('committedOperations'),
       ledgerEntries: number('ledgerEntries'),
       tableCounts: {
-        for (final entry in counts.entries) '${entry.key}': (entry.value as num).toInt()
+        for (final entry in counts.entries)
+          '${entry.key}': (entry.value as num).toInt()
       },
       databaseSha256: hex('databaseSha256'),
       financialFingerprint: hex('financialFingerprint'),
       integrity: text('integrity'),
+      operationEventWatermark: historyWatermark,
+      operationEventChain: historyChain,
     );
   }
 }
@@ -168,9 +187,7 @@ class BackupEnvelopeV2 {
 
   static final AesGcm _cipher = AesGcm.with256bits();
   static final Pbkdf2 _kdf = Pbkdf2(
-      macAlgorithm: Hmac.sha256(),
-      iterations: kdfIterations,
-      bits: kdfBits);
+      macAlgorithm: Hmac.sha256(), iterations: kdfIterations, bits: kdfBits);
 
   static BackupPayloadKind classify(String json) {
     try {
@@ -192,7 +209,8 @@ class BackupEnvelopeV2 {
     DateTime? now,
   }) async {
     if (passphrase.length < 12) {
-      throw const BackupFormatException('عبارة التشفير تحتاج 12 حرفاً على الأقل');
+      throw const BackupFormatException(
+          'عبارة التشفير تحتاج 12 حرفاً على الأقل');
     }
     if (databaseBytes.length > _maxBytes) {
       throw const BackupFormatException('حجم القاعدة أكبر من الحد المدعوم');
@@ -256,7 +274,12 @@ class BackupEnvelopeV2 {
     // نفس ترتيب مفاتيح AAD المستعمل في seal حرفياً (JSON حساس للترتيب).
     final metadata = {
       for (final key in const [
-        'format', 'version', 'createdAt', 'kdf', 'iterations', 'compression',
+        'format',
+        'version',
+        'createdAt',
+        'kdf',
+        'iterations',
+        'compression',
         'salt',
       ])
         if (value[key] != null) key: value[key],
@@ -284,9 +307,8 @@ class BackupEnvelopeV2 {
       if (stored.length > _maxBytes) {
         throw const BackupFormatException('حجم القاعدة أكبر من الحد');
       }
-      final database = metadata['compression'] == 'gzip'
-          ? gzip.decode(stored)
-          : stored;
+      final database =
+          metadata['compression'] == 'gzip' ? gzip.decode(stored) : stored;
       if (database.length > _maxBytes) {
         throw const BackupFormatException('حجم القاعدة أكبر من الحد');
       }
@@ -302,7 +324,8 @@ class BackupEnvelopeV2 {
   static Future<Map<String, dynamic>> openLegacyJson(
       String json, String? passphrase) async {
     if (classify(json) == BackupPayloadKind.databaseV2) {
-      throw const BackupFormatException('نسخة قاعدة v2 — استخدم مسار الاستعادة');
+      throw const BackupFormatException(
+          'نسخة قاعدة v2 — استخدم مسار الاستعادة');
     }
     final plain = await CloudBackupEnvelope.open(json, passphrase);
     final decoded = jsonDecode(plain);

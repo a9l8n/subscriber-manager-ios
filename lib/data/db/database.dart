@@ -9,6 +9,8 @@ import 'dart:io';
 
 import 'package:sqflite/sqflite.dart';
 
+import 'database_scheduler.dart';
+
 /// إعدادات SQLite الفعلية لاتصال واحد، كما تعيدها القاعدة نفسها.
 class DbPragmas {
   final String journalMode;
@@ -39,7 +41,8 @@ class DbPragmas {
       if (!isBusyTimeoutConfigured) 'busy_timeout=$busyTimeout',
     ];
     if (problems.isNotEmpty) {
-      throw StateError('إعدادات قاعدة البيانات غير مكتملة: ${problems.join(' · ')}');
+      throw StateError(
+          'إعدادات قاعدة البيانات غير مكتملة: ${problems.join(' · ')}');
     }
   }
 
@@ -75,6 +78,7 @@ class WakeelDatabase {
   static Future<WakeelDatabase> open({String? path}) async {
     final dbPath = path ?? await defaultPath();
     final db = await openDatabase(dbPath, onConfigure: configure);
+    DatabaseScheduler.register(db);
     return WakeelDatabase._(db, dbPath);
   }
 
@@ -96,12 +100,17 @@ class WakeelDatabase {
     final version = await single('PRAGMA user_version');
     return DbPragmas(
       journalMode: '${await single('PRAGMA journal_mode')}',
-      foreignKeys: ((await single('PRAGMA foreign_keys')) as num?)?.toInt() ?? 0,
+      foreignKeys:
+          ((await single('PRAGMA foreign_keys')) as num?)?.toInt() ?? 0,
       synchronous: ((await single('PRAGMA synchronous')) as num?)?.toInt() ?? 0,
-      busyTimeout: ((await single('PRAGMA busy_timeout')) as num?)?.toInt() ?? 0,
+      busyTimeout:
+          ((await single('PRAGMA busy_timeout')) as num?)?.toInt() ?? 0,
       schemaVersion: (version as num?)?.toInt() ?? 0,
     );
   }
 
-  Future<void> close() => db.close();
+  Future<void> close() async {
+    DatabaseScheduler.unregister(db);
+    await db.close();
+  }
 }
