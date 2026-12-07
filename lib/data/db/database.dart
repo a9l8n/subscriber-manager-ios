@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:sqflite/sqflite.dart';
 
 import 'database_scheduler.dart';
+import 'restore_coordinator.dart';
 
 /// إعدادات SQLite الفعلية لاتصال واحد، كما تعيدها القاعدة نفسها.
 class DbPragmas {
@@ -77,9 +78,16 @@ class WakeelDatabase {
   /// لا يشغّل أي ترحيل؛ الترحيل مسؤولية [MigrationRunner] صراحة.
   static Future<WakeelDatabase> open({String? path}) async {
     final dbPath = path ?? await defaultPath();
-    final db = await openDatabase(dbPath, onConfigure: configure);
-    DatabaseScheduler.register(db);
-    return WakeelDatabase._(db, dbPath);
+    // قفل مشترك عبر العزل والعمليات: يمنع فتح اتصال أثناء استعادة حصرية.
+    await RestoreCoordinator.acquireShared(dbPath);
+    try {
+      final db = await openDatabase(dbPath, onConfigure: configure);
+      DatabaseScheduler.register(db);
+      return WakeelDatabase._(db, dbPath);
+    } catch (_) {
+      await RestoreCoordinator.releaseShared(dbPath);
+      rethrow;
+    }
   }
 
   /// تُطبَّق على كل اتصال (بما فيه اتصالات الاختبار المستقلة).
@@ -112,5 +120,6 @@ class WakeelDatabase {
   Future<void> close() async {
     DatabaseScheduler.unregister(db);
     await db.close();
+    await RestoreCoordinator.releaseShared(path);
   }
 }

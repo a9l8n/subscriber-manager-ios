@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:sqflite/sqflite.dart';
 
 import 'async_mutex.dart';
+import 'restore_coordinator.dart';
 
 /// استخدام متداخل غير آمن (معاملة داخل معاملة أو عمليتان على نفس الاتصال).
 class NestedDatabaseUseException implements Exception {
@@ -48,15 +49,30 @@ class DatabaseScheduler {
   static int activeConnections(String path) =>
       _openConnections[path]?.length ?? 0;
 
-  /// يمنح وصولاً حصرياً لملف قاعدة: لا اتصالات مسجّلة، ولا كاتب آخر في العزل.
-  static Future<T> exclusive<T>(String path, Future<T> Function() action) {
+  /// يمنح وصولاً حصرياً لملف قاعدة:
+  /// - لا اتصالات مسجّلة في هذا العزل،
+  /// - ولا اتصال في عزل/عملية أخرى (قفل ملف نظامي مشترك/حصري)،
+  /// - ولا كاتب آخر في العزل.
+  ///
+  /// عند تعذّر إثبات الحصرية خلال [lockTimeout] يفشل مغلقاً بلا أي تعديل.
+  static Future<T> exclusive<T>(
+    String path,
+    Future<T> Function() action, {
+    Duration lockTimeout = const Duration(seconds: 10),
+  }) {
     return _writeLock(path).run(() async {
       final active = activeConnections(path);
       if (active > 0) {
         throw StateError(
             'يوجد $active اتصال قاعدة نشط على $path؛ أغلقها قبل الاستبدال');
       }
-      return action();
+      final lock = await RestoreCoordinator.acquireExclusive(path,
+          timeout: lockTimeout);
+      try {
+        return await action();
+      } finally {
+        await lock.release();
+      }
     });
   }
 
