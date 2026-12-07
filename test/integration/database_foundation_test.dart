@@ -99,6 +99,7 @@ const _expectedIndexes = {
   'ix_wa_comm',
   'ix_wa_outbox',
   'ux_cp_op',
+  'ux_ops_business',
   'ux_tx_new_op',
 };
 

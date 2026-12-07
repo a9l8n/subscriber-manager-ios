@@ -1,5 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
+import '../db/database_scheduler.dart';
+
 /// جلسة قراءة متسقة عبر جداول مترابطة.
 ///
 /// - كل الاستعلامات داخل معاملة واحدة، فترى نفس اللقطة حتى لو كتب محرك آخر.
@@ -20,19 +22,20 @@ class ReadSession {
   static Future<T> run<T>(
     Database db,
     Future<T> Function(ReadSession session) action,
-  ) async {
-    await db.execute('BEGIN');
-    try {
-      final result = await action(ReadSession._(db));
-      await db.execute('COMMIT');
-      return result;
-    } catch (_) {
-      try {
-        await db.execute('ROLLBACK');
-      } catch (_) {}
-      rethrow;
-    }
-  }
+  ) =>
+      DatabaseScheduler.onConnection(db, () async {
+        await db.execute('BEGIN');
+        try {
+          final result = await action(ReadSession._(db));
+          await db.execute('COMMIT');
+          return result;
+        } catch (_) {
+          try {
+            await db.execute('ROLLBACK');
+          } catch (_) {}
+          rethrow;
+        }
+      });
 
   Future<List<Map<String, Object?>>> query(
     String table, {

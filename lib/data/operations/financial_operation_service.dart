@@ -18,6 +18,7 @@ class OperationRequest {
     required this.kind,
     this.subjectId,
     this.amount,
+    this.businessKey,
     Map<String, dynamic> payload = const {},
   }) : payload = {
           ...payload,
@@ -30,6 +31,10 @@ class OperationRequest {
   final String kind;
   final String? subjectId;
   final double? amount;
+
+  /// مرجع العملية التجارية (حدث/فاتورة/مرجع خارجي). إن وُجد يمنع تسجيل نفس
+  /// العملية بمعرّفين مختلفين. null = لا حكم دلالي (دفعتان منفصلتان مسموحتان).
+  final String? businessKey;
   final Map<String, dynamic> payload;
 }
 
@@ -91,6 +96,26 @@ class HistoricalOperationConflict implements Exception {
   String toString() => 'HistoricalOperationConflict($opId)';
 }
 
+/// نفس العملية التجارية بمعرّف عملية آخر.
+class SemanticDuplicateException implements Exception {
+  final String businessKey;
+  final String existingOpId;
+  const SemanticDuplicateException(this.businessKey, this.existingOpId);
+  @override
+  String toString() =>
+      'SemanticDuplicateException($businessKey → $existingOpId)';
+}
+
+/// تعذّر ضمان التدقيق الدائم (تخزين معطوب): نتوقف بدل نجاح غير موثّق.
+class DegradedStorageException implements Exception {
+  final String message;
+  final Object? cause;
+  const DegradedStorageException(this.message, {this.cause});
+  @override
+  String toString() =>
+      'DegradedStorageException($message${cause == null ? '' : ' · ${cause.runtimeType}'})';
+}
+
 class OperationPayloadConflict implements Exception {
   final String opId;
   final String existingHash;
@@ -132,13 +157,29 @@ class FinancialOperationService {
   final ExternalGateway? gateway;
   final DateTime Function() _now;
 
+  bool _degraded = false;
+  String? _degradedReason;
+
+  /// صار التخزين غير موثوق (فشل تدقيق دائم): لا عمليات جديدة حتى إصلاحه.
+  bool get degraded => _degraded;
+  String? get degradedReason => _degradedReason;
+
   String get _stamp => _now().toUtc().toIso8601String();
 
   Map<String, dynamic> _sanitized(Map<String, dynamic> payload) =>
       Map<String, dynamic>.from(SecretScrubber.scrub(payload) as Map);
 
-  Future<String> _hashOf(OperationRequest request) =>
-      OperationPayload.hash(_sanitized(request.payload));
+  Future<String> _hashOf(OperationRequest request) => OperationPayload.hash({
+        ..._sanitized(request.payload),
+        if (request.businessKey != null) 'businessKey': request.businessKey,
+      });
+
+  void _ensureNotDegraded() {
+    if (_degraded) {
+      throw DegradedStorageException(
+          'التخزين غير موثوق (${_degradedReason ?? 'فشل تدقيق سابق'})؛ أصلحه قبل أي عملية');
+    }
+  }
 
   static OperationState _stateOf(String value) => switch (value) {
         'pending' => OperationState.pending,
@@ -154,6 +195,7 @@ class FinancialOperationService {
         return row?.values;
       });
 
+  /// لا يبتلع فشل التدقيق: يعلّم التخزين معطوباً ويرفع خطأً صريحاً.
   Future<void> _appendEvent(String opId, String event,
       {Map<String, Object?>? detail}) async {
     try {
@@ -161,9 +203,11 @@ class FinancialOperationService {
         await txn.appendOperationEvent(opId, event,
             detailJson: detail == null ? null : jsonEncode(detail));
       });
-    } catch (_) {
-      // لا يمكن ضمان السجل إن كانت القاعدة نفسها غير قابلة للكتابة؛
-      // الخطأ الأصلي يظل ظاهراً للمستدعي.
+    } catch (error) {
+      _degraded = true;
+      _degradedReason = '${error.runtimeType}';
+      throw DegradedStorageException(
+          'تعذّر تسجيل حدث العملية ($event) بشكل دائم', cause: error);
     }
   }
 
@@ -220,7 +264,13 @@ class FinancialOperationService {
   }
 
   Future<void> _recordFailure(String opId, Object error) async {
-    await _appendEvent(opId, 'failed', detail: {'error': '${error.runtimeType}'});
+    try {
+      await _appendEvent(opId, 'failed',
+          detail: {'error': '${error.runtimeType}'});
+    } on DegradedStorageException {
+      throw DegradedStorageException(
+          'فشل الحفظ وفشل تسجيل الحدث الدائم', cause: error);
+    }
   }
 
   /// عملية محلية بالكامل: حجز + آثار مالية + إكمال في معاملة واحدة.
@@ -228,18 +278,12 @@ class FinancialOperationService {
     OperationRequest request,
     Future<Map<String, dynamic>> Function(FinancialWriteSession session) effects,
   ) async {
+    _ensureNotDegraded();
     final hash = await _hashOf(request);
     try {
       late OperationOutcome outcome;
       await UnitOfWork(db).run((txn) async {
-        await txn.claimOperation(
-          opId: request.opId,
-          kind: request.kind,
-          payloadHash: hash,
-          subjectId: request.subjectId,
-          amount: request.amount,
-          intentJson: jsonEncode(_sanitized(request.payload)),
-        );
+        await _claim(txn, request, hash);
         await txn.appendOperationEvent(request.opId, 'claimed');
         await _assertNoHistoricalOp(txn, request.opId);
         final result = await effects(FinancialWriteSession(txn));
@@ -259,6 +303,9 @@ class FinancialOperationService {
     } on HistoricalOperationConflict {
       await _recordHistoricalConflict(request, hash);
       rethrow;
+    } on SemanticDuplicateException catch (error) {
+      await _recordSemanticConflict(request, error);
+      rethrow;
     } catch (error) {
       await _recordFailure(request.opId, error);
       rethrow;
@@ -267,19 +314,12 @@ class FinancialOperationService {
 
   /// يحجز النية ويحفظ الحمولة المنقّاة **قبل** أي طلب خارجي.
   Future<OperationOutcome> beginExternal(OperationRequest request) async {
+    _ensureNotDegraded();
     final hash = await _hashOf(request);
     try {
       late OperationOutcome outcome;
       await UnitOfWork(db).run((txn) async {
-        await txn.claimOperation(
-          opId: request.opId,
-          kind: request.kind,
-          payloadHash: hash,
-          source: 'external',
-          subjectId: request.subjectId,
-          amount: request.amount,
-          intentJson: jsonEncode(_sanitized(request.payload)),
-        );
+        await _claim(txn, request, hash, source: 'external');
         await txn.appendOperationEvent(request.opId, 'claimed');
         await _assertNoHistoricalOp(txn, request.opId);
         outcome = OperationOutcome(
@@ -294,7 +334,104 @@ class FinancialOperationService {
     } on HistoricalOperationConflict {
       await _recordHistoricalConflict(request, hash);
       rethrow;
+    } on SemanticDuplicateException catch (error) {
+      await _recordSemanticConflict(request, error);
+      rethrow;
     }
+  }
+
+  /// حجز العملية مع منع إعادة استعمال مفتاح تجاري.
+  Future<void> _claim(
+    UnitOfWorkTxn txn,
+    OperationRequest request,
+    String hash, {
+    String source = 'foreground',
+  }) async {
+    final businessKey = request.businessKey?.trim();
+    final hasKey = businessKey != null && businessKey.isNotEmpty;
+    if (hasKey) {
+      final rows = await txn.rawQuery(
+          'SELECT op_id FROM operations WHERE business_key = ? LIMIT 1',
+          [businessKey]);
+      if (rows.isNotEmpty && '${rows.first['op_id']}' != request.opId) {
+        throw SemanticDuplicateException(businessKey, '${rows.first['op_id']}');
+      }
+    }
+    try {
+      await txn.claimOperation(
+        opId: request.opId,
+        kind: request.kind,
+        payloadHash: hash,
+        source: source,
+        subjectId: request.subjectId,
+        amount: request.amount,
+        intentJson: jsonEncode(_sanitized(request.payload)),
+        businessKey: hasKey ? businessKey : null,
+      );
+    } on DatabaseException catch (error) {
+      if (error.isUniqueConstraintError() && hasKey) {
+        final rows = await txn.rawQuery(
+            'SELECT op_id FROM operations WHERE business_key = ? LIMIT 1',
+            [businessKey]);
+        if (rows.isNotEmpty) {
+          throw SemanticDuplicateException(
+              businessKey, '${rows.first['op_id']}');
+        }
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _recordSemanticConflict(
+      OperationRequest request, SemanticDuplicateException error) async {
+    try {
+      await UnitOfWork(db).run((txn) async {
+        await txn.insert('operation_conflicts', {
+          'op_id': request.opId,
+          'kind': request.kind,
+          'local_json': jsonEncode({
+            'payload': _sanitized(request.payload),
+            'businessKey': request.businessKey,
+          }),
+          'remote_json': jsonEncode({'existingOpId': error.existingOpId}),
+          'reason': 'semantic_duplicate_business_key',
+          'status': 'open',
+          'created_at': _stamp,
+        });
+        await txn.appendOperationEvent(request.opId, 'conflict',
+            detailJson: jsonEncode({'reason': 'semantic_duplicate'}));
+      });
+    } catch (recordError) {
+      _degraded = true;
+      _degradedReason = '${recordError.runtimeType}';
+      throw DegradedStorageException(
+          'تعذّر تسجيل تعارض العملية الدلالي', cause: recordError);
+    }
+  }
+
+  /// مرشحون لنفس الأثر المالي (تحذير فقط، لا يمنع دفعتين مشروعتين).
+  /// نافذة حول وقت التسجيل الفعلي؛ لا تُستعمل لقرار صحة مالي.
+  Future<List<String>> potentialDuplicateOperationIds(
+    OperationRequest request, {
+    Duration window = const Duration(minutes: 5),
+  }) async {
+    final at = _now().toUtc();
+    return ReadSession.run(db, (session) async {
+      final rows = await session.query(
+        'operations',
+        where:
+            "status = 'committed' AND kind = ? AND subject_id = ? AND amount = ? AND created_at BETWEEN ? AND ?",
+        whereArgs: [
+          request.kind,
+          request.subjectId,
+          request.amount,
+          at.subtract(window).toIso8601String(),
+          at.add(window).toIso8601String(),
+        ],
+        orderBy: 'created_at ASC',
+      );
+      return [for (final row in rows) '${row['op_id']}'];
+    });
   }
 
   /// يمنع أي عملية جديدة من إعادة استخدام معرّف موجود في السجل التاريخي.
@@ -398,7 +535,12 @@ class FinancialOperationService {
         await txn.appendOperationEvent(opId, 'needs_review',
             detailJson: jsonEncode({'reason': reason}));
       });
-    } catch (_) {}
+    } catch (error) {
+      _degraded = true;
+      _degradedReason = '${error.runtimeType}';
+      throw DegradedStorageException(
+          'تعذّر تسجيل حالة «تحتاج مراجعة» بشكل دائم', cause: error);
+    }
   }
 
   Future<void> _fail(String opId, String reason) async {
@@ -408,7 +550,12 @@ class FinancialOperationService {
         await txn.appendOperationEvent(opId, 'failed',
             detailJson: jsonEncode({'reason': reason}));
       });
-    } catch (_) {}
+    } catch (error) {
+      _degraded = true;
+      _degradedReason = '${error.runtimeType}';
+      throw DegradedStorageException(
+          'تعذّر تسجيل فشل العملية بشكل دائم', cause: error);
+    }
   }
 
   /// النوايا المعلّقة بعد إعادة تشغيل: تُعرض فقط، ولا تُرسل تلقائياً.

@@ -1,4 +1,9 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:sqflite/sqflite.dart';
+
+import 'database_scheduler.dart';
 
 /// عملية بنفس المعرّف مسجّلة مسبقاً: لا يُعاد تنفيذها ولا يُكتب شيء جديد.
 class DuplicateOperationException implements Exception {
@@ -8,18 +13,52 @@ class DuplicateOperationException implements Exception {
   String toString() => 'DuplicateOperationException($opId)';
 }
 
-/// معاملة كتابة واحدة قصيرة. التزامن تديره SQLite، والمفتاح الفريد في
-/// `operations` يمنع تكرار نفس العملية بين محركين.
+/// معاملة كتابة واحدة قصيرة.
 ///
-/// لا إعادة محاولة تلقائية هنا: العملية الخارجية الغامضة لا تُعاد أبداً،
-/// وإعادة المحاولة قرار المستدعي بعد معرفة النتيجة.
+/// - `run`: معاملة واحدة بلا إعادة محاولة (للعمليات الخارجية والقرارات الحساسة).
+/// - `runLocal`: إعادة محاولة محدودة عند `SQLITE_BUSY` فقط، وللعمليات المحلية
+///   القابلة للتكرار بأمان (معرّف عملية/idempotent). لا تُستعمل أبداً حول طلب
+///   خارجي أو نتيجة غامضة.
 class UnitOfWork {
   UnitOfWork(this._db);
 
   final Database _db;
 
+  static const int defaultBusyRetries = 3;
+
   Future<T> run<T>(Future<T> Function(UnitOfWorkTxn txn) work) =>
-      _db.transaction((txn) async => work(UnitOfWorkTxn(txn)));
+      DatabaseScheduler.writeTransaction(
+        _db,
+        () => _db.transaction((txn) async => work(UnitOfWorkTxn(txn))),
+      );
+
+  /// إعادة محاولة محدودة عند انشغال القاعدة فقط، بتراجع أسي + jitter.
+  /// المستدعي يضمن أن [work] آمن التكرار (مثلاً يحجز `op_id` فريداً).
+  Future<T> runLocal<T>(
+    Future<T> Function(UnitOfWorkTxn txn) work, {
+    int maxBusyRetries = defaultBusyRetries,
+    void Function(int attempt, Object error)? onBusyRetry,
+  }) async {
+    var attempt = 0;
+    while (true) {
+      try {
+        return await run(work);
+      } on DatabaseException catch (error) {
+        if (!isBusyError(error) || attempt >= maxBusyRetries) rethrow;
+        attempt++;
+        onBusyRetry?.call(attempt, error);
+        final backoff = 50 * (1 << (attempt - 1)) + math.Random().nextInt(40);
+        await Future<void>.delayed(Duration(milliseconds: backoff));
+      }
+    }
+  }
+
+  /// SQLITE_BUSY / database is locked فقط.
+  static bool isBusyError(Object error) =>
+      error is DatabaseException &&
+      (error.getResultCode() == 5 ||
+          '${error}'.toLowerCase().contains('database is locked') ||
+          '${error}'.toLowerCase().contains('sqlite_busy'));
 }
 
 class UnitOfWorkTxn {
@@ -66,6 +105,7 @@ class UnitOfWorkTxn {
     String? subjectId,
     double? amount,
     String? intentJson,
+    String? businessKey,
   }) async {
     final stamp = DateTime.now().toUtc().toIso8601String();
     try {
@@ -81,6 +121,7 @@ class UnitOfWorkTxn {
           'payload_hash': payloadHash,
           'intent_hash': payloadHash,
           'intent_json': intentJson,
+          'business_key': businessKey,
           'attempts': 0,
           'created_at': stamp,
           'updated_at': stamp,

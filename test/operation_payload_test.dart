@@ -30,6 +30,23 @@ void main() {
     expect(h1, hasLength(64));
   });
 
+  test('يرفض الأنواع غير المدعومة بدل تحويلها ضمنياً', () {
+    expect(() => OperationPayload.canonicalize({'at': DateTime(2026)}),
+        throwsArgumentError);
+    expect(() => OperationPayload.canonicalize({'tags': {'a', 'b'}}),
+        throwsArgumentError);
+    expect(() => OperationPayload.canonicalize({1: 'x'}), throwsArgumentError);
+  });
+
+  test('أنواع مختلفة لا تتطابق', () {
+    expect(OperationPayload.canonicalJson({'a': 1}),
+        isNot(OperationPayload.canonicalJson({'a': '1'})));
+    expect(OperationPayload.canonicalJson({'a': true}),
+        isNot(OperationPayload.canonicalJson({'a': 1})));
+    expect(OperationPayload.canonicalJson({'a': [1, 2]}),
+        isNot(OperationPayload.canonicalJson({'a': [2, 1]})));
+  });
+
   test('كشف التعارض الدلالي يميّز الأثر المالي عن الوصف', () {
     expect(
       OperationPayload.sameFinancialEffect(

@@ -15,48 +15,21 @@ import 'package:wakeel_app/data/write/settings_write_repository.dart';
 import 'package:wakeel_app/data/write/subscriber_write_repository.dart';
 import 'package:wakeel_app/data/write/write_errors.dart';
 
+import '../support/operation_fixtures.dart';
 import '../support/relational_env.dart';
 
-class FakeGateway implements ExternalGateway {
-  FakeGateway(this.handler);
-  final Future<Map<String, dynamic>> Function(ExternalRequest) handler;
-  int calls = 0;
-  @override
-  Future<Map<String, dynamic>> send(ExternalRequest request) {
-    calls++;
-    return handler(request);
-  }
-}
-
-OperationRequest _payment(String opId, double amount, {String? card}) =>
-    OperationRequest(
-      opId: opId,
-      kind: 'payment',
-      subjectId: 'S1',
-      amount: amount,
-      payload: {
-        'fundingAccount': 'cash',
-        'occurredAt': '2026-01-10T10:00:00+03:00',
-        if (card != null) 'cardNumber': card,
-      },
-    );
+OperationRequest _payment(String opId, double amount,
+        {String? card, String? businessKey}) =>
+    paymentRequest(opId, amount, card: card, businessKey: businessKey);
 
 Future<Map<String, dynamic>> _applyPayment(
   FinancialWriteSession session, {
   required String opId,
   required double amount,
   String subscriberId = 'S1',
-}) async {
-  await session.ledger.insertEntry(
-    rowUid: '$opId:tx',
-    opId: opId,
-    type: 'income',
-    amount: amount,
-    subscriberId: subscriberId,
-    fundingAccount: 'cash',
-  );
-  return {'rowUid': '$opId:tx'};
-}
+}) =>
+    applyPayment(session,
+        opId: opId, amount: amount, subscriberId: subscriberId);
 
 /// عامل مطالبة في عزل مستقل (محاكاة محرك Flutter ثانٍ).
 /// يفتح اتصاله الخاص، ينتظر إشارة البدء، ثم يحاول حجز نفس معرّف العملية.

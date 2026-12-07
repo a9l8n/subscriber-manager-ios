@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../db/database_scheduler.dart';
+
 class LegacySourceException implements Exception {
   final String message;
   const LegacySourceException(this.message);
@@ -69,6 +71,7 @@ class LegacySource {
     final db = await openDatabase(path,
         readOnly: true, singleInstance: false);
     try {
+      return await DatabaseScheduler.onConnection(db, () async {
       await db.execute('BEGIN');
       final rows = await db.query('app_state',
           where: 'id = ?', whereArgs: ['app'], limit: 1);
@@ -121,6 +124,7 @@ class LegacySource {
         schemaVersion: schemaVersion,
         recoveryRows: recovery,
       );
+      });
     } finally {
       await db.close();
     }

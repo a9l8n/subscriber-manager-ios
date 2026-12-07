@@ -11,9 +11,17 @@ import 'package:cryptography/cryptography.dart';
 class OperationPayload {
   const OperationPayload._();
 
+  /// يرفض أي نوع غير JSON-safe بدل تحويله ضمنياً إلى نص (قد يجعل حمولتين
+  /// مختلفتين متطابقتين). مفاتيح الخرائط يجب أن تكون نصوصاً.
   static Object? canonicalize(Object? value) {
     if (value is Map) {
-      final keys = value.keys.map((k) => '$k').toList()..sort();
+      for (final key in value.keys) {
+        if (key is! String) {
+          throw ArgumentError(
+              'مفتاح خريطة غير نصي في الحمولة: ${key.runtimeType}');
+        }
+      }
+      final keys = value.keys.cast<String>().toList()..sort();
       return {
         for (final key in keys)
           if (value[key] != null) key: canonicalize(value[key])
@@ -25,7 +33,8 @@ class OperationPayload {
       if (value == value.roundToDouble()) return value.toInt();
       return value;
     }
-    return value;
+    if (value == null || value is String || value is bool) return value;
+    throw ArgumentError('نوع غير مدعوم في الحمولة: ${value.runtimeType}');
   }
 
   static String canonicalJson(Map<String, dynamic> payload) =>
