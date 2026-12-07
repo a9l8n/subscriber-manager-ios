@@ -7,11 +7,14 @@ import '../db/unit_of_work.dart';
 import '../models/ont_rows.dart';
 
 /// صلاحية القراءة الضوئية:
-/// - `invalid`: غير متاحة أو خارج النطاق الفيزيائي المعقول (بما فيها ≤ -40).
-///   لا نعتبر -40 dBm قياساً صالحاً بلا دليل.
+/// - `invalid`: غير متاحة أو غير منطقية (null، NaN، صفر، موجبة).
+/// - `suspect`: قيمة محفوظة لكنها مشبوهة كـ-40 أو أقل. الدليل المحلي: `SignalCache.validRx`
+///   يقبل -40 كرقم (‎-50 < rx < 10)، بينما `OpticalSignal.classify` يعدّها «سيئة».
+///   لا يوجد دليل موثّق على أنها sentinel للانقطاع ولا على أنها قياس حقيقي،
+///   لذلك تُحفظ خاماً ولا تُستعمل لتحديث آخر قياس صالح ولا لتوليد تنبيه ضعف.
 /// - `weak`: قراءة حقيقية لكن ضعيفة/سيئة حسب عتبات `OpticalSignal`.
 /// - `valid`: قراءة حقيقية ضمن المدى.
-enum OntReadingValidity { valid, weak, invalid }
+enum OntReadingValidity { valid, weak, suspect, invalid }
 
 class OntReadingOutcome {
   const OntReadingOutcome({
@@ -34,20 +37,25 @@ class OntService {
 
   final Database db;
 
-  /// الحد الأدنى الفيزيائي المعقول. ما دونه (وما يشمله -40) غير صالح.
-  static const double minPlausibleDbm = -40;
+  /// حدّ الشك: -40 وأقل تُحفظ خاماً لكن لا تُعتمد قياساً.
+  static const double suspectFloorDbm = -40;
 
   static OntReadingValidity validityOf(double? rx) {
     if (rx == null || rx.isNaN || rx.isInfinite) {
       return OntReadingValidity.invalid;
     }
-    if (rx >= 0 || rx <= minPlausibleDbm) return OntReadingValidity.invalid;
+    if (rx >= 0) return OntReadingValidity.invalid;
+    if (rx <= suspectFloorDbm) return OntReadingValidity.suspect;
     final level = OpticalSignal.classify(rx);
     if (level == OpticalLevel.weak || level == OpticalLevel.bad) {
       return OntReadingValidity.weak;
     }
     return OntReadingValidity.valid;
   }
+
+  /// هل تُؤهل هذه القراءة لتنبيه «إشارة ضعيفة»؟
+  static bool drivesWeakAlert(OntReadingValidity validity) =>
+      validity == OntReadingValidity.weak;
 
   Future<OntReadingOutcome> recordReading({
     required String subscriberId,
@@ -65,6 +73,7 @@ class OntService {
       final reason = switch (validity) {
         OntReadingValidity.invalid when rxPower == null => 'unavailable',
         OntReadingValidity.invalid => 'invalid_optical_value',
+        OntReadingValidity.suspect => 'suspect_sentinel',
         _ => null,
       };
       final at = readAt.toUtc();
@@ -75,10 +84,14 @@ class OntService {
         'username': username,
         'device_key': deviceKey,
         'status': status,
+        // الخام يُحفظ دائماً إلا عند عدم وجود قيمة أصلاً؛ المشبوه لا يُحوَّل لصفر.
         'rx_power': validity == OntReadingValidity.invalid ? null : rxPower,
         'read_at': atText,
         'source': source,
-        'valid': validity == OntReadingValidity.invalid ? 0 : 1,
+        'valid': validity == OntReadingValidity.valid ||
+                validity == OntReadingValidity.weak
+            ? 1
+            : 0,
         'invalid_reason': reason,
       });
 
@@ -122,7 +135,9 @@ class OntService {
         }
       }
 
-      if (!stale && validity != OntReadingValidity.invalid) {
+      if (!stale &&
+          (validity == OntReadingValidity.valid ||
+              validity == OntReadingValidity.weak)) {
         await txn.insert(
           'ont_latest',
           {

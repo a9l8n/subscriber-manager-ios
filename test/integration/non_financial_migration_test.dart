@@ -51,7 +51,7 @@ void main() {
     expect(await env.db.query('subscriber_network'), hasLength(3));
   });
 
-  test('signalCache: ترحيل، رفض -40، تكرار idempotent، وتعايش البصمات', () async {
+  test('signalCache: ترحيل، تمييز -40 كمشبوهة، تكرار idempotent، وتعايش البصمات', () async {
     final historyA = DateTime.utc(2026, 1, 1, 9).millisecondsSinceEpoch;
     final historyB = DateTime.utc(2026, 1, 1, 10).millisecondsSinceEpoch;
     final cache = {
@@ -97,9 +97,11 @@ void main() {
 
     final invalid = await env.db.query('ont_readings',
         where: 'username = ?', whereArgs: ['user2']);
-    expect(invalid.single['rx_power'], isNull);
+    // -40 تُحفظ خاماً كقيمة مشبوهة، لا تُصفَّر ولا تُعدّ قياساً.
+    expect(invalid.single['rx_power'], -40.0);
     expect(invalid.single['valid'], 0);
-    expect(invalid.single['invalid_reason'], 'invalid_optical_value');
+    expect(invalid.single['invalid_reason'], 'suspect_sentinel');
+    expect(await env.db.query('ont_latest'), hasLength(1));
 
     final again =
         await importer.importSignalCache(env.db, cache, fingerprint: 'fp1');

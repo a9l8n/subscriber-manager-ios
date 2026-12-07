@@ -25,8 +25,11 @@ void main() {
     expect(OntService.validityOf(null), OntReadingValidity.invalid);
     expect(OntService.validityOf(double.nan), OntReadingValidity.invalid);
     expect(OntService.validityOf(0), OntReadingValidity.invalid);
-    expect(OntService.validityOf(-40), OntReadingValidity.invalid);
-    expect(OntService.validityOf(-41), OntReadingValidity.invalid);
+    // الدليل المحلي: legacy `SignalCache.validRx` يقبل -40 رقماً، و
+    // `OpticalSignal.classify` يعدّها سيئة. لا دليل على أنها sentinel قطع،
+    // لذلك «مشبوهة» لا صالحة ولا غير صالحة.
+    expect(OntService.validityOf(-40), OntReadingValidity.suspect);
+    expect(OntService.validityOf(-41), OntReadingValidity.suspect);
     expect(OntService.validityOf(-35), OntReadingValidity.weak);
     expect(OntService.validityOf(-25), OntReadingValidity.weak);
     expect(OntService.validityOf(-20), OntReadingValidity.valid);
@@ -61,7 +64,7 @@ void main() {
         source: 'detail');
     final bad = await service.recordReading(
         subscriberId: 'sub-1', username: 'u1', deviceKey: 's:SN1',
-        status: 'Down', rxPower: -40, readAt: DateTime.utc(2026, 1, 1, 11),
+        status: 'Down', rxPower: 0, readAt: DateTime.utc(2026, 1, 1, 11),
         source: 'sync');
     expect(bad.validity, OntReadingValidity.invalid);
     expect(bad.storedAsLatest, isFalse);
@@ -72,6 +75,28 @@ void main() {
     final invalid = history.firstWhere((r) => r.readAt.contains('11:'));
     expect(invalid.rxPower, isNull);
     expect(invalid.values['invalid_reason'], 'invalid_optical_value');
+  });
+
+  test('‎-40 مشبوهة: تُحفظ خاماً، لا تستبدل الأحدث، ولا تنبّه', () async {
+    final service = OntService(db: env.db);
+    await service.recordReading(
+        subscriberId: 'sub-1', username: 'u1', deviceKey: 's:SN1',
+        status: 'Up', rxPower: -20, readAt: DateTime.utc(2026, 1, 1, 10),
+        source: 'detail');
+    final suspect = await service.recordReading(
+        subscriberId: 'sub-1', username: 'u1', deviceKey: 's:SN1',
+        status: 'Down', rxPower: -40, readAt: DateTime.utc(2026, 1, 1, 11),
+        source: 'sync');
+    expect(suspect.validity, OntReadingValidity.suspect);
+    expect(suspect.storedAsLatest, isFalse);
+    expect(OntService.drivesWeakAlert(suspect.validity), isFalse,
+        reason: '‎-40 لا تولّد تنبيه إشارة ضعيفة بلا دليل');
+    expect((await service.latestFor('sub-1'))?.rxPower, -20);
+    final raw = (await service.history('sub-1'))
+        .firstWhere((r) => r.readAt.contains('11:'));
+    expect(raw.rxPower, -40, reason: 'لم تُحفظ القيمة الخام');
+    expect(raw.values['valid'], 0);
+    expect(raw.values['invalid_reason'], 'suspect_sentinel');
   });
 
   test('القراءة الأقدم لا تستبدل الأحدث', () async {

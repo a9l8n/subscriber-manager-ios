@@ -163,16 +163,24 @@ class NonFinancialCacheImporter {
           'username': username,
           'device_key': deviceKey.isEmpty ? null : deviceKey,
           'status': status,
+          // القيمة الخام تُحفظ (حتى -40)؛ المشبوه لا يُحوَّل لصفر ولا يُعتمد قياساً.
           'rx_power': validity == OntReadingValidity.invalid ? null : point.rx,
           'read_at': point.at,
           'source': 'signalCache',
-          'valid': validity == OntReadingValidity.invalid ? 0 : 1,
-          'invalid_reason': validity == OntReadingValidity.invalid
-              ? (point.rx == null ? 'unavailable' : 'invalid_optical_value')
-              : null,
+          'valid': validity == OntReadingValidity.valid ||
+                  validity == OntReadingValidity.weak
+              ? 1
+              : 0,
+          'invalid_reason': switch (validity) {
+            OntReadingValidity.invalid when point.rx == null => 'unavailable',
+            OntReadingValidity.invalid => 'invalid_optical_value',
+            OntReadingValidity.suspect => 'suspect_sentinel',
+            _ => null,
+          },
         });
         readings++;
-        if (validity != OntReadingValidity.invalid &&
+        if ((validity == OntReadingValidity.valid ||
+                validity == OntReadingValidity.weak) &&
             (lastValidAt == null || point.at.compareTo(lastValidAt) >= 0)) {
           lastValid = point.rx;
           lastValidAt = point.at;
