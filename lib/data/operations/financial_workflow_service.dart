@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../../services/finance/audit_corrections.dart';
 import '../../services/finance/finance_time.dart';
 import '../../services/finance/owner_ledger.dart';
 import 'financial_operation_service.dart';
@@ -129,6 +130,7 @@ class FinancialWorkflowService {
     required String archiveCycleId,
     double? expectedDebt,
     String note = 'تسديد دين مؤرشف',
+    String? fundingAccount,
     String? businessKey,
     DateTime? occurredAt,
   }) {
@@ -142,20 +144,53 @@ class FinancialWorkflowService {
         subjectId: subscriberId,
         amount: amount,
         businessKey: businessKey,
-        payload: {'archiveCycleId': archiveCycleId},
+        payload: {
+          'archiveCycleId': archiveCycleId,
+          if (fundingAccount != null) 'fundingAccount': fundingAccount,
+        },
       ),
       (session) async {
         if (expectedDebt != null) {
           await session.requireTotalDebt(subscriberId, expected: expectedDebt);
         }
+        // المتبقي من دين الدورة المؤرشفة: رصيد المدين ناقص ما حُصّل سابقاً.
+        final period = await session.operation.rawQuery(
+          'SELECT id FROM closed_periods WHERE id = ? OR cycle_from = ? LIMIT 1',
+          [archiveCycleId, archiveCycleId],
+        );
+        if (period.isEmpty) {
+          throw StateError('الدورة المؤرشفة غير موجودة');
+        }
+        final debtor = await session.operation.rawQuery(
+          'SELECT debt FROM closed_period_debtors WHERE period_id = ? AND subscriber_id = ? LIMIT 1',
+          ['${period.first['id']}', subscriberId],
+        );
+        if (debtor.isEmpty) {
+          throw StateError('المشترك ليس ضمن مديني هذه الدورة');
+        }
+        final collectedRows = await session.operation.rawQuery(
+          "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE archive_cycle_id = ? AND archive_subject = ? AND typeof(amount) IN ('integer','real')",
+          [archiveCycleId, subscriberId],
+        );
+        final left = ((debtor.first['debt'] as num).toDouble()) -
+            ((collectedRows.first['s'] as num?)?.toDouble() ?? 0);
+        final real = await session.totalDebtFor(subscriberId);
+        final allowed = (left < real ? left : real).clamp(0.0, double.infinity);
+        if (amount > allowed + 0.0001) {
+          throw StateError('المبلغ أكبر من المتبقي المسموح (${allowed.round()})');
+        }
+
+        final localId =
+            await session.localCustomerIdFor(subscriberId) ?? subscriberId;
         final rowUid = await session.ledger.insertEntry(
           rowUid: '$opId:tx',
           opId: opId,
           type: 'income',
           amount: amount,
-          subscriberId: subscriberId,
+          subscriberId: localId,
           archiveCycleId: archiveCycleId,
           archiveSubject: subscriberId,
+          fundingAccount: fundingAccount,
           description: note,
           occurredAt: occurredAt,
         );
@@ -518,6 +553,84 @@ class FinancialWorkflowService {
           appliedAt: _now().toUtc().toIso8601String(),
         );
         return {'targetRowUid': targetRowUid, 'reversalOpId': opId};
+      },
+    );
+  }
+
+  /// تطبيق تصحيح التدقيق المؤكد ذرّياً:
+  /// - إضافة الاستحقاقات الناقصة بمعرّفات مشتقة ثابتة،
+  /// - إعادة تصنيف الحركة الأصلية (لا حذفها) مع الحفاظ على نسختها في سجل التصحيح،
+  /// - سجل تدقيق دائم يمنع التطبيق المزدوج.
+  Future<OperationOutcome> applyAuditCorrection({
+    required CorrectionPlan plan,
+    required DateTime occurredAt,
+  }) {
+    if (!plan.ok) throw StateError(plan.conflicts.join(' | '));
+    final correction = plan.reclassify.single;
+    return _operations.executeLocal(
+      _request(
+        opId: auditCorrectionId,
+        kind: 'audit_correction',
+        businessKey: 'audit:$auditCorrectionId',
+      ),
+      (session) async {
+        final already = await session.operation.query('audit_corrections',
+            where: 'id = ?', whereArgs: [auditCorrectionId], limit: 1);
+        if (already.isNotEmpty) {
+          throw StateError('طُبّق هذا التصحيح مسبقاً');
+        }
+        final targets = await session.operation.query(
+          'transactions',
+          where: 'id = ? AND subscriber_id = ? AND raw_type = ?',
+          whereArgs: [
+            '${correction['txId']}',
+            '${correction['customerId']}',
+            '${correction['from']}',
+          ],
+          limit: 1,
+        );
+        if (targets.isEmpty) {
+          throw StateError('الحركة المستهدفة غير موجودة أو تغيّر نوعها');
+        }
+        final target = targets.first;
+        final stamp = occurredAt.toUtc().toIso8601String();
+
+        var index = 0;
+        for (final charge in plan.addCharges) {
+          await session.ledger.insertEntry(
+            rowUid: '$auditCorrectionId:charge:$index',
+            opId: '$auditCorrectionId:${charge['customerId']}',
+            type: 'charge',
+            amount: (charge['amount'] as num).toDouble(),
+            subscriberId: '${charge['customerId']}',
+            description: '${charge['note'] ?? ''}',
+            extras: {
+              'auditCorrection': auditCorrectionId,
+              'sourceReceiptId': charge['receiptId'],
+            },
+            occurredAt: occurredAt,
+          );
+          index++;
+        }
+
+        await session.ledger.reclassifyTransaction(
+          '${target['row_uid']}',
+          expectedRawType: '${correction['from']}',
+          newRawType: '${correction['to']}',
+          description: 'قبض فعلي (كان مسجلاً إسقاطاً بالخطأ)',
+        );
+
+        await session.audit.addCorrection(
+          auditCorrectionId,
+          jsonEncode({
+            'at': stamp,
+            'before': plan.before,
+            'after': plan.after,
+            'original': jsonDecode('${target['raw_json']}'),
+          }),
+          appliedAt: stamp,
+        );
+        return {'applied': auditCorrectionId};
       },
     );
   }

@@ -118,6 +118,32 @@ class LedgerWriteRepository {
     return rowUid;
   }
 
+  /// تصحيح تدقيقي لنوع حركة قائمة (لا يُنشئ صفاً ولا يحذفه).
+  /// يقارن النوع المتوقع داخل التحديث نفسه، فلا يُطبَّق على صف تغيّر.
+  Future<void> reclassifyTransaction(
+    String rowUid, {
+    required String expectedRawType,
+    required String newRawType,
+    bool priorDebtPayment = true,
+    String? description,
+  }) async {
+    final changed = await txn.update(
+      'transactions',
+      {
+        'raw_type': newRawType,
+        'kind': finKindOf(newRawType).name,
+        'prior_debt_payment': priorDebtPayment ? 1 : null,
+        if (description != null) 'description': description,
+      },
+      where: 'row_uid = ? AND raw_type = ?',
+      whereArgs: [rowUid, expectedRawType],
+    );
+    if (changed != 1) {
+      throw StateError(
+          'الحركة $rowUid ليست بالنوع المتوقع $expectedRawType أو تغيّرت');
+    }
+  }
+
   Future<List<Map<String, Object?>>> entriesByOp(String opId) => txn.rawQuery(
         'SELECT row_uid, id, op_id, raw_type, amount FROM transactions WHERE op_id = ? ORDER BY legacy_seq ASC',
         [opId],

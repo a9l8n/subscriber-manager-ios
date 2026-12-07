@@ -16,6 +16,8 @@ Object? canonicalize(Object? value) {
     return {for (final k in keys) k: canonicalize(value[k])};
   }
   if (value is List) return [for (final v in value) canonicalize(v)];
+  // 0 و0.0 نفس الرقم: SQLite REAL قد تعيد double حيث كان المصدر int.
+  if (value is num) return value.toDouble();
   return value;
 }
 

@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import '../access/read_session.dart';
 import '../models/ledger_rows.dart';
 import '../models/owner_rows.dart';
 import '../models/subscriber_rows.dart';
+import '../repositories/audit_repository.dart';
 import '../repositories/closed_period_repository.dart';
 import '../repositories/debt_repository.dart';
 import '../repositories/legacy_import_repository.dart';
@@ -24,6 +27,7 @@ class LegacyStateProjector {
     this.owner = const OwnerRepository(),
     this.closedPeriods = const ClosedPeriodRepository(),
     this.legacyImport = const LegacyImportRepository(),
+    this.audit = const AuditRepository(),
   });
 
   final SettingsRepository settings;
@@ -33,6 +37,7 @@ class LegacyStateProjector {
   final OwnerRepository owner;
   final ClosedPeriodRepository closedPeriods;
   final LegacyImportRepository legacyImport;
+  final AuditRepository audit;
 
   /// الحقول الوحيدة المسموح قراءتها من raw_json (مُعلنة في FieldOwnership).
   static const List<String> transactionPassthrough = [
@@ -110,6 +115,13 @@ class LegacyStateProjector {
           ...?unknown['debt_service_exception|${row.exceptionKey}'],
         },
     };
+    // التصحيحات صارت في جدولها؛ تُعرض بالشكل القديم عند وجودها.
+    final corrections = await audit.corrections(s);
+    if (corrections.isNotEmpty) {
+      settingsMap['auditCorrections'] = {
+        for (final row in corrections) row.id: jsonDecode(row.rawJson),
+      };
+    }
 
     return {
       'version': 1,

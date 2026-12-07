@@ -3,6 +3,7 @@
 @Tags(['integration'])
 library;
 
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +14,9 @@ import 'package:wakeel_app/data/db/unit_of_work.dart';
 import 'package:wakeel_app/data/operations/financial_operation_service.dart';
 import 'package:wakeel_app/data/operations/financial_workflow_service.dart';
 import 'package:wakeel_app/data/write/financial_write_session.dart';
+import 'package:wakeel_app/data/write/write_errors.dart';
 import 'package:wakeel_app/services/app_state.dart';
+import 'package:wakeel_app/services/finance/audit_corrections.dart';
 import 'package:wakeel_app/services/finance/finance_engine.dart';
 import 'package:wakeel_app/services/finance/finance_time.dart';
 import 'package:wakeel_app/services/ftth_api.dart';
@@ -61,7 +64,187 @@ void _expectEquivalent(AppState legacy, AppState restored, String label) {
   );
   expect(diff, isEmpty,
       reason: 'اختلاف مالي في $label:\n${diff.take(40).join('\n')}');
+
+  // مطابقة النقد والرصيد الإلكتروني عبر كل المسارات، لا حركات المالك فقط.
+  final a = legacy.finance.summarize(FinRange.all);
+  final b = restored.finance.summarize(FinRange.all);
+  expect(b.cashBoxFlow, closeTo(a.cashBoxFlow, 0.0001), reason: '$label: cashBoxFlow');
+  expect(b.netCashFlow, closeTo(a.netCashFlow, 0.0001), reason: '$label: netCashFlow');
+  expect(b.fundingByAccount, equals(a.fundingByAccount), reason: '$label: fundingByAccount');
+  expect(b.workCashAdjustment, closeTo(a.workCashAdjustment, 0.0001));
+  expect(b.workLiquidAdjustment, closeTo(a.workLiquidAdjustment, 0.0001));
 }
+
+Map<String, dynamic> _archiveFixture() => {
+      'version': 1,
+      'customers': [
+        {
+          'id': 'C1',
+          'portalSubscriptionId': 'S1',
+          'username': 'sub1',
+          'name': 'مشترك تجريبي',
+          'phone': '0000000001',
+          'openingDebt': 30000,
+          'ledgerAdjust': 0,
+          'ledgerV': 1,
+          'debt': 0,
+        }
+      ],
+      'transactions': <Object>[],
+      'closedPeriods': [
+        {
+          'id': 'cycle-arc-1',
+          'opId': 'cycle-op-arc',
+          'month': '2026-01',
+          'cycleFrom': '2026-01-01T00:00:00.000Z',
+          'cycleTo': '2026-02-01T00:00:00.000Z',
+          'closedAt': '2026-02-01T00:00:01.000Z',
+          'collected': 0,
+          'expenses': 0,
+          'uids': <Object>[],
+          'ownerDue': 0,
+          'ownerPaid': 0,
+          'note': '',
+          'debtors': [
+            {'id': 'S1', 'name': 'مدين تجريبي', 'debt': 20000}
+          ],
+          'debtTotal': 20000,
+        }
+      ],
+      'settings': <String, dynamic>{},
+    };
+
+double _num(Object? value) =>
+    value is num ? value.toDouble() : double.tryParse('${value ?? ''}') ?? 0;
+
+String _snake(String camel) => camel.replaceAllMapped(
+    RegExp('[A-Z]'), (m) => '_${m.group(0)!.toLowerCase()}');
+
+Map<String, dynamic> _closeFixture() => {
+      'version': 1,
+      'customers': [
+        {
+          'id': 'C1',
+          'portalSubscriptionId': 'S1',
+          'username': 'sub1',
+          'name': 'مشترك تجريبي',
+          'phone': '0000000001',
+          'openingDebt': 10000,
+          'ledgerAdjust': 0,
+          'ledgerV': 1,
+          'debt': 0,
+        }
+      ],
+      'transactions': [
+        {
+          'id': 'CL1',
+          'opId': 'CL-PAY-1',
+          'customerId': 'C1',
+          'type': 'income',
+          'amount': 5000,
+          'createdAt': '2026-02-10T10:00:00+03:00',
+          'description': 'تسديد داخل الدورة',
+        },
+        {
+          'id': 'CL2',
+          'opId': 'CL-ARC-1',
+          'customerId': 'C1',
+          'type': 'income',
+          'amount': 3000,
+          'createdAt': '2026-02-11T10:00:00+03:00',
+          'description': 'تسديد أرشيف',
+          'archiveCycleId': 'cycle-prev',
+          'archiveSubject': 'S1',
+        },
+      ],
+      'closedPeriods': [
+        {
+          'id': 'cycle-prev',
+          'month': '2026-01',
+          'cycleFrom': '2026-01-01T00:00:00.000Z',
+          'cycleTo': '2026-02-01T00:00:00.000Z',
+          'closedAt': '2026-02-01T00:00:01.000Z',
+          'collected': 0,
+          'expenses': 0,
+          'uids': <Object>[],
+          'ownerDue': 0,
+          'ownerPaid': 0,
+          'note': '',
+          'debtors': [
+            {'id': 'S1', 'name': 'مشترك تجريبي', 'debt': 10000}
+          ],
+          'debtTotal': 10000,
+        }
+      ],
+      'settings': <String, dynamic>{},
+    };
+
+Map<String, dynamic> _auditFixture() => {
+      'version': 1,
+      'customers': [
+        {
+          'id': 'C-A',
+          'portalSubscriptionId': '11516856',
+          'username': 'u-a',
+          'name': 'عميل تدقيق أ',
+          'openingDebt': 0,
+          'ledgerAdjust': 0,
+          'ledgerV': 1,
+          'debt': 0,
+        },
+        {
+          'id': 'C-B',
+          'portalSubscriptionId': '11517000',
+          'username': 'u-b',
+          'name': 'عميل تدقيق ب',
+          'openingDebt': 0,
+          'ledgerAdjust': 0,
+          'ledgerV': 1,
+          'debt': 0,
+        },
+        {
+          'id': 'C-F',
+          'portalSubscriptionId': '11865738',
+          'username': 'u-f',
+          'name': 'عميل تدقيق ف',
+          'openingDebt': 45000,
+          'ledgerAdjust': 0,
+          'ledgerV': 1,
+          'debt': 0,
+        },
+      ],
+      'transactions': [
+        {
+          'id': 'TX-A',
+          'opId': 'OP-A',
+          'customerId': 'C-A',
+          'type': 'income',
+          'amount': 35000,
+          'createdAt': '2026-01-10T10:00:00Z',
+          'description': 'قبض',
+        },
+        {
+          'id': 'TX-B',
+          'opId': 'OP-B',
+          'customerId': 'C-B',
+          'type': 'income',
+          'amount': 35000,
+          'createdAt': '2026-01-10T10:05:00Z',
+          'description': 'قبض',
+        },
+        {
+          'id': 'TX-F',
+          'opId': 'OP-F',
+          'customerId': 'C-F',
+          'type': 'waiver',
+          'amount': 10000,
+          'createdAt': '2026-01-10T10:10:00Z',
+          'description': 'إسقاط',
+        },
+      ],
+      'closedPeriods': <Object>[],
+      'settings': <String, dynamic>{},
+    };
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -261,26 +444,116 @@ void main() {
   });
 
   test('تحصيل الدين المؤرشف لا يُحتسب إيراداً جديداً', () async {
-    final legacy = await _legacyWith(financialFixtures['local_ledger']!());
+    final legacy = await _legacyWith(_archiveFixture());
     await env.seed(legacy.exportBackup());
     final workflow = FinancialWorkflowService(db: env.db);
-    final beforeNet = legacy.finance
+    final cycleKey = AppState.archiveKeyOf(legacy.closedPeriods.first);
+    final beforeNet = (await _projected(env))
+        .finance
         .summarize(FinRange.monthOf('2026-02'))
         .subscriptionNetFlow;
 
     await workflow.collectArchivedDebt(
-      opId: 'm6-arc-1',
-      subscriberId: 'C1',
+      opId: 'm6-arc-class',
+      subscriberId: 'S1',
       amount: 4000,
-      archiveCycleId: 'cycle-2026-01-01',
+      archiveCycleId: cycleKey,
       occurredAt: DateTime.utc(2026, 2, 5, 9, 30),
     );
-    final restored = await _projected(env);
-    final summary = restored.finance.summarize(FinRange.monthOf('2026-02'));
+    final summary = (await _projected(env))
+        .finance
+        .summarize(FinRange.monthOf('2026-02'));
     expect(summary.archivedDebtCollected, 4000);
     expect(summary.previousDebtCollected, greaterThanOrEqualTo(4000));
     expect(summary.subscriptionNetFlow, beforeNet,
         reason: 'تحصيل الدين السابق غيّر إيراد الاشتراكات');
+  });
+
+  test('تحصيل الأرشيف: جزئي وكامل، رفض الزيادة، وحفظ التاريخ', () async {
+    final legacy = await _legacyWith(_archiveFixture());
+    await env.seed(legacy.exportBackup());
+    final workflow = FinancialWorkflowService(db: env.db);
+    final cycleKey = AppState.archiveKeyOf(legacy.closedPeriods.first);
+    final periodBefore = jsonEncode(legacy.closedPeriods.first);
+
+    var before = _txIds(legacy);
+    await legacy.payArchivedDebt(
+        cycleKey: cycleKey,
+        debtorId: 'S1',
+        amount: 5000,
+        opId: 'm6-arc-1',
+        account: FinanceAccount.card);
+    var created = _newTx(legacy, before).single;
+    await workflow.collectArchivedDebt(
+      opId: 'm6-arc-1',
+      subscriberId: 'S1',
+      amount: 5000,
+      archiveCycleId: cycleKey,
+      fundingAccount: 'card',
+      occurredAt: DateTime.parse('${created['createdAt']}'),
+    );
+    _expectEquivalent(legacy, await _projected(env), 'أرشيف جزئي');
+
+    before = _txIds(legacy);
+    await legacy.payArchivedDebt(
+        cycleKey: cycleKey,
+        debtorId: 'S1',
+        amount: 15000,
+        opId: 'm6-arc-2',
+        account: FinanceAccount.card);
+    created = _newTx(legacy, before).single;
+    await workflow.collectArchivedDebt(
+      opId: 'm6-arc-2',
+      subscriberId: 'S1',
+      amount: 15000,
+      archiveCycleId: cycleKey,
+      fundingAccount: 'card',
+      occurredAt: DateTime.parse('${created['createdAt']}'),
+    );
+    _expectEquivalent(legacy, await _projected(env), 'أرشيف كامل');
+
+    // زيادة على المتبقي: يرفض الطرفان.
+    await expectLater(
+      legacy.payArchivedDebt(
+          cycleKey: cycleKey, debtorId: 'S1', amount: 99999, opId: 'm6-arc-over'),
+      throwsStateError,
+    );
+    await expectLater(
+      workflow.collectArchivedDebt(
+          opId: 'm6-arc-over',
+          subscriberId: 'S1',
+          amount: 99999,
+          archiveCycleId: cycleKey),
+      throwsStateError,
+    );
+
+    // السجل التاريخي للدورة لم يتغيّر.
+    expect(jsonEncode(legacy.closedPeriods.first), periodBefore);
+    final stored = await env.db.query('closed_periods',
+        where: 'id = ?', whereArgs: ['cycle-arc-1']);
+    expect(stored.single['raw_json'], periodBefore);
+  });
+
+  test('تصحيح التدقيق: تكافؤ مع applyAuditCorrections وحفظ الأصل', () async {
+    final legacy = await _legacyWith(_auditFixture());
+    final plan = legacy.auditCorrectionPlan();
+    expect(plan.ok, isTrue, reason: '${plan.conflicts}');
+    await env.seed(legacy.exportBackup());
+    final workflow = FinancialWorkflowService(db: env.db);
+
+    await legacy.applyAuditCorrections(confirmed: plan);
+    final stamp = DateTime.parse(
+        '${((legacy.settings['auditCorrections'] as Map)[auditCorrectionId] as Map)['at']}');
+    await workflow.applyAuditCorrection(plan: plan, occurredAt: stamp);
+
+    _expectEquivalent(legacy, await _projected(env), 'تصحيح تدقيق');
+
+    final original = await env.db.query('transactions',
+        where: 'id = ?', whereArgs: ['TX-F']);
+    expect(original, hasLength(1));
+    expect('${original.single['raw_type']}', 'income');
+    expect(original.single['prior_debt_payment'], 1);
+    expect(await env.db.query('audit_corrections'), hasLength(1));
   });
 
   test('عكس عملية: لا حذف، تدقيق دائم، والمحرك يستبعد الأصل', () async {
@@ -377,6 +650,87 @@ void main() {
     expect(await env.db.query('closed_periods'), hasLength(1));
   });
 
+  test('إقفال دورة: مقارنة مع AppState.closeCycle', () async {
+    final legacy = await _legacyWith(_closeFixture());
+    await env.seed(legacy.exportBackup());
+    final workflow = FinancialWorkflowService(db: env.db);
+
+    final finance = legacy.finance; // يضبط حدود الدورات
+    final range = FinRange.cycle();
+    final cycleTo = BaghdadTime.nowWall();
+    final rangeToClose = FinRange(range.from, cycleTo);
+    final summary = legacy.cycleSummary(rangeToClose);
+    final debtors = legacy.currentDebtors();
+    final uids = {for (final t in finance.query(range: rangeToClose)) t.uid};
+
+    await legacy.closeCycle(
+      ownerDue: 5000,
+      ownerPaid: 4000,
+      note: 'إقفال M6',
+      expectedFrom: range.from,
+    );
+    final period = legacy.closedPeriods
+        .lastWhere((p) => '${p['id']}' != 'cycle-prev');
+
+    await workflow.recordClosedPeriod(ClosedPeriodInput(
+      id: '${period['id']}',
+      opId: 'm6-close-eq',
+      month: '${period['month']}',
+      cycleFrom: DateTime.parse('${period['cycleFrom']}'),
+      cycleTo: DateTime.parse('${period['cycleTo']}'),
+      summary: {
+        for (final entry in summary.entries)
+          entry.key: _num(entry.value),
+      },
+      debtors: [
+        for (final d in debtors)
+          (id: '${d['id']}', name: '${d['name'] ?? ''}', debt: _num(d['debt']))
+      ],
+      uids: uids,
+      ownerDue: 5000,
+      ownerPaid: 4000,
+      note: 'إقفال M6',
+    ));
+
+    _expectEquivalent(legacy, await _projected(env), 'إقفال دورة');
+
+    final stored = (await env.db.query('closed_periods',
+            where: 'id = ?', whereArgs: ['${period['id']}']))
+        .single;
+    for (final key in const [
+      'collected', 'expenses', 'portalFunding', 'activationCosts',
+      'activationsAmount', 'priorDebtCollected', 'currentDebtCollected',
+      'rebateReceived', 'archivedDebtCollected', 'netCashFlow',
+      'previousDebtCollected', 'subscriptionNetFlow',
+    ]) {
+      expect(_num(stored[_snake(key)]), closeTo(_num(period[key]), 0.0001),
+          reason: key);
+    }
+    expect(stored['activations'], period['activations']);
+    expect('${stored['cycle_from']}', '${period['cycleFrom']}');
+    expect(
+        DateTime.parse('${stored['cycle_to']}')
+            .difference(DateTime.parse('${period['cycleTo']}'))
+            .inSeconds
+            .abs(),
+        lessThanOrEqualTo(2));
+    final storedDebtors = await env.db.query('closed_period_debtors',
+        where: 'period_id = ?', whereArgs: ['${period['id']}']);
+    expect(
+      {for (final d in storedDebtors) '${d['subscriber_id']}': _num(d['debt'])},
+      {
+        for (final d in (period['debtors'] as List).cast<Map>())
+          '${d['id']}': _num(d['debt'])
+      },
+    );
+    final storedUids = {
+      for (final u in await env.db.query('closed_period_uids',
+          where: 'period_id = ?', whereArgs: ['${period['id']}']))
+        '${u['uid']}'
+    };
+    expect(storedUids, uids);
+  });
+
   test('تسلسل عشوائي حتمي: 1000 عملية مع مطابقة الأرصدة', () async {
     final legacy = await _legacyWith(financialFixtures['local_ledger']!());
     await env.seed(legacy.exportBackup());
@@ -469,4 +823,140 @@ void main() {
                 0, (sum, balance) => sum + (balance > 0 ? balance : 0)),
             0.0001));
   });
+
+  test('حواف: صفر مبلغ، تكرار، ورصيد قديم', () async {
+    final legacy = await _legacyWith(financialFixtures['local_ledger']!());
+    await env.seed(legacy.exportBackup());
+    final workflow = FinancialWorkflowService(db: env.db);
+
+    // صفر: القديم يتجاهل بصمت، والمسار الجديد يرفض صراحةً (لا حركة مالية).
+    final before = legacy.transactions.length;
+    await legacy.addPayment('S1', 0, opId: 'zero-1');
+    expect(legacy.transactions.length, before);
+    expect(
+      () => workflow.recordPayment(
+          opId: 'zero-1', subscriberId: 'S1', amount: 0),
+      throwsArgumentError,
+    );
+    expect(await env.db.query('transactions'), hasLength(before));
+
+    // تكرار نفس العملية: نتيجة واحدة بلا أثر ثانٍ.
+    await workflow.recordPayment(
+        opId: 'dup-1', subscriberId: 'S1', amount: 500);
+    final replay = await workflow.recordPayment(
+        opId: 'dup-1', subscriberId: 'S1', amount: 500);
+    expect(replay.replayed, isTrue);
+    expect(
+        await env.db.query('transactions',
+            where: 'op_id = ?', whereArgs: ['dup-1']),
+        hasLength(1));
+
+    // رصيد قديم: شرط مسبق خاطئ يرفض بلا كتابة.
+    await expectLater(
+      workflow.recordPayment(
+          opId: 'stale-1',
+          subscriberId: 'S1',
+          amount: 100,
+          expectedDebt: 999999),
+      throwsA(isA<StaleBalanceException>()),
+    );
+    expect(
+        await env.db.query('transactions',
+            where: 'op_id = ?', whereArgs: ['stale-1']),
+        isEmpty);
+  });
+
+  test('1000 عملية مختلطة: بصمة قديم/علائقي بعد كل عملية', () async {
+    final legacy = await _legacyWith(financialFixtures['local_ledger']!());
+    await env.seed(legacy.exportBackup());
+    final workflow = FinancialWorkflowService(db: env.db);
+    final comparator = await _newApp();
+    final random = Random(1234);
+
+    for (var i = 0; i < 1000; i++) {
+      final opId = 'mx-$i';
+      final subject = ['S1', 'S2'][random.nextInt(2)];
+      final amount = (random.nextInt(40) + 1) * 100.0;
+      final kind = random.nextInt(5);
+      final before = _txIds(legacy);
+      final wall = DateTime.utc(2026, 3, 1).add(Duration(minutes: i));
+
+      switch (kind) {
+        case 0:
+          await legacy.addPayment(subject, amount, opId: opId);
+          final created = _newTx(legacy, before).single;
+          await workflow.recordPayment(
+              opId: opId,
+              subscriberId: subject,
+              amount: amount,
+              occurredAt: DateTime.parse('${created['createdAt']}'));
+          break;
+        case 1:
+          await legacy.addDebtOp(subject, amount, opId: opId);
+          final created = _newTx(legacy, before).single;
+          await workflow.recordCharge(
+              opId: opId,
+              subscriberId: subject,
+              amount: amount,
+              occurredAt: DateTime.parse('${created['createdAt']}'));
+          break;
+        case 2:
+          await legacy.addExpense(
+              category: 'نقل',
+              amount: amount,
+              opId: opId,
+              recordedWall: wall);
+          final created = _newTx(legacy, before).single;
+          await workflow.recordExpense(
+              opId: opId,
+              amount: amount,
+              category: 'نقل',
+              occurredAt: DateTime.parse('${created['createdAt']}'));
+          break;
+        case 3:
+          await legacy.addRebate(
+              amount: amount,
+              forMonth: '2026-03',
+              opId: opId,
+              recordedWall: wall);
+          final created = _newTx(legacy, before).single;
+          await workflow.recordRebate(
+              opId: opId,
+              amount: amount,
+              forMonth: '2026-03',
+              occurredAt: DateTime.parse('${created['createdAt']}'));
+          break;
+        default:
+          await legacy.addOwnerEntry(
+              kind: 'capitalIn',
+              amount: amount,
+              date: '2026-03-01',
+              opId: opId);
+          await workflow.recordOwnerEntry(
+              opId: opId,
+              kind: 'capitalIn',
+              amount: amount,
+              date: '2026-03-01');
+      }
+
+      final projected =
+          await env.read(const LegacyStateProjector().project);
+      // إعادة استخدام نفس كائن AppState: نصفّر الحالة فقط (لا كتابة فوق بيانات).
+      comparator.localState = {
+        'version': 1,
+        'customers': <Object>[],
+        'transactions': <Object>[],
+        'closedPeriods': <Object>[],
+        'settings': <String, dynamic>{},
+      };
+      await comparator.importBackup(projected, merge: false);
+      final diff = financialDiff(
+        captureFinancialFingerprint(legacy),
+        captureFinancialFingerprint(comparator),
+      );
+      expect(diff, isEmpty,
+          reason:
+              'اختلاف بعد العملية $i (نوع $kind):\n${diff.take(20).join('\n')}');
+    }
+  }, timeout: const Timeout(Duration(minutes: 15)));
 }
