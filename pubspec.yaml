@@ -48,6 +48,13 @@ flutter_launcher_icons:
   image_path_ios_dark_transparent: "assets/brand/app_icon_dark.png"
   image_path_ios_tinted_grayscale: "assets/brand/app_icon_tinted.png"
 
+# SQLCipher الفعلي عبر package:sqlite3 (Windows/Linux/macOS والاختبارات).
+# على Android/iOS يحتاج sqflite_sqlcipher أو ما يكافئه — لم يُتحقق بعد.
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlcipher
+
 flutter:
   uses-material-design: true
   assets:

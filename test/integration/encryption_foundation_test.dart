@@ -114,19 +114,24 @@ void main() {
     return sourcePath;
   }
 
-  test('فحص محرك حقيقي: SQLCipher غير متاح → رفض الفتح بلا رجوع صامت',
-      () async {
+  test('فحص محرك حقيقي: SQLCipher متاح ويُفتح به', () async {
     final cipher = SqlCipherDatabaseCipher(factory: databaseFactory);
-    // إن فشل هذا: تغيّرت البيئة وصار SQLCipher متاحاً → راجع الاختبارات والادعاءات.
-    expect(await cipher.isEncryptionAvailable(), isFalse,
-        reason: 'SQLCipher متاح الآن؛ حدّث أدلة التشفير بدل الاعتماد الأعمى');
+    expect(await cipher.isEncryptionAvailable(), isTrue,
+        reason: 'SQLCipher غير متاح في هذه البيئة');
+    final key = DatabaseKeyService(MemoryKeyManager()).generateKey();
     final target = path('enc.db');
+    final db = await cipher.openEncrypted(target, key: key);
+    await db.execute('CREATE TABLE probe (v TEXT)');
+    await db.insert('probe', {'v': 'x'});
+    await db.close();
+    expect(File(target).existsSync(), isTrue);
+
+    // المفتاح الخاطئ لا يفتح.
     await expectLater(
-      cipher.openEncrypted(target, key: List<int>.filled(32, 7)),
-      throwsA(isA<EncryptionUnavailableException>()),
+      cipher.openEncrypted(target,
+          key: DatabaseKeyService(MemoryKeyManager()).generateKey()),
+      throwsA(isA<DatabaseWrongKeyException>()),
     );
-    expect(File(target).existsSync(), isFalse,
-        reason: 'أُنشئ ملف رغم غياب التشفير');
   });
 
   test('إثبات أن القاعدة الحالية غير مشفرة (تسريب نصي)', () async {
