@@ -37,6 +37,9 @@ class WaConsentRow extends DbRow {
   String get status => text('status');
   String? get at => textOrNull('at');
   String? get source => textOrNull('source');
+
+  /// null = كل الأنواع.
+  String? get typesJson => textOrNull('types_json');
 }
 
 class WaConsentHistoryRow extends DbRow {

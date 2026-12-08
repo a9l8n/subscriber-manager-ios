@@ -352,10 +352,10 @@ class WaDispatcher {
             allowed: const {'queued'});
         continue;
       }
-      final consent = await wa.consentOf(message.subscriberId);
-      if (consent?.status != 'optedIn') {
-        await _setState(opId, 'held', 'consent_required',
-            allowed: const {'queued'});
+      final blocked =
+          await wa.sendBlockReason(message.subscriberId, message.eventType);
+      if (blocked != null) {
+        await _setState(opId, 'held', blocked, allowed: const {'queued'});
         continue;
       }
 

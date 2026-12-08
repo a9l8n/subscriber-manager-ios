@@ -380,11 +380,16 @@ List<ApiRoute> waDispatchRoutes(DomainServices services) {
           throw const ApiError(409, 'phone_mismatch',
               'رقم هاتف الرسالة لا يطابق المشترك الحالي');
         }
-        final consent = await wa.consentOf(message.subscriberId);
-        if (consent?.status != 'optedIn') {
-          await wa.requeueForRetry(opId, reason: 'consent_required');
-          throw const ApiError(409, 'consent_required',
-              'لا موافقة صريحة على رسائل الواتساب لهذا المشترك');
+        final blocked = await wa.sendBlockReason(
+            message.subscriberId, message.eventType);
+        if (blocked != null) {
+          await wa.requeueForRetry(opId, reason: blocked);
+          throw ApiError(
+              409,
+              blocked,
+              blocked == WhatsappService.typeDisabled
+                  ? 'هذا النوع من الرسائل متوقف من الإعدادات'
+                  : 'لا موافقة صريحة على هذا النوع من رسائل الواتساب لهذا المشترك');
         }
         final sendMode = await wa.stateValue(WhatsappService.sendModeKey);
         if (sendMode == 'off') {

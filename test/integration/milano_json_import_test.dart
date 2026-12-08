@@ -33,6 +33,9 @@ Map<String, dynamic> _legacyJson() => {
       'consents': {
         'S1': {'status': 'optedIn', 'at': '2026-01-01', 'source': 'user'},
         'S2': 'optedOut',
+        // صيغة التطبيق القديم: حالة وأنواع.
+        'S4': {'status': 'granted', 'types': ['renewal']},
+        'S5': {'status': 'denied'},
       },
       'consentHistory': {
         'S1': [
@@ -90,7 +93,14 @@ void main() {
     expect(await env.db.query('wa_rules'), hasLength(1));
     expect(await env.db.query('wa_active_templates'), hasLength(1));
     expect(await env.db.query('wa_templates'), hasLength(2));
-    expect(await env.db.query('wa_consents'), hasLength(2));
+    final consents = {
+      for (final row in await env.db.query('wa_consents'))
+        row['subscriber_id']: row
+    };
+    expect(consents, hasLength(4));
+    expect(consents['S4']!['status'], 'optedIn');
+    expect(consents['S4']!['types_json'], '["renewal"]');
+    expect(consents['S5']!['status'], 'optedOut');
     expect(await env.db.query('wa_consent_history'), hasLength(2));
     expect(await env.db.query('wa_stopped'), hasLength(1));
     expect(await env.db.query('wa_handled_events'), hasLength(1));

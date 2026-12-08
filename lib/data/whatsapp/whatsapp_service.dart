@@ -60,6 +60,10 @@ class WhatsappService {
   static const String emergencyStopKey = 'emergency_stop';
   static const String quietHoursKey = 'quiet_hours';
   static const String sendModeKey = 'send_mode';
+  static const String disabledTypesKey = 'disabled_types';
+
+  static const String consentRequired = 'consent_required';
+  static const String typeDisabled = 'type_disabled';
 
   String get _stamp => _now().toUtc().toIso8601String();
 
@@ -73,9 +77,12 @@ class WhatsappService {
       });
 
   /// تسجيل موافقة/رفض صريح مع سجل تاريخي. لا تُستدعى تلقائياً.
+  /// [types] = أنواع الرسائل الموافَق عليها؛ null = كل الأنواع.
   Future<void> setConsent(String subscriberId, WaConsent consent,
-          {String source = 'manual'}) =>
+          {String source = 'manual', Set<String>? types}) =>
       UnitOfWork(db).run((txn) async {
+        final typesJson =
+            types == null ? null : jsonEncode(types.toList()..sort());
         await txn.insert(
           'wa_consents',
           {
@@ -83,6 +90,7 @@ class WhatsappService {
             'status': consent.name,
             'at': _stamp,
             'source': source,
+            'types_json': typesJson,
           },
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
@@ -90,9 +98,73 @@ class WhatsappService {
           'subscriber_id': subscriberId,
           'status': consent.name,
           'at': _stamp,
-          'raw_json': jsonEncode({'source': source}),
+          'raw_json': jsonEncode({
+            'source': source,
+            if (types != null) 'types': types.toList()..sort(),
+          }),
         });
       });
+
+  /// هل تشمل الموافقة المخزنة هذا النوع؟ قيمة تالفة = لا (فشل مغلق).
+  static bool consentCovers(Object? typesJson, String eventType) {
+    if (typesJson == null) return true;
+    try {
+      final decoded = jsonDecode('$typesJson');
+      return decoded is List && decoded.contains(eventType);
+    } on FormatException {
+      return false;
+    }
+  }
+
+  // ───────── تشغيل/إيقاف الأنواع ─────────
+
+  static Set<String> _disabledOf(Object? value) =>
+      value is List ? {for (final item in value) '$item'} : <String>{};
+
+  Future<Set<String>> disabledTypes() async =>
+      _disabledOf(await stateValue(disabledTypesKey));
+
+  /// إيقاف نوع لا يلغي رسائله؛ تُحجز عند الإرسال وتعود للطابور عند تفعيله.
+  Future<void> setTypeEnabled(String eventType, bool enabled) =>
+      UnitOfWork(db).run((txn) async {
+        final rows = await txn.query('wa_state',
+            where: 'key = ?', whereArgs: [disabledTypesKey], limit: 1);
+        final disabled = _disabledOf(rows.isEmpty
+            ? null
+            : jsonDecode('${rows.first['value_json']}'));
+        if (enabled) {
+          disabled.remove(eventType);
+          await txn.update(
+            'wa_outbox',
+            {'status': 'queued', 'error': null, 'updated_at': _stamp},
+            where: "status = 'held' AND error = ? AND event_type = ?",
+            whereArgs: [typeDisabled, eventType],
+          );
+        } else {
+          disabled.add(eventType);
+        }
+        await _putState(txn, disabledTypesKey, disabled.toList()..sort());
+      });
+
+  /// سبب منع إرسال هذا النوع لهذا المشترك، أو null إذا كان مسموحاً.
+  Future<String?> sendBlockReason(String subscriberId, String eventType) async {
+    if ((await disabledTypes()).contains(eventType)) return typeDisabled;
+    final consent = await consentOf(subscriberId);
+    if (consent == null ||
+        consent.status != WaConsent.optedIn.name ||
+        !consentCovers(consent.typesJson, eventType)) {
+      return consentRequired;
+    }
+    return null;
+  }
+
+  Future<bool> _typeDisabledIn(UnitOfWorkTxn txn, String eventType) async {
+    final rows = await txn.query('wa_state',
+        where: 'key = ?', whereArgs: [disabledTypesKey], limit: 1);
+    return rows.isNotEmpty &&
+        _disabledOf(jsonDecode('${rows.first['value_json']}'))
+            .contains(eventType);
+  }
 
   // ───────── الحالة الدائمة ─────────
 
@@ -199,6 +271,13 @@ class WhatsappService {
       }
       if (status == 'stopped' || status == 'optedOut') {
         throw StateError('المشترك رافض/موقوف لرسائل الواتساب');
+      }
+      if (request.kind == WaMessageKind.reminder &&
+          !consentCovers(consent.first['types_json'], request.eventType)) {
+        throw StateError('الموافقة لا تشمل هذا النوع من الرسائل');
+      }
+      if (await _typeDisabledIn(txn, request.eventType)) {
+        throw StateError('هذا النوع من الرسائل متوقف من الإعدادات');
       }
       final payload = jsonEncode(SecretScrubber.scrub(request.templateData));
       try {
@@ -392,13 +471,30 @@ class WhatsappService {
   /// بعد تسجيل موافقة صريحة: الرسائل المحجوزة بسبب الموافقة فقط تعود للطابور.
   /// لا يمس المحجوز لأسباب أخرى (هاتف/بيانات) ولا المرسل ولا النهائي.
   Future<int> requeueHeldForConsent(String subscriberId) =>
-      UnitOfWork(db).run((txn) => txn.update(
+      UnitOfWork(db).run((txn) async {
+        final consent = await txn.query('wa_consents',
+            where: 'subscriber_id = ?', whereArgs: [subscriberId], limit: 1);
+        if (consent.isEmpty || '${consent.first['status']}' != 'optedIn') {
+          return 0;
+        }
+        final held = await txn.query('wa_outbox',
+            where: "subscriber_id = ? AND status = 'held' AND error = ?",
+            whereArgs: [subscriberId, consentRequired]);
+        var requeued = 0;
+        for (final row in held) {
+          if (!consentCovers(
+              consent.first['types_json'], '${row['event_type']}')) {
+            continue;
+          }
+          requeued += await txn.update(
             'wa_outbox',
             {'status': 'queued', 'error': null, 'updated_at': _stamp},
-            where:
-                "subscriber_id = ? AND status = 'held' AND error = 'consent_required'",
-            whereArgs: [subscriberId],
-          ));
+            where: "op_id = ? AND status = 'held'",
+            whereArgs: [row['op_id']],
+          );
+        }
+        return requeued;
+      });
 
   /// إدراج رسالة مجهزة للإرسال عبر البوابة (الحمولة عقد `OutgoingMessage`).
   /// الموافقة الصريحة شرط دائماً: لا إرسال عبر البوابة بموافقة مجهولة أو مرفوضة.
@@ -427,6 +523,12 @@ class WhatsappService {
       if (status != 'optedIn') {
         throw StateError(
             'لا موافقة صريحة على رسائل الواتساب لهذا المشترك ($status)');
+      }
+      if (!consentCovers(consent.first['types_json'], eventType)) {
+        throw StateError('الموافقة لا تشمل هذا النوع من الرسائل');
+      }
+      if (await _typeDisabledIn(txn, eventType)) {
+        throw StateError('هذا النوع من الرسائل متوقف من الإعدادات');
       }
       try {
         await txn.insert('wa_outbox', {

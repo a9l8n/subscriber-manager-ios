@@ -96,6 +96,14 @@ class MessagingApi {
       client.post('/api/v1/messaging/dispatcher/tick',
           idempotencyKey: idempotencyKey);
 
+  Future<Map<String, dynamic>> types() =>
+      client.get('/api/v1/messaging/types');
+
+  Future<Map<String, dynamic>> setTypeEnabled(String eventType, bool enabled,
+          {required String idempotencyKey}) =>
+      client.put('/api/v1/messaging/types/${Uri.encodeComponent(eventType)}',
+          body: {'enabled': enabled}, idempotencyKey: idempotencyKey);
+
   Future<Map<String, dynamic>> templates() =>
       client.get('/api/v1/messaging/templates');
 

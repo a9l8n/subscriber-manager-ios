@@ -1900,6 +1900,80 @@ void main() {
       expect(over.status, 409, reason: over.text);
     });
 
+    test('أجور النقل الآجلة: عرضها ودفعها مرة واحدة', () async {
+      final token = await login();
+      final product = await client.post('/api/v1/inventory/products',
+          token: token,
+          idempotencyKey: 'inv-carry-prd',
+          body: {'name': 'محول'});
+      final purchase = await client.post('/api/v1/inventory/purchase-invoices',
+          token: token,
+          idempotencyKey: 'inv-carry-buy',
+          body: {
+            'items': [
+              {'productId': product.data!['id'], 'quantity': 2, 'unitPrice': 1000}
+            ],
+            'transportMode': 'external',
+            'charges': [
+              {'kind': 'external_carrier', 'amount': 300, 'payment': 'credit'}
+            ],
+          });
+      expect(purchase.status, 201, reason: purchase.text);
+      final id = purchase.data!['invoiceId'] as String;
+      final listed = await client.get('/api/v1/inventory/invoices/$id/charges',
+          token: token);
+      expect(listed.status, 200, reason: listed.text);
+      final charge = (listed.data!['items'] as List).single as Map;
+      final chargeId = charge['id'];
+
+      for (var i = 0; i < 2; i++) {
+        final paid = await client.post(
+            '/api/v1/inventory/charges/$chargeId/payments',
+            token: token,
+            idempotencyKey: 'inv-carry-pay',
+            body: {'amount': 300});
+        expect(paid.status, 200, reason: paid.text);
+      }
+      final over = await client.post(
+          '/api/v1/inventory/charges/$chargeId/payments',
+          token: token,
+          idempotencyKey: 'inv-carry-over',
+          body: {'amount': 1});
+      expect(over.status, 409, reason: over.text);
+    });
+
+    test('أنواع رسائل الواتساب: إيقاف نوع وموافقة محددة الأنواع', () async {
+      final token = await login();
+      final off = await client.put('/api/v1/messaging/types/debtReminder',
+          token: token, idempotencyKey: 'type-off', body: {'enabled': false});
+      expect(off.status, 200, reason: off.text);
+      final list = await client.get('/api/v1/messaging/types', token: token);
+      expect(
+          (list.data!['items'] as List)
+              .cast<Map>()
+              .firstWhere((m) => m['eventType'] == 'debtReminder')['enabled'],
+          false);
+      final consent = await client.put('/api/v1/messaging/consent/C-1',
+          token: token,
+          idempotencyKey: 'consent-types',
+          body: {
+            'status': 'optedIn',
+            'types': ['renewal']
+          });
+      expect(consent.status, 200, reason: consent.text);
+      final read =
+          await client.get('/api/v1/messaging/consent/C-1', token: token);
+      expect(read.data!['types'], ['renewal']);
+      final bad = await client.put('/api/v1/messaging/consent/C-1',
+          token: token,
+          idempotencyKey: 'consent-bad',
+          body: {
+            'status': 'optedIn',
+            'types': ['nope']
+          });
+      expect(bad.status, 400);
+    });
+
     test('الضمان عبر الـAPI بقفل إصدار', () async {
       final token = await login();
       final product = await client.post('/api/v1/inventory/products',

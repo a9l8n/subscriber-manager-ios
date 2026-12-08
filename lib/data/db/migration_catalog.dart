@@ -13,6 +13,7 @@ import 'migrations/0011_inventory_sales.dart';
 import 'migrations/0012_inventory_invoices.dart';
 import 'migrations/0013_external_activations.dart';
 import 'migrations/0014_landed_costs.dart';
+import 'migrations/0015_consent_types.dart';
 
 /// كل ترحيلات المخطط المعروفة، مرتبة. على التطبيق رفض أي قاعدة تحمل إصداراً
 /// غير موجود هنا (`SchemaTooNewException`).
@@ -31,4 +32,5 @@ final List<Migration> kMigrations = [
   migration0012InventoryInvoices,
   migration0013ExternalActivations,
   migration0014LandedCosts,
+  migration0015ConsentTypes,
 ];

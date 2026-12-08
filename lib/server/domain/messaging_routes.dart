@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../data/models/whatsapp_rows.dart';
 import '../../data/whatsapp/whatsapp_service.dart';
+import '../../services/messaging/gateway_models.dart';
 import '../api_server.dart';
 import '../permissions.dart';
 import 'domain_support.dart';
@@ -54,6 +55,10 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
           'status': consent?.status ?? 'unknown',
           'at': consent?.at,
           'source': consent?.source,
+          // null = كل الأنواع.
+          'types': consent?.typesJson == null
+              ? null
+              : jsonDecode(consent!.typesJson!),
         });
       },
     ),
@@ -79,8 +84,18 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
               'الحقل "status" يجب أن يكون أحد: ${WaConsent.values.map((v) => v.name).join(', ')}');
         }
         final source = ctx.optionalString(body, 'source') ?? 'api';
+        Set<String>? types;
+        final rawTypes = body['types'];
+        if (rawTypes != null) {
+          if (rawTypes is! List ||
+              rawTypes.any((t) => !consentableEventTypes.contains(t))) {
+            throw ApiError.badRequest(
+                'الحقل "types" يجب أن يكون قائمة من أنواع الرسائل المعروفة');
+          }
+          types = rawTypes.cast<String>().toSet();
+        }
         final wa = service();
-        await wa.setConsent(id, consent, source: source);
+        await wa.setConsent(id, consent, source: source, types: types);
         final requeued = consent == WaConsent.optedIn
             ? await wa.requeueHeldForConsent(id)
             : 0;
@@ -88,8 +103,42 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
           'subscriberId': id,
           'status': consent.name,
           'source': source,
+          'types': types == null ? null : (types.toList()..sort()),
           if (requeued > 0) 'requeued': requeued,
         });
+      },
+    ),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/messaging/types',
+      permission: Permission.messagingRead,
+      handler: (ctx) async {
+        final disabled = await service().disabledTypes();
+        return ApiResult(200, {
+          'items': [
+            for (final type in consentableEventTypes.toList()..sort())
+              {'eventType': type, 'enabled': !disabled.contains(type)}
+          ],
+        });
+      },
+    ),
+    ApiRoute(
+      method: 'PUT',
+      path: '/api/v1/messaging/types/:eventType',
+      permission: Permission.settingsWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final type = (ctx.pathParams['eventType'] ?? '').trim();
+        if (!consentableEventTypes.contains(type)) {
+          throw ApiError.notFound('نوع رسالة غير معروف');
+        }
+        final enabled = ctx.requireObjectBody()['enabled'];
+        if (enabled is! bool) {
+          throw ApiError.badRequest(
+              'الحقل "enabled" مطلوب ويجب أن يكون true أو false');
+        }
+        await service().setTypeEnabled(type, enabled);
+        return ApiResult(200, {'eventType': type, 'enabled': enabled});
       },
     ),
     ApiRoute(

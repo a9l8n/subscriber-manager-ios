@@ -124,11 +124,22 @@ class MilanoJsonImporter {
       for (final entry in consents.entries) {
         final value = entry.value;
         final c = value is Map ? Map<String, dynamic>.from(value) : const {};
+        // حالات التطبيق القديم granted/denied تُترجم لحالات السيرفر، وأنواع
+        // الموافقة تُحفظ كما هي حتى لا تتسع الموافقة عند الترحيل.
+        final status = '${c['status'] ?? value ?? 'unknown'}';
+        final types = c['types'];
         await replace('wa_consents', {
           'subscriber_id': '${entry.key}',
-          'status': '${c['status'] ?? value ?? 'unknown'}',
+          'status': switch (status) {
+            'granted' => 'optedIn',
+            'denied' => 'optedOut',
+            _ => status,
+          },
           'at': c['at']?.toString(),
           'source': c['source']?.toString() ?? 'legacy',
+          'types_json': types is List
+              ? jsonEncode([for (final t in types) '$t'])
+              : (status == 'granted' ? '[]' : null),
         });
       }
     }

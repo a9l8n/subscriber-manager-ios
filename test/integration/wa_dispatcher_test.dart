@@ -412,6 +412,44 @@ void main() {
       expect(gateway.sent.length, 1);
     });
 
+    test('الموافقة لكل نوع: غير المشمول لا يُجهَّز ولا يُرسل', () async {
+      await seedSubscriber();
+      await setSendMode('auto');
+      await dispatcher.setEnabled(true);
+      await wa().setConsent('C-WA', WaConsent.optedIn, types: {'expiry1d'});
+
+      await expectLater(enqueue(opId: 'op-no'), throwsStateError);
+      await enqueue(opId: 'op-yes', eventType: 'expiry1d');
+      // سُحب النوع بعد التجهيز: يُحجز عند الإرسال.
+      await wa().setConsent('C-WA', WaConsent.optedIn, types: {'renewal'});
+      await dispatcher.tick();
+      expect(gateway.sent, isEmpty);
+      expect(await statusOf('op-yes'), 'held');
+      // موافقة لا تشمل نوع الرسالة المحجوزة لا تعيدها.
+      expect(await wa().requeueHeldForConsent('C-WA'), 0);
+      await wa().setConsent('C-WA', WaConsent.optedIn, types: {'expiry1d'});
+      expect(await wa().requeueHeldForConsent('C-WA'), 1);
+    });
+
+    test('إيقاف نوع يحجز رسائله وتفعيله يعيدها', () async {
+      await seedSubscriber();
+      await setConsent('optedIn');
+      await setSendMode('auto');
+      await dispatcher.setEnabled(true);
+      await enqueue(opId: 'op-1');
+      await wa().setTypeEnabled('debtReminder', false);
+      await expectLater(enqueue(opId: 'op-2'), throwsStateError);
+
+      await dispatcher.tick();
+      expect(gateway.sent, isEmpty);
+      expect(await statusOf('op-1'), 'held');
+
+      await wa().setTypeEnabled('debtReminder', true);
+      expect(await statusOf('op-1'), 'queued');
+      await dispatcher.tick();
+      expect(gateway.sent.length, 1);
+    });
+
     test('تغيّر الهاتف يحجز الرسالة بلا إرسال', () async {
       await seedSubscriber(phone: '9647700000001');
       await setConsent('optedIn');
