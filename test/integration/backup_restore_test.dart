@@ -559,6 +559,67 @@ void main() {
     await plain.close();
   });
 
+  test('حقن أعطال: مفتاح جهاز خاطئ وانقطاع عند إنشاء المرشّح', () async {
+    final cipher = SqlCipherDatabaseCipher(factory: databaseFactory);
+    final rightKey = DatabaseKeyService(MemoryKeyManager()).generateKey();
+    final target = path('fault-target.db');
+
+    // قاعدة هدف مشفرة قائمة بالمفتاح الصحيح.
+    final first = await backup().create();
+    final firstService = RestoreService(
+      targetPath: target,
+      stagingPath: path('fault-stage-1.db'),
+      currentAgentId: _agent,
+      cipher: cipher,
+      databaseKey: rightKey,
+    );
+    await firstService.commit(
+      await firstService.verify(
+          envelopeJson: first.envelopeJson, passphrase: _passphrase),
+      authorized: true,
+    );
+
+    // محاولة استبدال بمفتاح جهاز خاطئ: تُرفض قبل أي تعديل.
+    final second = await backup().create();
+    final wrongKey = DatabaseKeyService(MemoryKeyManager()).generateKey();
+    final wrongService = RestoreService(
+      targetPath: target,
+      stagingPath: path('fault-stage-2.db'),
+      currentAgentId: _agent,
+      cipher: cipher,
+      databaseKey: wrongKey,
+    );
+    // قراءة الحالة الحالية للهدف المشفّر بمفتاح خاطئ تُرفض.
+    await expectLater(
+        wrongService.verify(
+            envelopeJson: second.envelopeJson, passphrase: _passphrase),
+        throwsA(isA<DatabaseWrongKeyException>()));
+
+    // الهدف ما زال يُفتح بالمفتاح الصحيح.
+    final stillThere = await cipher.openEncrypted(target, key: rightKey);
+    await stillThere.close();
+
+    // انقطاع عند بداية إنشاء المرشح: لا تبديل والأصل سليم.
+    final third = await backup().create();
+    final interruptService = RestoreService(
+      targetPath: target,
+      stagingPath: path('fault-stage-3.db'),
+      currentAgentId: _agent,
+      cipher: cipher,
+      databaseKey: rightKey,
+      onPhase: (phase) async {
+        if (phase == 'candidate-start') throw StateError('انقطاع مُحاكى');
+      },
+    );
+    final thirdVerified = await interruptService.verify(
+        envelopeJson: third.envelopeJson, passphrase: _passphrase);
+    await expectLater(
+        interruptService.commit(thirdVerified, authorized: true),
+        throwsStateError);
+    final intact = await cipher.openEncrypted(target, key: rightKey);
+    await intact.close();
+  });
+
   test('نسخة أثناء كتابة متزامنة: لقطة متماسكة بلا أزواج ناقصة', () async {
     final port = ReceivePort();
     addTearDown(port.close);

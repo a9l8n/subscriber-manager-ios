@@ -158,8 +158,13 @@ class RestoreService {
 
       var stale = false;
       if (await File(targetPath).exists()) {
-        final current = await openDatabase(targetPath,
-            readOnly: true, singleInstance: false);
+        // هدف مشفّر: قراءة الحالة الحالية تحتاج نفس محرك التشفير ومفتاحه.
+        final cipher = this.cipher;
+        final key = databaseKey;
+        final current = cipher != null && key != null
+            ? await cipher.openEncrypted(targetPath, key: key)
+            : await openDatabase(targetPath,
+                readOnly: true, singleInstance: false);
         try {
           final live = await FinancialIntegrityFingerprint.snapshot(current);
           stale = ((live['operationWatermark'] as num) >
