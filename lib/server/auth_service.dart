@@ -178,14 +178,44 @@ class AuthService {
           'هذا السيرفر مرتبط بحساب وكيل آخر', status: 403);
     }
 
-    return _issueSession(
-      identity: identity,
-      role: ApiRole.owner,
-      deviceName: deviceName,
-      platform: platform,
-      reuseDeviceId: deviceId,
-      action: 'auth.login',
-    );
+    final IssuedSession issued;
+    try {
+      issued = await _issueSession(
+        identity: identity,
+        role: ApiRole.owner,
+        deviceName: deviceName,
+        platform: platform,
+        reuseDeviceId: deviceId,
+        action: 'auth.login',
+      );
+    } on ApiAuthException catch (error) {
+      // خسر السباق على قاعدة جديدة: المعاملة تراجعت، والرفض يُسجَّل خارجها.
+      if (error.code == 'agent_mismatch') {
+        await _audit(
+          action: 'auth.login',
+          outcome: 'denied',
+          detail: {'reason': 'agent-mismatch'},
+        );
+      }
+      rethrow;
+    }
+
+    // بعد القبول فقط تنتقل بيانات الدخول إلى جلسة المزامنة الدائمة.
+    final portal = _portal;
+    if (portal is PortalCredentialAdopter) {
+      try {
+        await (portal as PortalCredentialAdopter)
+            .adopt(username: user, password: password);
+      } catch (_) {
+        await _audit(
+          action: 'auth.portal_session',
+          outcome: 'failed',
+          actor: issued.auth.deviceId,
+          sessionId: issued.auth.sessionId,
+        );
+      }
+    }
+    return issued;
   }
 
   /// اقتران جهاز برمز يُنشئه المالك. الدور لا يمكن أن يكون owner.

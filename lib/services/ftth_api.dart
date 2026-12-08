@@ -62,7 +62,15 @@ class FtthApi {
   int _sessionRevision = 0;
   Future<void>? _reloginFlight;
 
-  FtthApi({http.Client? client}) : _http = client ?? http.Client();
+  FtthApi({http.Client? client, this.persistCredentials = true})
+      : _http = client ?? http.Client();
+
+  /// false = جلسة تحقق عابرة (دخول على السيرفر المركزي): لا تحفظ بيانات
+  /// الدخول، ولا تستعير المحفوظة لحساب آخر، ولا تمسحها.
+  final bool persistCredentials;
+
+  /// يغلق اتصال جلسة عابرة بعد استعمالها.
+  void close() => _http.close();
 
   Map<String, String> get _baseHeaders => {
         'Accept': 'application/json',
@@ -76,6 +84,7 @@ class FtthApi {
     final revision = ++_sessionRevision;
     _reloginFlight = null;
     await _authenticate(username, password, revision);
+    if (!persistCredentials) return;
     await _storage.write(key: 'ftth_user', value: username);
     if (revision != _sessionRevision) return;
     await _storage.write(key: 'ftth_pass', value: password);
@@ -117,6 +126,9 @@ class FtthApi {
 
   /// طلبات الجلسة المنتهية تشترك في إعادة دخول واحدة.
   Future<void> _relogin() {
+    if (!persistCredentials) {
+      return Future.error(FtthApiException('انتهت جلسة التحقق', 401));
+    }
     final running = _reloginFlight;
     if (running != null) return running;
     final revision = _sessionRevision;
@@ -147,6 +159,7 @@ class FtthApi {
     _reloginFlight = null;
     _accessToken = null;
     _expiresAt = null;
+    if (!persistCredentials) return;
     await _storage.delete(key: 'ftth_user');
     await _storage.delete(key: 'ftth_pass');
   }

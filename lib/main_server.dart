@@ -226,7 +226,10 @@ Future<void> main(List<String> args) async {
       final bootstrap = await AppServerBootstrap.start(
         databasePath: config.databasePath,
         portalAuthenticator: FtthApiPortalAuthenticator(
-          session: FtthPortalSession(ftth),
+          // كل محاولة دخول بجلسة معزولة؛ العميل المشترك (للمزامنة) لا
+          // يستلم إلا بيانات وكيل قبله السيرفر.
+          newSession: FtthPortalSession.isolated,
+          onAccepted: ftth.login,
         ),
         bindAddress: config.bindAddress,
         allowLan: config.allowLan,

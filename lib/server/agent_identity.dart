@@ -64,6 +64,12 @@ class PortalAuthException implements Exception {
 /// التنفيذ الحقيقي يغلّف `FtthApi` (نفس آلية الدخول الرسمية المعتمدة)،
 /// والاختبارات تستخدم تنفيذاً وهمياً. العقد لا يمرر كلمة المرور لأي تخزين:
 /// الخادم يستدعي [authenticate] ثم يتخلص منها.
+/// مصادِق يحتفظ بجلسة بوابة دائمة (للمزامنة): يستلم بيانات الدخول **بعد** أن
+/// يقبل السيرفر الوكيل، لا قبل ذلك.
+abstract interface class PortalCredentialAdopter {
+  Future<void> adopt({required String username, required String password});
+}
+
 abstract interface class PortalAuthenticator {
   Future<AgentIdentity> authenticate({
     required String username,

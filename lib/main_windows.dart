@@ -16,7 +16,6 @@ import 'server/domain/domain_routes.dart';
 import 'server/ftth_portal_authenticator.dart';
 import 'server/wa_dispatcher.dart';
 import 'server/wa_gateway.dart';
-import 'services/app_state.dart';
 
 /// السيرفر المركزي المضمّن في هذه العملية (null إذا لم يُفعَّل أو فشل).
 ///
@@ -27,15 +26,15 @@ AppServerBootstrap? centralServer;
 /// خدمة الجدولة الخلفية للواتساب (معطّلة افتراضياً حتى تُفعَّل صراحةً).
 WaDispatcher? centralDispatcher;
 
-/// بوابة الوكيل تُهيَّأ عند أول طلب دخول (بعد تهيئة AppState)، وتستخدم نفس
-/// `FtthApi` الحقيقي في التطبيق بلا آلية مصادقة بديلة.
+/// دخول السيرفر المضمَّن يستعمل `FtthApi` الحقيقي بجلسة معزولة لكل محاولة،
+/// فلا يمس جلسة التطبيق المفتوحة ولا بياناتها المحفوظة.
 class _DeferredPortalAuthenticator implements PortalAuthenticator {
   @override
   Future<AgentIdentity> authenticate({
     required String username,
     required String password,
   }) =>
-      FtthApiPortalAuthenticator(session: FtthPortalSession(AppState.i.api))
+      FtthApiPortalAuthenticator(newSession: FtthPortalSession.isolated)
           .authenticate(username: username, password: password);
 }
 

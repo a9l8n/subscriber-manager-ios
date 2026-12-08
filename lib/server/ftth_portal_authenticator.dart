@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../services/ftth_api.dart';
 import 'agent_identity.dart';
 
@@ -10,9 +12,18 @@ abstract interface class PortalSessionApi {
   Future<Map<String, dynamic>> currentUser();
 }
 
+/// جلسة تخص محاولة دخول واحدة وتُغلق بعدها.
+abstract interface class DisposablePortalSession implements PortalSessionApi {
+  void dispose();
+}
+
 /// تنفيذ على `FtthApi` الحقيقي (نفس آلية الدخول المعتمدة في التطبيق).
-class FtthPortalSession implements PortalSessionApi {
+class FtthPortalSession implements DisposablePortalSession {
   FtthPortalSession(this._api);
+
+  /// جلسة معزولة لمحاولة واحدة: رمزها لا يراه غيرها ولا تُحفظ بياناتها.
+  factory FtthPortalSession.isolated() =>
+      FtthPortalSession(FtthApi(persistCredentials: false));
 
   final FtthApi _api;
 
@@ -22,6 +33,9 @@ class FtthPortalSession implements PortalSessionApi {
 
   @override
   Future<Map<String, dynamic>> currentUser() => _api.currentUser();
+
+  @override
+  void dispose() => _api.close();
 }
 
 /// يستخرج هوية الوكيل من استجابة `/api/current-user`.
@@ -37,15 +51,32 @@ typedef AgentIdentityResolver = AgentIdentity? Function(
 /// - كلمة المرور تُمرَّر لـ`FtthApi` فقط ولا تُحفظ هنا ولا تظهر في أي رسالة.
 /// - عند غياب [AgentIdentityResolver] يفشل الدخول برسالة صريحة بدل عرض اسم
 ///   مخترع. هذا مانع موثّق لا نجاح مزعوم.
-class FtthApiPortalAuthenticator implements PortalAuthenticator {
+class FtthApiPortalAuthenticator
+    implements PortalAuthenticator, PortalCredentialAdopter {
+  /// [newSession] (المعتمد في الإنتاج) جلسة مستقلة لكل محاولة. [session] جلسة
+  /// واحدة مشتركة، فتُنفَّذ المحاولات عليها بالتتابع.
   FtthApiPortalAuthenticator({
-    required PortalSessionApi session,
+    PortalSessionApi? session,
+    PortalSessionApi Function()? newSession,
     AgentIdentityResolver? identityResolver,
-  })  : _session = session,
+    Future<void> Function(String username, String password)? onAccepted,
+  })  : assert((session == null) != (newSession == null)),
+        _session = session,
+        _newSession = newSession,
+        _onAccepted = onAccepted,
         _identityResolver = identityResolver;
 
-  final PortalSessionApi _session;
+  final PortalSessionApi? _session;
+  final PortalSessionApi Function()? _newSession;
+  final Future<void> Function(String username, String password)? _onAccepted;
   final AgentIdentityResolver? _identityResolver;
+
+  Future<void> _tail = Future.value();
+
+  @override
+  Future<void> adopt(
+          {required String username, required String password}) async =>
+      _onAccepted?.call(username.trim(), password);
 
   static const String identityBlockedMessage =
       'تم الدخول إلى البوابة، لكن تعذّر استخراج اسم الوكيل من استجابة الحساب '
@@ -56,8 +87,31 @@ class FtthApiPortalAuthenticator implements PortalAuthenticator {
     required String username,
     required String password,
   }) async {
+    final factory = _newSession;
+    if (factory != null) {
+      final session = factory();
+      try {
+        return await _identify(session, username, password);
+      } finally {
+        if (session is DisposablePortalSession) session.dispose();
+      }
+    }
+    // الدخول وقراءة الهوية خطوتان على نفس الرمز: لا يتداخل معهما دخول آخر.
+    final previous = _tail;
+    final done = Completer<void>();
+    _tail = done.future;
+    await previous;
     try {
-      await _session.login(username.trim(), password);
+      return await _identify(_session!, username, password);
+    } finally {
+      done.complete();
+    }
+  }
+
+  Future<AgentIdentity> _identify(
+      PortalSessionApi session, String username, String password) async {
+    try {
+      await session.login(username.trim(), password);
     } on FtthApiException catch (error) {
       throw PortalAuthException(_loginMessage(error), retryable: error.status == null);
     } catch (_) {
@@ -69,7 +123,7 @@ class FtthApiPortalAuthenticator implements PortalAuthenticator {
 
     final Map<String, dynamic> model;
     try {
-      model = await _session.currentUser();
+      model = await session.currentUser();
     } on FtthApiException catch (error) {
       throw PortalAuthException(_loginMessage(error));
     } catch (_) {
