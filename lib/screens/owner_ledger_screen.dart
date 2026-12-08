@@ -24,6 +24,7 @@ const _kindLabels = <OwnerKind, String>{
   OwnerKind.capitalOut: 'إرجاع رأس مال للمالك',
   OwnerKind.rebateShare: 'تخصيص حصة المالك من الراجع',
   OwnerKind.settlement: 'تسوية من النقد',
+  OwnerKind.paidOnBehalf: 'مصروف دفعه المالك من ماله',
   OwnerKind.withdrawal: 'تسليم مبلغ من الأرباح للمالك',
   OwnerKind.cashToElectronic: 'تحويل من النقد إلى الرصيد الإلكتروني',
   OwnerKind.electronicToCash: 'تحويل من الرصيد الإلكتروني إلى النقد',

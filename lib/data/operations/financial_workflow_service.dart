@@ -476,7 +476,8 @@ class FinancialWorkflowService {
   }) {
     final error = OwnerLedger.validate(kind, amount);
     if (error != null) throw StateError(error);
-    if ((kind == 'settlement' || kind == 'rebateShare') && note.trim().isEmpty) {
+    if (const {'settlement', 'rebateShare', 'paidOnBehalf'}.contains(kind) &&
+        note.trim().isEmpty) {
       throw StateError('وثّق الحركة بملاحظة تتضمن سببها ومرجعها');
     }
     return _operations.executeLocal(
@@ -488,6 +489,15 @@ class FinancialWorkflowService {
         payload: {'ownerKind': kind, 'date': date, 'cashAffected': cashAffected},
       ),
       (session) async {
+        // المرجع نفسه مرتين = احتساب المصروف مرتين في مستحق المالك.
+        if (kind == 'paidOnBehalf') {
+          final same = await session.operation.query('owner_entries',
+              where: 'kind = ? AND amount = ? AND entry_date = ? AND note = ?',
+              whereArgs: [kind, amount.toInt(), date, note.trim()]);
+          if (same.any((row) => row['voided'] == null)) {
+            throw StateError('سبق تسجيل هذا المصروف بالمرجع نفسه');
+          }
+        }
         await session.owner.insertEntry(
           id: opId,
           kind: kind,

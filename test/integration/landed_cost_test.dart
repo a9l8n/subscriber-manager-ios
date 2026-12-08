@@ -6,6 +6,7 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wakeel_app/data/inventory/inventory_invoice_service.dart';
 import 'package:wakeel_app/data/inventory/inventory_service.dart';
+import 'package:wakeel_app/data/operations/financial_workflow_service.dart';
 import 'package:wakeel_app/services/finance/finance_engine.dart';
 import 'package:wakeel_app/services/finance/finance_time.dart';
 import 'package:wakeel_app/services/finance/owner_ledger.dart';
@@ -154,6 +155,48 @@ void main() {
     expect(due.totalDue, 300);
     expect(due.cashDelta, 0);
     expect(await costOf('A') + await costOf('B'), closeTo(4400, 0.001));
+  });
+
+  test('ما دفعه المالك لا يُحتسب مرتين: لا تسديد لاحق، والتسوية تخصم الصندوق مرة',
+      () async {
+    final result = await buy(mode: 'owner_car', charges: const [
+      InvoiceChargeInput(kind: 'owner_car', amount: 300, payment: 'owner'),
+    ]);
+    final charge = (await invoices.invoiceCharges(result.invoiceId)).single;
+    await expectLater(
+        invoices.payCharge(
+            opId: op(), chargeId: '${charge['id']}', amount: 300),
+        throwsStateError);
+    expect(await rows('owner_entries'), 1);
+    expect((await owner()).totalDue, 300);
+
+    final workflow = FinancialWorkflowService(db: env.db);
+    final settle = op();
+    await workflow.settleOwner(opId: settle, full: true);
+    await workflow.settleOwner(opId: settle, full: true);
+    final after = await owner();
+    expect(after.totalDue, 0);
+    expect(after.cashDelta, -300);
+  });
+
+  test('مصروف المالك اليدوي يلزمه مرجع، ولا يتكرر بالمرجع نفسه', () async {
+    final workflow = FinancialWorkflowService(db: env.db);
+    Future<void> record(String note) async {
+      await workflow.recordOwnerEntry(
+          opId: op(),
+          kind: 'paidOnBehalf',
+          amount: 50000,
+          date: '2026-01-10',
+          note: note);
+    }
+
+    await expectLater(record(''), throwsStateError);
+    await record('وصل 12');
+    await expectLater(record('وصل 12'), throwsStateError);
+    await record('وصل 13');
+    final due = await owner();
+    expect(due.totalDue, 100000);
+    expect(due.cashDelta, 0);
   });
 
   test('النقل ضمن السعر: لا تكلفة ولا خصم إضافي، وأي إضافة تُرفض', () async {
