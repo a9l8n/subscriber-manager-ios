@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import '../data/db/unit_of_work.dart';
+import '../data/whatsapp/reminder_obsolescence.dart';
 import '../data/whatsapp/whatsapp_service.dart';
 import '../services/messaging/gateway_models.dart';
 import 'clock.dart';
@@ -354,6 +355,17 @@ class WaDispatcher {
       final consent = await wa.consentOf(message.subscriberId);
       if (consent?.status != 'optedIn') {
         await _setState(opId, 'held', 'consent_required',
+            allowed: const {'queued'});
+        continue;
+      }
+
+      // تسديد أو تجديد بعد تجهيز التذكير: يُلغى ولا يُرسل.
+      final obsolete = await ReminderObsolescence.reasonFor(db, opId);
+      if (obsolete != null) {
+        await _setState(
+            opId,
+            obsolete == ReminderObsolescence.unverifiable ? 'held' : 'cancelled',
+            obsolete,
             allowed: const {'queued'});
         continue;
       }

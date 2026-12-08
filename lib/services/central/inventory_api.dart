@@ -16,6 +16,26 @@ class InventoryApi {
         'offset': '$offset',
       });
 
+  /// [collection] = `suppliers` أو `customers`.
+  Future<Map<String, dynamic>> parties(String collection,
+          {String query = '', bool includeInactive = false}) =>
+      client.get('/api/v1/inventory/$collection', query: {
+        if (query.trim().isNotEmpty) 'q': query.trim(),
+        if (includeInactive) 'all': '1',
+      });
+
+  Future<Map<String, dynamic>> createParty(
+          String collection, Map<String, Object?> body,
+          {required String idempotencyKey}) =>
+      _write('POST', '/api/v1/inventory/$collection', body, idempotencyKey);
+
+  Future<Map<String, dynamic>> updateParty(
+          String collection, String id, Map<String, Object?> body,
+          {required String idempotencyKey}) =>
+      _write('PATCH',
+          '/api/v1/inventory/$collection/${Uri.encodeComponent(id)}', body,
+          idempotencyKey);
+
   Future<Map<String, dynamic>> product(String id) =>
       client.get('/api/v1/inventory/products/${Uri.encodeComponent(id)}');
 

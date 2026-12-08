@@ -126,6 +126,86 @@ void main() {
     expect(identity!.portalAccountId, 'P-100');
   });
 
+  test('الموردون والعملاء: لا تكرار، قفل إصدار، وفاتورة بطرف مجهول تُرفض',
+      () async {
+    final boss = await owner();
+    final api = boss.inventory;
+    final first = await api.createParty('suppliers', {'name': 'مورد النور'},
+        idempotencyKey: 'sup-1');
+    await api.createParty('suppliers', {'name': 'مورد النور'},
+        idempotencyKey: 'sup-1');
+    expect((await api.parties('suppliers'))['total'], 1);
+
+    final product = await api.createProduct(
+        {'name': 'راوتر', 'warrantyDays': 30},
+        idempotencyKey: 'prd-1');
+    expect(product['warrantyDays'], 30);
+
+    Future<Object?> purchase(String supplierId, String key) =>
+        api.purchaseInvoice({
+          'supplierId': supplierId,
+          'paymentType': 'cash',
+          'items': [
+            {'productId': product['id'], 'quantity': 1, 'unitPrice': 1000}
+          ],
+        }, idempotencyKey: key);
+    await expectLater(purchase('sup_missing', 'inv-x'), status(409));
+    await purchase('${first['id']}', 'inv-1');
+
+    await api.updateParty('suppliers', '${first['id']}',
+        {'expectedRevision': 0, 'active': false},
+        idempotencyKey: 'sup-2');
+    await expectLater(
+        api.updateParty('suppliers', '${first['id']}',
+            {'expectedRevision': 0, 'name': 'قديم'},
+            idempotencyKey: 'sup-3'),
+        status(409));
+    await expectLater(purchase('${first['id']}', 'inv-2'), status(409));
+    expect((await api.parties('suppliers'))['total'], 0);
+    expect((await api.parties('customers'))['total'], 0);
+
+    final viewer = await paired(boss, 'viewer');
+    await expectLater(
+        viewer.inventory.createParty('customers', {'name': 'x'},
+            idempotencyKey: 'cus-1'),
+        status(403));
+  });
+
+  test('الإرسال اليدوي لتذكير سُدد دينه يُرفض ويُلغى', () async {
+    final boss = await owner();
+    await env.db.insert('wa_outbox', {
+      'op_id': 'op-old',
+      'kind': 'reminder',
+      'payload_json': '{}',
+      'status': 'queued',
+      'rejected': 0,
+      'attempts': 0,
+      'subscriber_id': 'C-9',
+      'event_type': 'debtReminder',
+      'created_at': now.subtract(const Duration(hours: 1)).toIso8601String(),
+      'updated_at': now.toIso8601String(),
+    });
+    await env.db.insert('operations', {
+      'op_id': 'pay-9',
+      'kind': 'payment',
+      'status': 'committed',
+      'source': 'test',
+      'subject_id': 'C-9',
+      'payload_hash': 'h',
+      'created_at': now.toIso8601String(),
+      'committed_at': now.toIso8601String(),
+    });
+    await expectLater(
+        boss.client.post('/api/v1/messaging/outbox/op-old/send',
+            idempotencyKey: 'send-1'),
+        status(409));
+    final row = (await env.db.query('wa_outbox',
+            where: 'op_id = ?', whereArgs: ['op-old']))
+        .first;
+    expect(row['status'], 'cancelled');
+    expect(row['error'], 'obsolete_paid');
+  });
+
   test('الموظف يوقف الإرسال طارئاً لكنه لا يرفعه ولا يشغّل الجدولة', () async {
     final boss = await owner();
     final employee = await paired(boss, 'employee');

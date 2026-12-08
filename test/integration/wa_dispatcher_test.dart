@@ -199,6 +199,92 @@ void main() {
     return rows.isEmpty ? null : '${rows.first['status']}';
   }
 
+  group('إلغاء التذكيرات بعد التسديد أو التجديد', () {
+    Future<void> committed(String opId, String kind, String subject,
+            {Duration offset = Duration.zero}) =>
+        env.db.insert('operations', {
+          'op_id': opId,
+          'kind': kind,
+          'status': 'committed',
+          'source': 'test',
+          'subject_id': subject,
+          'payload_hash': opId,
+          'created_at': now.add(offset).toIso8601String(),
+          'committed_at': now.add(offset).toIso8601String(),
+        });
+
+    Future<void> ready() async {
+      await seedSubscriber();
+      await setConsent('optedIn');
+      await setSendMode('auto');
+      await dispatcher.setEnabled(true);
+    }
+
+    Future<Object?> errorOf(String opId) async => (await env.db.rawQuery(
+            'SELECT error FROM wa_outbox WHERE op_id = ?', [opId]))
+        .first['error'];
+
+    test('تسديد كامل بعد التجهيز يلغي تذكير الدين', () async {
+      await ready();
+      await enqueue();
+      await committed('pay-1', 'payment', 'C-WA');
+
+      await dispatcher.tick();
+      expect(gateway.sent, isEmpty);
+      expect(await statusOf('op-1'), 'cancelled');
+      expect(await errorOf('op-1'), 'obsolete_paid');
+    });
+
+    test('تسديد جزئي يُبقي تذكير الدين', () async {
+      await ready();
+      await env.db.update('subscribers', {'opening_debt': 5000},
+          where: 'id = ?', whereArgs: ['C-WA']);
+      await enqueue();
+      await committed('pay-1', 'payment', 'C-WA');
+
+      await dispatcher.tick();
+      expect(gateway.sent.length, 1);
+    });
+
+    test('عملية سابقة للتجهيز لا تلغي التذكير', () async {
+      await ready();
+      await enqueue();
+      await committed('pay-old', 'payment', 'C-WA',
+          offset: const Duration(days: -3));
+
+      await dispatcher.tick();
+      expect(gateway.sent.length, 1);
+    });
+
+    test('التجديد يلغي تذكير الانتهاء ولا يلغي رسالة العملية', () async {
+      await ready();
+      await enqueue(opId: 'op-exp', eventType: 'expiry3d');
+      await enqueue(
+          opId: 'op-receipt', kind: 'operation', eventType: 'expiry3d');
+      await committed('act-1', 'activation', 'S-C-WA');
+
+      await dispatcher.tick();
+      expect(await statusOf('op-exp'), 'cancelled');
+      expect(await errorOf('op-exp'), 'obsolete_renewed');
+      expect(gateway.sent.map((m) => m.idempotencyKey), ['op-receipt']);
+    });
+
+    test('تفعيل خارجي مكتشف يلغي تذكير الانتهاء', () async {
+      await ready();
+      await enqueue(opId: 'op-exp', eventType: 'expiry1d');
+      await env.db.insert('external_activations', {
+        'id': 'x1',
+        'portal_subscription_id': 'S-C-WA',
+        'new_expires': now.add(const Duration(days: 30)).toIso8601String(),
+        'detected_at': now.toIso8601String(),
+      });
+
+      await dispatcher.tick();
+      expect(gateway.sent, isEmpty);
+      expect(await errorOf('op-exp'), 'obsolete_renewed');
+    });
+  });
+
   group('الجدولة الخلفية', () {
     test('معطّلة افتراضياً: لا إرسال قبل التفعيل الصريح', () async {
       await seedSubscriber();

@@ -284,6 +284,17 @@ class InventoryInvoiceService {
     final isSale = kind == 'sale';
     final stamp = _stamp;
 
+    // الطرف اختياري (بيع نقدي أو آجل بلا اسم)، لكن إن ذُكر يجب أن يكون موجوداً.
+    if (partyId != null) {
+      final party = await txn.query(isSale ? 'inv_customers' : 'inv_suppliers',
+          where: 'id = ? AND active = 1', whereArgs: [partyId], limit: 1);
+      if (party.isEmpty) {
+        throw StateError(isSale
+            ? 'العميل غير موجود أو معطّل'
+            : 'المورد غير موجود أو معطّل');
+      }
+    }
+
     // 1) تحقق وتوسيع الأصناف (يقرأ المنتجات داخل نفس المعاملة).
     final resolved = <_ResolvedLine>[];
     for (final line in lines) {

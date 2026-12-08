@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../../data/whatsapp/reminder_obsolescence.dart';
 import '../../data/whatsapp/whatsapp_service.dart';
 import '../../services/messaging/gateway_models.dart';
 import '../api_server.dart';
@@ -335,6 +336,19 @@ List<ApiRoute> waDispatchRoutes(DomainServices services) {
         final opId = (ctx.pathParams['opId'] ?? '').trim();
         if (opId.isEmpty) throw ApiError.badRequest('معرّف العملية مطلوب');
         final wa = service();
+        final obsolete =
+            await ReminderObsolescence.reasonFor(services.db, opId);
+        if (obsolete != null) {
+          if (obsolete != ReminderObsolescence.unverifiable) {
+            try {
+              await wa.cancelOutbox(opId, reason: obsolete);
+            } on StateError {
+              // أُرسلت أو أُنهيت سابقاً: لا نغيّر نتيجتها.
+            }
+          }
+          throw ApiError(409, 'reminder_obsolete',
+              'التذكير لم يعد صالحاً للإرسال ($obsolete)');
+        }
         final claimed = await wa.claimForSend(opId);
         if (claimed == null) {
           final row = await wa.outboxItem(opId);

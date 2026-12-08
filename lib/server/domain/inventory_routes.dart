@@ -1,5 +1,6 @@
 import '../../data/inventory/inventory_invoice_service.dart';
 import '../../data/inventory/inventory_service.dart';
+import '../../data/inventory/party_service.dart';
 import '../api_server.dart';
 import '../api_tokens.dart';
 import '../permissions.dart';
@@ -14,11 +15,121 @@ Map<String, Object?> _productJson(Map<String, Object?> row) => {
       'salePrice': row['sale_price'],
       'trackSerials': ((row['track_serials'] as num?) ?? 0).toInt() == 1,
       'minStock': row['min_stock'],
+      'warrantyDays': row['warranty_days'],
       'active': ((row['active'] as num?) ?? 1).toInt() == 1,
       'revision': row['revision'],
       'createdAt': row['created_at'],
       'updatedAt': row['updated_at'],
     };
+
+int? _optionalWarrantyDays(Map<String, Object?> body) {
+  final value = body['warrantyDays'];
+  if (value == null) return null;
+  if (value is! int || value < 0 || value > 3650) {
+    throw ApiError.badRequest('الحقل "warrantyDays" يجب أن يكون بين 0 و3650');
+  }
+  return value;
+}
+
+Map<String, Object?> _partyJson(Map<String, Object?> row) => {
+      'id': row['id'],
+      'name': row['name'],
+      'phone': row['phone'],
+      'note': row['note'],
+      'active': ((row['active'] as num?) ?? 1).toInt() == 1,
+      'revision': row['revision'],
+      'createdAt': row['created_at'],
+      'updatedAt': row['updated_at'],
+    };
+
+/// المورّدون والعملاء بنفس العقد: قراءة، إنشاء بمعرّف حتمي، تعديل بقفل إصدار.
+List<ApiRoute> _partyRoutes(
+    DomainServices services, PartyKind kind, String collection) {
+  PartyService parties() =>
+      PartyService(db: services.db, now: services.clock);
+
+  return [
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/$collection',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async {
+        final limit = queryInt(ctx, 'limit', fallback: 50, min: 1, max: 200);
+        final offset =
+            queryInt(ctx, 'offset', fallback: 0, min: 0, max: 1 << 30);
+        final page = await parties().list(kind,
+            query: ctx.query['q'] ?? '',
+            includeInactive: ctx.query['all'] == '1',
+            limit: limit,
+            offset: offset);
+        return ApiResult(200, {
+          'items': [for (final row in page.items) _partyJson(row)],
+          'total': page.total,
+          'limit': limit,
+          'offset': offset,
+        });
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/$collection',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final name = ctx.requireString(body, 'name');
+        final hash = await ApiTokens.hash(
+            'milano-inventory-${kind.name}\n${ctx.requireAuth.deviceId}\n${requireIdempotencyKey(ctx)}');
+        try {
+          final row = await parties().create(
+            kind,
+            id: '${kind.name.substring(0, 3)}_${hash.substring(0, 16)}',
+            name: name,
+            phone: ctx.optionalString(body, 'phone'),
+            note: ctx.optionalString(body, 'note'),
+          );
+          return ApiResult(201, _partyJson(row));
+        } catch (error) {
+          _inventoryError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'PATCH',
+      path: '/api/v1/inventory/$collection/:id',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final id = (ctx.pathParams['id'] ?? '').trim();
+        if (id.isEmpty) throw ApiError.badRequest('المعرّف مطلوب');
+        final body = ctx.requireObjectBody();
+        final revision = body['expectedRevision'];
+        if (revision is! int || revision < 0) {
+          throw ApiError.badRequest(
+              'الحقل "expectedRevision" مطلوب ويجب أن يكون رقماً غير سالب');
+        }
+        final active = body['active'];
+        if (active != null && active is! bool) {
+          throw ApiError.badRequest('الحقل "active" يجب أن يكون true أو false');
+        }
+        try {
+          final row = await parties().update(
+            kind,
+            id,
+            expectedRevision: revision,
+            name: ctx.optionalString(body, 'name'),
+            phone: ctx.optionalString(body, 'phone'),
+            note: ctx.optionalString(body, 'note'),
+            active: active as bool?,
+          );
+          return ApiResult(200, _partyJson(row));
+        } catch (error) {
+          _inventoryError(error);
+        }
+      },
+    ),
+  ];
+}
 
 Map<String, Object?> _receiptJson(StockReceipt receipt) => {
       'quantity': receipt.quantity,
@@ -185,6 +296,8 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
       InventoryInvoiceService(db: services.db, now: services.clock);
 
   return [
+    ..._partyRoutes(services, PartyKind.supplier, 'suppliers'),
+    ..._partyRoutes(services, PartyKind.customer, 'customers'),
     ApiRoute(
       method: 'GET',
       path: '/api/v1/inventory/products',
@@ -232,6 +345,7 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
             salePrice: salePrice,
             trackSerials: trackRaw == true,
             minStock: minStock,
+            warrantyDays: _optionalWarrantyDays(body) ?? 0,
           );
           return ApiResult(201, _productJson(row));
         } catch (error) {
@@ -295,6 +409,7 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
             minStock: optionalAmount(body, 'minStock'),
             active: activeRaw as bool?,
             trackSerials: trackRaw as bool?,
+            warrantyDays: _optionalWarrantyDays(body),
           );
           return ApiResult(200, _productJson(row));
         } catch (error) {

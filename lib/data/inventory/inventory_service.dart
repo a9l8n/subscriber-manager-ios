@@ -86,8 +86,10 @@ class InventoryService {
     double salePrice = 0,
     bool trackSerials = false,
     double minStock = 0,
+    int warrantyDays = 0,
   }) =>
       UnitOfWork(db).run((txn) async {
+        _requireWarrantyDays(warrantyDays);
         final productId = id.trim();
         final productName = name.trim();
         if (productId.isEmpty) throw ArgumentError('معرّف المنتج مطلوب');
@@ -106,6 +108,7 @@ class InventoryService {
             'sale_price': salePrice,
             'track_serials': trackSerials ? 1 : 0,
             'min_stock': minStock,
+            'warranty_days': warrantyDays,
             'active': 1,
             'revision': 0,
             'created_at': stamp,
@@ -171,8 +174,10 @@ class InventoryService {
     double? minStock,
     bool? active,
     bool? trackSerials,
+    int? warrantyDays,
   }) =>
       UnitOfWork(db).run((txn) async {
+        if (warrantyDays != null) _requireWarrantyDays(warrantyDays);
         final rows = await txn.query('inv_products',
             where: 'id = ?', whereArgs: [id], limit: 1);
         if (rows.isEmpty) throw StateError('المنتج غير موجود');
@@ -205,6 +210,7 @@ class InventoryService {
                 'barcode': barcode.trim().isEmpty ? null : barcode.trim(),
               if (salePrice != null) 'sale_price': salePrice,
               if (minStock != null) 'min_stock': minStock,
+              if (warrantyDays != null) 'warranty_days': warrantyDays,
               if (active != null) 'active': active ? 1 : 0,
               if (trackSerials != null) 'track_serials': trackSerials ? 1 : 0,
               'revision': revision + 1,
@@ -223,6 +229,12 @@ class InventoryService {
                 where: 'id = ?', whereArgs: [id], limit: 1))
             .first;
       });
+
+  static void _requireWarrantyDays(int days) {
+    if (days < 0 || days > 3650) {
+      throw ArgumentError.value(days, 'warrantyDays');
+    }
+  }
 
   // ───────── الأرصدة ─────────
 
