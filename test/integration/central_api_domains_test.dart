@@ -1134,6 +1134,50 @@ void main() {
   });
 
   group('النسخ الاحتياطي عبر الـAPI', () {
+    test('الاحتفاظ: معاينة بلا حذف، والمحمية تبقى، والحذف مدقق', () async {
+      await seed('local_ledger');
+      final owner = await login();
+      Future<String> create(String key) async {
+        final created = await client.post('/api/v1/backups',
+            token: owner,
+            idempotencyKey: key,
+            body: {'passphrase': 'correct horse battery staple'});
+        expect(created.status, 201, reason: created.text);
+        return created.data!['backupId'] as String;
+      }
+
+      final first = await create('ret-1');
+      final second = await create('ret-2');
+      final third = await create('ret-3');
+      final protect = await client.put('/api/v1/backups/$first/protect',
+          token: owner, idempotencyKey: 'ret-p', body: {'protected': true});
+      expect(protect.status, 200, reason: protect.text);
+
+      File artifact(String id) => File(
+          '${env.dbPath}.backups${Platform.pathSeparator}$id.milano-backup.json');
+      const policy = {'daily': 1, 'weekly': 1, 'monthly': 1};
+      final preview = await client.post('/api/v1/backups/retention',
+          token: owner, idempotencyKey: 'ret-dry', body: policy);
+      expect(preview.status, 200, reason: preview.text);
+      expect(preview.data!['dryRun'], true);
+      expect(preview.data!['toDelete'], [second]);
+      expect(await artifact(second).exists(), true);
+
+      final applied = await client.post('/api/v1/backups/retention',
+          token: owner,
+          idempotencyKey: 'ret-apply',
+          body: {...policy, 'apply': true, 'warnBytes': 1});
+      expect(applied.data!['deleted'], [second], reason: applied.text);
+      expect(applied.data!['overLimit'], true);
+      expect(await artifact(second).exists(), false);
+      expect(await artifact(first).exists(), true);
+      expect(await artifact(third).exists(), true);
+      expect(
+          await countRows(
+              "SELECT COUNT(*) AS n FROM api_audit_log WHERE action = 'backup.retention_delete'"),
+          1);
+    });
+
     test('إنشاء نسخة مشفرة موثقة، قائمة، تفاصيل، تنزيل محروس، وتحقق', () async {
       await seed('local_ledger');
       final owner = await login();

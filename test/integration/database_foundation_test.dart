@@ -22,6 +22,7 @@ const _expectedTables = {
   'push_tokens',
   'push_queue',
   'push_disabled',
+  'backup_protected',
   'api_devices',
   'api_idempotency',
   'api_identity',
