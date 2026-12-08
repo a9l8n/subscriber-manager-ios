@@ -10,6 +10,7 @@ import '../crypto/key_manager.dart';
 import '../db/database_scheduler.dart';
 import '../db/migration.dart';
 import '../db/migration_catalog.dart';
+import '../db/migration_runner.dart';
 import 'backup_format.dart';
 import 'financial_integrity_fingerprint.dart';
 import 'operation_history_fingerprint.dart';
@@ -46,12 +47,16 @@ class RestoreVerification {
     required this.stale,
     required this.warnings,
     required this.financial,
+    this.stagingKey,
   });
   final BackupManifest manifest;
   final String stagingPath;
   final bool stale;
   final List<String> warnings;
   final Map<String, dynamic> financial;
+
+  /// مفتاح SQLCipher لـstaging إن كانت مشفّرة؛ null للحمولات القديمة النصية.
+  final List<int>? stagingKey;
 }
 
 class RestoreOutcome {
@@ -122,9 +127,27 @@ class RestoreService {
       if (await storage.exists(stagingPath)) {
         await storage.rename(stagingPath, '$stagingPath.stale-$_stamp');
       }
-      await storage.writeBytes(stagingPath, payload.databaseBytes, flush: true);
-      final stagingDb = await openDatabase(stagingPath,
-          readOnly: true, singleInstance: false);
+      List<int>? stagingKey;
+      Database stagingDb;
+      if (manifest.hasEncryptedDatabase) {
+        // staging مشفّر بـSQLCipher: لا ملف قاعدة نصي على القرص إطلاقاً.
+        stagingKey = await BackupEnvelopeV2.deriveDatabaseKey(
+          passphrase: passphrase,
+          salt: base64Decode(manifest.databaseSalt),
+        );
+        final engine =
+            cipher ?? SqlCipherDatabaseCipher(factory: databaseFactory);
+        if (!await engine.isEncryptionAvailable()) {
+          throw const EncryptionUnavailableException(
+              'SQLCipher غير متاح لفتح staging المشفّر؛ لا رجوع نصي');
+        }
+        await storage.writeBytes(stagingPath, payload.databaseBytes, flush: true);
+        stagingDb = await engine.openEncrypted(stagingPath, key: stagingKey);
+      } else {
+        await storage.writeBytes(stagingPath, payload.databaseBytes, flush: true);
+        stagingDb = await openDatabase(stagingPath,
+            readOnly: true, singleInstance: false);
+      }
       Map<String, int> counts;
       Map<String, dynamic> financial;
       try {
@@ -216,6 +239,7 @@ class RestoreService {
           if (historyWarning.isNotEmpty) historyWarning,
         ],
         financial: financial,
+        stagingKey: stagingKey,
       );
     } catch (_) {
       // لا نترك لقطة staging نصية بعد فشل التحقق.
@@ -234,21 +258,26 @@ class RestoreService {
     if (!await parent.exists()) return;
     final journal = StagingCleanupJournal(
         path: '$targetPath.staging-cleanup.json', storage: storage);
+    Future<void> recordPending(String p) async {
+      try {
+        await journal.record(StagingCleanupEntry(
+          path: p,
+          kind: 'restore-staging',
+          root: stagingPath,
+          recordedAt: _stamp,
+        ));
+      } catch (_) {}
+    }
+
     for (final entity in parent.listSync()) {
       if (entity is! File) continue;
       final p = entity.path;
       if (p == stagingPath || p.startsWith('$stagingPath.stale-')) {
         try {
           await storage.delete(p);
+          if (await storage.exists(p)) await recordPending(p);
         } catch (_) {
-          try {
-            await journal.record(StagingCleanupEntry(
-              path: p,
-              kind: 'restore-staging',
-              root: stagingPath,
-              recordedAt: _stamp,
-            ));
-          } catch (_) {}
+          await recordPending(p);
         }
       }
     }
@@ -306,6 +335,84 @@ class RestoreService {
           final current = await cipher.openEncrypted(targetPath, key: key);
           await current.close();
         }
+      }
+
+      Future<void> verifyCandidate(Database candidateDb,
+          {required bool encrypted}) async {
+        final integrity = await candidateDb.rawQuery('PRAGMA integrity_check');
+        if ('${integrity.first.values.first}'.toLowerCase() != 'ok') {
+          throw BackupVerificationException(encrypted
+              ? 'integrity_check للقاعدة المشفرة فشل'
+              : 'integrity_check للمرشّح فشل');
+        }
+        if ((await candidateDb.rawQuery('PRAGMA foreign_key_check')).isNotEmpty) {
+          throw BackupVerificationException(
+              encrypted ? 'foreign_key_check للقاعدة المشفرة فشل' : 'foreign_key_check للمرشّح فشل');
+        }
+        final counts = await _tableCounts(candidateDb);
+        for (final entry in verification.manifest.tableCounts.entries) {
+          if ((counts[entry.key] ?? 0) != entry.value) {
+            throw const BackupVerificationException(
+                'أعداد صفوف المرشّح لا تطابق manifest');
+          }
+        }
+        final financial =
+            await FinancialIntegrityFingerprint.snapshot(candidateDb);
+        if (await FinancialIntegrityFingerprint.hash(financial) !=
+            verification.manifest.financialFingerprint) {
+          throw const BackupVerificationException(
+              'البصمة المالية للمرشّح لا تطابق');
+        }
+      }
+
+      final stagingKey = verification.stagingKey;
+      if (stagingKey != null) {
+        // staging مشفّر بـSQLCipher: التصدير بين قاعدتين مشفّرتين (أو إلى هدف
+        // نصي عند غياب مفتاح الجهاز). لا تُنشأ نسخة staging نصية.
+        final candidatePath = '$targetPath.restore-candidate-$_stamp.db';
+        if (await File(candidatePath).exists()) {
+          throw StateError('مرشّح استعادة سابق موجود: $candidatePath');
+        }
+        await onPhase?.call('candidate-start');
+        final stagingCipher =
+            SqlCipherDatabaseCipher(factory: databaseFactory);
+        final source = await stagingCipher.openEncrypted(
+            verification.stagingPath, key: stagingKey);
+        try {
+          final out = candidatePath.replaceAll("'", "''");
+          final destination = cipher != null
+              ? "KEY \"x'${DatabaseKeyService.hex(key!)}'\""
+              : "KEY ''";
+          await source
+              .rawQuery("ATTACH DATABASE '$out' AS candidate $destination");
+          try {
+            await source.rawQuery("SELECT sqlcipher_export('candidate')");
+          } finally {
+            await source.rawQuery('DETACH DATABASE candidate');
+          }
+        } finally {
+          await source.close();
+        }
+
+        final candidateDb = cipher != null
+            ? await cipher.openEncrypted(candidatePath, key: key!)
+            : await openDatabase(candidatePath,
+                readOnly: true, singleInstance: false);
+        try {
+          if (cipher != null) {
+            await MigrationRunner(db: candidateDb, migrations: migrations)
+                .run();
+          }
+          await verifyCandidate(candidateDb, encrypted: cipher != null);
+        } finally {
+          await candidateDb.close();
+        }
+        swapSource = candidatePath;
+        await onPhase?.call('candidate-verified');
+
+        // staging أصبح مشفّراً؛ بقاؤه ليس تسريباً نصياً ويُستعاد من السجل.
+        await cleanupLeftovers();
+      } else if (cipher != null) {
         final candidatePath = '$targetPath.restore-candidate-$_stamp.db';
         final candidate = File(candidatePath);
         if (await candidate.exists()) {
@@ -314,35 +421,13 @@ class RestoreService {
         await onPhase?.call('candidate-start');
         await EncryptedDatabaseMigration(
           cipher: cipher,
-          keyService: DatabaseKeyService(_StaticKeyManager(key)),
+          keyService: DatabaseKeyService(_StaticKeyManager(key!)),
           migrations: migrations,
         ).run(plaintextPath: verification.stagingPath, encryptedPath: candidatePath);
 
         final encrypted = await cipher.openEncrypted(candidatePath, key: key);
         try {
-          final integrity = await encrypted.rawQuery('PRAGMA integrity_check');
-          if ('${integrity.first.values.first}'.toLowerCase() != 'ok') {
-            throw const BackupVerificationException(
-                'integrity_check للقاعدة المشفرة فشل');
-          }
-          if ((await encrypted.rawQuery('PRAGMA foreign_key_check')).isNotEmpty) {
-            throw const BackupVerificationException(
-                'foreign_key_check للقاعدة المشفرة فشل');
-          }
-          final counts = await _tableCounts(encrypted);
-          for (final entry in verification.manifest.tableCounts.entries) {
-            if ((counts[entry.key] ?? 0) != entry.value) {
-              throw const BackupVerificationException(
-                  'أعداد صفوف القاعدة المشفرة لا تطابق manifest');
-            }
-          }
-          final financial =
-              await FinancialIntegrityFingerprint.snapshot(encrypted);
-          if (await FinancialIntegrityFingerprint.hash(financial) !=
-              verification.manifest.financialFingerprint) {
-            throw const BackupVerificationException(
-                'البصمة المالية للقاعدة المشفرة لا تطابق');
-          }
+          await verifyCandidate(encrypted, encrypted: true);
         } finally {
           await encrypted.close();
         }

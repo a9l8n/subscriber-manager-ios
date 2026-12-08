@@ -53,7 +53,7 @@ class _FaultPlan {
   String? failDeletePrefix;
   String deleteFailureKind = 'delete_failed';
   int deleteAttempts = 0;
-  bool failRead = false;
+  String? failReadPrefix;
 }
 
 class _FaultyStorage implements StorageOperations {
@@ -66,7 +66,9 @@ class _FaultyStorage implements StorageOperations {
 
   @override
   Future<List<int>> readBytes(String path) async {
-    if (plan.failRead) throw StorageFailure('read', path, 'io_error');
+    if (plan.failReadPrefix != null && path.startsWith(plan.failReadPrefix!)) {
+      throw StorageFailure('read', path, 'io_error');
+    }
     return inner.readBytes(path);
   }
 
@@ -640,13 +642,27 @@ void main() {
       );
       final verified = await service.verify(
           envelopeJson: artifact.envelopeJson, passphrase: _passphrase);
-      final restored = await _appFromPath(verified.stagingPath);
-      final golden = Map<String, dynamic>.from(jsonDecode(File(
-              'test/fixtures/financial_fingerprints.golden.json')
-          .readAsStringSync()) as Map);
-      final diff = financialDiff(
-          golden['local_ledger'], captureFinancialFingerprint(restored));
-      expect(diff, isEmpty, reason: diff.take(20).join('\n'));
+      // staging مشفّر: يُفتح بمفتاح مشتق من عبارة النسخة، لا كنص.
+      final stagingKey = await BackupEnvelopeV2.deriveDatabaseKey(
+        passphrase: _passphrase,
+        salt: base64Decode(artifact.manifest.databaseSalt),
+      );
+      final stagingDb = await cipher.openEncrypted(verified.stagingPath,
+          key: stagingKey);
+      try {
+        final projected =
+            await ReadSession.run(stagingDb, const LegacyStateProjector().project);
+        final restored = await _newApp();
+        await restored.importBackup(projected, merge: false);
+        final golden = Map<String, dynamic>.from(jsonDecode(File(
+                'test/fixtures/financial_fingerprints.golden.json')
+            .readAsStringSync()) as Map);
+        final diff = financialDiff(
+            golden['local_ledger'], captureFinancialFingerprint(restored));
+        expect(diff, isEmpty, reason: diff.take(20).join('\n'));
+      } finally {
+        await stagingDb.close();
+      }
     } finally {
       await encryptedDb.close();
     }
@@ -1204,7 +1220,7 @@ void main() {
   test('فشل النسخ مع فشل التنظيف: الخطأ الأصلي يبقى ويُستعاد التنظيف', () async {
     final temp = Directory(path('cleanup-fail-temp'))..createSync();
     final plan = _FaultPlan()
-      ..failRead = true
+      ..failReadPrefix = temp.path
       ..failDeletePrefix = temp.path;
     final service = DatabaseBackupService(
       db: env.db,
@@ -1373,7 +1389,12 @@ void main() {
         envelopeJson: artifact.envelopeJson, passphrase: _passphrase);
     expect(verified.manifest.tableCounts['transactions'], greaterThan(0));
 
-    final db = await openDatabase(staging, singleInstance: false);
+    final db = await SqlCipherDatabaseCipher(factory: databaseFactory)
+        .openEncrypted(staging,
+            key: await BackupEnvelopeV2.deriveDatabaseKey(
+              passphrase: _passphrase,
+              salt: base64Decode(artifact.manifest.databaseSalt),
+            ));
     try {
       final pairs = await db.rawQuery('''
         SELECT t.op_id AS op FROM transactions t
@@ -1511,11 +1532,12 @@ void main() {
         envelopeJson: artifact.envelopeJson, passphrase: _passphrase);
     await expectLater(
         service.commit(verified, authorized: true), throwsStateError);
-    expect(File(staging).existsSync(), isTrue);
+    // staging المشفّر يُحذف قبل التبديل؛ لا تبقى نسخة نصية.
+    expect(File(staging).existsSync(), isFalse);
     final recovered = await service.recoverAndCleanupOnStartup();
     expect(recovered, 'rolled-back');
     expect(File(staging).existsSync(), isFalse,
-        reason: 'بقي ملف staging نصي بعد الاستعادة عند البدء');
+        reason: 'بقي ملف staging بعد الاستعادة عند البدء');
     expect(File(target).existsSync(), isTrue);
   });
 }

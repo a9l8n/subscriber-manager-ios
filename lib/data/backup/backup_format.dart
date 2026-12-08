@@ -37,10 +37,16 @@ class BackupManifest {
     this.operationEventWatermark = 0,
     this.operationEventChain = '',
     this.manifestVersion = 1,
+    this.databaseEncryption = databaseEncryptionNone,
+    this.databaseSalt = '',
   });
 
   static const String format = 'milano.db-backup.manifest';
   static const int currentVersion = 1;
+
+  /// حمولة النسخة: قاعدة نصية قديمة، أو SQLCipher بمفتاح مشتق من العبارة.
+  static const String databaseEncryptionNone = 'none';
+  static const String databaseEncryptionSqlCipher = 'sqlcipher-hkdf-v1';
 
   final int manifestVersion;
   final String backupId;
@@ -56,6 +62,15 @@ class BackupManifest {
   final String databaseSha256;
   final String financialFingerprint;
   final String integrity;
+
+  /// نوع تشفير حمولة القاعدة (الطبقة الداخلية فوق مغلف العبارة).
+  final String databaseEncryption;
+
+  /// ملح اشتقاق مفتاح staging المشفّر (base64)؛ ليس سراً.
+  final String databaseSalt;
+
+  bool get hasEncryptedDatabase =>
+      databaseEncryption == databaseEncryptionSqlCipher;
 
   /// سجل العمليات الدائم: أكبر id وبصمة السلسلة (كشف الانحراف).
   final int operationEventWatermark;
@@ -80,6 +95,9 @@ class BackupManifest {
         'operationEventWatermark': operationEventWatermark,
         if (operationEventChain.isNotEmpty)
           'operationEventChain': operationEventChain,
+        if (databaseEncryption != databaseEncryptionNone)
+          'databaseEncryption': databaseEncryption,
+        if (databaseSalt.isNotEmpty) 'databaseSalt': databaseSalt,
       };
 
   factory BackupManifest.fromJson(Object? json) {
@@ -131,6 +149,28 @@ class BackupManifest {
         !RegExp(r'^[0-9a-f]{16}$').hasMatch(historyChain)) {
       throw const BackupFormatException('manifest: operationEventChain');
     }
+    final databaseEncryption =
+        '${m['databaseEncryption'] ?? databaseEncryptionNone}'.trim();
+    if (databaseEncryption != databaseEncryptionNone &&
+        databaseEncryption != databaseEncryptionSqlCipher) {
+      throw const BackupFormatException(
+          'manifest: databaseEncryption غير مدعوم');
+    }
+    final databaseSalt = '${m['databaseSalt'] ?? ''}'.trim();
+    if (databaseEncryption == databaseEncryptionSqlCipher) {
+      int saltLength;
+      try {
+        saltLength = base64Decode(databaseSalt).length;
+      } catch (_) {
+        throw const BackupFormatException('manifest: databaseSalt ليس base64');
+      }
+      if (saltLength != 24) {
+        throw const BackupFormatException('manifest: databaseSalt غير صالح');
+      }
+    } else if (databaseSalt.isNotEmpty) {
+      throw const BackupFormatException(
+          'manifest: databaseSalt بلا databaseEncryption');
+    }
     return BackupManifest(
       manifestVersion: version,
       backupId: text('backupId'),
@@ -151,6 +191,8 @@ class BackupManifest {
       integrity: text('integrity'),
       operationEventWatermark: historyWatermark,
       operationEventChain: historyChain,
+      databaseEncryption: databaseEncryption,
+      databaseSalt: databaseSalt,
     );
   }
 }
@@ -188,6 +230,27 @@ class BackupEnvelopeV2 {
   static final AesGcm _cipher = AesGcm.with256bits();
   static final Pbkdf2 _kdf = Pbkdf2(
       macAlgorithm: Hmac.sha256(), iterations: kdfIterations, bits: kdfBits);
+
+  static const String _databaseKeyInfo = 'milano.db-backup.sqlcipher-staging';
+
+  /// ملح عشوائي لاشتقاق مفتاح الطبقة الداخلية (24 بايت).
+  static List<int> newDatabaseSalt() =>
+      [..._cipher.newNonce(), ..._cipher.newNonce()];
+
+  /// مفتاح SQLCipher للحمولة الداخلية، مشتق من عبارة المستخدم والملح المخزّن
+  /// في manifest. HKDF كافٍ لأن الطبقة الداخلية محمية أيضاً بمغلف AES-GCM
+  /// الخارجي (لا تُرى قبل فك العبارة).
+  static Future<List<int>> deriveDatabaseKey({
+    required String passphrase,
+    required List<int> salt,
+  }) async {
+    final key = await Hkdf(hmac: Hmac.sha256(), outputLength: 32).deriveKey(
+      secretKey: SecretKey(utf8.encode(passphrase)),
+      nonce: salt,
+      info: utf8.encode(_databaseKeyInfo),
+    );
+    return key.extractBytes();
+  }
 
   static BackupPayloadKind classify(String json) {
     try {
