@@ -20,6 +20,7 @@ class BackupQueueRow {
     this.providerRef,
     this.attempts = 0,
     this.error,
+    this.createdAt,
   });
 
   factory BackupQueueRow.fromRow(Map<String, Object?> row) => BackupQueueRow(
@@ -33,8 +34,10 @@ class BackupQueueRow {
         providerRef: row['provider_ref']?.toString(),
         attempts: ((row['attempts'] as num?) ?? 0).toInt(),
         error: row['error']?.toString(),
+        createdAt: row['created_at']?.toString(),
       );
 
+  final String? createdAt;
   final int id;
   final String backupId;
   final String status;
@@ -97,11 +100,13 @@ class MemoryCloudProvider implements CloudBackupProvider {
 /// - لا حذف ولا استبدال لأي نسخة.
 /// - فشل/انقطاع = `interrupted` مع بقاء آخر نسخة موثقة كما هي.
 class BackupQueueService {
-  BackupQueueService({required this.db});
+  BackupQueueService({required this.db, DateTime Function()? now})
+      : _now = now ?? DateTime.now;
 
   final Database db;
+  final DateTime Function() _now;
 
-  String get _stamp => DateTime.now().toUtc().toIso8601String();
+  String get _stamp => _now().toUtc().toIso8601String();
 
   Future<void> enqueue(BackupArtifact artifact,
       {required String encryptedPath}) async {

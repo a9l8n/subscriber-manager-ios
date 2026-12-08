@@ -1179,6 +1179,9 @@ void main() {
       expect(list.status, 200, reason: list.text);
       expect(list.data!['total'], 1);
       expect(((list.data!['items'] as List).first as Map)['backupId'], id);
+      final point = list.data!['lastRestorePoint'] as Map;
+      expect(point['backupId'], id);
+      expect(point['ageSeconds'], greaterThanOrEqualTo(0));
 
       final detail = await client.get('/api/v1/backups/$id', token: owner);
       expect(detail.status, 200, reason: detail.text);
@@ -1202,6 +1205,9 @@ void main() {
       final verifyBad =
           await client.get('/api/v1/backups/$id/verify', token: owner);
       expect(verifyBad.data!['valid'], false);
+      // نسخة تالفة لا تُعرض كنقطة استعادة.
+      final stale = await client.get('/api/v1/backups', token: owner);
+      expect(stale.data!['lastRestorePoint'], isNull);
 
       final audits = await env.db.rawQuery(
           "SELECT detail_json FROM api_audit_log WHERE action = 'backup.create'");

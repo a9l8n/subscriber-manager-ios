@@ -11,6 +11,28 @@ import '../audit_log.dart';
 import '../permissions.dart';
 import 'domain_support.dart';
 
+/// أحدث نسخة ملفها موجود ويطابق بصمته، مع عمرها. null = لا نقطة استعادة
+/// صالحة على هذا السيرفر (وجود صف بالطابور وحده لا يكفي).
+Future<Map<String, Object?>?> _lastRestorePoint(
+    String dbPath, List<BackupQueueRow> rows, DateTime now) async {
+  for (final row in rows.reversed) {
+    final file = _artifactFile(dbPath, row.backupId);
+    if (!await file.exists()) continue;
+    if (await ApiTokens.hash(await file.readAsString()) !=
+        row.encryptedSha256) {
+      continue;
+    }
+    final created = DateTime.tryParse(row.createdAt ?? '');
+    return {
+      'backupId': row.backupId,
+      'createdAt': row.createdAt,
+      'ageSeconds':
+          created == null ? null : now.toUtc().difference(created).inSeconds,
+    };
+  }
+  return null;
+}
+
 final RegExp _backupIdPattern = RegExp(r'^bk-[0-9]+-[0-9a-f]{12}$');
 
 /// مجلد النسخ المشفرة بجوار قاعدة البيانات (لا داخل مجلد النظام المؤقت).
@@ -42,6 +64,7 @@ extension on BackupQueueRow {
   Map<String, Object?> toRowJson() => {
         'backupId': backupId,
         'status': status,
+        if (createdAt != null) 'createdAt': createdAt,
         'encryptedSha256': encryptedSha256,
         'attempts': attempts,
         if (provider != null) 'provider': provider,
@@ -89,7 +112,8 @@ List<ApiRoute> backupRoutes(DomainServices services) => [
           final file = _artifactFile(dbPath, artifact.backupId);
           await service.writeArtifact(artifact, file.path);
           try {
-            await BackupQueueService(db: services.db).enqueue(
+            await BackupQueueService(db: services.db, now: services.clock)
+                .enqueue(
               artifact,
               encryptedPath: file.path,
             );
@@ -128,6 +152,8 @@ List<ApiRoute> backupRoutes(DomainServices services) => [
           return ApiResult(200, {
             'items': [for (final row in rows) row.toRowJson()],
             'total': rows.length,
+            'lastRestorePoint': await _lastRestorePoint(
+                _requireDbPath(ctx), rows, services.clock()),
           });
         },
       ),
