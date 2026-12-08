@@ -3,6 +3,7 @@ import 'dart:io';
 import 'agent_identity.dart';
 import 'api_server.dart';
 import 'server_runtime.dart';
+import 'tls.dart';
 
 /// تعريض الـAPI للشبكة مرفوض قبل تأهيل TLS وهوية السيرفر.
 class NetworkExposureBlockedException implements Exception {
@@ -12,6 +13,24 @@ class NetworkExposureBlockedException implements Exception {
 
   @override
   String toString() => 'NetworkExposureBlockedException: $message';
+}
+
+/// حارس واحد للاستماع: loopback مسموح دائماً. أي عنوان آخر يحتاج موافقة
+/// صريحة **و**TLS مؤهلاً؛ لا يوجد مسار يسمح بشبكة بلا TLS.
+void ensureBindingAllowed(
+  InternetAddress address, {
+  required bool allowLan,
+  required bool tlsConfigured,
+}) {
+  if (address.isLoopback) return;
+  if (!allowLan) {
+    throw const NetworkExposureBlockedException(
+        'تعريض الـAPI للشبكة يتطلب موافقة صريحة');
+  }
+  if (!tlsConfigured) {
+    throw const NetworkExposureBlockedException(
+        'تعريض الـAPI لشبكة LAN/Tailscale يتطلب TLS والتحقق من هوية السيرفر');
+  }
 }
 
 /// تشغيل السيرفر المركزي من داخل التطبيق:
@@ -37,25 +56,19 @@ class AppServerBootstrap {
     int port = MilanoServerRuntime.defaultPort,
     bool allowLan = false,
     bool runStartupRecovery = true,
+    ServerTlsConfig? tls,
     ExtraRoutesFactory? domainRoutes,
   }) async {
     final address = bindAddress ?? InternetAddress.loopbackIPv4;
-    if (!address.isLoopback) {
-      if (!allowLan) {
-        throw const NetworkExposureBlockedException(
-            'تعريض الـAPI للشبكة يتطلب موافقة صريحة');
-      }
-      throw const NetworkExposureBlockedException(
-        'تعريض الـAPI لشبكة LAN/Tailscale يتطلب TLS والتحقق من هوية السيرفر — '
-        'غير مؤهلة بعد. يبقى الاستماع على loopback فقط.',
-      );
-    }
+    ensureBindingAllowed(address,
+        allowLan: allowLan, tlsConfigured: tls != null);
     final runtime = await MilanoServerRuntime.start(
       databasePath: databasePath,
       portalAuthenticator: portalAuthenticator,
       bindAddress: address,
       port: port,
       runStartupRecovery: runStartupRecovery,
+      tls: tls,
       domainRoutes: domainRoutes,
     );
     return AppServerBootstrap._(runtime);

@@ -10,6 +10,7 @@ import 'server/app_server.dart';
 import 'server/domain/domain_routes.dart';
 import 'server/ftth_portal_authenticator.dart';
 import 'server/server_cli.dart';
+import 'server/tls.dart';
 import 'services/ftth_api.dart';
 
 /// مقبض رفيع حول السيرفر المضمّن في هذه العملية.
@@ -20,6 +21,9 @@ class _BootstrapHandle implements ServerCliHandle {
 
   @override
   int get port => _bootstrap.port;
+
+  @override
+  String get host => _bootstrap.baseUri.host;
 
   @override
   Future<void> stop() => _bootstrap.stop();
@@ -39,7 +43,8 @@ Future<void> _shutdownSignal() async {
 /// - يبقى مستقلاً عن دورة حياة الواجهة، وهذا هو الجزء الممكن بلا منصة بناء
 ///   Windows مولّدة. تسجيله كخدمة Windows حقيقية يحتاج مضيف خدمة أصلياً
 ///   (انظر docs/WINDOWS_SERVICE.md).
-/// - لا يعرض الشبكة: loopback فقط حتى تأهيل TLS وهوية السيرفر.
+/// - الاستماع افتراضياً على loopback؛ أي عنوان آخر يتطلب `--allow-lan` وTLS
+///   معاً (شهادة ومفتاح PEM). لا يوجد مسار بلا تحقق.
 /// - لا يحفظ بيانات دخول هنا: `FtthApi` نفسه هو المسار المعتمد للدخول.
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -53,12 +58,24 @@ Future<void> main(List<String> args) async {
     args: args,
     defaultDatabasePath: defaultDatabasePath,
     start: (config) async {
+      final password = Platform.environment['MILANO_TLS_KEY_PASSWORD'];
+      final tls = config.tlsConfigured
+          ? await ServerTlsConfig.fromPemFiles(
+              certificatePath: config.tlsCertificatePath!,
+              privateKeyPath: config.tlsPrivateKeyPath!,
+              privateKeyPassword:
+                  (password == null || password.isEmpty) ? null : password,
+            )
+          : null;
       final bootstrap = await AppServerBootstrap.start(
         databasePath: config.databasePath,
         portalAuthenticator: FtthApiPortalAuthenticator(
           session: FtthPortalSession(FtthApi()),
         ),
+        bindAddress: config.bindAddress,
+        allowLan: config.allowLan,
         port: config.port,
+        tls: tls,
         domainRoutes: (db, clock) => centralDomainRoutes(db, clock: clock),
       );
       return _BootstrapHandle(bootstrap);

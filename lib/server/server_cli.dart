@@ -15,13 +15,29 @@ class ServerCliUsageException implements Exception {
 /// لا يحمل هذا الإعداد أي عنوان شبكة: الاستماع يبقى على loopback حتى تأهيل
 /// TLS وهوية السيرفر (انظر `AppServerBootstrap`).
 class ServerCliConfig {
-  const ServerCliConfig({required this.databasePath, this.port = defaultPort});
+  const ServerCliConfig({
+    required this.databasePath,
+    this.port = defaultPort,
+    this.bindAddress,
+    this.allowLan = false,
+    this.tlsCertificatePath,
+    this.tlsPrivateKeyPath,
+  });
 
   /// منفذ الـAPI المركزي الافتراضي (يطابق `MilanoServerRuntime.defaultPort`).
   static const int defaultPort = 4848;
 
   final String databasePath;
   final int port;
+
+  /// عنوان الاستماع؛ null = loopback. أي عنوان آخر يتطلب [allowLan] وTLS.
+  final InternetAddress? bindAddress;
+  final bool allowLan;
+  final String? tlsCertificatePath;
+  final String? tlsPrivateKeyPath;
+
+  bool get tlsConfigured =>
+      tlsCertificatePath != null && tlsPrivateKeyPath != null;
 }
 
 /// أمر سطر الأوامر بعد التحليل: تشغيل أو مساعدة.
@@ -44,15 +60,22 @@ const String serverCliUsage = '''
 تشغيل السيرفر المركزي بلا واجهة:
 
   milano_server --database <path> [--port <port>]
+                [--bind <address> --allow-lan]
+                [--tls-cert <pem> --tls-key <pem>]
   milano_server --help
 
 الخيارات:
   --database, --db   مسار قاعدة البيانات التشغيلية (أو MILANO_SERVER_DB)
   --port             منفذ الـAPI (افتراضي 4848)
+  --bind             عنوان الاستماع (أو MILANO_SERVER_BIND)؛ الافتراضي loopback
+  --allow-lan        موافقة صريحة على الاستماع لعناوين غير loopback
+  --tls-cert         شهادة السيرفر PEM (أو MILANO_TLS_CERT)
+  --tls-key          مفتاح السيرفر PEM (أو MILANO_TLS_KEY)
   --help, -h         هذه المساعدة
 
 ملاحظات:
-  - الاستماع على loopback فقط حتى تأهيل TLS وهوية السيرفر.
+  - أي عنوان غير loopback يتطلب --allow-lan وTLS معاً؛ لا اتصال غير آمن.
+  - عبارة مفتاح الشهادة إن وُجدت تُقرأ من MILANO_TLS_KEY_PASSWORD فقط.
   - سيرفر واحد فقط لكل قاعدة بيانات (قفل ملف حصري).
 ''';
 
@@ -65,6 +88,10 @@ ServerCliCommand parseServerCli(
   final env = environment ?? Platform.environment;
   String? database;
   int? port;
+  InternetAddress? bindAddress;
+  var allowLan = false;
+  String? tlsCertificate;
+  String? tlsPrivateKey;
   var help = false;
 
   String valueAfter(int index, String option) {
@@ -72,6 +99,14 @@ ServerCliCommand parseServerCli(
       throw ServerCliUsageException('القيمة مفقودة بعد $option');
     }
     return args[index + 1];
+  }
+
+  InternetAddress parseBind(String raw) {
+    final address = InternetAddress.tryParse(raw.trim());
+    if (address == null) {
+      throw ServerCliUsageException('عنوان استماع غير صالح: $raw');
+    }
+    return address;
   }
 
   for (var i = 0; i < args.length; i++) {
@@ -88,6 +123,17 @@ ServerCliCommand parseServerCli(
         }
         port = parsed;
         i++;
+      case '--bind':
+        bindAddress = parseBind(valueAfter(i, arg));
+        i++;
+      case '--allow-lan':
+        allowLan = true;
+      case '--tls-cert':
+        tlsCertificate = valueAfter(i, arg);
+        i++;
+      case '--tls-key':
+        tlsPrivateKey = valueAfter(i, arg);
+        i++;
       case '--help' || '-h':
         help = true;
       default:
@@ -97,8 +143,8 @@ ServerCliCommand parseServerCli(
 
   if (help) return const ServerCliHelp();
 
-  final path = (database ?? env['MILANO_SERVER_DB'] ?? defaultDatabasePath)
-      .trim();
+  final path =
+      (database ?? env['MILANO_SERVER_DB'] ?? defaultDatabasePath).trim();
   if (path.isEmpty) {
     throw const ServerCliUsageException(
         'مسار قاعدة البيانات مطلوب (--database أو MILANO_SERVER_DB)');
@@ -113,15 +159,34 @@ ServerCliCommand parseServerCli(
           'منفذ غير صالح في MILANO_SERVER_PORT');
     }
   }
+
+  final envBindRaw = (env['MILANO_SERVER_BIND'] ?? '').trim();
+  final effectiveBind =
+      bindAddress ?? (envBindRaw.isEmpty ? null : parseBind(envBindRaw));
+  final envAllowLan = (env['MILANO_ALLOW_LAN'] ?? '').trim().toLowerCase();
+  final effectiveAllowLan =
+      allowLan || envAllowLan == '1' || envAllowLan == 'true';
+  final effectiveCert = tlsCertificate ?? (env['MILANO_TLS_CERT'] ?? '').trim();
+  final effectiveKey = tlsPrivateKey ?? (env['MILANO_TLS_KEY'] ?? '').trim();
+  if (effectiveCert.isEmpty != effectiveKey.isEmpty) {
+    throw const ServerCliUsageException(
+        'TLS يحتاج شهادة السيرفر ومفتاحها معاً (--tls-cert و--tls-key)');
+  }
+
   return ServerCliRun(ServerCliConfig(
     databasePath: path,
     port: port ?? envPort ?? ServerCliConfig.defaultPort,
+    bindAddress: effectiveBind,
+    allowLan: effectiveAllowLan,
+    tlsCertificatePath: effectiveCert.isEmpty ? null : effectiveCert,
+    tlsPrivateKeyPath: effectiveKey.isEmpty ? null : effectiveKey,
   ));
 }
 
-/// مقبض السيرفر المشغّل: يكفي المنفذ والإيقاف النظيف.
+/// مقبض السيرفر المشغّل: يكفي العنوان والمنفذ والإيقاف النظيف.
 abstract interface class ServerCliHandle {
   int get port;
+  String get host;
   Future<void> stop();
 }
 
@@ -169,7 +234,7 @@ Future<int> runServerCli({
     return 1;
   }
 
-  out('السيرفر المركزي يعمل على 127.0.0.1:${handle.port} (api v1)');
+  out('السيرفر المركزي يعمل على ${handle.host}:${handle.port} (api v1)');
   try {
     await shutdown;
   } catch (_) {

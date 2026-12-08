@@ -29,7 +29,8 @@ class ApiError implements Exception {
       ApiError(400, 'bad_request', message);
   factory ApiError.unauthorized([String message = 'المصادقة مطلوبة']) =>
       ApiError(401, 'unauthorized', message);
-  factory ApiError.forbidden([String message = 'لا تملك صلاحية لهذا الإجراء']) =>
+  factory ApiError.forbidden(
+          [String message = 'لا تملك صلاحية لهذا الإجراء']) =>
       ApiError(403, 'forbidden', message);
   factory ApiError.notFound([String message = 'المسار غير موجود']) =>
       ApiError(404, 'not_found', message);
@@ -59,8 +60,7 @@ class ApiResult {
 typedef ApiHandler = Future<ApiResult> Function(ApiRequestContext ctx);
 
 /// مصنع مسارات إضافية يُركَّب على نفس اتصال القاعدة والساعة (مثل مسارات النطاق CS2).
-typedef ExtraRoutesFactory = List<ApiRoute> Function(
-    Database db, Clock clock);
+typedef ExtraRoutesFactory = List<ApiRoute> Function(Database db, Clock clock);
 
 enum ApiRateLimit { none, login, api }
 
@@ -199,6 +199,7 @@ class MilanoApiServer {
     RateLimiter? loginLimiter,
     RateLimiter? apiLimiter,
     List<ApiRoute> extraRoutes = const [],
+    this.securityContext,
     this.accessLogger,
   })  : _db = db,
         _clock = clock ?? systemClock,
@@ -211,7 +212,9 @@ class MilanoApiServer {
         _idempotency = IdempotencyStore(db, clock: clock),
         _loginLimiter = loginLimiter ??
             RateLimiter(
-                capacity: 5, perWindow: const Duration(minutes: 1), clock: clock),
+                capacity: 5,
+                perWindow: const Duration(minutes: 1),
+                clock: clock),
         _apiLimiter = apiLimiter ??
             RateLimiter(
                 capacity: 120,
@@ -240,6 +243,10 @@ class MilanoApiServer {
   final RateLimiter _loginLimiter;
   final RateLimiter _apiLimiter;
   final int maxBodyBytes;
+
+  /// عند تمريره يستمع الخادم بـTLS فقط؛ لا يوجد رجوع إلى HTTP عادي.
+  final SecurityContext? securityContext;
+
   final void Function(ApiAccessLog entry)? accessLogger;
 
   late final ApiServices _services;
@@ -251,17 +258,24 @@ class MilanoApiServer {
   AuthService get auth => _auth;
   AuditLog get audit => _audit;
   bool get isRunning => _server != null;
+  bool get isSecure => securityContext != null;
   int get port => _server?.port ?? 0;
 
   Uri get baseUri {
     final server = _server;
     if (server == null) throw StateError('الخادم غير مشغّل');
-    return Uri(scheme: 'http', host: server.address.address, port: server.port);
+    return Uri(
+        scheme: isSecure ? 'https' : 'http',
+        host: server.address.address,
+        port: server.port);
   }
 
   Future<void> start() async {
     if (_server != null) throw StateError('الخادم مشغّل مسبقاً');
-    _server = await HttpServer.bind(_bindAddress, _port);
+    final context = securityContext;
+    _server = context == null
+        ? await HttpServer.bind(_bindAddress, _port)
+        : await HttpServer.bindSecure(_bindAddress, _port, context);
     _subscription = _server!.listen(_handleRequest);
   }
 
@@ -408,9 +422,10 @@ class MilanoApiServer {
   }
 
   Future<ApiResult> _createPairingCode(ApiRequestContext ctx) async {
-    final body = ctx.body == null ? <String, Object?>{} : ctx.requireObjectBody();
-    final role = ApiRole.tryParse(ctx.optionalString(body, 'role')) ??
-        ApiRole.employee;
+    final body =
+        ctx.body == null ? <String, Object?>{} : ctx.requireObjectBody();
+    final role =
+        ApiRole.tryParse(ctx.optionalString(body, 'role')) ?? ApiRole.employee;
     final issued = await ctx.services.auth
         .createPairingCode(role: role, by: ctx.requireAuth);
     return ApiResult(200, {
@@ -430,8 +445,8 @@ class MilanoApiServer {
   Future<ApiResult> _auditPage(ApiRequestContext ctx) async {
     final offset = int.tryParse(ctx.query['offset'] ?? '') ?? 0;
     final limit = (int.tryParse(ctx.query['limit'] ?? '') ?? 50).clamp(1, 100);
-    final page =
-        await ctx.services.audit.page(offset: offset < 0 ? 0 : offset, limit: limit);
+    final page = await ctx.services.audit
+        .page(offset: offset < 0 ? 0 : offset, limit: limit);
     return ApiResult(200, {
       'items': [for (final e in page.items) e.toJson()],
       'total': page.total,
@@ -528,7 +543,8 @@ class MilanoApiServer {
       final result = route.idempotent
           ? await _runIdempotent(route, ctx)
           : await route.handler(ctx);
-      await respond(result.status, {'data': result.data, 'requestId': requestId});
+      await respond(
+          result.status, {'data': result.data, 'requestId': requestId});
     } on ApiError catch (error) {
       await respond(
         error.status,

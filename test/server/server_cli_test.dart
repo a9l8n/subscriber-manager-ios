@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wakeel_app/server/server_cli.dart';
@@ -9,6 +10,8 @@ class _Handle implements ServerCliHandle {
 
   @override
   final int port;
+  @override
+  String get host => '127.0.0.1';
   final List<String> events;
   bool stopped = false;
 
@@ -41,12 +44,10 @@ void main() {
 
     test('البيئة تغطي الافتراضي والأوامر تغطي البيئة', () {
       expect(
-        configOf(const [],
-                environment: {
-              'MILANO_SERVER_DB': r'D:\env.db',
-              'MILANO_SERVER_PORT': '5000',
-            })
-            .port,
+        configOf(const [], environment: {
+          'MILANO_SERVER_DB': r'D:\env.db',
+          'MILANO_SERVER_PORT': '5000',
+        }).port,
         5000,
       );
       final config = configOf(['--db', r'E:\arg.db', '--port', '6000'],
@@ -88,6 +89,45 @@ void main() {
       final command = parseServerCli(const ['--help'],
           defaultDatabasePath: defaultPath, environment: const {});
       expect(command, isA<ServerCliHelp>());
+    });
+
+    test('TLS وعنوان الاستماع من الأوامر والبيئة', () {
+      final defaults = configOf(const []);
+      expect(defaults.bindAddress, isNull);
+      expect(defaults.allowLan, isFalse);
+      expect(defaults.tlsConfigured, isFalse);
+
+      final fromArgs = configOf(const [
+        '--bind',
+        '0.0.0.0',
+        '--allow-lan',
+        '--tls-cert',
+        'server.pem',
+        '--tls-key',
+        'server-key.pem',
+      ]);
+      expect(fromArgs.bindAddress, InternetAddress.anyIPv4);
+      expect(fromArgs.allowLan, isTrue);
+      expect(fromArgs.tlsConfigured, isTrue);
+
+      final fromEnv = configOf(const [], environment: {
+        'MILANO_SERVER_BIND': '127.0.0.1',
+        'MILANO_ALLOW_LAN': 'true',
+        'MILANO_TLS_CERT': 'c.pem',
+        'MILANO_TLS_KEY': 'k.pem',
+      });
+      expect(fromEnv.bindAddress, InternetAddress.loopbackIPv4);
+      expect(fromEnv.allowLan, isTrue);
+      expect(fromEnv.tlsConfigured, isTrue);
+    });
+
+    test('TLS ناقص أو عنوان غير صالح مرفوضان', () {
+      expect(() => configOf(const ['--tls-cert', 'only.pem']),
+          throwsA(isA<ServerCliUsageException>()));
+      expect(() => configOf(const ['--tls-key', 'only.pem']),
+          throwsA(isA<ServerCliUsageException>()));
+      expect(() => configOf(const ['--bind', 'not-an-ip']),
+          throwsA(isA<ServerCliUsageException>()));
     });
   });
 
@@ -173,6 +213,9 @@ void main() {
 class _FailingStop implements ServerCliHandle {
   @override
   int get port => 0;
+
+  @override
+  String get host => '127.0.0.1';
 
   @override
   Future<void> stop() async => throw StateError('stop failed');

@@ -7,6 +7,7 @@ import '../data/db/migration_runner.dart';
 import 'agent_identity.dart';
 import 'api_server.dart';
 import 'clock.dart';
+import 'tls.dart';
 
 /// سيرفر آخر يعمل بالفعل على نفس القاعدة (أو قفل الملف ممسوك).
 class ServerAlreadyRunningException implements Exception {
@@ -95,6 +96,7 @@ class MilanoServerRuntime {
     int port = defaultPort,
     Clock? clock,
     bool runStartupRecovery = true,
+    ServerTlsConfig? tls,
     void Function(ApiAccessLog entry)? accessLogger,
     ExtraRoutesFactory? domainRoutes,
   }) async {
@@ -130,6 +132,7 @@ class MilanoServerRuntime {
         bindAddress: bindAddress,
         port: port,
         clock: effectiveClock,
+        securityContext: tls?.context,
         accessLogger: accessLogger,
         extraRoutes:
             domainRoutes?.call(db.db, effectiveClock) ?? const <ApiRoute>[],
