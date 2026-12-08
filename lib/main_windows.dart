@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -6,8 +8,11 @@ import 'data/db/database.dart';
 import 'main.dart' as app;
 import 'server/agent_identity.dart';
 import 'server/app_server.dart';
+import 'server/clock.dart';
 import 'server/domain/domain_routes.dart';
 import 'server/ftth_portal_authenticator.dart';
+import 'server/wa_dispatcher.dart';
+import 'server/wa_gateway.dart';
 import 'services/app_state.dart';
 
 /// السيرفر المركزي المضمّن في هذه العملية (null إذا لم يُفعَّل أو فشل).
@@ -15,6 +20,9 @@ import 'services/app_state.dart';
 /// يبقى مرجعاً عاماً كي لا يُجمع أثناء عمر التطبيق. استمراره بعد إغلاق الواجهة
 /// يحتاج تشغيله كخدمة Windows منفصلة — لم يُنفَّذ بعد (CS8 المتبقي).
 AppServerBootstrap? centralServer;
+
+/// خدمة الجدولة الخلفية للواتساب (معطّلة افتراضياً حتى تُفعَّل صراحةً).
+WaDispatcher? centralDispatcher;
 
 /// بوابة الوكيل تُهيَّأ عند أول طلب دخول (بعد تهيئة AppState)، وتستخدم نفس
 /// `FtthApi` الحقيقي في التطبيق بلا آلية مصادقة بديلة.
@@ -45,11 +53,26 @@ Future<void> main() async {
   const centralServerEnabled = bool.fromEnvironment('MILANO_CENTRAL_SERVER');
   if (centralServerEnabled) {
     try {
+      final role =
+          (Platform.environment['MILANO_SERVER_ROLE'] ?? 'primary').trim();
+      final primary = role != 'backup';
+      final gatewayConfig =
+          WaGatewayConfig.fromEnvironment(Platform.environment);
+      final gateway =
+          gatewayConfig == null ? null : ConnectWaGateway(gatewayConfig);
       centralServer = await AppServerBootstrap.start(
         databasePath: relationalPath,
         portalAuthenticator: _DeferredPortalAuthenticator(),
-        domainRoutes: (db, clock) => centralDomainRoutes(db, clock: clock),
+        domainRoutes: (db, clock) => centralDomainRoutes(db,
+            clock: clock, gateway: gateway, primary: primary),
       );
+      centralDispatcher = WaDispatcher(
+        db: centralServer!.database,
+        clock: systemClock,
+        gateway: gateway,
+        primary: primary,
+      );
+      await centralDispatcher!.start();
     } catch (_) {
       // لا يمنع فتح الواجهة؛ الحالة ستظهر في لوحة إدارة السيرفر عند اكتمالها.
     }

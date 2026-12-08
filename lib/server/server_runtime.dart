@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:sqflite/sqflite.dart';
+
 import '../data/backup/startup_recovery.dart';
 import '../data/db/database.dart';
 import '../data/db/migration_catalog.dart';
@@ -83,6 +85,7 @@ class MilanoServerRuntime {
   int get port => _api.port;
   Uri get baseUri => _api.baseUri;
   MilanoApiServer get api => _api;
+  Database get database => _db.db;
 
   static String _canonical(String path) {
     final absolute = File(path).absolute.path;

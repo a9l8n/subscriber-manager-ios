@@ -129,6 +129,19 @@ void main() {
       expect(() => configOf(const ['--bind', 'not-an-ip']),
           throwsA(isA<ServerCliUsageException>()));
     });
+
+    test('الدور: primary افتراضي، وbackup من الأمر أو البيئة، وغيره مرفوض',
+        () {
+      expect(configOf(const []).isPrimary, true);
+      expect(configOf(const ['--role', 'backup']).isPrimary, false);
+      expect(
+        configOf(const [], environment: {'MILANO_SERVER_ROLE': 'backup'})
+            .serverRole,
+        'backup',
+      );
+      expect(() => configOf(const ['--role', 'watcher']),
+          throwsA(isA<ServerCliUsageException>()));
+    });
   });
 
   group('تشغيل السيرفر بلا واجهة', () {

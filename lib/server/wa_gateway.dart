@@ -40,9 +40,40 @@ class WaGatewayAck {
   final String? gatewayId;
 }
 
+/// حالة رسالة كما تعرضها قائمة البوابة: بلا نص الرسالة وبلا رقم الهاتف.
+class WaGatewayMessage {
+  const WaGatewayMessage({
+    required this.idempotencyKey,
+    required this.status,
+    this.gatewayId,
+    this.holdReason,
+    this.errorCode,
+  });
+
+  final String idempotencyKey;
+
+  /// حالة العقد: queued/scheduled/held/sending/sent/delivered/read/failed/
+  /// cancelled/simulated/unknown.
+  final String status;
+  final String? gatewayId;
+  final String? holdReason;
+  final String? errorCode;
+}
+
+class WaGatewayPage {
+  const WaGatewayPage(this.items, this.nextCursor);
+
+  final List<WaGatewayMessage> items;
+  final String? nextCursor;
+}
+
 /// واجهة ضيقة فوق عقد البوابة الموثق، ليمكن اختبار السيرفر ببوابة وهمية.
+///
+/// [queryMessages] قراءة فقط لتسوية حالات الطابور مع البوابة؛ لا تحمل نصاً
+/// ولا هاتفاً، ولا تغيّر أي شيء لدى البوابة.
 abstract interface class WaGateway {
   Future<WaGatewayAck> enqueue(OutgoingMessage message);
+  Future<WaGatewayPage> queryMessages({String? since, int limit = 200});
 }
 
 /// التنفيذ الحقيقي عبر `GatewayClient` المستخدم نفسه في التطبيق.
@@ -69,6 +100,24 @@ class ConnectWaGateway implements WaGateway {
       duplicate: outcome.result == EnqueueResult.duplicate,
       status: outcome.status.name,
       gatewayId: outcome.id,
+    );
+  }
+
+  @override
+  Future<WaGatewayPage> queryMessages({String? since, int limit = 200}) async {
+    final page = await _client.messages(since: since, limit: limit);
+    return WaGatewayPage(
+      [
+        for (final message in page.items)
+          WaGatewayMessage(
+            idempotencyKey: message.idempotencyKey,
+            status: message.status.name,
+            gatewayId: message.id,
+            holdReason: message.holdReason,
+            errorCode: message.errorCode,
+          ),
+      ],
+      page.nextCursor,
     );
   }
 }

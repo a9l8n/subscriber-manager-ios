@@ -6,18 +6,31 @@ import '../../data/write/write_errors.dart';
 import '../api_server.dart';
 import '../api_tokens.dart';
 import '../clock.dart';
+import '../wa_dispatcher.dart';
 import '../wa_gateway.dart';
 
 /// الخدمات المشتركة لمسارات النطاق (CS2): نفس اتصال القاعدة والساعة التي
 /// يستخدمها السيرفر، بلا اتصال ثانٍ ولا قاعدة موازية.
 class DomainServices {
-  const DomainServices({required this.db, required this.clock, this.gateway});
+  const DomainServices({
+    required this.db,
+    required this.clock,
+    this.gateway,
+    this.dispatcher,
+    this.primary = true,
+  });
 
   final Database db;
   final Clock clock;
 
   /// بوابة الواتساب عند تهيئتها في بيئة التشغيل؛ غيابها يعني رفض الإرسال.
   final WaGateway? gateway;
+
+  /// خدمة الجدولة الخلفية عند تشغيلها في نفس العملية.
+  final WaDispatcher? dispatcher;
+
+  /// هل هذه الحاسبة السيرفر الرئيسي؟ الاحتياطي لا يرسل واتساب.
+  final bool primary;
 }
 
 /// عدد صحيح من الاستعلام مع حدين: القيمة غير الرقمية خطأ 400، والحدود تقصّ.

@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:sqflite/sqflite.dart';
+
 import 'agent_identity.dart';
 import 'api_server.dart';
 import 'server_runtime.dart';
@@ -48,6 +50,7 @@ class AppServerBootstrap {
   bool get isRunning => runtime.isRunning;
   int get port => runtime.port;
   Uri get baseUri => runtime.baseUri;
+  Database get database => runtime.database;
 
   static Future<AppServerBootstrap> start({
     required String databasePath,

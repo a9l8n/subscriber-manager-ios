@@ -210,6 +210,11 @@ List<ApiRoute> waDispatchRoutes(DomainServices services) {
       permission: Permission.messagingWrite,
       idempotent: true,
       handler: (ctx) async {
+        if (!services.primary) {
+          // الاحتياطي لا يرسل أبداً؛ التحويل يدوي بعد إثبات عزل الرئيسي.
+          throw const ApiError(409, 'backup_role',
+              'هذه الحاسبة احتياطية؛ الإرسال من السيرفر الرئيسي فقط');
+        }
         final gateway = requireGateway();
         final opId = (ctx.pathParams['opId'] ?? '').trim();
         if (opId.isEmpty) throw ApiError.badRequest('معرّف العملية مطلوب');

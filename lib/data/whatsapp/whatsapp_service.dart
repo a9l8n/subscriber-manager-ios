@@ -389,6 +389,17 @@ class WhatsappService {
         }
       });
 
+  /// بعد تسجيل موافقة صريحة: الرسائل المحجوزة بسبب الموافقة فقط تعود للطابور.
+  /// لا يمس المحجوز لأسباب أخرى (هاتف/بيانات) ولا المرسل ولا النهائي.
+  Future<int> requeueHeldForConsent(String subscriberId) =>
+      UnitOfWork(db).run((txn) => txn.update(
+            'wa_outbox',
+            {'status': 'queued', 'error': null, 'updated_at': _stamp},
+            where:
+                "subscriber_id = ? AND status = 'held' AND error = 'consent_required'",
+            whereArgs: [subscriberId],
+          ));
+
   /// إدراج رسالة مجهزة للإرسال عبر البوابة (الحمولة عقد `OutgoingMessage`).
   /// الموافقة الصريحة شرط دائماً: لا إرسال عبر البوابة بموافقة مجهولة أو مرفوضة.
   Future<WaEnqueueOutcome> enqueuePrepared({
@@ -518,6 +529,28 @@ class WhatsappService {
 
   // ───────── القوالب ─────────
 
+  Future<List<WaTemplateRow>> templates() =>
+      ReadSession.run(db, (session) async {
+        final rows = await session.query('wa_templates',
+            orderBy: 'event_type ASC, variant_id ASC');
+        return [for (final row in rows) WaTemplateRow(row)];
+      });
+
+  Future<List<WaActiveTemplateRow>> activeTemplates() =>
+      ReadSession.run(db, (session) async {
+        final rows = await session.query('wa_active_templates',
+            orderBy: 'event_type ASC');
+        return [for (final row in rows) WaActiveTemplateRow(row)];
+      });
+
+  Future<bool> hasTemplate(String eventType, String variantId) =>
+      ReadSession.run(db, (session) async {
+        final row = await session.first('wa_templates',
+            where: 'event_type = ? AND variant_id = ?',
+            whereArgs: [eventType, variantId]);
+        return row != null;
+      });
+
   Future<void> putTemplate(String eventType, String variantId, String text,
           {String? name}) =>
       UnitOfWork(db).run((txn) async {
@@ -547,5 +580,56 @@ class WhatsappService {
         final row = await session.first('wa_active_templates',
             where: 'event_type = ?', whereArgs: [eventType]);
         return row?['variant_id']?.toString();
+      });
+
+  // ───────── إدارة المواعيد ─────────
+
+  /// إعادة جدولة رسالة لم تُرسل بعد (queued/held) وتحديث الحمولة نفسها في
+  /// نفس المعاملة حتى لا يُرسل العقد القديم بموعد مختلف عن الصف.
+  Future<WaOutboxRow> rescheduleOutbox(
+    String opId, {
+    required DateTime scheduledAt,
+    DateTime? expiresAt,
+  }) =>
+      UnitOfWork(db).run((txn) async {
+        final rows = await txn.query('wa_outbox',
+            where: "op_id = ? AND status IN ('queued','held')",
+            whereArgs: [opId],
+            limit: 1);
+        if (rows.isEmpty) {
+          throw StateError('لا يمكن إعادة جدولة رسالة بهذه الحالة');
+        }
+        final row = rows.first;
+        final effectiveExpiry = expiresAt ??
+            DateTime.tryParse('${row['expires_at'] ?? ''}');
+        if (effectiveExpiry != null && !effectiveExpiry.isAfter(scheduledAt)) {
+          throw ArgumentError.value(scheduledAt, 'scheduledAt',
+              'موعد الإرسال يجب أن يسبق انتهاء الصلاحية');
+        }
+        final decoded = jsonDecode('${row['payload_json']}');
+        if (decoded is! Map) {
+          throw StateError('حمولة الرسالة غير قابلة لإعادة الجدولة');
+        }
+        final payload = Map<String, dynamic>.from(decoded)
+          ..['scheduledAt'] = scheduledAt.toUtc().toIso8601String();
+        if (effectiveExpiry != null) {
+          payload['expiresAt'] = effectiveExpiry.toUtc().toIso8601String();
+        }
+        final changed = await txn.update(
+          'wa_outbox',
+          {
+            'scheduled_at': scheduledAt.toUtc().toIso8601String(),
+            'expires_at': effectiveExpiry?.toUtc().toIso8601String(),
+            'payload_json': jsonEncode(payload),
+            'error': null,
+            'updated_at': _stamp,
+          },
+          where: 'op_id = ? AND status = ?',
+          whereArgs: [opId, row['status']],
+        );
+        if (changed != 1) throw StateError('تغيّرت حالة الرسالة أثناء إعادة الجدولة');
+        final updated =
+            await txn.query('wa_outbox', where: 'op_id = ?', whereArgs: [opId], limit: 1);
+        return WaOutboxRow(updated.first);
       });
 }

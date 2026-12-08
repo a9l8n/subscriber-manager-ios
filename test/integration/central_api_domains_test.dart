@@ -10,6 +10,7 @@ import 'package:wakeel_app/data/finance/financial_dashboard.dart';
 import 'package:wakeel_app/server/agent_identity.dart';
 import 'package:wakeel_app/server/api_server.dart';
 import 'package:wakeel_app/server/domain/domain_routes.dart';
+import 'package:wakeel_app/server/wa_dispatcher.dart';
 import 'package:wakeel_app/server/wa_gateway.dart';
 import 'package:wakeel_app/services/messaging/gateway_models.dart';
 
@@ -32,6 +33,10 @@ class _FakeGateway implements WaGateway {
       gatewayId: 'gw_${sent.length}',
     );
   }
+
+  @override
+  Future<WaGatewayPage> queryMessages({String? since, int limit = 200}) async =>
+      const WaGatewayPage([], null);
 }
 
 class _FakePortal implements PortalAuthenticator {
@@ -120,19 +125,26 @@ void main() {
   late _Client client;
   late DateTime now;
   late _FakeGateway gateway;
+  late WaDispatcher dispatcher;
 
   setUp(() async {
     env = RelationalEnv();
     await env.setUp();
     now = DateTime.utc(2026, 1, 10, 12);
     gateway = _FakeGateway();
+    dispatcher = WaDispatcher(
+      db: env.db,
+      clock: () => now,
+      gateway: gateway,
+      interval: const Duration(hours: 1),
+    );
     server = MilanoApiServer(
       db: env.db,
       portalAuthenticator: _FakePortal(),
       clock: () => now,
       random: Random(7),
-      extraRoutes:
-          centralDomainRoutes(env.db, clock: () => now, gateway: gateway),
+      extraRoutes: centralDomainRoutes(env.db,
+          clock: () => now, gateway: gateway, dispatcher: dispatcher),
     );
     await server.start();
     client = _Client(server.baseUri);
@@ -140,6 +152,7 @@ void main() {
 
   tearDown(() async {
     client.close();
+    await dispatcher.stop();
     await server.close();
     await env.tearDown();
   });
@@ -1411,6 +1424,162 @@ void main() {
       expect(statuses['r2'], 'cancelled');
       expect(statuses['o1'], 'queued');
       expect(statuses['r3'], 'sent');
+    });
+
+    test('التحكم بالجدولة الخلفية: معطّلة افتراضياً ثم تفعيل وإيقاف', () async {
+      final token = await login();
+
+      final initial =
+          await client.get('/api/v1/messaging/dispatcher', token: token);
+      expect(initial.status, 200, reason: initial.text);
+      expect(initial.data!['enabled'], false);
+      expect(initial.data!['running'], false);
+      expect(initial.data!['primary'], true);
+
+      final enabled = await client.put('/api/v1/messaging/dispatcher',
+          token: token, idempotencyKey: 'disp-1', body: {'enabled': true});
+      expect(enabled.status, 200, reason: enabled.text);
+      expect(enabled.data!['enabled'], true);
+      expect(enabled.data!['running'], true);
+
+      final tick = await client.post('/api/v1/messaging/dispatcher/tick',
+          token: token, idempotencyKey: 'disp-tick');
+      expect(tick.status, 200, reason: tick.text);
+      expect(tick.data!['skipped'], false);
+
+      final disabled = await client.put('/api/v1/messaging/dispatcher',
+          token: token, idempotencyKey: 'disp-2', body: {'enabled': false});
+      expect(disabled.data!['enabled'], false);
+      expect(disabled.data!['running'], false);
+
+      final viewerDenied = await client.put('/api/v1/messaging/dispatcher',
+          token: await pairViewer(token),
+          idempotencyKey: 'disp-3',
+          body: {'enabled': true});
+      expect(viewerDenied.status, 403);
+    });
+
+    test('القوالب وإدارة المواعيد: حفظ وتفعيل وإعادة جدولة آمنة', () async {
+      final token = await login();
+
+      final empty =
+          await client.get('/api/v1/messaging/templates', token: token);
+      expect(empty.status, 200, reason: empty.text);
+      expect(empty.data!['items'], isEmpty);
+
+      final saved = await client.put(
+          '/api/v1/messaging/templates/debtReminder/soft',
+          token: token,
+          idempotencyKey: 'tpl-1',
+          body: {'text': 'تذكير لطيف', 'name': 'لطيف'});
+      expect(saved.status, 200, reason: saved.text);
+      await client.put('/api/v1/messaging/templates/debtReminder/firm',
+          token: token,
+          idempotencyKey: 'tpl-2',
+          body: {'text': 'تذكير حازم'});
+
+      final activated = await client.post(
+          '/api/v1/messaging/templates/debtReminder/active',
+          token: token,
+          idempotencyKey: 'tpl-act',
+          body: {'variantId': 'soft'});
+      expect(activated.status, 200, reason: activated.text);
+      final missing = await client.post(
+          '/api/v1/messaging/templates/debtReminder/active',
+          token: token,
+          idempotencyKey: 'tpl-act-2',
+          body: {'variantId': 'nope'});
+      expect(missing.status, 404);
+
+      final list =
+          await client.get('/api/v1/messaging/templates', token: token);
+      final items = (list.data!['items'] as List).cast<Map>();
+      expect(items.length, 2);
+      expect(
+          items.firstWhere((e) => e['variantId'] == 'soft')['active'], true);
+      expect(
+          items.firstWhere((e) => e['variantId'] == 'firm')['active'], false);
+
+      Future<void> outboxRow(String op, String status) => env.db.insert(
+            'wa_outbox',
+            {
+              'op_id': op,
+              'kind': 'reminder',
+              'payload_json': jsonEncode({
+                'scheduledAt': now.toIso8601String(),
+                'expiresAt':
+                    now.add(const Duration(hours: 1)).toIso8601String(),
+              }),
+              'status': status,
+              'rejected': 0,
+              'created_at': now.toIso8601String(),
+              'expires_at': now.add(const Duration(hours: 1)).toIso8601String(),
+            },
+          );
+      await outboxRow('op-sched', 'queued');
+      await outboxRow('op-sent', 'sent');
+
+      final newTime = now.add(const Duration(minutes: 30));
+      final moved = await client.patch(
+          '/api/v1/messaging/outbox/op-sched/schedule',
+          token: token,
+          idempotencyKey: 'sched-1',
+          body: {'scheduledAt': newTime.toIso8601String()});
+      expect(moved.status, 200, reason: moved.text);
+      final row = await env.db.rawQuery(
+          'SELECT scheduled_at, payload_json FROM wa_outbox WHERE op_id = ?',
+          ['op-sched']);
+      expect(row.first['scheduled_at'], newTime.toUtc().toIso8601String());
+      expect(jsonDecode('${row.first['payload_json']}')['scheduledAt'],
+          newTime.toUtc().toIso8601String(),
+          reason: 'الحمولة تُحدّث مع الصف في نفس المعاملة');
+
+      final afterExpiry = await client.patch(
+          '/api/v1/messaging/outbox/op-sched/schedule',
+          token: token,
+          idempotencyKey: 'sched-2',
+          body: {
+            'scheduledAt': now.add(const Duration(hours: 2)).toIso8601String()
+          });
+      expect(afterExpiry.status, 400, reason: afterExpiry.text);
+
+      final sent = await client.patch(
+          '/api/v1/messaging/outbox/op-sent/schedule',
+          token: token,
+          idempotencyKey: 'sched-3',
+          body: {'scheduledAt': newTime.toIso8601String()});
+      expect(sent.status, 409, reason: sent.text);
+    });
+
+    test('السيرفر الاحتياطي يرفض إرسال الواتساب', () async {
+      await seedSubscriber();
+      final token = await login();
+      await setConsent(token, 'optedIn');
+      final created = await enqueue(token, key: 'wa-backup');
+      final opId = created.data!['opId'] as String;
+
+      final backup = MilanoApiServer(
+        db: env.db,
+        portalAuthenticator: _FakePortal(),
+        clock: () => now,
+        random: Random(8),
+        extraRoutes: centralDomainRoutes(env.db,
+            clock: () => now, gateway: gateway, primary: false),
+      );
+      await backup.start();
+      final backupClient = _Client(backup.baseUri);
+      try {
+        final res = await backupClient.post(
+            '/api/v1/messaging/outbox/$opId/send',
+            token: token,
+            idempotencyKey: 'send-backup');
+        expect(res.status, 409, reason: res.text);
+        expect((res.error!)['code'], 'backup_role');
+        expect(gateway.sent, isEmpty);
+      } finally {
+        backupClient.close();
+        await backup.close();
+      }
     });
   });
 }

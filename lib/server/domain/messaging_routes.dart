@@ -79,11 +79,16 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
               'الحقل "status" يجب أن يكون أحد: ${WaConsent.values.map((v) => v.name).join(', ')}');
         }
         final source = ctx.optionalString(body, 'source') ?? 'api';
-        await service().setConsent(id, consent, source: source);
+        final wa = service();
+        await wa.setConsent(id, consent, source: source);
+        final requeued = consent == WaConsent.optedIn
+            ? await wa.requeueHeldForConsent(id)
+            : 0;
         return ApiResult(200, {
           'subscriberId': id,
           'status': consent.name,
           'source': source,
+          if (requeued > 0) 'requeued': requeued,
         });
       },
     ),
@@ -187,6 +192,112 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
           'start': quiet.start,
           'end': quiet.end,
         });
+      },
+    ),
+
+    // ───────── القوالب ─────────
+
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/messaging/templates',
+      permission: Permission.messagingRead,
+      handler: (ctx) async {
+        final wa = service();
+        final active = {
+          for (final row in await wa.activeTemplates())
+            row.eventType: row.variantId
+        };
+        return ApiResult(200, {
+          'items': [
+            for (final row in await wa.templates())
+              {
+                'eventType': row.eventType,
+                'variantId': row.variantId,
+                'name': row.name,
+                'text': row.templateText,
+                'active': active[row.eventType] == row.variantId,
+              }
+          ],
+        });
+      },
+    ),
+    ApiRoute(
+      method: 'PUT',
+      path: '/api/v1/messaging/templates/:eventType/:variantId',
+      permission: Permission.messagingWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final eventType = (ctx.pathParams['eventType'] ?? '').trim();
+        final variantId = (ctx.pathParams['variantId'] ?? '').trim();
+        if (eventType.isEmpty || variantId.isEmpty) {
+          throw ApiError.badRequest('نوع الحدث ومعرّف النسخة مطلوبان');
+        }
+        final body = ctx.requireObjectBody();
+        final text = ctx.requireString(body, 'text');
+        if (text.length > 4000) {
+          throw ApiError.badRequest('نص القالب أطول من الحد المسموح');
+        }
+        final name = ctx.optionalString(body, 'name');
+        await service().putTemplate(eventType, variantId, text, name: name);
+        return ApiResult(200, {
+          'eventType': eventType,
+          'variantId': variantId,
+          'name': name,
+        });
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/messaging/templates/:eventType/active',
+      permission: Permission.messagingWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final eventType = (ctx.pathParams['eventType'] ?? '').trim();
+        if (eventType.isEmpty) throw ApiError.badRequest('نوع الحدث مطلوب');
+        final body = ctx.requireObjectBody();
+        final variantId = ctx.requireString(body, 'variantId');
+        final wa = service();
+        if (!await wa.hasTemplate(eventType, variantId)) {
+          throw ApiError.notFound('نسخة القالب غير موجودة');
+        }
+        await wa.setActiveTemplate(eventType, variantId);
+        return ApiResult(200, {
+          'eventType': eventType,
+          'variantId': variantId,
+        });
+      },
+    ),
+
+    // ───────── إدارة المواعيد ─────────
+
+    ApiRoute(
+      method: 'PATCH',
+      path: '/api/v1/messaging/outbox/:opId/schedule',
+      permission: Permission.messagingWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final opId = (ctx.pathParams['opId'] ?? '').trim();
+        if (opId.isEmpty) throw ApiError.badRequest('معرّف العملية مطلوب');
+        final body = ctx.requireObjectBody();
+        final scheduledAt = optionalDate(body, 'scheduledAt');
+        if (scheduledAt == null) {
+          throw ApiError.badRequest('الحقل "scheduledAt" مطلوب');
+        }
+        final expiresAt = optionalDate(body, 'expiresAt');
+        try {
+          final row = await service()
+              .rescheduleOutbox(opId, scheduledAt: scheduledAt, expiresAt: expiresAt);
+          return ApiResult(200, {
+            'opId': row.opId,
+            'status': row.status,
+            'scheduledAt': row.scheduledAt,
+            'expiresAt': row.expiresAt,
+          });
+        } on StateError catch (error) {
+          throw ApiError(409, 'not_reschedulable', '${error.message}');
+        } on ArgumentError catch (error) {
+          throw ApiError.badRequest('${error.message}');
+        }
       },
     ),
   ];

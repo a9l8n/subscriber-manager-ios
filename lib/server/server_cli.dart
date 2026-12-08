@@ -22,6 +22,7 @@ class ServerCliConfig {
     this.allowLan = false,
     this.tlsCertificatePath,
     this.tlsPrivateKeyPath,
+    this.serverRole = 'primary',
   });
 
   /// منفذ الـAPI المركزي الافتراضي (يطابق `MilanoServerRuntime.defaultPort`).
@@ -35,6 +36,11 @@ class ServerCliConfig {
   final bool allowLan;
   final String? tlsCertificatePath;
   final String? tlsPrivateKeyPath;
+
+  /// `primary` (الكاتب الوحيد) أو `backup` (لا يرسل ولا يكتب حتى تحويل يدوي).
+  final String serverRole;
+
+  bool get isPrimary => serverRole == 'primary';
 
   bool get tlsConfigured =>
       tlsCertificatePath != null && tlsPrivateKeyPath != null;
@@ -62,6 +68,7 @@ const String serverCliUsage = '''
   milano_server --database <path> [--port <port>]
                 [--bind <address> --allow-lan]
                 [--tls-cert <pem> --tls-key <pem>]
+                [--role primary|backup]
   milano_server --help
 
 الخيارات:
@@ -71,12 +78,14 @@ const String serverCliUsage = '''
   --allow-lan        موافقة صريحة على الاستماع لعناوين غير loopback
   --tls-cert         شهادة السيرفر PEM (أو MILANO_TLS_CERT)
   --tls-key          مفتاح السيرفر PEM (أو MILANO_TLS_KEY)
+  --role             دور الحاسبة: primary (افتراضي) أو backup (أو MILANO_SERVER_ROLE)
   --help, -h         هذه المساعدة
 
 ملاحظات:
   - أي عنوان غير loopback يتطلب --allow-lan وTLS معاً؛ لا اتصال غير آمن.
   - عبارة مفتاح الشهادة إن وُجدت تُقرأ من MILANO_TLS_KEY_PASSWORD فقط.
   - سيرفر واحد فقط لكل قاعدة بيانات (قفل ملف حصري).
+  - الاحتياطي لا يرسل واتساب ولا يتحول لكاتب إلا بتحويل يدوي بعد إثبات عزل الرئيسي.
 ''';
 
 /// يحلّل أوامر وضع السيرفر. لا يقرأ البيئة الحقيقية إلا عند عدم تمرير [environment].
@@ -92,6 +101,7 @@ ServerCliCommand parseServerCli(
   var allowLan = false;
   String? tlsCertificate;
   String? tlsPrivateKey;
+  String? role;
   var help = false;
 
   String valueAfter(int index, String option) {
@@ -134,6 +144,9 @@ ServerCliCommand parseServerCli(
       case '--tls-key':
         tlsPrivateKey = valueAfter(i, arg);
         i++;
+      case '--role':
+        role = valueAfter(i, arg);
+        i++;
       case '--help' || '-h':
         help = true;
       default:
@@ -173,6 +186,15 @@ ServerCliCommand parseServerCli(
         'TLS يحتاج شهادة السيرفر ومفتاحها معاً (--tls-cert و--tls-key)');
   }
 
+  final effectiveRole =
+      (role ?? (env['MILANO_SERVER_ROLE'] ?? '').trim()).toLowerCase();
+  if (effectiveRole.isNotEmpty &&
+      effectiveRole != 'primary' &&
+      effectiveRole != 'backup') {
+    throw const ServerCliUsageException(
+        'الدور يجب أن يكون primary أو backup');
+  }
+
   return ServerCliRun(ServerCliConfig(
     databasePath: path,
     port: port ?? envPort ?? ServerCliConfig.defaultPort,
@@ -180,6 +202,7 @@ ServerCliCommand parseServerCli(
     allowLan: effectiveAllowLan,
     tlsCertificatePath: effectiveCert.isEmpty ? null : effectiveCert,
     tlsPrivateKeyPath: effectiveKey.isEmpty ? null : effectiveKey,
+    serverRole: effectiveRole.isEmpty ? 'primary' : effectiveRole,
   ));
 }
 

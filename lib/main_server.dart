@@ -11,14 +11,16 @@ import 'server/domain/domain_routes.dart';
 import 'server/ftth_portal_authenticator.dart';
 import 'server/server_cli.dart';
 import 'server/tls.dart';
+import 'server/wa_dispatcher.dart';
 import 'server/wa_gateway.dart';
 import 'services/ftth_api.dart';
 
 /// مقبض رفيع حول السيرفر المضمّن في هذه العملية.
 class _BootstrapHandle implements ServerCliHandle {
-  _BootstrapHandle(this._bootstrap);
+  _BootstrapHandle(this._bootstrap, this._dispatcher);
 
   final AppServerBootstrap _bootstrap;
+  final WaDispatcher? _dispatcher;
 
   @override
   int get port => _bootstrap.port;
@@ -27,7 +29,11 @@ class _BootstrapHandle implements ServerCliHandle {
   String get host => _bootstrap.baseUri.host;
 
   @override
-  Future<void> stop() => _bootstrap.stop();
+  Future<void> stop() async {
+    // إيقاف الجدولة قبل إغلاق القاعدة حتى لا تكتب دورة جارية بعد الإغلاق.
+    await _dispatcher?.stop();
+    await _bootstrap.stop();
+  }
 }
 
 /// ينتظر أول إشارة إيقاف متاحة على المنصة.
@@ -55,6 +61,7 @@ Future<void> main(List<String> args) async {
   await databaseFactoryFfi.setDatabasesPath(support.path);
   final defaultDatabasePath = await WakeelDatabase.defaultPath();
 
+  WaDispatcher? dispatcherRef;
   final code = await runServerCli(
     args: args,
     defaultDatabasePath: defaultDatabasePath,
@@ -82,10 +89,24 @@ Future<void> main(List<String> args) async {
               WaGatewayConfig.fromEnvironment(Platform.environment);
           final gateway =
               gatewayConfig == null ? null : ConnectWaGateway(gatewayConfig);
-          return centralDomainRoutes(db, clock: clock, gateway: gateway);
+          final dispatcher = WaDispatcher(
+            db: db,
+            clock: clock,
+            gateway: gateway,
+            primary: config.isPrimary,
+          );
+          dispatcherRef = dispatcher;
+          return centralDomainRoutes(db,
+              clock: clock,
+              gateway: gateway,
+              dispatcher: dispatcher,
+              primary: config.isPrimary);
         },
       );
-      return _BootstrapHandle(bootstrap);
+      // يبدأ بعد تشغيل الـAPI: يستصلح العالق من انهيار سابق ثم يجدول دورياً
+      // (معطّل منطقياً حتى يُفعَّل صراحةً من الإعدادات أو مسار التحكم).
+      await dispatcherRef?.start();
+      return _BootstrapHandle(bootstrap, dispatcherRef);
     },
     shutdown: _shutdownSignal(),
   );
