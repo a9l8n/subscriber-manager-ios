@@ -584,6 +584,8 @@ class RestoreService {
       // بصمة المحتوى: تمنع إعلان «اكتمل» على ملف ليس النسخة الجديدة فعلاً.
       final swapSha = await _sha256File(swapSource);
       final base = {
+        // هل كان للهدف أصل؟ بدونه لا يُفرَّق انقطاع أول استعادة عن أصل مفقود.
+        'hadTarget': await storage.exists(targetPath),
         'target': targetPath,
         'staging': swapSource,
         'stagingSha256': swapSha,
@@ -591,16 +593,14 @@ class RestoreService {
         'backupId': verification.manifest.backupId,
         'at': _stamp,
       };
-      await journal.writeAsString(jsonEncode({...base, 'phase': 'prepared'}),
-          flush: true);
+      await _writeJournal(journal, {...base, 'phase': 'prepared'});
       if (await storage.exists(targetPath)) {
         await storage.rename(targetPath, beforePath);
       }
       await onPhase?.call('moved-before');
       await storage.rename(swapSource, targetPath);
       await onPhase?.call('moved-staging');
-      await journal.writeAsString(jsonEncode({...base, 'phase': 'done'}),
-          flush: true);
+      await _writeJournal(journal, {...base, 'phase': 'done'});
       return RestoreOutcome(
         backupId: verification.manifest.backupId,
         committed: true,
@@ -711,38 +711,49 @@ class RestoreService {
       final expected = '${data['stagingSha256'] ?? ''}';
       if (expected.isNotEmpty && await _sha256File(target.path) != expected) {
         // الهدف الحالي ليس النسخة الجديدة (استبدال لم يكتمل/ملف خارجي).
-        // نحفظه جانباً ثم نعيد الأصل إن وُجد.
-        final mismatched = '$targetPath.mismatched-$_stamp';
-        await target.rename(mismatched);
-        if (await before.exists()) {
+        // نحفظه جانباً ثم نعيد الأصل إن وُجد. الاستثناء: كان للهدف أصل ولا
+        // `before`، فالأرجح أنه الأصل نفسه أعاده استرداد انقطع قبل تسجيله.
+        final hasBefore = await before.exists();
+        if (hasBefore || data['hadTarget'] != true) {
+          await target.rename('$targetPath.mismatched-$_stamp');
+        }
+        if (hasBefore) {
           await before.rename(target.path);
-          await journal.writeAsString(
-              jsonEncode({...data, 'phase': 'rolled-back'}),
-              flush: true);
+          await _writeJournal(journal, {...data, 'phase': 'rolled-back'});
           return 'rolled-back-after-mismatch';
         }
-        await journal.writeAsString(
-            jsonEncode({...data, 'phase': 'needs-manual'}),
-            flush: true);
+        await _writeJournal(journal, {...data, 'phase': 'needs-manual'});
         return 'needs-manual';
       }
-      await journal.writeAsString(jsonEncode({...data, 'phase': 'done'}),
-          flush: true);
+      await _writeJournal(journal, {...data, 'phase': 'done'});
       return 'completed-forward';
     }
     if (!await target.exists() && await before.exists()) {
       await before.rename(target.path);
-      await journal.writeAsString(jsonEncode({...data, 'phase': 'rolled-back'}),
-          flush: true);
+      await _writeJournal(journal, {...data, 'phase': 'rolled-back'});
       return 'rolled-back';
     }
     if (await target.exists() && await staging.exists()) {
       // لم يبدأ الاستبدال بعد.
-      await journal.writeAsString(jsonEncode({...data, 'phase': 'rolled-back'}),
-          flush: true);
+      await _writeJournal(journal, {...data, 'phase': 'rolled-back'});
+      return 'rolled-back';
+    }
+    if (data['hadTarget'] == false &&
+        !await target.exists() &&
+        !await before.exists()) {
+      // لم يكن هناك أصل ولم يتم التبديل: لا شيء يُستعاد.
+      await _writeJournal(journal, {...data, 'phase': 'rolled-back'});
       return 'rolled-back';
     }
     return 'needs-manual';
+  }
+
+  /// كتابة ذرّية: انقطاع أثناء الكتابة يُبقي السجل السابق كاملاً.
+  static Future<void> _writeJournal(
+      File journal, Map<String, dynamic> data) async {
+    final writing = File('${journal.path}.writing');
+    await writing.writeAsString(jsonEncode(data), flush: true);
+    await writing.rename(journal.path);
   }
 
   static Future<String> _sha256File(String path) async {
