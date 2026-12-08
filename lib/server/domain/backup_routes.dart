@@ -1,16 +1,12 @@
 import 'dart:convert';
-import 'dart:io';
 
-import '../../core/app_version.dart';
 import '../../data/access/read_session.dart';
 import '../../data/backup/backup_queue.dart';
 import '../../data/backup/backup_retention.dart';
-import '../../data/db/unit_of_work.dart';
-import '../../data/backup/database_backup_service.dart';
 import '../api_server.dart';
 import '../api_tokens.dart';
-import '../audit_log.dart';
 import '../permissions.dart';
+import '../server_backups.dart';
 import 'domain_support.dart';
 
 /// أحدث نسخة ملفها موجود ويطابق بصمته، مع عمرها. null = لا نقطة استعادة
@@ -18,7 +14,7 @@ import 'domain_support.dart';
 Future<Map<String, Object?>?> _lastRestorePoint(
     String dbPath, List<BackupQueueRow> rows, DateTime now) async {
   for (final row in rows.reversed) {
-    final file = _artifactFile(dbPath, row.backupId);
+    final file = serverBackupFile(dbPath, row.backupId);
     if (!await file.exists()) continue;
     if (await ApiTokens.hash(await file.readAsString()) !=
         row.encryptedSha256) {
@@ -35,18 +31,7 @@ Future<Map<String, Object?>?> _lastRestorePoint(
   return null;
 }
 
-Future<bool> _intact(File file, String sha) async =>
-    await file.exists() && await ApiTokens.hash(await file.readAsString()) == sha;
-
 final RegExp _backupIdPattern = RegExp(r'^bk-[0-9]+-[0-9a-f]{12}$');
-
-/// مجلد النسخ المشفرة بجوار قاعدة البيانات (لا داخل مجلد النظام المؤقت).
-Directory _backupDir(String dbPath) => Directory('$dbPath.backups');
-
-String _fileName(String backupId) => '$backupId.milano-backup.json';
-
-File _artifactFile(String dbPath, String backupId) => File(
-    '${_backupDir(dbPath).path}${Platform.pathSeparator}${_fileName(backupId)}');
 
 String _requireDbPath(ApiRequestContext ctx) {
   final path = ctx.services.db.path;
@@ -86,86 +71,26 @@ int _retentionCount(Map<String, Object?> body, String key, int fallback) {
   return value;
 }
 
-/// يخطط (ويطبّق عند [apply]) سياسة الاحتفاظ على نسخ هذا السيرفر.
 Future<Map<String, Object?>> _retention(
   ApiRequestContext ctx,
   DomainServices services,
   Map<String, Object?> body,
 ) async {
-  final dbPath = _requireDbPath(ctx);
-  final policy = RetentionPolicy(
-    daily: _retentionCount(body, 'daily', 14),
-    weekly: _retentionCount(body, 'weekly', 8),
-    monthly: _retentionCount(body, 'monthly', 12),
-  );
-  final apply = body['apply'] == true;
+  _requireDbPath(ctx);
   final warnBytes = body['warnBytes'];
-  final rows = await BackupQueueService(db: services.db).all();
-  final protected = {
-    for (final row in await services.db.query('backup_protected'))
-      '${row['backup_id']}'
-  };
-  final sizes = <String, int>{};
-  final candidates = <RetentionCandidate>[];
-  for (final row in rows) {
-    final file = _artifactFile(dbPath, row.backupId);
-    sizes[row.backupId] = await file.exists() ? await file.length() : 0;
-    candidates.add(RetentionCandidate(
-      backupId: row.backupId,
-      createdAt: DateTime.tryParse(row.createdAt ?? ''),
-      intact: await _intact(file, row.encryptedSha256),
-      protected: protected.contains(row.backupId),
-      busy: row.status == 'uploading',
-    ));
-  }
-  final plan = planRetention(candidates, policy);
-  final deleted = <String>[];
-  if (apply) {
-    for (final id in plan.delete) {
-      final removed = await UnitOfWork(services.db).run((txn) async {
-        // أعيد الفحص داخل المعاملة: ربما حُميت النسخة بعد التخطيط.
-        final guard = await txn.query('backup_protected',
-            where: 'backup_id = ?', whereArgs: [id], limit: 1);
-        if (guard.isNotEmpty) return false;
-        final count = await txn.delete('backup_queue',
-            where: "backup_id = ? AND status <> 'uploading'", whereArgs: [id]);
-        if (count != 1) return false;
-        await txn.insert('backup_history', {
-          'backup_id': id,
-          'event': 'retention_delete',
-          'detail_json': jsonEncode(policy.toJson()),
-          'at': services.clock().toUtc().toIso8601String(),
-        });
-        return true;
-      });
-      if (!removed) continue;
-      final file = _artifactFile(dbPath, id);
-      if (await file.exists()) await file.delete();
-      deleted.add(id);
-      await AuditLog(services.db, clock: services.clock).append(
-        action: 'backup.retention_delete',
-        outcome: 'success',
-        actor: ctx.requireAuth.deviceId,
-        resource: 'backup:$id',
-        requestId: ctx.requestId,
-      );
-    }
-  }
-  final totalBytes = sizes.values.fold<int>(0, (a, b) => a + b) -
-      deleted.fold<int>(0, (a, id) => a + (sizes[id] ?? 0));
-  return {
-    'policy': policy.toJson(),
-    'dryRun': !apply,
-    'keep': plan.keep.length,
-    'toDelete': plan.delete,
-    'deleted': deleted,
-    'damaged': [
-      for (final c in candidates)
-        if (!c.intact) c.backupId
-    ],
-    'totalBytes': totalBytes,
-    if (warnBytes is int) 'overLimit': totalBytes > warnBytes,
-  };
+  return applyServerRetention(
+    db: services.db,
+    clock: services.clock,
+    policy: RetentionPolicy(
+      daily: _retentionCount(body, 'daily', 14),
+      weekly: _retentionCount(body, 'weekly', 8),
+      monthly: _retentionCount(body, 'monthly', 12),
+    ),
+    apply: body['apply'] == true,
+    actor: ctx.requireAuth.deviceId,
+    requestId: ctx.requestId,
+    warnBytes: warnBytes is int ? warnBytes : null,
+  );
 }
 
 /// مسارات النسخ الاحتياطي المشفّر عبر الـAPI (CS7):
@@ -181,7 +106,7 @@ List<ApiRoute> backupRoutes(DomainServices services) => [
         permission: Permission.backupRun,
         idempotent: true,
         handler: (ctx) async {
-          final dbPath = _requireDbPath(ctx);
+          _requireDbPath(ctx);
           final body = ctx.requireObjectBody();
           final passphrase = body['passphrase'];
           if (passphrase is! String || passphrase.length < 12) {
@@ -191,46 +116,11 @@ List<ApiRoute> backupRoutes(DomainServices services) => [
           if (passphrase.length > 1024) {
             throw ApiError.badRequest('عبارة التشفير طويلة جداً');
           }
-          final auth = ctx.requireAuth;
-          final identity = await ctx.services.auth.savedIdentity();
-          final service = DatabaseBackupService(
+          final artifact = await createServerBackup(
             db: services.db,
+            clock: services.clock,
             passphrase: passphrase,
-            context: BackupContext(
-              agentId: identity?.portalAccountId ?? 'unknown',
-              deviceId: auth.deviceId,
-              appVersion: appVersion,
-            ),
-            now: services.clock,
-          );
-          final artifact = await service.create();
-          final dir = _backupDir(dbPath);
-          await dir.create(recursive: true);
-          final file = _artifactFile(dbPath, artifact.backupId);
-          await service.writeArtifact(artifact, file.path);
-          try {
-            await BackupQueueService(db: services.db, now: services.clock)
-                .enqueue(
-              artifact,
-              encryptedPath: file.path,
-            );
-          } catch (_) {
-            // لا نترك نسخة يتيمة بلا صف طابور.
-            try {
-              await file.delete();
-            } catch (_) {}
-            rethrow;
-          }
-          await AuditLog(services.db, clock: services.clock).append(
-            action: 'backup.create',
-            outcome: 'success',
-            actor: auth.deviceId,
-            resource: 'backup:${artifact.backupId}',
-            detail: {
-              'backupId': artifact.backupId,
-              'sha256': artifact.envelopeSha256,
-              'ledgerEntries': artifact.manifest.ledgerEntries,
-            },
+            deviceId: ctx.requireAuth.deviceId,
             requestId: ctx.requestId,
           );
           return ApiResult(201, {
@@ -292,7 +182,7 @@ List<ApiRoute> backupRoutes(DomainServices services) => [
           final dbPath = _requireDbPath(ctx);
           final row = await _queueRow(ctx, id);
           if (row == null) throw ApiError.notFound('النسخة غير موجودة');
-          final file = _artifactFile(dbPath, id);
+          final file = serverBackupFile(dbPath, id);
           if (!await file.exists()) {
             throw const ApiError(
                 409, 'backup_corrupt', 'ملف النسخة المشفرة مفقود من السيرفر');
@@ -361,7 +251,7 @@ List<ApiRoute> backupRoutes(DomainServices services) => [
           final dbPath = _requireDbPath(ctx);
           final row = await _queueRow(ctx, id);
           if (row == null) throw ApiError.notFound('النسخة غير موجودة');
-          final file = _artifactFile(dbPath, id);
+          final file = serverBackupFile(dbPath, id);
           String? actual;
           if (await file.exists()) {
             actual = await ApiTokens.hash(await file.readAsString());

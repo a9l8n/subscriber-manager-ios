@@ -7,9 +7,11 @@ import 'clock.dart';
 import 'portal_sync.dart';
 import 'push/push_service.dart';
 import 'reminder_generator.dart';
+import 'server_backups.dart';
 
 /// دورة خلفية على السيرفر الرئيسي: مزامنة البوابة (إن هُيئت)، ثم اكتشاف التفعيل
-/// الخارجي، ثم رفع أحداث الإشعارات وإرسالها. لا تكتب أي أثر مالي.
+/// الخارجي، ثم النسخة اليومية، ثم رفع أحداث الإشعارات وإرسالها. لا تكتب أي أثر
+/// مالي.
 class BackgroundMonitor {
   BackgroundMonitor({
     required this.db,
@@ -17,6 +19,7 @@ class BackgroundMonitor {
     required this.push,
     this.portal,
     this.reminders,
+    this.backups,
     this.interval = const Duration(minutes: 1),
     this.primary = true,
     this.mayWrite,
@@ -27,6 +30,7 @@ class BackgroundMonitor {
   final PushService push;
   final PortalSync? portal;
   final ReminderGenerator? reminders;
+  final AutoBackup? backups;
 
   /// نتيجة آخر مزامنة فعلية (غير المتجاوزة بسبب الفاصل الزمني).
   PortalSyncResult? lastSync;
@@ -70,6 +74,19 @@ class BackgroundMonitor {
     }
   }
 
+  /// نجاح النسخة إشعار لكل نسخة، وفشلها إشعار واحد باليوم.
+  Future<void> _autoBackup() async {
+    final result = await backups?.run();
+    if (result == AutoBackupResult.created) {
+      await push.raise(
+          PushCategory.backupResult, 'backup:${backups!.lastBackupId}:created',
+          ref: backups!.lastBackupId);
+    } else if (result == AutoBackupResult.failed) {
+      final day = clock().toUtc().toIso8601String().substring(0, 10);
+      await push.raise(PushCategory.backupResult, 'backup:auto-failed:$day');
+    }
+  }
+
   Future<void> _tick() async {
     if (!primary) return;
     final gate = mayWrite;
@@ -87,6 +104,7 @@ class BackgroundMonitor {
       _serverStatus,
       () => ExternalActivationService(db: db, now: clock).detectFromPortal(),
       () async => reminders?.run(),
+      _autoBackup,
       push.collect,
       push.deliver,
     ]) {

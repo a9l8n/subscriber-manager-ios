@@ -31,6 +31,9 @@ class ServerCliConfig {
     this.restoreBackupPath,
     this.restoreAgent,
     this.allowOlderBackup = false,
+    this.setBackupPassphrase = false,
+    this.clearBackupPassphrase = false,
+    this.applyBackupRetention = false,
   });
 
   /// منفذ الـAPI المركزي الافتراضي (يطابق `MilanoServerRuntime.defaultPort`).
@@ -63,6 +66,13 @@ class ServerCliConfig {
   final String? restoreBackupPath;
   final String? restoreAgent;
   final bool allowOlderBackup;
+
+  /// أمران لمرة واحدة: حفظ عبارة النسخة التلقائية (من البيئة) أو مسحها.
+  final bool setBackupPassphrase;
+  final bool clearBackupPassphrase;
+
+  /// تطبيق سياسة الاحتفاظ (حذف الأقدم) بعد كل نسخة تلقائية.
+  final bool applyBackupRetention;
 
   bool get isPrimary => serverRole == 'primary';
 
@@ -98,6 +108,7 @@ const String serverCliUsage = '''
                 --confirm-primary-isolated --reason <text>
   milano_server --database <path> --restore-backup <file> --confirm-restore
                 [--agent <id>] [--allow-older]
+  milano_server --set-backup-passphrase | --clear-backup-passphrase
   milano_server --help
 
 الخيارات:
@@ -118,6 +129,11 @@ const String serverCliUsage = '''
                      العبارة من MILANO_BACKUP_PASSPHRASE فقط
   --agent            معرّف حساب الوكيل (لقاعدة جديدة غير مرتبطة فقط)
   --allow-older      قبول نسخة أقدم من القاعدة الحالية صراحةً
+  --set-backup-passphrase  تفعيل النسخة اليومية: يحفظ العبارة من
+                     MILANO_BACKUP_PASSPHRASE في التخزين المحمي ثم يخرج
+  --clear-backup-passphrase  إيقاف النسخة اليومية ثم الخروج
+  --apply-backup-retention  حذف النسخ الزائدة (14 يومية/8 أسبوعية/12 شهرية)
+                     بعد كل نسخة تلقائية؛ الافتراضي بلا حذف
   --help, -h         هذه المساعدة
 
 ملاحظات:
@@ -152,6 +168,9 @@ ServerCliCommand parseServerCli(
   String? restoreAgent;
   var restoreConfirmed = false;
   var allowOlder = false;
+  var setPassphrase = false;
+  var clearPassphrase = false;
+  var applyRetention = false;
 
   String valueAfter(int index, String option) {
     if (index + 1 >= args.length) {
@@ -220,6 +239,12 @@ ServerCliCommand parseServerCli(
         i++;
       case '--allow-older':
         allowOlder = true;
+      case '--set-backup-passphrase':
+        setPassphrase = true;
+      case '--clear-backup-passphrase':
+        clearPassphrase = true;
+      case '--apply-backup-retention':
+        applyRetention = true;
       case '--help' || '-h':
         help = true;
       default:
@@ -292,6 +317,11 @@ ServerCliCommand parseServerCli(
         '--confirm-restore و--agent و--allow-older مع --restore-backup فقط');
   }
 
+  if (setPassphrase && clearPassphrase) {
+    throw const ServerCliUsageException(
+        'اختر --set-backup-passphrase أو --clear-backup-passphrase');
+  }
+
   return ServerCliRun(ServerCliConfig(
     databasePath: path,
     port: port ?? envPort ?? ServerCliConfig.defaultPort,
@@ -308,6 +338,9 @@ ServerCliCommand parseServerCli(
     restoreBackupPath: restoreBackup,
     restoreAgent: restoreAgent?.trim(),
     allowOlderBackup: allowOlder,
+    setBackupPassphrase: setPassphrase,
+    clearBackupPassphrase: clearPassphrase,
+    applyBackupRetention: applyRetention,
   ));
 }
 

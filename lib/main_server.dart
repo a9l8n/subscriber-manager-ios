@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -15,6 +16,7 @@ import 'server/ftth_portal_authenticator.dart';
 import 'server/portal_sync.dart';
 import 'server/push/push_service.dart';
 import 'server/role_control.dart';
+import 'server/server_backups.dart';
 import 'server/server_cli.dart';
 import 'server/server_restore.dart';
 import 'server/tls.dart';
@@ -22,6 +24,33 @@ import 'server/wa_dispatcher.dart';
 import 'server/reminder_generator.dart';
 import 'server/wa_gateway.dart';
 import 'services/ftth_api.dart';
+
+/// عبارة النسخة اليومية: محمية بحساب Windows نفسه الذي يحمي مفتاح القاعدة.
+const _backupPassphraseStore = FlutterSecureStorage();
+const _backupPassphraseKey = 'milanoServerBackupPassphraseV1';
+
+/// تفعيل النسخة اليومية أو إيقافها؛ العبارة من البيئة ولا تُطبع.
+Future<int> _configureBackupPassphrase(ServerCliConfig config) async {
+  try {
+    if (config.clearBackupPassphrase) {
+      await _backupPassphraseStore.delete(key: _backupPassphraseKey);
+      stdout.writeln('أُوقفت النسخة اليومية ومُسحت العبارة.');
+      return 0;
+    }
+    final passphrase = Platform.environment['MILANO_BACKUP_PASSPHRASE'] ?? '';
+    if (passphrase.length < 12 || passphrase.length > 1024) {
+      stdout.writeln('عيّن MILANO_BACKUP_PASSPHRASE بطول 12 حرفاً على الأقل');
+      return 64;
+    }
+    await _backupPassphraseStore.write(
+        key: _backupPassphraseKey, value: passphrase);
+    stdout.writeln('فُعّلت النسخة اليومية. احفظ العبارة خارج هذه الحاسبة.');
+    return 0;
+  } catch (error) {
+    stdout.writeln('تعذّر حفظ إعداد النسخة: ${error.runtimeType}');
+    return 1;
+  }
+}
 
 /// مقبض رفيع حول السيرفر المضمّن في هذه العملية.
 class _BootstrapHandle implements ServerCliHandle {
@@ -201,6 +230,10 @@ Future<void> main(List<String> args) async {
   if (config?.restoreBackupPath != null) {
     exit(await _restoreBackup(config!, encryption));
   }
+  if (config != null &&
+      (config.setBackupPassphrase || config.clearBackupPassphrase)) {
+    exit(await _configureBackupPassphrase(config));
+  }
   final stopFile = config?.stopFilePath;
 
   // نفس العميل للدخول وللمزامنة: المزامنة تستعمل الجلسة المحفوظة بعد دخول الوكيل.
@@ -266,6 +299,13 @@ Future<void> main(List<String> args) async {
               sync: gateway,
               primary: config.isPrimary,
               mayWrite: () async => (await role.read()).writable,
+            ),
+            backups: AutoBackup(
+              db: db,
+              clock: clock,
+              passphrase: () =>
+                  _backupPassphraseStore.read(key: _backupPassphraseKey),
+              applyRetention: config.applyBackupRetention,
             ),
             primary: config.isPrimary,
             mayWrite: () async => (await role.read()).writable,
