@@ -22,7 +22,8 @@ List<ApiRoute> reminderRoutes(DomainServices services) {
           'rules': [
             for (final type in [
               ...ReminderGenerator.timedTypes,
-              ...ReminderGenerator.operationTypes
+              ...ReminderGenerator.operationTypes,
+              ...ReminderGenerator.renewalTypes
             ])
               rules[type]!.toJson()
           ],
@@ -52,7 +53,8 @@ List<ApiRoute> reminderRoutes(DomainServices services) {
       handler: (ctx) async {
         final type = (ctx.pathParams['eventType'] ?? '').trim();
         if (!ReminderGenerator.timedTypes.contains(type) &&
-            !ReminderGenerator.operationTypes.contains(type)) {
+            !ReminderGenerator.operationTypes.contains(type) &&
+            !ReminderGenerator.renewalTypes.contains(type)) {
           throw ApiError.notFound('نوع تذكير غير معروف');
         }
         final body = ctx.requireObjectBody();

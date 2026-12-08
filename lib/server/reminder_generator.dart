@@ -14,6 +14,7 @@ import '../services/messaging/rules_engine.dart';
 import '../services/reminder_flow.dart';
 import 'clock.dart';
 import 'domain/domain_support.dart';
+import 'portal_sync.dart';
 import 'wa_gateway.dart';
 
 /// حصيلة دورة توليد: أعداد وأسباب فقط، بلا نص أو هاتف.
@@ -48,7 +49,7 @@ class ReminderRun {
       };
 }
 
-/// مولّد التذكيرات الزمنية وتأكيدات التسديد/الدين على السيرفر الرئيسي، بنفس
+/// مولّد التذكيرات الزمنية وتأكيدات التسديد/الدين/التجديد على السيرفر الرئيسي، بنفس
 /// [RulesEngine] المستعمل في التطبيق (لا قواعد موازية).
 ///
 /// - متوقف افتراضياً (`reminders_enabled`)، والقواعد نفسها متوقفة افتراضياً.
@@ -84,13 +85,19 @@ class ReminderGenerator {
     'promiseDue',
   ];
 
-  /// تأكيدات تُبنى من عمليات مالية ملتزمة. التجديد والتفعيل ليسا هنا: نصهما
-  /// يحتاج تاريخ انتهاء تؤكده البوابة بعد العملية.
+  /// تأكيدات تُبنى من عمليات مالية ملتزمة.
   static const List<String> operationTypes = [
     'debtPaid',
     'debtPartial',
     'debtAdded',
   ];
+
+  /// تُبنى من تقدّم تاريخ الانتهاء الذي رصدته مزامنة البوابة، وأرقامها من
+  /// عملية التفعيل المسجلة قرب ذلك الوقت. بلا عملية = مراجعة يدوية.
+  static const List<String> renewalTypes = ['renewal', 'activation'];
+
+  /// أقصى فرق بين رصد البوابة وتسجيل العملية (نفس مهلة التطبيق).
+  static const Duration renewalMatchWindow = Duration(hours: 6);
 
   static const Set<String> _debtTypes = {'debtReminder', 'promiseDue'};
   static const String enabledAtKey = 'reminders_enabled_at';
@@ -213,6 +220,7 @@ class ReminderGenerator {
             office: office,
             eventType: x.eventType,
             paidAmount: x.paidAmount,
+            subscriptionAmount: x.subscriptionAmount,
             previousDebt: x.previousDebt,
             addedDebt: x.addedDebt),
         missingData: missing,
@@ -323,7 +331,7 @@ class ReminderGenerator {
     final disabled = await _wa.disabledTypes();
     final active = await rules();
     final usable = <String, RuleConfig>{
-      for (final type in [...timedTypes, ...operationTypes])
+      for (final type in [...timedTypes, ...operationTypes, ...renewalTypes])
         if (!disabled.contains(type) &&
             active[type]!.enabled &&
             active[type]!.mode != RuleMode.off)
@@ -341,16 +349,125 @@ class ReminderGenerator {
       handledEventIds: await _handled(),
     );
     final confirms = usable.keys.any(operationTypes.contains);
+    final renews = usable.keys.any(renewalTypes.contains);
     final subs = await facts(
-        withDebt: confirms || usable.keys.any(_debtTypes.contains));
+        withDebt: confirms || renews || usable.keys.any(_debtTypes.contains));
     final timed = engine.evaluate(clock().toUtc(), subs, preview: preview);
-    if (!confirms) return timed;
-    final operations = await _confirmations(engine, subs);
+    if (!confirms && !renews) return timed;
+    final extra = [
+      if (confirms) await _confirmations(engine, subs),
+      if (renews) await _renewals(engine, subs),
+    ];
     return Evaluation(
-      [...timed.candidates, ...operations.candidates],
-      [...timed.skipped, ...operations.skipped],
+      [...timed.candidates, for (final e in extra) ...e.candidates],
+      [...timed.skipped, for (final e in extra) ...e.skipped],
       timed.forecast,
     );
+  }
+
+  /// لا تأكيد لما سبق التفعيل ولا لما هو أقدم من 24 ساعة. null = لم تُفعَّل.
+  Future<DateTime?> _confirmationsSince() async {
+    final enabledAt =
+        DateTime.tryParse('${await _wa.stateValue(enabledAtKey) ?? ''}')
+            ?.toUtc();
+    if (enabledAt == null) return null;
+    final dayAgo = clock().toUtc().subtract(const Duration(hours: 24));
+    return enabledAt.isAfter(dayAgo) ? enabledAt : dayAgo;
+  }
+
+  Future<Map<String, Object?>?> _activationNear(
+      Set<String> subjects, DateTime seen, DateTime since) async {
+    final marks = List.filled(subjects.length, '?').join(',');
+    for (final row in await db.query('operations',
+        where: "status = 'committed' AND kind = 'activation' "
+            'AND subject_id IN ($marks) AND committed_at >= ?',
+        whereArgs: [...subjects, since.toIso8601String()],
+        orderBy: 'committed_at DESC')) {
+      final at = DateTime.tryParse('${row['committed_at']}')?.toUtc();
+      if (at != null && at.difference(seen).abs() <= renewalMatchWindow) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  /// أرقام الرسالة من العملية. المقبوض = المبلغ ناقص ما أضافته على الدين.
+  static OpFigures? _activationFigures(
+      String type, Map<String, Object?> op, double currentDebt) {
+    final amount = (op['amount'] as num?)?.toDouble() ?? 0;
+    try {
+      final result = jsonDecode('${op['result_json']}');
+      if (result is! Map) return null;
+      final before = result['previousDebt'], after = result['balanceAfter'];
+      if (before is! num || after is! num) return null;
+      if ((after - currentDebt).abs() > 0.0001) return null;
+      final added = after.toDouble() - before.toDouble();
+      return OpFigures(type,
+          amount: amount,
+          paidAmount: amount - added,
+          subscriptionAmount: amount,
+          previousDebt: before.toDouble(),
+          addedDebt: added);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<Evaluation> _renewals(
+      RulesEngine engine, List<SubscriberFacts> subs) async {
+    final since = await _confirmationsSince();
+    if (since == null) return const Evaluation([], []);
+    final byId = {for (final f in subs) f.id: f};
+    final localIds = <String, Set<String>>{};
+    for (final row in await db
+        .query('subscribers', columns: ['id', 'portal_subscription_id'])) {
+      (localIds['${row['portal_subscription_id'] ?? ''}'] ??= {})
+          .add('${row['id']}');
+    }
+    final out = <Candidate>[];
+    final skipped = <Skip>[];
+    for (final row in await db.query('wa_state',
+        where: 'key LIKE ?',
+        whereArgs: ['${PortalSync.renewalPrefix}%'],
+        orderBy: 'key')) {
+      final id = '${row['key']}'.substring(PortalSync.renewalPrefix.length);
+      final f = byId[id];
+      Object? event;
+      try {
+        event = jsonDecode('${row['value_json']}');
+      } on FormatException {
+        event = null;
+      }
+      if (f == null || event is! Map) continue;
+      final seen = DateTime.tryParse('${event['at']}')?.toUtc();
+      if (seen == null || seen.isBefore(since)) continue;
+      final kind = '${event['kind']}';
+      final type = kind == 'renewal' ? 'renewal' : 'activation';
+      final expires = f.expiresAt;
+      if (expires == null || expires != _portalInstant(event['expires'])) {
+        skipped.add(Skip(f.id, type, 'expiry_changed'));
+        continue;
+      }
+      final op =
+          await _activationNear({id, ...?localIds[id]}, seen, since);
+      if (op == null && kind == 'new') continue;
+      OpFigures? figures;
+      if (op != null) {
+        figures = _activationFigures(type, op, f.currentDebt);
+        if (figures == null) {
+          skipped.add(Skip(f.id, type, 'balance_changed'));
+          continue;
+        }
+      }
+      final result = engine.onRenewal(f,
+          opId: 'renew-$id-${Baghdad.dayKey(expires)}',
+          now: clock().toUtc(),
+          type: type,
+          figures: figures);
+      if (result.confirm != null) out.add(result.confirm!);
+      if (result.skipped != null) skipped.add(result.skipped!);
+    }
+    return Evaluation(out, skipped);
   }
 
   /// تأكيد لكل تسديد أو إضافة دين ملتزمة خلال آخر 24 ساعة وبعد التفعيل، فقط
@@ -358,12 +475,8 @@ class ReminderGenerator {
   Future<Evaluation> _confirmations(
       RulesEngine engine, List<SubscriberFacts> subs) async {
     final now = clock().toUtc();
-    final enabledAt =
-        DateTime.tryParse('${await _wa.stateValue(enabledAtKey) ?? ''}')
-            ?.toUtc();
-    if (enabledAt == null) return const Evaluation([], []);
-    final dayAgo = now.subtract(const Duration(hours: 24));
-    final since = enabledAt.isAfter(dayAgo) ? enabledAt : dayAgo;
+    final since = await _confirmationsSince();
+    if (since == null) return const Evaluation([], []);
     final byId = {for (final f in subs) f.id: f};
     final portalIdOf = {
       for (final row in await db.query('subscribers',
@@ -477,7 +590,8 @@ class ReminderGenerator {
               deviceId: 'server-reminders',
               idempotencyKey: message.idempotencyKey),
           subscriberId: message.subscriberId,
-          kind: operationTypes.contains(message.eventType)
+          kind: operationTypes.contains(message.eventType) ||
+                  renewalTypes.contains(message.eventType)
               ? 'operation'
               : 'reminder',
           eventType: message.eventType,

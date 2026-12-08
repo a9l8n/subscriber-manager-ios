@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../data/db/unit_of_work.dart';
 import '../data/import/secret_scrubber.dart';
+import '../services/finance/finance_time.dart';
 import '../services/ftth_api.dart';
 import 'clock.dart';
 
@@ -51,6 +52,8 @@ enum PortalSyncResult {
 ///   وبعده): محاولة دخول مرفوضة قد تكون استبدلت بيانات الدخول المحفوظة.
 /// - الكل أو لا شيء: صفحة ناقصة أو خطأ شبكة لا يترك نصف تحديث.
 /// - لا يحذف صفوفاً ولا يلمس أي جدول مالي.
+/// - يسجل تقدّم تاريخ الانتهاء (`renewal_seen:<id>` في `wa_state`) داخل المعاملة
+///   نفسها؛ منه فقط تُبنى رسائل التجديد والتفعيل.
 class PortalSync {
   PortalSync({
     required this.db,
@@ -69,6 +72,22 @@ class PortalSync {
   final int maxPages;
 
   DateTime? _lastAttempt;
+
+  static const String renewalPrefix = 'renewal_seen:';
+
+  /// `renewal` تاريخ تقدّم فعلاً، `activation` صار له تاريخ بعد أن لم يكن،
+  /// `new` اشتراك ظهر بعد أول مزامنة (لا يؤكَّد إلا بعملية تفعيل مسجلة).
+  static String? _renewalKind(
+      Map<String, Object?>? old, Object? expires, bool firstSync) {
+    final next = BaghdadTime.parse(expires);
+    if (next == null) return null;
+    if (old == null) return firstSync ? null : 'new';
+    final previous = BaghdadTime.parse(old['expires_at']);
+    if (previous == null) return 'activation';
+    return next.isAfter(previous.add(const Duration(hours: 1)))
+        ? 'renewal'
+        : null;
+  }
 
   Future<String?> _boundAccount(DatabaseExecutor source) async {
     final rows = await source.query('api_identity', where: 'id = 1', limit: 1);
@@ -112,8 +131,26 @@ class PortalSync {
       if (await _boundAccount(txn.raw) != bound) {
         return PortalSyncResult.agentMismatch;
       }
+      final existing = {
+        for (final row in await txn.query('portal_subscriptions'))
+          '${row['subscription_id']}': row
+      };
       for (final entry in items.entries) {
         final item = entry.value;
+        final kind = _renewalKind(
+            existing[entry.key], item['expires'], existing.isEmpty);
+        if (kind != null) {
+          await txn.insert(
+            'wa_state',
+            {
+              'key': '$renewalPrefix${entry.key}',
+              'value_json': jsonEncode(
+                  {'kind': kind, 'expires': '${item['expires']}', 'at': stamp}),
+              'updated_at': stamp,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
         final customer = item['customer'];
         final bundle = item['bundle'];
         await txn.insert(
