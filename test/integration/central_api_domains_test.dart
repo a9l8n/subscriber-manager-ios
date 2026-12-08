@@ -1752,7 +1752,11 @@ void main() {
       final count = await client.post('/api/v1/inventory/counts',
           token: token,
           idempotencyKey: 'cnt-1',
-          body: {'productId': productId, 'countedQuantity': 9});
+          body: {
+            'productId': productId,
+            'countedQuantity': 9,
+            'note': 'جرد دوري'
+          });
       expect(count.status, 200, reason: count.text);
       expect(count.data!['difference'], -1);
 
@@ -1788,7 +1792,7 @@ void main() {
           body: {
             'productId': productId,
             'serials': [
-              {'serial': 'SN-1', 'mac': 'AA:BB:CC'}
+              {'serial': 'SN-1', 'mac': 'AA:BB:CC:DD:EE:01'}
             ],
             'unitCost': 5000,
             'source': 'purchase',
@@ -2035,6 +2039,36 @@ void main() {
 
       await client.post('/api/v1/auth/logout', token: token);
       expect(await env.db.query('push_tokens'), isEmpty);
+    });
+
+    test('البحث عن الوحدة بالسيريال أو الماك أو باركود المنتج', () async {
+      final token = await login();
+      final product = await client.post('/api/v1/inventory/products',
+          token: token,
+          idempotencyKey: 'find-prd',
+          body: {'name': 'راوتر', 'trackSerials': true, 'barcode': 'BC-77'});
+      final received = await client.post('/api/v1/inventory/receipts',
+          token: token,
+          idempotencyKey: 'find-rcv',
+          body: {
+            'productId': product.data!['id'],
+            'serials': [
+              {'serial': 'FIND-001', 'mac': 'aa-bb-cc-11-22-33'}
+            ],
+            'unitCost': 1000,
+          });
+      expect(received.status, lessThan(300), reason: received.text);
+      for (final q in ['FIND-0', 'CC:11:22', 'BC-77']) {
+        final found = await client.get(
+            '/api/v1/inventory/units?q=${Uri.encodeQueryComponent(q)}',
+            token: token);
+        final items = found.data!['items'] as List;
+        expect(items, hasLength(1), reason: q);
+        expect((items.single as Map)['mac'], 'AA:BB:CC:11:22:33');
+      }
+      final none =
+          await client.get('/api/v1/inventory/units?q=zzz', token: token);
+      expect(none.data!['items'], isEmpty);
     });
 
     test('الضمان عبر الـAPI بقفل إصدار', () async {

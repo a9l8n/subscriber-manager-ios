@@ -61,6 +61,17 @@ class StockCount {
 ///   المبيعات السابقة لا تُعدَّل عند تغيّر سعر الشراء.
 /// - **دقة:** المبالغ أعداد صحيحة بالميكرو-دينار؛ التقريب يحدث عند القسمة فقط.
 /// - لا يمس أي جدول مالي أو مشتركين، ولا يرسل أي شيء للشبكة.
+/// يوحّد عنوان الماك إلى `AA:BB:CC:DD:EE:FF`. فارغ = null، وغير الصالح خطأ.
+String? normalizeMac(String? raw) {
+  final value = (raw ?? '').trim();
+  if (value.isEmpty) return null;
+  final hex = value.replaceAll(RegExp(r'[:\-. ]'), '').toUpperCase();
+  if (!RegExp(r'^[0-9A-F]{12}$').hasMatch(hex)) {
+    throw ArgumentError('عنوان ماك غير صالح: $value');
+  }
+  return [for (var i = 0; i < 12; i += 2) hex.substring(i, i + 2)].join(':');
+}
+
 class InventoryService {
   InventoryService({required this.db, DateTime Function()? now})
       : _now = now ?? DateTime.now;
@@ -374,7 +385,7 @@ class InventoryService {
           'id': unitId,
           'product_id': productId,
           'serial': unit.serial.trim(),
-          'mac': (unit.mac ?? '').trim().isEmpty ? null : unit.mac!.trim(),
+          'mac': normalizeMac(unit.mac),
           'unit_cost_micro': cost,
           'status': 'inStock',
           'purchase_ref': sourceId,
@@ -1089,24 +1100,38 @@ class InventoryService {
     return rows.first;
   }
 
+  /// [query] يبحث بالسيريال أو الماك (بأي فواصل) أو باركود المنتج.
   Future<List<Map<String, Object?>>> units({
     String? productId,
     String? status,
+    String? query,
     int limit = 100,
-  }) =>
-      db.query(
-        'inv_units',
-        where: [
-          if (productId != null) 'product_id = ?',
-          if (status != null) 'status = ?',
-        ].join(' AND '),
-        whereArgs: [
-          if (productId != null) productId,
-          if (status != null) status,
-        ],
-        orderBy: 'created_at ASC, id ASC',
-        limit: limit,
-      );
+  }) {
+    final q = (query ?? '').trim();
+    final mac = q.replaceAll(RegExp(r'[:\-. ]'), '');
+    final macQuery = RegExp(r'^[0-9A-Fa-f]{4,12}$').hasMatch(mac);
+    final where = [
+      if (productId != null) 'product_id = ?',
+      if (status != null) 'status = ?',
+      if (q.isNotEmpty)
+        '(instr(serial, ?) > 0 '
+            "${macQuery ? "OR instr(replace(mac, ':', ''), ?) > 0 " : ''}"
+            'OR product_id IN (SELECT id FROM inv_products WHERE barcode = ?))',
+    ];
+    return db.query(
+      'inv_units',
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: [
+        if (productId != null) productId,
+        if (status != null) status,
+        if (q.isNotEmpty) q,
+        if (q.isNotEmpty && macQuery) mac.toUpperCase(),
+        if (q.isNotEmpty) q,
+      ],
+      orderBy: 'created_at ASC, id ASC',
+      limit: limit,
+    );
+  }
 
   /// بداية الضمان ونهايته للوحدة؛ النهاية لا تسبق البداية.
   Future<void> setUnitWarranty({

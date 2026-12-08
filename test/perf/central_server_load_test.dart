@@ -98,7 +98,7 @@ void main() {
       // انقطاع وعودة: إيقاف ثم بدء، والبيانات كما هي.
       await runtime!.stop();
       runtime = await timed('server_restart_ms', start);
-      final counts = await runtime!.database
+      final counts = await runtime.database
           .rawQuery('SELECT COUNT(*) AS n FROM transactions');
       expect(counts.first['n'], 100000);
       final page = await call('GET', '/api/v1/subscribers', token: token);

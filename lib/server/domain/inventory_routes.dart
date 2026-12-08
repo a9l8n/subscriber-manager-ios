@@ -649,6 +649,8 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
               'الحقل "countedQuantity" مطلوب ويجب أن يكون رقماً غير سالب');
         }
         final unitCost = optionalAmount(body, 'unitCost');
+        // سبب الجرد إلزامي؛ المنفذ يُسجَّل في سجل التدقيق.
+        final reason = ctx.requireString(body, 'note');
         try {
           final result = await inventory().countAdjustment(
             productId: ctx.requireString(body, 'productId'),
@@ -656,7 +658,7 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
             unitCost: unitCost,
             source: ctx.optionalString(body, 'source') ?? 'count',
             sourceId: ctx.optionalString(body, 'sourceId'),
-            note: ctx.optionalString(body, 'note'),
+            note: reason,
           );
           return ApiResult(200, {
             'difference': result.difference,
@@ -681,6 +683,7 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
           status: (ctx.query['status'] ?? '').trim().isEmpty
               ? null
               : ctx.query['status']!.trim(),
+          query: ctx.query['q'],
           limit: limit,
         );
         return ApiResult(200, {

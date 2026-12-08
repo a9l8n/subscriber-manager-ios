@@ -7,6 +7,14 @@ import 'package:wakeel_app/data/inventory/inventory_service.dart';
 import '../support/relational_env.dart';
 
 void main() {
+  test('توحيد الماك: أي فواصل تعطي نفس القيمة وغير الصالح يُرفض', () {
+    expect(normalizeMac('aa-bb-cc-dd-ee-0f'), 'AA:BB:CC:DD:EE:0F');
+    expect(normalizeMac('aabb.ccdd.ee0f'), 'AA:BB:CC:DD:EE:0F');
+    expect(normalizeMac('  '), isNull);
+    expect(() => normalizeMac('AA:BB'), throwsArgumentError);
+    expect(() => normalizeMac('GG:BB:CC:DD:EE:0F'), throwsArgumentError);
+  });
+
   late RelationalEnv env;
   late InventoryService inventory;
   late DateTime now;
@@ -172,7 +180,7 @@ void main() {
       await product(serials: true);
       await inventory.receiveSerializedUnits(
           productId: 'P1',
-          units: [(serial: 'SN1', mac: 'AA:BB')],
+          units: [(serial: 'SN1', mac: 'AA:BB:CC:DD:EE:01')],
           unitCost: 5000,
           source: 'purchase');
       final sale =
@@ -200,13 +208,13 @@ void main() {
       await product(serials: true);
       await inventory.receiveSerializedUnits(
           productId: 'P1',
-          units: [(serial: 'SN1', mac: 'AA:BB')],
+          units: [(serial: 'SN1', mac: 'AA:BB:CC:DD:EE:01')],
           unitCost: 10,
           source: 'purchase');
       await expectLater(
         inventory.receiveSerializedUnits(
             productId: 'P1',
-            units: [(serial: 'SN2', mac: 'AA:BB')],
+            units: [(serial: 'SN2', mac: 'AA:BB:CC:DD:EE:01')],
             unitCost: 10,
             source: 'purchase'),
         throwsA(predicate((e) => '$e'.contains('الماك'))),

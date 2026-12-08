@@ -267,7 +267,7 @@ void main() {
         const InvoiceLineInput(
             productId: 'P1',
             unitPrice: 5000,
-            serials: [SerialInput('SN1', mac: 'AA:BB')]),
+            serials: [SerialInput('SN1', mac: 'AA:BB:CC:DD:EE:01')]),
       ]);
       final result = await sale(lines: [
         const InvoiceLineInput(
