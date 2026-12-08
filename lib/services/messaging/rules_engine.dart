@@ -39,6 +39,11 @@ class RuleConfig {
   /// تذكير الدين: أقل مبلغ يستحق التذكير.
   final double minDebt;
 
+  /// تذكير ما بعد الانتهاء: كم يوماً بعده. 0 = لم يُحدَّد فلا يُولَّد شيء.
+  final int afterDays;
+
+  static const int maxAfterDays = 30;
+
   const RuleConfig({
     required this.id,
     required this.eventType,
@@ -50,6 +55,7 @@ class RuleConfig {
     this.dedupeHours = 72,
     this.maxDataAgeMinutes = 720,
     this.minDebt = 0,
+    this.afterDays = 0,
   });
 
   RuleConfig copyWith({
@@ -60,6 +66,7 @@ class RuleConfig {
     int? dedupeHours,
     int? maxDataAgeMinutes,
     double? minDebt,
+    int? afterDays,
     String? templateKey,
   }) =>
       RuleConfig(
@@ -73,6 +80,7 @@ class RuleConfig {
         dedupeHours: dedupeHours ?? this.dedupeHours,
         maxDataAgeMinutes: maxDataAgeMinutes ?? this.maxDataAgeMinutes,
         minDebt: minDebt ?? this.minDebt,
+        afterDays: afterDays ?? this.afterDays,
       );
 
   Map<String, dynamic> toJson() => {
@@ -86,6 +94,7 @@ class RuleConfig {
         'dedupeHours': dedupeHours,
         'maxDataAgeMinutes': maxDataAgeMinutes,
         'minDebt': minDebt,
+        if (afterDays > 0) 'afterDays': afterDays,
       };
 
   /// قراءة متسامحة: أي حقل ناقص أو تالف يرجع للقيمة الافتراضية الآمنة (متوقفة + مراجعة).
@@ -107,6 +116,7 @@ class RuleConfig {
       dedupeHours: i(j['dedupeHours'], 72).clamp(1, 24 * 30),
       maxDataAgeMinutes: i(j['maxDataAgeMinutes'], 720).clamp(5, 7 * 24 * 60),
       minDebt: j['minDebt'] is num ? (j['minDebt'] as num).toDouble() : 0,
+      afterDays: i(j['afterDays'], 0).clamp(0, maxAfterDays),
     );
   }
 }
@@ -354,6 +364,15 @@ class RulesEngine {
         }
       } else if (exp == null && missingExpiryRule != null) {
         skipped.add(Skip(f.id, missingExpiryRule, 'no_expiry_date'));
+      }
+      final afterDays = rules['afterExpiry']?.afterDays ?? 0;
+      if (exp != null && afterDays > 0 && !exp.isAfter(now)) {
+        final ahead = afterDays - Baghdad.daysBetween(exp, now);
+        if (ahead == 0 || (preview && ahead > 0 && ahead <= 7)) {
+          // يوم غير مختار للإرسال يؤجله لأقرب يوم بدل إسقاطه.
+          consider(f, 'afterExpiry', Baghdad.dayKey(exp), -afterDays,
+              ahead: ahead, sameDay: false);
+        }
       }
       if (f.currentDebt > 0) {
         final r = rules['debtReminder'];

@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
+import '../../services/finance/finance_time.dart';
 import '../db/unit_of_work.dart';
 import '../write/financial_write_session.dart';
 
@@ -54,6 +55,24 @@ class ReminderObsolescence {
           ...portalIds,
         }.toList();
         final marks = List.filled(ids.length, '?').join(',');
+
+        // بعد الانتهاء: تاريخ انتهاء مغاير لمرساة الرسالة يعني أنه جدّد.
+        if (type == 'afterExpiry' && portalIds.isNotEmpty) {
+          final anchor =
+              '${row['business_key'] ?? ''}'.split(':').lastOrNull ?? '';
+          final portal = await txn.query('portal_subscriptions',
+              where:
+                  'subscription_id IN (${List.filled(portalIds.length, '?').join(',')})',
+              whereArgs: portalIds.toList());
+          for (final p in portal) {
+            final expires = BaghdadTime.parse(p['expires_at']);
+            if (expires != null &&
+                anchor.length == 10 &&
+                BaghdadTime.dayKey(expires) != anchor) {
+              return renewed;
+            }
+          }
+        }
 
         bool after(Object? value) {
           final at = DateTime.tryParse('${value ?? ''}')?.toUtc();

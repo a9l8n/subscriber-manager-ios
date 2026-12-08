@@ -1330,7 +1330,9 @@ class MilanoConnect extends ChangeNotifier {
   bool _reminderStillEligible(String id, String type) {
     final facts = _facts[id];
     return switch (type) {
-      'afterExpiry' => false,
+      'afterExpiry' => _ruleEnabled(type) &&
+        (store.rules[type]?.afterDays ?? 0) > 0 &&
+        facts?.expiresAt?.isAfter(now()) == false,
       'expiry3d' || 'expiry1d' || 'expiryDay' =>
         facts?.expiresAt?.isAfter(now()) == true,
       'debtReminder' || 'promiseDue' => (facts?.currentDebt ?? 0) > 0,
@@ -1343,7 +1345,13 @@ class MilanoConnect extends ChangeNotifier {
     return rule != null && rule.enabled && rule.mode != RuleMode.off;
   }
 
-  void setRule(RuleConfig r) {
+  void setRule(RuleConfig rule) {
+    // تفعيل تذكير ما بعد الانتهاء بلا عدد أيام يعني اليوم التالي.
+    final r = rule.eventType == 'afterExpiry' &&
+            rule.enabled &&
+            rule.afterDays == 0
+        ? rule.copyWith(afterDays: 1)
+        : rule;
     store.rules = {...store.rules, r.eventType: r};
     store.save();
     notifyListeners();

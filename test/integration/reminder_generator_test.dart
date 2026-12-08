@@ -310,4 +310,75 @@ void main() {
     expect((await generator().run(force: true)).created, 0);
     expect(await outbox(), hasLength(1));
   });
+
+  group('تذكير ما بعد انتهاء الاشتراك', () {
+    // انتهى قبل يومين تقويميين بتوقيت بغداد.
+    const expired = '2026-01-08T20:00:00';
+
+    Future<void> after(int days, {bool enabled = true}) =>
+        generator().putRule(RuleConfig(
+            id: 'r_afterExpiry',
+            eventType: 'afterExpiry',
+            templateKey: 'afterExpiry',
+            enabled: enabled,
+            mode: RuleMode.auto,
+            afterDays: days));
+
+    Future<void> expiredSubscriber() async {
+      await ready();
+      await portal(expires: expired);
+    }
+
+    test('متوقف افتراضياً وبلا عدد أيام لا يولّد شيئاً', () async {
+      await expiredSubscriber();
+      expect((await generator().rules())['afterExpiry']!.enabled, isFalse);
+      await after(0);
+      expect((await generator().run()).created, 0);
+      await after(2, enabled: false);
+      expect((await generator().run(force: true)).created, 0);
+      expect(await outbox(), isEmpty);
+    });
+
+    test('يولَّد في يومه المحدد فقط ومرة واحدة حتى لو تغيّر العدد', () async {
+      await expiredSubscriber();
+      await after(3);
+      expect((await generator().run()).created, 0);
+      await after(1);
+      expect((await generator().run(force: true)).created, 0);
+
+      await after(2);
+      expect((await generator().run(force: true)).created, 1);
+      final row = (await outbox()).single;
+      expect(row['event_type'], 'afterExpiry');
+      expect(row['kind'], 'reminder');
+      expect((await generator().run(force: true)).created, 0);
+      expect(await outbox(), hasLength(1));
+    });
+
+    test('التجديد قبل الإرسال يلغيه ولا يصل للبوابة', () async {
+      await expiredSubscriber();
+      await after(2);
+      expect((await generator().run()).created, 1);
+
+      await portal(expires: '2026-02-08T20:00:00');
+      final tick = await WaDispatcher(
+              db: env.db, clock: () => now, gateway: gateway)
+          .tick(force: true);
+      expect(tick.accepted, 0);
+      expect(gateway.sent, isEmpty);
+      final row = (await outbox()).single;
+      expect(row['status'], 'cancelled');
+    });
+
+    test('بلا تجديد يصل للمرسل', () async {
+      await expiredSubscriber();
+      await after(2);
+      expect((await generator().run()).created, 1);
+      final tick = await WaDispatcher(
+              db: env.db, clock: () => now, gateway: gateway)
+          .tick(force: true);
+      expect(tick.accepted, 1);
+      expect(gateway.sent.single.eventType, 'afterExpiry');
+    });
+  });
 }

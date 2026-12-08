@@ -212,4 +212,46 @@ void main() {
     expect(e.candidates, isNotEmpty);
     expect(sw.elapsedMilliseconds, lessThan(5000));
   });
+
+  group('تذكير ما بعد الانتهاء', () {
+    // now = الخميس 07:00 بغداد.
+    RulesEngine after(int days, {Set<int>? sendDays, Set<String> handled = const {}}) =>
+        RulesEngine(
+          rules: {
+            'afterExpiry': rule('afterExpiry', days: sendDays).copyWith(afterDays: days),
+          },
+          render: r,
+          autoSend: true,
+          handledEventIds: handled,
+        );
+    final expired = sub('x', exp: now.subtract(const Duration(days: 2)));
+
+    test('يخص من مضى على انتهائه العدد المحدد، بلا تكرار، ولا لمن جدّد', () {
+      expect(after(0).evaluate(now, [expired]).candidates, isEmpty);
+      expect(after(1).evaluate(now, [expired]).candidates, isEmpty);
+      final c = after(2).evaluate(now, [expired]).candidates.single;
+      expect(c.message.eventType, 'afterExpiry');
+      expect(c.message.text, contains('|-2|'));
+      expect(
+          after(2, handled: {c.message.eventId}).evaluate(now, [expired]).candidates,
+          isEmpty);
+      expect(
+          after(2).evaluate(now, [sub('x', exp: now.add(const Duration(days: 28)))]).candidates,
+          isEmpty);
+    });
+
+    test('يوم غير مختار للإرسال يؤجله لأقرب يوم مختار', () {
+      final c = after(2, sendDays: const {6}).evaluate(now, [expired]).candidates.single;
+      expect(c.message.scheduledAt, DateTime.utc(2026, 12, 5, 7));
+    });
+
+    test('العدد يُحفظ ويُقرأ، وغيابه لا يغيّر شكل القواعد المخزّنة', () {
+      final saved = rule('afterExpiry').copyWith(afterDays: 7);
+      expect(RuleConfig.fromJson(saved.toJson(), eventType: 'afterExpiry').afterDays, 7);
+      expect(rule('expiry1d').toJson().containsKey('afterDays'), isFalse);
+      expect(
+          RuleConfig.fromJson({'afterDays': 99}, eventType: 'afterExpiry').afterDays,
+          RuleConfig.maxAfterDays);
+    });
+  });
 }

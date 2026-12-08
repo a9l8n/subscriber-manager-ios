@@ -1091,6 +1091,8 @@ class _RuleTile extends StatelessWidget {
       if (k.timed) hm(r.sendAtMinutes),
       if (k.timed) '${r.days.length} أيام',
       if (k.type == 'debtReminder') 'كل ${r.dedupeHours ~/ 24} يوم، من ${r.minDebt.toStringAsFixed(0)} د.ع',
+      if (k.type == 'afterExpiry')
+        r.afterDays > 0 ? 'بعد ${r.afterDays} يوم من الانتهاء' : 'حدد عدد الأيام',
     ];
     return Card(
       margin: const EdgeInsets.only(bottom: 6),
@@ -1199,6 +1201,18 @@ class _RuleEditorState extends State<_RuleEditor> {
                     },
                   ),
               ]),
+            ],
+            if (k.type == 'afterExpiry') ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                value: r.afterDays > 0 ? r.afterDays : 1,
+                decoration: const InputDecoration(labelText: 'الإرسال بعد الانتهاء بعدد أيام'),
+                items: [
+                  for (var d = 1; d <= RuleConfig.maxAfterDays; d++)
+                    DropdownMenuItem(value: d, child: Text('$d')),
+                ],
+                onChanged: (v) => setState(() => r = r.copyWith(afterDays: v)),
+              ),
             ],
             if (k.type == 'debtReminder') ...[
               const SizedBox(height: 12),

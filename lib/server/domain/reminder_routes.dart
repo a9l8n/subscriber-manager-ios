@@ -58,7 +58,7 @@ List<ApiRoute> reminderRoutes(DomainServices services) {
           throw ApiError.notFound('نوع تذكير غير معروف');
         }
         final body = ctx.requireObjectBody();
-        const allowed = {
+        final allowed = {
           'enabled',
           'mode',
           'sendAtMinutes',
@@ -66,6 +66,7 @@ List<ApiRoute> reminderRoutes(DomainServices services) {
           'dedupeHours',
           'maxDataAgeMinutes',
           'minDebt',
+          if (type == 'afterExpiry') 'afterDays',
         };
         final unknown = body.keys.where((k) => !allowed.contains(k)).toList();
         if (unknown.isNotEmpty) {
@@ -78,11 +79,20 @@ List<ApiRoute> reminderRoutes(DomainServices services) {
             !RuleMode.values.any((m) => m.name == body['mode'])) {
           throw ApiError.badRequest('الحقل "mode" يجب أن يكون auto أو review أو off');
         }
+        final days = body['afterDays'];
+        if (body.containsKey('afterDays') &&
+            (days is! int || days < 1 || days > RuleConfig.maxAfterDays)) {
+          throw ApiError.badRequest(
+              'الحقل "afterDays" عدد أيام من 1 إلى ${RuleConfig.maxAfterDays}');
+        }
         final reminders = generator();
         final current = (await reminders.rules())[type]!;
-        final next = RuleConfig.fromJson(
+        var next = RuleConfig.fromJson(
             {...current.toJson(), ...body}.cast<String, dynamic>(),
             eventType: type);
+        if (type == 'afterExpiry' && next.enabled && next.afterDays == 0) {
+          next = next.copyWith(afterDays: 1);
+        }
         await reminders.putRule(next);
         return ApiResult(200, next.toJson());
       },

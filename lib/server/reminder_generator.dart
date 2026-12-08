@@ -81,6 +81,7 @@ class ReminderGenerator {
     'expiry3d',
     'expiry1d',
     'expiryDay',
+    'afterExpiry',
     'debtReminder',
     'promiseDue',
   ];

@@ -30,7 +30,7 @@ class MilanoCatalog {
     EventKind('expiryDay', 'يوم الانتهاء', 'الاشتراك', 'يوم انتهاء الاشتراك نفسه',
         OfficialTemplates.expiringSoon,
         legacyKey: 'expiryReminder', timed: true),
-    EventKind('afterExpiry', 'بعد الانتهاء', 'الاشتراك', 'اليوم التالي للانتهاء',
+    EventKind('afterExpiry', 'بعد الانتهاء', 'الاشتراك', 'بعد الانتهاء بعدد الأيام المحدد',
         OfficialTemplates.expired,
         legacyKey: 'expiryEnded', timed: true),
     EventKind('debtReminder', 'تذكير الدين', 'الديون', 'حسب أقل مبلغ وفترة منع التكرار',
