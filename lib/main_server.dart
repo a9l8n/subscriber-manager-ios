@@ -261,6 +261,8 @@ Future<void> main(List<String> args) async {
       final fcm = await FcmSender.fromEnvironment(Platform.environment);
       final drive =
           await DriveBackupProvider.fromEnvironment(Platform.environment);
+      final agentName =
+          agentNameFromField(Platform.environment[agentNameFieldVariable]);
       final machineId =
           await ServerRoleController.machineIdFor(config.databasePath);
       final bootstrap = await AppServerBootstrap.start(
@@ -269,6 +271,7 @@ Future<void> main(List<String> args) async {
           // كل محاولة دخول بجلسة معزولة؛ العميل المشترك (للمزامنة) لا
           // يستلم إلا بيانات وكيل قبله السيرفر.
           newSession: FtthPortalSession.isolated,
+          identityResolver: agentName,
           onAccepted: (verified, username, password) => ftth.adoptSession(
               (verified as FtthPortalSession).api, username, password),
         ),

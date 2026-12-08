@@ -49,6 +49,30 @@ class FtthPortalSession implements DisposablePortalSession {
 typedef AgentIdentityResolver = AgentIdentity? Function(
     Map<String, dynamic> currentUser);
 
+/// متغير بيئة يسمي فيه **المالك** حقل اسم الوكيل بعد توثيقه من استجابة حقيقية.
+const String agentNameFieldVariable = 'MILANO_AGENT_NAME_FIELD';
+
+/// محلّل يقرأ الاسم من مسار منقّط يحدده المالك (مثل `a.b`). null = غير معيّن،
+/// فيبقى الدخول مغلقاً. المسار للعرض فقط: هوية الحساب تبقى `self.id`.
+AgentIdentityResolver? agentNameFromField(String? path) {
+  final value = (path ?? '').trim();
+  if (value.isEmpty) return null;
+  if (!RegExp(r'^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+){0,5}$').hasMatch(value)) {
+    throw const FormatException('مسار حقل اسم الوكيل غير صالح');
+  }
+  final keys = value.split('.');
+  return (model) {
+    Object? node = model;
+    for (final key in keys) {
+      node = node is Map ? node[key] : null;
+    }
+    // نص فقط: لا يُحوَّل رقم أو كائن إلى «اسم».
+    final name = node is String ? node.trim() : '';
+    if (name.isEmpty || name.length > 120) return null;
+    return AgentIdentity(portalAccountId: '', agentName: name);
+  };
+}
+
 /// تسليم يخص محاولة واحدة: لا مخزن مشترك يُبحث فيه باسم المستخدم.
 class _Handoff implements PortalHandoff {
   _Handoff(this._session, this._accept);

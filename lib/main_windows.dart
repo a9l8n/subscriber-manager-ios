@@ -34,8 +34,11 @@ class _DeferredPortalAuthenticator implements PortalAuthenticator {
     required String username,
     required String password,
   }) =>
-      FtthApiPortalAuthenticator(newSession: FtthPortalSession.isolated)
-          .authenticate(username: username, password: password);
+      FtthApiPortalAuthenticator(
+        newSession: FtthPortalSession.isolated,
+        identityResolver:
+            agentNameFromField(Platform.environment[agentNameFieldVariable]),
+      ).authenticate(username: username, password: password);
 }
 
 /// مدخل نسخة الويندوز: قاعدة البيانات عبر sqflite_common_ffi (يضيف سكربت البناء
