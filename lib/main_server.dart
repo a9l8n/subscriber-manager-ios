@@ -139,6 +139,7 @@ Future<int> _restoreBackup(
         passphrase: passphrase,
         agentId: config.restoreAgent,
         allowOlder: config.allowOlderBackup,
+        allowLegacyPayload: config.allowLegacyPayload,
       );
       stdout.writeln('تمت الاستعادة؛ رسائل للمراجعة: ${result.heldMessages}.');
       if (result.standby) {

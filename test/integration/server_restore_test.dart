@@ -8,6 +8,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:wakeel_app/data/backup/backup_format.dart';
 import 'package:wakeel_app/data/backup/database_backup_service.dart';
 import 'package:wakeel_app/data/backup/financial_integrity_fingerprint.dart';
 import 'package:wakeel_app/data/backup/restore_service.dart';
@@ -209,5 +210,36 @@ void main() {
         .config;
     expect(config.restoreBackupPath, 'f');
     expect(config.restoreAgent, 'P-1');
+  });
+
+  test('حمولة قديمة نصية تُرفض قبل كتابة أي ملف إلا بطلب صريح', () async {
+    final taken = await takeBackup();
+    final opened = await BackupEnvelopeV2.open(taken.envelope, _phrase);
+    final manifest = BackupManifest.fromJson(opened.manifest.toJson()
+      ..remove('databaseEncryption')
+      ..remove('databaseSalt'));
+    final legacy = await BackupEnvelopeV2.seal(
+        databaseBytes: opened.databaseBytes,
+        manifest: manifest,
+        passphrase: _phrase);
+    final target = '${dir.path}${Platform.pathSeparator}legacy.db';
+    Future<void> restore({required bool allow}) =>
+        ServerRestore(encryption: encryption(2)).run(
+            databasePath: target,
+            envelopeJson: legacy,
+            passphrase: _phrase,
+            agentId: 'P-1',
+            allowLegacyPayload: allow);
+
+    await expectLater(
+        restore(allow: false),
+        throwsA(isA<ServerRestoreRefused>()
+            .having((e) => e.code, 'code', 'legacy-payload')));
+    expect(await File(target).exists(), isFalse);
+    expect(await File('$target.restore-staging').exists(), isFalse);
+    // بالطلب الصريح تتجاوز الرفض (وهذه البايتات ليست نصية فتفشل لاحقاً).
+    await expectLater(restore(allow: true),
+        throwsA(isNot(isA<ServerRestoreRefused>())));
+    expect(await File(target).exists(), isFalse);
   });
 }

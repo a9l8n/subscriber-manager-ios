@@ -31,6 +31,7 @@ class ServerCliConfig {
     this.restoreBackupPath,
     this.restoreAgent,
     this.allowOlderBackup = false,
+    this.allowLegacyPayload = false,
     this.setBackupPassphrase = false,
     this.clearBackupPassphrase = false,
     this.applyBackupRetention = false,
@@ -66,6 +67,7 @@ class ServerCliConfig {
   final String? restoreBackupPath;
   final String? restoreAgent;
   final bool allowOlderBackup;
+  final bool allowLegacyPayload;
 
   /// أمران لمرة واحدة: حفظ عبارة النسخة التلقائية (من البيئة) أو مسحها.
   final bool setBackupPassphrase;
@@ -107,7 +109,7 @@ const String serverCliUsage = '''
   milano_server --database <path> --promote-after-isolation
                 --confirm-primary-isolated --reason <text>
   milano_server --database <path> --restore-backup <file> --confirm-restore
-                [--agent <id>] [--allow-older]
+                [--agent <id>] [--allow-older] [--allow-legacy-payload]
   milano_server --set-backup-passphrase | --clear-backup-passphrase
   milano_server --help
 
@@ -134,6 +136,7 @@ const String serverCliUsage = '''
   --clear-backup-passphrase  إيقاف النسخة اليومية ثم الخروج
   --apply-backup-retention  حذف النسخ الزائدة (14 يومية/8 أسبوعية/12 شهرية)
                      بعد كل نسخة تلقائية؛ الافتراضي بلا حذف
+  --allow-legacy-payload  قبول نسخة قديمة قاعدتها نصية داخل المغلف
   --help, -h         هذه المساعدة
 
 ملاحظات:
@@ -168,6 +171,7 @@ ServerCliCommand parseServerCli(
   String? restoreAgent;
   var restoreConfirmed = false;
   var allowOlder = false;
+  var allowLegacy = false;
   var setPassphrase = false;
   var clearPassphrase = false;
   var applyRetention = false;
@@ -239,6 +243,8 @@ ServerCliCommand parseServerCli(
         i++;
       case '--allow-older':
         allowOlder = true;
+      case '--allow-legacy-payload':
+        allowLegacy = true;
       case '--set-backup-passphrase':
         setPassphrase = true;
       case '--clear-backup-passphrase':
@@ -312,9 +318,12 @@ ServerCliCommand parseServerCli(
         'الاستعادة تستبدل القاعدة وتتطلب --confirm-restore');
   }
   if (restoreBackup == null &&
-      (restoreConfirmed || restoreAgent != null || allowOlder)) {
+      (restoreConfirmed ||
+          restoreAgent != null ||
+          allowOlder ||
+          allowLegacy)) {
     throw const ServerCliUsageException(
-        '--confirm-restore و--agent و--allow-older مع --restore-backup فقط');
+        'خيارات الاستعادة تستعمل مع --restore-backup فقط');
   }
 
   if (setPassphrase && clearPassphrase) {
@@ -338,6 +347,7 @@ ServerCliCommand parseServerCli(
     restoreBackupPath: restoreBackup,
     restoreAgent: restoreAgent?.trim(),
     allowOlderBackup: allowOlder,
+    allowLegacyPayload: allowLegacy,
     setBackupPassphrase: setPassphrase,
     clearBackupPassphrase: clearPassphrase,
     applyBackupRetention: applyRetention,

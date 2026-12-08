@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../data/backup/backup_format.dart';
 import '../data/backup/restore_service.dart';
 import '../data/crypto/server_database_encryption.dart';
 import '../data/db/unit_of_work.dart';
@@ -14,7 +15,8 @@ import 'wa_dispatcher.dart';
 class ServerRestoreRefused implements Exception {
   const ServerRestoreRefused(this.code);
 
-  /// `plaintext-target` أو `agent-required` أو `agent-mismatch`.
+  /// `plaintext-target` أو `agent-required` أو `agent-mismatch` أو
+  /// `legacy-payload`.
   final String code;
 
   @override
@@ -76,6 +78,7 @@ class ServerRestore {
     required String passphrase,
     String? agentId,
     bool allowOlder = false,
+    bool allowLegacyPayload = false,
   }) async {
     final path = databasePath;
     final marker = File(ServerDatabaseEncryption.restoreMarkerPathFor(path));
@@ -112,6 +115,15 @@ class ServerRestore {
     final agent = bound ?? named;
     if (agent.isEmpty || agent == 'unknown') {
       throw const ServerRestoreRefused('agent-required');
+    }
+
+    // حمولة قديمة قاعدتها نصية داخل المغلف تمر بملف نصي لحظي عند التحويل
+    // (R07)، فلا تُقبل في السيرفر إلا بطلب صريح. تُرفض قبل كتابة أي ملف.
+    if (!allowLegacyPayload) {
+      final payload = await BackupEnvelopeV2.open(envelopeJson, passphrase);
+      if (!payload.manifest.hasEncryptedDatabase) {
+        throw const ServerRestoreRefused('legacy-payload');
+      }
     }
 
     final restore = service(agent);
