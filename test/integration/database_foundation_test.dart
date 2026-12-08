@@ -18,6 +18,12 @@ import 'package:wakeel_app/data/db/unit_of_work.dart';
 import 'package:wakeel_app/data/schema/field_ownership.dart';
 
 const _expectedTables = {
+  'api_audit_log',
+  'api_devices',
+  'api_idempotency',
+  'api_identity',
+  'api_pairing_codes',
+  'api_sessions',
   'app_documents',
   'audit_corrections',
   'backup_history',
@@ -79,6 +85,9 @@ const _expectedTables = {
 };
 
 const _expectedIndexes = {
+  'ix_api_audit_at',
+  'ix_api_sessions_device',
+  'ix_api_sessions_expiry',
   'ix_backup_history_id',
   'ix_backup_queue_status',
   'ix_cp_cycle',

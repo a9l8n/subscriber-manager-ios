@@ -1,0 +1,91 @@
+/// صلاحيات وأدوار الـAPI المركزي.
+///
+/// القاعدة: الصلاحية تُفحص على السيرفر لكل طلب، والواجهة تُخفي/تُظهر فقط.
+/// الدور يحدد المجموعة؛ ولا يمنح تسجيل الدخول ببيانات بوابة FTTH تلقائياً
+/// صلاحيات السيرفر الكاملة لبقية الأجهزة.
+library;
+
+abstract final class Permission {
+  static const serverAdmin = 'server.admin';
+  static const financeRead = 'finance.read';
+  static const financeWrite = 'finance.write';
+  static const subscribersRead = 'subscribers.read';
+  static const subscribersWrite = 'subscribers.write';
+  static const messagingRead = 'messaging.read';
+  static const messagingWrite = 'messaging.write';
+  static const inventoryRead = 'inventory.read';
+  static const inventoryWrite = 'inventory.write';
+  static const backupRun = 'backup.run';
+  static const backupRestore = 'backup.restore';
+  static const settingsRead = 'settings.read';
+  static const settingsWrite = 'settings.write';
+
+  static const all = <String>{
+    serverAdmin,
+    financeRead,
+    financeWrite,
+    subscribersRead,
+    subscribersWrite,
+    messagingRead,
+    messagingWrite,
+    inventoryRead,
+    inventoryWrite,
+    backupRun,
+    backupRestore,
+    settingsRead,
+    settingsWrite,
+  };
+}
+
+/// أدوار الأجهزة/الجلسات. `owner` تُمنح فقط بتسجيل دخول الوكيل عبر البوابة،
+/// ولا يمكن الحصول عليها برمز اقتران.
+enum ApiRole {
+  owner('owner'),
+  manager('manager'),
+  employee('employee'),
+  viewer('viewer');
+
+  const ApiRole(this.wireName);
+
+  final String wireName;
+
+  static ApiRole? tryParse(String? value) {
+    for (final role in values) {
+      if (role.wireName == value) return role;
+    }
+    return null;
+  }
+
+  Set<String> get permissions => switch (this) {
+        ApiRole.owner => Permission.all,
+        ApiRole.manager => const {
+            Permission.financeRead,
+            Permission.financeWrite,
+            Permission.subscribersRead,
+            Permission.subscribersWrite,
+            Permission.messagingRead,
+            Permission.messagingWrite,
+            Permission.inventoryRead,
+            Permission.inventoryWrite,
+            Permission.backupRun,
+            Permission.settingsRead,
+            Permission.settingsWrite,
+          },
+        ApiRole.employee => const {
+            Permission.financeRead,
+            Permission.financeWrite,
+            Permission.subscribersRead,
+            Permission.subscribersWrite,
+            Permission.messagingRead,
+            Permission.messagingWrite,
+            Permission.inventoryRead,
+          },
+        ApiRole.viewer => const {
+            Permission.financeRead,
+            Permission.subscribersRead,
+            Permission.messagingRead,
+            Permission.inventoryRead,
+            Permission.settingsRead,
+          },
+      };
+}

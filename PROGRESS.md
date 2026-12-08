@@ -1,5 +1,47 @@
 # PROGRESS — Data Architecture 2.0
 
+## CS0 — MILANO Central Server: أساس الـAPI المركزي
+
+- **التاريخ:** 2026-12-08
+- **الحالة:** CS0 مكتمل ومختبَر · بقية مراحل CS مفتوحة · **R07 وR15 ما زالا مفتوحين**.
+- **الإصدار:** `4.3.5+521` (لم يتغيّر) · لا تحويل إنتاجي ولا دفع.
+
+### الملفات
+
+**جديدة:** `lib/server/{permissions,agent_identity,clock,api_tokens,audit_log,rate_limiter,idempotency,auth_service,api_server}.dart` · `lib/data/db/migrations/0009_central_api.dart` · `test/server/central_api_units_test.dart` · `test/integration/central_api_test.dart` · `docs/CENTRAL_API.md` · `docs/MASTER_REGISTER.md` · `MASTER_EXECUTION_STATE.md`.
+
+**مُعدَّلة:** `migration_catalog.dart` · `test/integration/database_foundation_test.dart` (الجداول والفهارس الجديدة) · `database_integrity_test.dart` و`storage_faults_test.dart` (حذف import غير مستخدم كان يظهر كتحذير في بوابة الجودة) · `ROADMAP.md` · `PROGRESS.md` · `docs/REMEDIATION_REGISTER.md`.
+
+### ما أُنجز (CS0)
+
+- **ترحيل 0009:** `api_identity` · `api_devices` · `api_sessions` · `api_pairing_codes` · `api_idempotency` · `api_audit_log` + 3 فهارس. لا مساس بأي جدول مالي.
+- **خادم HTTP v1** (`dart:io`، بلا اعتماديات جديدة) مع غلاف JSON موحّد، `X-Api-Version`، `X-Request-Id`، حد لحجم الطلب، وأخطاء لا تكشف التفاصيل الداخلية.
+- **جلسات وأجهزة:** دخول الوكيل ببيانات بوابة FTTH عبر عقد `PortalAuthenticator` (وهمي في الاختبارات)، رمز 256 بت يُخزَّن مجزّأً فقط، صلاحية مطلقة، إلغاء فوري، وربط الجهاز.
+- **اقتران الموظفين/الأجهزة:** رمز أحادي الاستخدام قصير العمر؛ `owner` لا تُمنح بالاقتران أبداً.
+- **RBAC:** أربعة أدوار و13 صلاحية تُفحص على السيرفر لكل طلب.
+- **التكرار الآمن:** `Idempotency-Key` لكل جهاز، إعادة الرد المحفوظ، رفض الحمولة المختلفة، ومنع التنفيذ المزدوج المتزامن.
+- **التدقيق:** إلحاق فقط، مع تنقية المفاتيح الحساسة والرموز المكتشفة؛ لا أسرار في السجلات.
+- **تحديد المعدل:** دلو رموز بساعة قابلة للحقن؛ 5/دقيقة للدخول و120/دقيقة لكل جهاز.
+- **هوية الوكيل:** تُحفظ آخر هوية موثوقة وتُعرض عند الانقطاع؛ لا اسم ثابت في الكود.
+
+### نتائج الاختبارات الفعلية
+
+| المجموعة | النتيجة |
+|---|---|
+| الوحدة | **682 ناجح · 0 فاشل** (669 سابقاً + 13) |
+| التكامل | **458 ناجح · 0 فاشل** (427 سابقاً + 31) |
+| التحليل | **0 error · 0 warning** |
+
+### الموانع
+
+TLS/هوية السيرفر (شهادات معتمدة) · موصّل البوابة الحقيقي (هيكل الاستجابة غير موثّق) · تشغيل كخدمة Windows (CS8) · محركا Flutter الأصليان · SQLCipher على الجوال · أسرار التوقيع R17.
+
+### الخلاصة
+
+أُسِّس الـAPI المركزي بمصادقة وصلاحيات وتكرار آمن وتدقيق واختبارات. **لا يُعلن أي إغلاق لـM11 أو R07 أو R15 ولا جاهزية إنتاجية.** التفاصيل: `docs/CENTRAL_API.md` و`docs/MASTER_REGISTER.md`.
+
+---
+
 ## M11-R — مرحلة تثبيت تصحيحية (جزئية)
 
 - **التاريخ:** 2026-12-07

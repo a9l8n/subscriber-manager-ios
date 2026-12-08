@@ -13,7 +13,6 @@ import 'package:wakeel_app/data/backup/database_backup_service.dart';
 import 'package:wakeel_app/data/backup/restore_service.dart';
 import 'package:wakeel_app/data/crypto/database_cipher.dart';
 import 'package:wakeel_app/data/crypto/key_manager.dart';
-import 'package:wakeel_app/data/db/database.dart';
 
 import '../support/financial_fixtures.dart';
 import '../support/relational_env.dart';

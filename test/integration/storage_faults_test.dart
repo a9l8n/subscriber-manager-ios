@@ -14,7 +14,6 @@ import 'package:wakeel_app/data/backup/database_backup_service.dart';
 import 'package:wakeel_app/data/backup/restore_service.dart';
 import 'package:wakeel_app/data/backup/staging_cleanup_journal.dart';
 import 'package:wakeel_app/data/backup/storage_operations.dart';
-import 'package:wakeel_app/data/db/database.dart';
 
 import '../support/financial_fixtures.dart';
 import '../support/relational_env.dart';
