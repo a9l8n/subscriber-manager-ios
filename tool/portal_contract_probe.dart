@@ -31,4 +31,8 @@ void main(List<String> args) {
   }
   stdout.writeln(const JsonEncoder.withIndent('  ')
       .convert(describePortalResponse(decoded)));
+  stdout.writeln('\nالقيم الممكنة لـ MILANO_AGENT_NAME_FIELD (أسماء حقول فقط):');
+  for (final path in agentNameFieldCandidates(decoded)) {
+    stdout.writeln('  $path');
+  }
 }

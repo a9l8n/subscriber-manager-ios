@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wakeel_app/server/ftth_portal_authenticator.dart';
 import 'package:wakeel_app/server/portal_contract_probe.dart';
 
 void main() {
@@ -62,5 +63,24 @@ void main() {
       expect(describePortalResponse('secret')['type'], 'string');
       expect(describePortalResponse([1, 2])['type'], 'list');
     });
+  });
+
+  test('المسارات المقترحة تعمل كما هي في محلّل الاسم ولا تحمل قيماً', () {
+    final response = {
+      'model': {
+        'self': {'id': 'ID-9', 'displayValue': 'اسم سري'},
+        'count': 3,
+        'roles': [
+          {'name': 'x'}
+        ],
+        'empty': '',
+      },
+      'status': 200,
+    };
+    final paths = agentNameFieldCandidates(response);
+    expect(paths, ['self.displayValue', 'self.id']);
+    expect(paths.join(), isNot(contains('اسم سري')));
+    final model = Map<String, dynamic>.from(response['model']! as Map);
+    expect(agentNameFromField('self.displayValue')!(model)!.agentName, 'اسم سري');
   });
 }

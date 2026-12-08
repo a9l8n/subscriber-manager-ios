@@ -37,3 +37,27 @@ Map<String, Object?> describePortalResponse(Object? value, {int maxDepth = 6}) {
       ? described
       : {'type': '$described'};
 }
+
+/// المسارات الصالحة لـ`MILANO_AGENT_NAME_FIELD`: الحقول النصية غير الفارغة تحت
+/// `model` (ما يستلمه محلّل الهوية)، بأسمائها فقط. لا يمر عبر القوائم.
+List<String> agentNameFieldCandidates(Object? response) {
+  final root = response is Map && response['model'] is Map
+      ? response['model'] as Map
+      : response;
+  final out = <String>[];
+  void walk(Object? node, List<String> path) {
+    if (node is String) {
+      if (node.trim().isNotEmpty && path.isNotEmpty) out.add(path.join('.'));
+    } else if (node is Map && path.length < 6) {
+      for (final entry in node.entries) {
+        final key = '${entry.key}';
+        if (RegExp(r'^[A-Za-z0-9_]+$').hasMatch(key)) {
+          walk(entry.value, [...path, key]);
+        }
+      }
+    }
+  }
+
+  walk(root, const []);
+  return out..sort();
+}
