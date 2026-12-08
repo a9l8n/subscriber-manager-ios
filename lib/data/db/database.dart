@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:sqflite/sqflite.dart';
 
 import '../backup/startup_recovery.dart';
+import '../crypto/database_cipher.dart';
 import 'database_scheduler.dart';
 import 'restore_coordinator.dart';
 
@@ -103,6 +104,25 @@ class WakeelDatabase {
       return WakeelDatabase._(db, dbPath);
     } catch (_) {
       await RestoreCoordinator.releaseShared(dbPath);
+      rethrow;
+    }
+  }
+
+  /// نفس [open] لكن عبر محرك تشفير يثبت التشفير قبل الفتح (قاعدة السيرفر).
+  /// لا يوجد رجوع إلى فتح نصي: أي فشل يُرمى كما هو.
+  static Future<WakeelDatabase> openEncrypted({
+    required String path,
+    required DatabaseCipher cipher,
+    required List<int> key,
+  }) async {
+    await DatabaseStartupRecovery.runIfNeeded(targetPath: path);
+    await RestoreCoordinator.acquireShared(path);
+    try {
+      final db = await cipher.openEncrypted(path, key: key);
+      DatabaseScheduler.register(db);
+      return WakeelDatabase._(db, path);
+    } catch (_) {
+      await RestoreCoordinator.releaseShared(path);
       rethrow;
     }
   }

@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'data/crypto/key_manager.dart';
+import 'data/crypto/server_database_encryption.dart';
 import 'data/db/database.dart';
 import 'server/app_server.dart';
 import 'server/domain/domain_routes.dart';
@@ -46,6 +48,41 @@ Future<void> _shutdownSignal() async {
   await Future.any(signals);
 }
 
+/// ترحيل لمرة واحدة والسيرفر متوقف؛ يمسك قفل السيرفر نفسه طوال العملية.
+Future<int> _encryptDatabase(List<String> args, String defaultDatabasePath,
+    ServerDatabaseEncryption encryption) async {
+  try {
+    final command =
+        parseServerCli(args, defaultDatabasePath: defaultDatabasePath);
+    if (command is! ServerCliRun) {
+      stdout.writeln(serverCliUsage);
+      return 0;
+    }
+    final config = command.config;
+    final lock = await File('${config.databasePath}.server.lock')
+        .open(mode: FileMode.write);
+    try {
+      await lock.lock(FileLock.exclusive);
+      final result = await encryption.encrypt(config.databasePath,
+          discardPlaintext: config.discardPlaintext);
+      stdout.writeln('تم تشفير القاعدة (${result.tableCounts.length} جدول)');
+      if (result.plaintextCopyPath != null) {
+        stdout.writeln(
+            'تنبيه: الأصل النصي باقٍ بجوار القاعدة للرجوع؛ احذفه بعد التأكد');
+      }
+      return 0;
+    } finally {
+      await lock.close();
+    }
+  } on ServerCliUsageException catch (error) {
+    stdout.writeln(error.message);
+    return 64;
+  } catch (error) {
+    stdout.writeln('تعذّر تشفير القاعدة: ${error.runtimeType}');
+    return 1;
+  }
+}
+
 /// مدخل وضع السيرفر بلا واجهة (CS8): نفس الـAPI المركزي بلا نافذة.
 ///
 /// - يبقى مستقلاً عن دورة حياة الواجهة، وهذا هو الجزء الممكن بلا منصة بناء
@@ -61,6 +98,16 @@ Future<void> main(List<String> args) async {
   final support = await getApplicationSupportDirectory();
   await databaseFactoryFfi.setDatabasesPath(support.path);
   final defaultDatabasePath = await WakeelDatabase.defaultPath();
+
+  // مفتاح القاعدة محمي بحساب Windows المشغِّل (DPAPI) ولا يُطبع ولا يُمرَّر
+  // كوسيط. القاعدة النصية لا تُشغَّل إطلاقاً من هذا المدخل.
+  final encryption = ServerDatabaseEncryption(
+    keys: DatabaseKeyService(const SecureStorageKeyManager(
+        keyName: ServerDatabaseEncryption.keyName)),
+  );
+  if (args.contains('--encrypt-database')) {
+    exit(await _encryptDatabase(args, defaultDatabasePath, encryption));
+  }
 
   WaDispatcher? dispatcherRef;
   final code = await runServerCli(
@@ -88,6 +135,7 @@ Future<void> main(List<String> args) async {
         port: config.port,
         tls: tls,
         serverRole: config.serverRole,
+        encryption: encryption,
         domainRoutes: (db, clock) {
           final gatewayConfig =
               WaGatewayConfig.fromEnvironment(Platform.environment);

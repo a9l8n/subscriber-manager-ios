@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:sqflite/sqflite.dart';
 
 import '../data/backup/startup_recovery.dart';
+import '../data/crypto/server_database_encryption.dart';
 import '../data/db/database.dart';
 import '../data/db/migration_catalog.dart';
 import '../data/db/migration_runner.dart';
@@ -104,6 +105,7 @@ class MilanoServerRuntime {
     void Function(ApiAccessLog entry)? accessLogger,
     ExtraRoutesFactory? domainRoutes,
     String? serverRole,
+    ServerDatabaseEncryption? encryption,
   }) async {
     final effectiveClock = clock ?? systemClock;
     final canonical = _canonical(databasePath);
@@ -128,7 +130,10 @@ class MilanoServerRuntime {
         throw ServerAlreadyRunningException(databasePath);
       }
 
-      db = await WakeelDatabase.open(path: databasePath);
+      // مدخلا الإنتاج يمرران التشفير دائماً؛ القاعدة النصية عندها تُرفض.
+      db = encryption == null
+          ? await WakeelDatabase.open(path: databasePath)
+          : await encryption.open(databasePath);
       await MigrationRunner(db: db.db, migrations: kMigrations).run();
 
       // دور الحاسبة محفوظ في القاعدة نفسها: الاحتياطي لا يكتب، والتحويل

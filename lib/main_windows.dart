@@ -1,3 +1,6 @@
+import 'data/crypto/key_manager.dart';
+import 'data/crypto/server_database_encryption.dart';
+import 'server/role_control.dart';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -62,6 +65,10 @@ Future<void> main() async {
           gatewayConfig == null ? null : ConnectWaGateway(gatewayConfig);
       centralServer = await AppServerBootstrap.start(
         databasePath: relationalPath,
+        encryption: ServerDatabaseEncryption(
+          keys: DatabaseKeyService(const SecureStorageKeyManager(
+              keyName: ServerDatabaseEncryption.keyName)),
+        ),
         portalAuthenticator: _DeferredPortalAuthenticator(),
         domainRoutes: (db, clock) => centralDomainRoutes(db,
             clock: clock, gateway: gateway, primary: primary),
@@ -71,6 +78,13 @@ Future<void> main() async {
         clock: systemClock,
         gateway: gateway,
         primary: primary,
+        mayWrite: () async => (await ServerRoleController(
+                    db: centralServer!.database,
+                    instanceId: await ServerRoleController.machineIdFor(
+                        relationalPath),
+                    now: systemClock)
+                .read())
+            .writable,
       );
       await centralDispatcher!.start();
     } catch (_) {

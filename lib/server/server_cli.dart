@@ -23,6 +23,8 @@ class ServerCliConfig {
     this.tlsCertificatePath,
     this.tlsPrivateKeyPath,
     this.serverRole = 'primary',
+    this.encryptDatabase = false,
+    this.discardPlaintext = false,
   });
 
   /// منفذ الـAPI المركزي الافتراضي (يطابق `MilanoServerRuntime.defaultPort`).
@@ -39,6 +41,10 @@ class ServerCliConfig {
 
   /// `primary` (الكاتب الوحيد) أو `backup` (لا يرسل ولا يكتب حتى تحويل يدوي).
   final String serverRole;
+
+  /// أمر لمرة واحدة: تشفير قاعدة نصية قائمة ثم الخروج.
+  final bool encryptDatabase;
+  final bool discardPlaintext;
 
   bool get isPrimary => serverRole == 'primary';
 
@@ -69,6 +75,7 @@ const String serverCliUsage = '''
                 [--bind <address> --allow-lan]
                 [--tls-cert <pem> --tls-key <pem>]
                 [--role primary|backup]
+  milano_server --database <path> --encrypt-database [--discard-plaintext]
   milano_server --help
 
 الخيارات:
@@ -79,6 +86,8 @@ const String serverCliUsage = '''
   --tls-cert         شهادة السيرفر PEM (أو MILANO_TLS_CERT)
   --tls-key          مفتاح السيرفر PEM (أو MILANO_TLS_KEY)
   --role             دور الحاسبة: primary (افتراضي) أو backup (أو MILANO_SERVER_ROLE)
+  --encrypt-database ترحيل قاعدة نصية إلى مشفّرة ثم الخروج (السيرفر متوقف)
+  --discard-plaintext حذف الأصل النصي بعد نجاح التحقق (وإلا يبقى للرجوع)
   --help, -h         هذه المساعدة
 
 ملاحظات:
@@ -103,6 +112,8 @@ ServerCliCommand parseServerCli(
   String? tlsPrivateKey;
   String? role;
   var help = false;
+  var encryptDatabase = false;
+  var discardPlaintext = false;
 
   String valueAfter(int index, String option) {
     if (index + 1 >= args.length) {
@@ -147,6 +158,10 @@ ServerCliCommand parseServerCli(
       case '--role':
         role = valueAfter(i, arg);
         i++;
+      case '--encrypt-database':
+        encryptDatabase = true;
+      case '--discard-plaintext':
+        discardPlaintext = true;
       case '--help' || '-h':
         help = true;
       default:
@@ -195,6 +210,11 @@ ServerCliCommand parseServerCli(
         'الدور يجب أن يكون primary أو backup');
   }
 
+  if (discardPlaintext && !encryptDatabase) {
+    throw const ServerCliUsageException(
+        '--discard-plaintext يستعمل مع --encrypt-database فقط');
+  }
+
   return ServerCliRun(ServerCliConfig(
     databasePath: path,
     port: port ?? envPort ?? ServerCliConfig.defaultPort,
@@ -203,6 +223,8 @@ ServerCliCommand parseServerCli(
     tlsCertificatePath: effectiveCert.isEmpty ? null : effectiveCert,
     tlsPrivateKeyPath: effectiveKey.isEmpty ? null : effectiveKey,
     serverRole: effectiveRole.isEmpty ? 'primary' : effectiveRole,
+    encryptDatabase: encryptDatabase,
+    discardPlaintext: discardPlaintext,
   ));
 }
 

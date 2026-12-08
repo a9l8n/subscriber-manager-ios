@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../data/crypto/server_database_encryption.dart';
+
 import 'agent_identity.dart';
 import 'api_server.dart';
 import 'server_runtime.dart';
@@ -62,6 +64,7 @@ class AppServerBootstrap {
     ServerTlsConfig? tls,
     ExtraRoutesFactory? domainRoutes,
     String? serverRole,
+    ServerDatabaseEncryption? encryption,
   }) async {
     final address = bindAddress ?? InternetAddress.loopbackIPv4;
     ensureBindingAllowed(address,
@@ -75,6 +78,7 @@ class AppServerBootstrap {
       tls: tls,
       domainRoutes: domainRoutes,
       serverRole: serverRole,
+      encryption: encryption,
     );
     return AppServerBootstrap._(runtime);
   }

@@ -85,6 +85,18 @@ void main() {
       );
     });
 
+    test('أمر تشفير القاعدة صريح، وحذف الأصل لا يأتي وحده', () {
+      final command = parseServerCli(
+          const ['--db', 'x.db', '--encrypt-database', '--discard-plaintext'],
+          defaultDatabasePath: 'd.db', environment: const {}) as ServerCliRun;
+      expect(command.config.encryptDatabase, true);
+      expect(command.config.discardPlaintext, true);
+      expect(
+          () => parseServerCli(const ['--discard-plaintext'],
+              defaultDatabasePath: 'd.db', environment: const {}),
+          throwsA(isA<ServerCliUsageException>()));
+    });
+
     test('المساعدة لا تتطلب مسار قاعدة بيانات', () {
       final command = parseServerCli(const ['--help'],
           defaultDatabasePath: defaultPath, environment: const {});
