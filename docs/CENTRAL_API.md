@@ -110,6 +110,8 @@
 | POST | `/api/v1/finance/rebates` | `finance.write` | راجع الشركة لشهر |
 | POST | `/api/v1/finance/owner-entries` | `server.admin` | حركة دفتر المالك |
 | POST | `/api/v1/finance/owner-settlements` | `server.admin` | تسديد حساب المالك (كامل/جزئي) |
+| POST | `/api/v1/finance/archived-debt-collections` | `finance.write` | تحصيل دين مؤرشف بلقطة تخصيص يُتحقق إصدارها داخل المعاملة |
+| POST | `/api/v1/finance/reversals` | `finance.write` | عكس تدقيقي بقيد تعويضي — الأصل لا يُحذف ولا يُعدَّل |
 
 - **لا معادلة جديدة**: الملخص من `FinanceEngine` نفسه، والكتابات من
   `FinancialWorkflowService` نفسه المستخدم في التطبيق. الـAPI طبقة نقل فقط.
@@ -135,6 +137,15 @@
 
 - لا يرسل السيرفر أي رسالة شبكياً من هذه المسارات؛ هي قراءة/تهيئة للطابور فقط.
 - الموافقة الصريحة شرط لتذكيرات الواتساب في `WhatsappService` نفسه.
+
+### اختبارات النطاق
+
+- `test/integration/central_api_domains_test.dart`: **20 ناجحاً** — بحث عربي وترقيم، صفوف دين بلا
+  دمج، حركات بلا `raw_json`، إنشاء/تعديل بقفل إصدار، ملخص مطابق للمحرك، دفتر مالك لفئة المالك،
+  تسديد/استحقاق/تفعيل/مصروف/راجع/عكس/دين مؤرشف، صلاحيات المشاهد، ومسارات الواتساب.
+- `test/integration/server_runtime_test.dart`: اختبار ربط إضافي يثبت أن مسارات النطاق تُركَّب
+  على نفس القاعدة عبر `ExtraRoutesFactory` (401 من المسار بدل 404).
+- `test/server/`: **35 ناجحاً** (يشمل `server_cli_test` و`portal_contract_probe_test`).
 
 ## فتح عقد البوابة بأمان (CS1)
 

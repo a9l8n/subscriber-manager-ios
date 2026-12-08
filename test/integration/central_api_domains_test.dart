@@ -607,6 +607,108 @@ void main() {
           body: {'full': true});
       expect(again.status, 409, reason: 'لا مستحق بعد التسوية الكاملة');
     });
+
+    test('تحصيل الدين المؤرشف يستخدم لقطة التخصيص ويحفظ مرجع الدورة',
+        () async {
+      await env.seed({
+        'version': 1,
+        'customers': [
+          {
+            'id': 'C1',
+            'portalSubscriptionId': 'S1',
+            'username': 'sub1',
+            'ledgerV': 1,
+          }
+        ],
+        'transactions': [
+          {
+            'id': 'CH1',
+            'type': 'charge',
+            'amount': 20000,
+            'opId': 'ch-1',
+            'customerId': 'C1',
+            'createdAt': '2025-12-10T10:00:00+03:00',
+          },
+          {
+            'id': 'PAY1',
+            'type': 'income',
+            'amount': 5000,
+            'opId': 'pay-1',
+            'customerId': 'C1',
+            'createdAt': '2026-01-10T10:00:00+03:00',
+          },
+        ],
+        'closedPeriods': [
+          {
+            'id': 'cycle-x',
+            'cycleFrom': '2026-01-01T00:00:00.000Z',
+            'cycleTo': '2026-02-01T00:00:00.000Z',
+            'closedAt': '2026-02-01T00:00:01.000Z',
+            'debtors': [
+              {'id': 'S1', 'name': 'مشترك تجريبي', 'debt': 20000},
+            ],
+          },
+        ],
+        'settings': {},
+      });
+      final token = await login();
+
+      final res = await client.post('/api/v1/finance/archived-debt-collections',
+          token: token,
+          idempotencyKey: 'arch-1',
+          body: {
+            'subscriberId': 'S1',
+            'amount': 5000,
+            'archiveCycleId': '2026-01-01T00:00:00.000Z',
+          });
+      expect(res.status, 200, reason: res.text);
+      final opId = res.data!['operationId'] as String;
+      final rows = await env.db.rawQuery(
+          'SELECT archive_cycle_id, archive_subject FROM transactions WHERE op_id = ?',
+          [opId]);
+      expect(rows.length, 1);
+      expect(rows.first['archive_cycle_id'], '2026-01-01T00:00:00.000Z');
+      expect(rows.first['archive_subject'], 'S1');
+
+      final tooMuch = await client.post(
+          '/api/v1/finance/archived-debt-collections',
+          token: token,
+          idempotencyKey: 'arch-2',
+          body: {
+            'subscriberId': 'S1',
+            'amount': 999999,
+            'archiveCycleId': '2026-01-01T00:00:00.000Z',
+          });
+      expect(tooMuch.status, 409, reason: tooMuch.text);
+    });
+
+    test('العكس التدقيقي يضيف قيداً تعويضياً ولا يحذف الأصل', () async {
+      await seed('local_ledger');
+      final token = await login();
+      final target = await env.db.rawQuery(
+          "SELECT row_uid FROM transactions WHERE id = 'T2'");
+      final rowUid = '${target.first['row_uid']}';
+      final before =
+          await countRows('SELECT COUNT(*) AS n FROM transactions');
+
+      final res = await client.post('/api/v1/finance/reversals',
+          token: token,
+          idempotencyKey: 'rev-1',
+          body: {'targetRowUid': rowUid, 'reason': 'اختبار عكس'});
+      expect(res.status, 200, reason: res.text);
+      expect((res.data!['result'] as Map)['targetRowUid'], rowUid);
+      expect(await countRows('SELECT COUNT(*) AS n FROM transactions'),
+          before + 1);
+      final original = await env.db.rawQuery(
+          'SELECT removed FROM transactions WHERE row_uid = ?', [rowUid]);
+      expect(original.first['removed'], 0);
+
+      final emptyReason = await client.post('/api/v1/finance/reversals',
+          token: token,
+          idempotencyKey: 'rev-2',
+          body: {'targetRowUid': rowUid});
+      expect(emptyReason.status, 400);
+    });
   });
 
   group('الواتساب عبر الـAPI', () {

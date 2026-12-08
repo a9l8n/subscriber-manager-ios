@@ -415,6 +415,44 @@ List<ApiRoute> financeRoutes(DomainServices services) {
     ),
     ApiRoute(
       method: 'POST',
+      path: '/api/v1/finance/archived-debt-collections',
+      permission: Permission.financeWrite,
+      idempotent: true,
+      handler: (ctx) => _runWrite(ctx, services, (workflow, opId) async {
+        final body = ctx.requireObjectBody();
+        // لقطة التخصيص من نفس المحرك، ويُتحقق من إصدارها داخل معاملة الكتابة.
+        final snapshot = await dashboard.snapshot();
+        return workflow.collectArchivedDebt(
+          opId: opId,
+          subscriberId: ctx.requireString(body, 'subscriberId'),
+          amount: requireAmount(body, 'amount'),
+          archiveCycleId: ctx.requireString(body, 'archiveCycleId'),
+          expectedDebt: optionalAmount(body, 'expectedDebt'),
+          note: ctx.optionalString(body, 'note') ?? 'تسديد دين مؤرشف',
+          fundingAccount: _optionalFundingAccount(ctx, body),
+          businessKey: ctx.optionalString(body, 'businessKey'),
+          occurredAt: optionalDate(body, 'occurredAt'),
+          allocationSnapshot: snapshot,
+        );
+      }),
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/finance/reversals',
+      permission: Permission.financeWrite,
+      idempotent: true,
+      handler: (ctx) => _runWrite(ctx, services, (workflow, opId) {
+        final body = ctx.requireObjectBody();
+        return workflow.reverseOperation(
+          opId: opId,
+          targetRowUid: ctx.requireString(body, 'targetRowUid'),
+          reason: ctx.requireString(body, 'reason'),
+          businessKey: ctx.optionalString(body, 'businessKey'),
+        );
+      }),
+    ),
+    ApiRoute(
+      method: 'POST',
       path: '/api/v1/finance/owner-settlements',
       permission: Permission.serverAdmin,
       idempotent: true,
