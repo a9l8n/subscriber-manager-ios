@@ -19,6 +19,7 @@ import 'package:wakeel_app/data/backup/backup_format.dart';
 import 'package:wakeel_app/data/backup/backup_queue.dart';
 import 'package:wakeel_app/data/backup/database_backup_service.dart';
 import 'package:wakeel_app/data/backup/restore_service.dart';
+import 'package:wakeel_app/data/backup/storage_operations.dart';
 import 'package:wakeel_app/data/db/database.dart';
 import 'package:wakeel_app/data/db/database_scheduler.dart';
 import 'package:wakeel_app/data/crypto/database_cipher.dart';
@@ -35,6 +36,47 @@ import '../support/financial_fingerprint.dart';
 import '../support/financial_fixtures.dart';
 import '../support/relational_fixture_seeder.dart';
 import '../support/relational_env.dart';
+
+class _FaultPlan {
+  String? failRenameToPrefix;
+  String? failWritePath;
+  bool partialWrite = false;
+}
+
+class _FaultyStorage implements StorageOperations {
+  _FaultyStorage(this.inner, this.plan);
+  final StorageOperations inner;
+  final _FaultPlan plan;
+
+  @override
+  Future<bool> exists(String path) => inner.exists(path);
+
+  @override
+  Future<List<int>> readBytes(String path) => inner.readBytes(path);
+
+  @override
+  Future<void> writeBytes(String path, List<int> bytes, {bool flush = true}) async {
+    if (plan.failWritePath == path) {
+      if (plan.partialWrite) {
+        await inner.writeBytes(path, bytes.sublist(0, bytes.length ~/ 2));
+      }
+      throw StorageFailure('write', path, 'enospc');
+    }
+    return inner.writeBytes(path, bytes, flush: flush);
+  }
+
+  @override
+  Future<void> rename(String from, String to) async {
+    final prefix = plan.failRenameToPrefix;
+    if (prefix != null && to.startsWith(prefix)) {
+      throw StorageFailure('rename', to, 'rename_failed');
+    }
+    return inner.rename(from, to);
+  }
+
+  @override
+  Future<void> delete(String path) => inner.delete(path);
+}
 
 Future<String> _sha256Text(String text) async {
   final digest = await Sha256().hash(utf8.encode(text));
@@ -708,6 +750,60 @@ void main() {
             .where((e) => e.path.contains('restore-journal.json.corrupt-'))
             .length,
         1);
+  });
+
+  test('فشل rename أثناء التبديل: الأصل محفوظ', () async {
+    final artifact = await backup().create();
+    final target = await copyTarget('fault-target.db');
+    final staging = path('fault-staging.db');
+    await File(target).copy(staging);
+    final before = await File(target).readAsBytes();
+    final service = RestoreService(
+      targetPath: target,
+      stagingPath: staging,
+      currentAgentId: _agent,
+      storage: _FaultyStorage(
+        const IoStorageOperations(),
+        _FaultPlan()..failRenameToPrefix = '$target.before-restore-',
+      ),
+    );
+    final verification = RestoreVerification(
+      manifest: artifact.manifest,
+      stagingPath: staging,
+      stale: false,
+      warnings: const [],
+      financial: const {},
+    );
+    await expectLater(service.commit(verification, authorized: true),
+        throwsA(isA<StorageFailure>()));
+    expect(await File(target).readAsBytes(), before);
+    expect(await File(staging).exists(), isTrue);
+  });
+
+  test('كتابة جزئية أثناء staging: الهدف سليم وstaging يُنظَّف', () async {
+    final artifact = await backup().create();
+    final target = await copyTarget('fault-target2.db');
+    final before = await File(target).readAsBytes();
+    final staging = path('fault-staging2.db');
+    final service = RestoreService(
+      targetPath: target,
+      stagingPath: staging,
+      currentAgentId: _agent,
+      storage: _FaultyStorage(
+        const IoStorageOperations(),
+        _FaultPlan()
+          ..failWritePath = staging
+          ..partialWrite = true,
+      ),
+    );
+    await expectLater(
+      service.verify(
+          envelopeJson: artifact.envelopeJson, passphrase: _passphrase),
+      throwsA(isA<StorageFailure>()),
+    );
+    expect(await File(target).readAsBytes(), before);
+    expect(await File(staging).exists(), isFalse,
+        reason: 'بقي staging نصي بعد الفشل');
   });
 
   test('نسخة أثناء كتابة متزامنة: لقطة متماسكة بلا أزواج ناقصة', () async {

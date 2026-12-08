@@ -13,6 +13,7 @@ import '../db/migration_catalog.dart';
 import 'backup_format.dart';
 import 'financial_integrity_fingerprint.dart';
 import 'operation_history_fingerprint.dart';
+import 'storage_operations.dart';
 
 class BackupOwnershipMismatch extends BackupFormatException {
   const BackupOwnershipMismatch(String message) : super(message);
@@ -79,6 +80,7 @@ class RestoreService {
     this.onPhase,
     this.cipher,
     this.databaseKey,
+    this.storage = const IoStorageOperations(),
     List<Migration>? migrations,
   })  : _now = now ?? DateTime.now,
         migrations = migrations ?? kMigrations;
@@ -92,6 +94,7 @@ class RestoreService {
   /// عند استبدال قاعدة مشفّرة: محرك SQLCipher ومفتاح جهاز الهدف.
   final DatabaseCipher? cipher;
   final List<int>? databaseKey;
+  final StorageOperations storage;
   final List<Migration> migrations;
 
   String get _stamp => _now().toUtc().toIso8601String().replaceAll(':', '-');
@@ -113,14 +116,12 @@ class RestoreService {
           'إصدار مخطط النسخة ${manifest.schemaVersion} غير مدعوم (المدعوم ${kMigrations.last.version})');
     }
 
-    final staging = File(stagingPath);
-    if (await staging.exists()) {
-      await staging.rename('$stagingPath.stale-$_stamp');
-    }
-    await staging.writeAsBytes(payload.databaseBytes, flush: true);
-
     var historyWarning = '';
     try {
+      if (await storage.exists(stagingPath)) {
+        await storage.rename(stagingPath, '$stagingPath.stale-$_stamp');
+      }
+      await storage.writeBytes(stagingPath, payload.databaseBytes, flush: true);
       final stagingDb = await openDatabase(stagingPath,
           readOnly: true, singleInstance: false);
       Map<String, int> counts;
@@ -232,7 +233,7 @@ class RestoreService {
       final p = entity.path;
       if (p == stagingPath || p.startsWith('$stagingPath.stale-')) {
         try {
-          await entity.delete();
+          await storage.delete(p);
         } catch (_) {}
       }
     }
@@ -249,9 +250,7 @@ class RestoreService {
     if (!authorized) {
       throw StateError('الاستبدال يحتاج تأكيداً صريحاً من المستخدم');
     }
-    final target = File(targetPath);
-    final plaintextStaging = File(verification.stagingPath);
-    if (!await plaintextStaging.exists()) {
+    if (!await storage.exists(verification.stagingPath)) {
       throw StateError('ملف staging غير موجود');
     }
     final cipher = this.cipher;
@@ -262,7 +261,7 @@ class RestoreService {
       if (cipher != null) {
         if (key == null) throw StateError('مفتاح جهاز الهدف مطلوب');
         // إن وُجد هدف مشفّر: لا يُستبدل إلا إذا فُتح بالمفتاح المقدَّم.
-        if (await target.exists()) {
+        if (await storage.exists(targetPath)) {
           final current = await cipher.openEncrypted(targetPath, key: key);
           await current.close();
         }
@@ -311,13 +310,12 @@ class RestoreService {
 
         // لا نُبقي نسخة نصية بعد توفر بديل مشفّر موثّق.
         await cleanupLeftovers();
-        if (await plaintextStaging.exists()) {
+        if (await storage.exists(verification.stagingPath)) {
           throw StateError('تعذّر حذف staging النصي؛ أُلغي الاستبدال');
         }
       }
 
-      final source = File(swapSource);
-      if (!await source.exists()) {
+      if (!await storage.exists(swapSource)) {
         throw StateError('ملف التبديل غير موجود');
       }
       final journal = File('$targetPath.restore-journal.json');
@@ -334,11 +332,11 @@ class RestoreService {
       };
       await journal.writeAsString(jsonEncode({...base, 'phase': 'prepared'}),
           flush: true);
-      if (await target.exists()) {
-        await target.rename(beforePath);
+      if (await storage.exists(targetPath)) {
+        await storage.rename(targetPath, beforePath);
       }
       await onPhase?.call('moved-before');
-      await source.rename(targetPath);
+      await storage.rename(swapSource, targetPath);
       await onPhase?.call('moved-staging');
       await journal.writeAsString(jsonEncode({...base, 'phase': 'done'}),
           flush: true);
