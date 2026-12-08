@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:wakeel_app/data/backup/financial_integrity_fingerprint.dart';
 import 'package:wakeel_app/data/backup/restore_service.dart';
 import 'package:wakeel_app/data/crypto/database_cipher.dart';
 import 'package:wakeel_app/data/crypto/key_manager.dart';
@@ -50,15 +51,36 @@ void main() {
 
       // قاعدة هدف مشفّرة حقيقية + staging مشفّر يحمل علامة.
       final target = await cipher.openEncrypted(targetPath, key: key);
-      await target.execute('CREATE TABLE transactions (id TEXT PRIMARY KEY)');
+      await target.execute('''
+        CREATE TABLE transactions (
+          row_uid TEXT PRIMARY KEY, legacy_seq INTEGER, origin TEXT,
+          id TEXT, op_id TEXT, kind TEXT, raw_type TEXT, amount REAL,
+          subscriber_id TEXT, portal_subscription_id TEXT, source TEXT,
+          raw_json TEXT, created_at TEXT)
+      ''');
       await target.insert('transactions', {'id': 'h1'});
       await target.execute('CREATE TABLE settings (key TEXT PRIMARY KEY)');
+      // جداول تقرأها بصمة السلامة المالية.
+      await target.execute(
+          'CREATE TABLE subscribers (id TEXT PRIMARY KEY, portal_subscription_id TEXT, opening_debt REAL, ledger_adjust REAL, ledger_version INTEGER, legacy_debt REAL)');
+      await target.execute(
+          'CREATE TABLE debt_basis (subscription_id TEXT PRIMARY KEY, base_amount REAL, cutoff_id INTEGER)');
+      await target.execute(
+          'CREATE TABLE debt_merge_policy (subscription_id TEXT PRIMARY KEY, policy TEXT)');
+      await target.execute('CREATE TABLE operations (op_id TEXT PRIMARY KEY, status TEXT)');
       await target.close();
       await File(targetPath).copy(stagingPath);
       final staging = await cipher.openEncrypted(stagingPath, key: key);
       await staging.insert('settings', {'key': 'harness-marker'});
       await staging.close();
       final stagingSha = await _sha256File(stagingPath);
+
+      // بصمة مالية كاملة قبل الانهيار (العلامة إعداد وليست مالياً، فالحالتان متكافئتان).
+      final fingerprintDb =
+          await cipher.openEncrypted(targetPath, key: key);
+      final expectedFingerprint =
+          await FinancialIntegrityFingerprint.compute(fingerprintDb);
+      await fingerprintDb.close();
 
       final marker = File('$dir${sep}reached-$phase');
       final crash = await Process.start(
@@ -96,6 +118,7 @@ void main() {
       String integrity;
       int txCount;
       bool markerPresent;
+      String actualFingerprint;
       try {
         integrity =
             '${(await db.rawQuery('PRAGMA integrity_check')).first.values.first}';
@@ -103,9 +126,13 @@ void main() {
         markerPresent = (await db.query('settings',
                 where: 'key = ?', whereArgs: ['harness-marker']))
             .isNotEmpty;
+        actualFingerprint =
+            await FinancialIntegrityFingerprint.compute(db);
       } finally {
         await db.close();
       }
+      expect(actualFingerprint, expectedFingerprint,
+          reason: 'البصمة المالية تغيّرت بعد الاستعادة');
 
       var wrongKeyRejected = false;
       try {
