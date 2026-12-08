@@ -15,6 +15,7 @@ import 'clock.dart';
 import 'idempotency.dart';
 import 'permissions.dart';
 import 'rate_limiter.dart';
+import 'role_control.dart';
 
 /// خطأ API قابل للعرض: رمز ثابت، رسالة عربية، وحالة HTTP.
 class ApiError implements Exception {
@@ -201,6 +202,7 @@ class MilanoApiServer {
     List<ApiRoute> extraRoutes = const [],
     this.securityContext,
     this.accessLogger,
+    this.roleController,
   })  : _db = db,
         _clock = clock ?? systemClock,
         _random = random ?? Random.secure(),
@@ -248,6 +250,10 @@ class MilanoApiServer {
   final SecurityContext? securityContext;
 
   final void Function(ApiAccessLog entry)? accessLogger;
+
+  /// حارس الدور عند تشغيل السيرفر كحاسبة رئيسية/احتياطية (CS7).
+  /// عند غيابه لا تُفرض بوابة الدور (الاختبارات والاستعمال المحلي المفرد).
+  final ServerRoleController? roleController;
 
   late final ApiServices _services;
   late final List<ApiRoute> _routes;
@@ -364,7 +370,106 @@ class MilanoApiServer {
           permission: Permission.serverAdmin,
           handler: _auditPage,
         ),
+        if (roleController != null) ..._roleRoutes(),
       ];
+
+  /// مسارات الدور لا تُحجب ببوابة الدور نفسها (وإلا تعذّر التحويل أو إلغاؤه).
+  static bool _roleExemptPath(String path) =>
+      path == '/api/v1/health' ||
+      path.startsWith('/api/v1/auth/') ||
+      path.startsWith('/api/v1/server/') ||
+      path.startsWith('/api/v1/backups');
+
+  List<ApiRoute> _roleRoutes() {
+    final controller = roleController!;
+    return [
+      ApiRoute(
+        method: 'GET',
+        path: '/api/v1/server/role',
+        permission: Permission.serverAdmin,
+        handler: (ctx) async => ApiResult(200, (await controller.read()).toJson()),
+      ),
+      ApiRoute(
+        method: 'POST',
+        path: '/api/v1/server/handover',
+        permission: Permission.serverAdmin,
+        handler: (ctx) async {
+          final body = ctx.body == null
+              ? <String, Object?>{}
+              : ctx.requireObjectBody();
+          try {
+            final result = await controller.fenceForHandover(
+                reason: ctx.optionalString(body, 'reason') ?? 'تحويل يدوي');
+            return ApiResult(200, {
+              'state': result.state.toJson(),
+              'token': result.token,
+            });
+          } on WriteFencedException catch (error) {
+            throw ApiError(409, 'write_fenced', error.message);
+          }
+        },
+      ),
+      ApiRoute(
+        method: 'POST',
+        path: '/api/v1/server/promote',
+        permission: Permission.serverAdmin,
+        handler: (ctx) async {
+          final body = ctx.requireObjectBody();
+          try {
+            final state = await controller.promote(
+                token: ctx.requireString(body, 'token'));
+            return ApiResult(200, state.toJson());
+          } on InvalidHandoverToken catch (error) {
+            throw ApiError(409, 'invalid_handover_token', error.message);
+          }
+        },
+      ),
+      ApiRoute(
+        method: 'POST',
+        path: '/api/v1/server/demote',
+        permission: Permission.serverAdmin,
+        handler: (ctx) async {
+          final body = ctx.body == null
+              ? <String, Object?>{}
+              : ctx.requireObjectBody();
+          try {
+            final state = await controller.demoteToBackup(
+                reason: ctx.optionalString(body, 'reason') ?? 'إعلان احتياطي');
+            return ApiResult(200, state.toJson());
+          } on WriteFencedException catch (error) {
+            throw ApiError(409, 'write_fenced', error.message);
+          }
+        },
+      ),
+      ApiRoute(
+        method: 'POST',
+        path: '/api/v1/server/handover/cancel',
+        permission: Permission.serverAdmin,
+        handler: (ctx) async {
+          final body = ctx.requireObjectBody();
+          final confirmed = body['confirmedStandbyNotPromoted'];
+          if (confirmed is! bool) {
+            throw ApiError.badRequest(
+                'الحقل "confirmedStandbyNotPromoted" مطلوب true/false');
+          }
+          try {
+            final state = await controller.cancelHandover(
+              token: ctx.requireString(body, 'token'),
+              reason: ctx.optionalString(body, 'reason') ?? 'إلغاء التحويل',
+              confirmedStandbyNotPromoted: confirmed,
+            );
+            return ApiResult(200, state.toJson());
+          } on WriteFencedException catch (error) {
+            throw ApiError(409, 'write_fenced', error.message);
+          } on InvalidHandoverToken catch (error) {
+            throw ApiError(409, 'invalid_handover_token', error.message);
+          } on StateError catch (error) {
+            throw ApiError(409, 'operation_rejected', '${error.message}');
+          }
+        },
+      ),
+    ];
+  }
 
   Future<ApiResult> _login(ApiRequestContext ctx) async {
     final body = ctx.requireObjectBody();
@@ -537,6 +642,18 @@ class MilanoApiServer {
         final permission = route.permission;
         if (permission != null && !auth.can(permission)) {
           throw ApiError.forbidden();
+        }
+      }
+
+      // بوابة الدور: الاحتياطي أو المُسيَّج لا يكتب إلا بعد تحويل مؤهّل.
+      final role = roleController;
+      if (role != null &&
+          request.method != 'GET' &&
+          !_roleExemptPath(route.path)) {
+        try {
+          await role.requireWritable();
+        } on WriteFencedException catch (error) {
+          throw ApiError(409, 'write_fenced', error.message);
         }
       }
 

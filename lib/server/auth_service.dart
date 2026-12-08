@@ -165,6 +165,19 @@ class AuthService {
           'identity_incomplete', 'لم تُرجع البوابة اسم الوكيل. حاول مجدداً.');
     }
 
+    // السيرفر وقاعدته لوكيل واحد: أول حساب بوابة يدخل يُثبَّت، وأي حساب آخر
+    // صحيح في البوابة لا يصبح مالكاً هنا.
+    final bound = await savedIdentity();
+    if (bound != null && bound.portalAccountId != identity.portalAccountId) {
+      await _audit(
+        action: 'auth.login',
+        outcome: 'denied',
+        detail: {'reason': 'agent-mismatch'},
+      );
+      throw const ApiAuthException('agent_mismatch',
+          'هذا السيرفر مرتبط بحساب وكيل آخر', status: 403);
+    }
+
     return _issueSession(
       identity: identity,
       role: ApiRole.owner,

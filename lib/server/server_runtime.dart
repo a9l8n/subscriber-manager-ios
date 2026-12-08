@@ -9,6 +9,7 @@ import '../data/db/migration_runner.dart';
 import 'agent_identity.dart';
 import 'api_server.dart';
 import 'clock.dart';
+import 'role_control.dart';
 import 'tls.dart';
 
 /// سيرفر آخر يعمل بالفعل على نفس القاعدة (أو قفل الملف ممسوك).
@@ -102,6 +103,7 @@ class MilanoServerRuntime {
     ServerTlsConfig? tls,
     void Function(ApiAccessLog entry)? accessLogger,
     ExtraRoutesFactory? domainRoutes,
+    String? serverRole,
   }) async {
     final effectiveClock = clock ?? systemClock;
     final canonical = _canonical(databasePath);
@@ -129,6 +131,18 @@ class MilanoServerRuntime {
       db = await WakeelDatabase.open(path: databasePath);
       await MigrationRunner(db: db.db, migrations: kMigrations).run();
 
+      // دور الحاسبة محفوظ في القاعدة نفسها: الاحتياطي لا يكتب، والتحويل
+      // اليدوي المُسيَّج هو الطريق الوحيد للترقية.
+      // الحارس يعمل دائماً: تشغيل بلا --role لا يتجاوز سياجاً محفوظاً.
+      final roleController = ServerRoleController(
+          db: db.db,
+          instanceId: await ServerRoleController.machineIdFor(databasePath),
+          now: effectiveClock);
+      final roleState = await roleController.read();
+      if (serverRole == 'backup' && roleState.role != 'backup') {
+        await roleController.demoteToBackup(reason: 'تشغيل بدور احتياطي');
+      }
+
       api = MilanoApiServer(
         db: db.db,
         portalAuthenticator: portalAuthenticator,
@@ -137,6 +151,7 @@ class MilanoServerRuntime {
         clock: effectiveClock,
         securityContext: tls?.context,
         accessLogger: accessLogger,
+        roleController: roleController,
         extraRoutes:
             domainRoutes?.call(db.db, effectiveClock) ?? const <ApiRoute>[],
       );

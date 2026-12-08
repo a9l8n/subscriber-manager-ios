@@ -10,6 +10,8 @@ import 'migrations/0008_performance_indexes.dart';
 import 'migrations/0009_central_api.dart';
 import 'migrations/0010_owner_cash_affected.dart';
 import 'migrations/0011_inventory_sales.dart';
+import 'migrations/0012_inventory_invoices.dart';
+import 'migrations/0013_external_activations.dart';
 
 /// كل ترحيلات المخطط المعروفة، مرتبة. على التطبيق رفض أي قاعدة تحمل إصداراً
 /// غير موجود هنا (`SchemaTooNewException`).
@@ -25,4 +27,6 @@ final List<Migration> kMigrations = [
   migration0009CentralApi,
   migration0010OwnerCashAffected,
   migration0011InventorySales,
+  migration0012InventoryInvoices,
+  migration0013ExternalActivations,
 ];

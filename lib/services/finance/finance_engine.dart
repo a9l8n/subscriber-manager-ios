@@ -15,6 +15,7 @@
 //  • الراجع المتوقع لا يدخل أي مقبوض: يُحسب خارج المحرك ويُعرض منفصلاً.
 import 'finance_time.dart';
 import 'smart_workflow.dart';
+import 'trade_types.dart';
 
 enum FinKind {
   payment,
@@ -155,6 +156,10 @@ class FinSummary {
   final double unpairedDebtActivation, unclassifiedPayments;
   final double archivedDebtCollected;
   final double workLiquidAdjustment, workCashAdjustment;
+
+  /// صافي حركة صندوق التجارة (بيع/شراء/مرتجع/تحصيل) من حركات `trade_*`.
+  /// منفصل عن إيرادات الاشتراكات ولا يدخل ربحها.
+  final double tradeCashNet;
   final int archivedDebtCount;
   /// تفاصيل تحصيل الديون السابقة (الحركة + الجزء المحتسب منها): مجموعها = previousDebtCollected.
   final List<({FinTx tx, double amount})> previousCollections;
@@ -179,6 +184,7 @@ class FinSummary {
     this.archivedDebtCollected = 0,
     this.workLiquidAdjustment = 0,
     this.workCashAdjustment = 0,
+    this.tradeCashNet = 0,
     this.archivedDebtCount = 0,
     this.previousCollections = const [],
     required this.paymentsCount,
@@ -198,7 +204,7 @@ class FinSummary {
 
   /// الأرصدة السائلة: النقد والماستر وزين كاش. رصيد البوابة أصل مدفوع مقدماً.
   double get netCashFlow =>
-      collected + archivedDebtCollected + rebateReceived - expenses - portalFunding + workLiquidAdjustment;
+      collected + archivedDebtCollected + rebateReceived - expenses - portalFunding + workLiquidAdjustment + tradeCashNet;
 
   /// تحصيل الديون السابقة (دورات سابقة + أرشيف الدورات المقفولة): يزيد الصندوق
   /// ويخفض الدين القديم، ولا يُعدّ إيراد اشتراكات الدورة ولا ربحاً جديداً.
@@ -207,14 +213,15 @@ class FinSummary {
   /// مقبوضات اشتراكات الدورة الحالية فقط (بدون تحصيل الديون السابقة).
   double get cycleSubscriptionReceipts => collected - priorDebtCollected;
 
-  /// صافي تدفق اشتراكات الدورة: لا يتأثر بتحصيل الديون السابقة ولا بالتفعيل بالدين.
+  /// صافي تدفق اشتراكات الدورة: لا يتأثر بتحصيل الديون السابقة ولا بالتفعيل بالدين
+  /// ولا بالتجارة.
   double get subscriptionNetFlow =>
       cycleSubscriptionReceipts + rebateReceived - expenses - portalFunding + workLiquidAdjustment;
 
   /// تُخصم من الصندوق النقدي التعبئة المموّلة منه فقط.
   double get cashBoxFlow =>
       collected + archivedDebtCollected + rebateReceived - expenses -
-      fundingFrom(FinanceAccount.cash) + workCashAdjustment;
+      fundingFrom(FinanceAccount.cash) + workCashAdjustment + tradeCashNet;
 
   /// الإيراد المحاسبي للفترة (استحقاق).
   double get accrualRevenue =>
@@ -378,7 +385,9 @@ class FinanceEngine {
       if (rawId.isEmpty && opId.isEmpty) {
         issues.add(FinIssue('no_id', uid, 'حركة بلا معرّف: تُحتسب ولا يمكن إثبات تكرارها'));
       }
-      if (kind == FinKind.other && workflowKind(t) == null) {
+      if (kind == FinKind.other &&
+          workflowKind(t) == null &&
+          !TradeLedgerTypes.isTrade(t['type'])) {
         issues.add(FinIssue('unknown_type', uid, 'نوع غير معروف "${t['type']}" لا يدخل أي مجموع'));
       }
       if (wall == null) {
@@ -523,6 +532,7 @@ class FinanceEngine {
     final funding = <FinanceAccount, double>{};
     var activationCosts = 0.0;
     var workLiquidAdjustment = 0.0, workCashAdjustment = 0.0;
+    var tradeCashNet = 0.0;
     final payers = <String>{};
     final reductions = <FinTx>[];
     final prevList = <({FinTx tx, double amount})>[];
@@ -590,7 +600,8 @@ class FinanceEngine {
         case FinKind.rebate:
           reb += t.amount;
         case FinKind.other:
-          break;
+          if (TradeLedgerTypes.inflows.contains(t.type)) tradeCashNet += t.amount;
+          if (TradeLedgerTypes.outflows.contains(t.type)) tradeCashNet -= t.amount;
       }
     }
     final priorLeft = <String, double>{};
@@ -634,6 +645,7 @@ class FinanceEngine {
       archivedDebtCollected: arcAmt,
       workLiquidAdjustment: workLiquidAdjustment,
       workCashAdjustment: workCashAdjustment,
+      tradeCashNet: tradeCashNet,
       archivedDebtCount: arcN,
       previousCollections: List.unmodifiable(prevList),
       unpairedCount: unpN,

@@ -147,12 +147,11 @@ class IdempotencyStore {
       'api_idempotency',
       {
         'endpoint': endpoint,
-        'request_hash': requestHash,
         'created_at': isoStamp(now),
       },
-      where:
-          'device_id = ? AND idem_key = ? AND state = ? AND created_at < ?',
-      whereArgs: [deviceId, key, 'in_progress', staleBefore],
+      where: 'device_id = ? AND idem_key = ? AND state = ? '
+          'AND created_at < ? AND request_hash = ?',
+      whereArgs: [deviceId, key, 'in_progress', staleBefore, requestHash],
     );
     return changed == 1;
   }

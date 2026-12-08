@@ -9,6 +9,7 @@ import 'data/db/database.dart';
 import 'server/app_server.dart';
 import 'server/domain/domain_routes.dart';
 import 'server/ftth_portal_authenticator.dart';
+import 'server/role_control.dart';
 import 'server/server_cli.dart';
 import 'server/tls.dart';
 import 'server/wa_dispatcher.dart';
@@ -75,6 +76,8 @@ Future<void> main(List<String> args) async {
                   (password == null || password.isEmpty) ? null : password,
             )
           : null;
+      final machineId =
+          await ServerRoleController.machineIdFor(config.databasePath);
       final bootstrap = await AppServerBootstrap.start(
         databasePath: config.databasePath,
         portalAuthenticator: FtthApiPortalAuthenticator(
@@ -84,16 +87,20 @@ Future<void> main(List<String> args) async {
         allowLan: config.allowLan,
         port: config.port,
         tls: tls,
+        serverRole: config.serverRole,
         domainRoutes: (db, clock) {
           final gatewayConfig =
               WaGatewayConfig.fromEnvironment(Platform.environment);
           final gateway =
               gatewayConfig == null ? null : ConnectWaGateway(gatewayConfig);
+          final role = ServerRoleController(
+              db: db, instanceId: machineId, now: clock);
           final dispatcher = WaDispatcher(
             db: db,
             clock: clock,
             gateway: gateway,
             primary: config.isPrimary,
+            mayWrite: () async => (await role.read()).writable,
           );
           dispatcherRef = dispatcher;
           return centralDomainRoutes(db,

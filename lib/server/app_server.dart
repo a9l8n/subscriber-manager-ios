@@ -61,6 +61,7 @@ class AppServerBootstrap {
     bool runStartupRecovery = true,
     ServerTlsConfig? tls,
     ExtraRoutesFactory? domainRoutes,
+    String? serverRole,
   }) async {
     final address = bindAddress ?? InternetAddress.loopbackIPv4;
     ensureBindingAllowed(address,
@@ -73,6 +74,7 @@ class AppServerBootstrap {
       runStartupRecovery: runStartupRecovery,
       tls: tls,
       domainRoutes: domainRoutes,
+      serverRole: serverRole,
     );
     return AppServerBootstrap._(runtime);
   }

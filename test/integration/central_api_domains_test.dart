@@ -1770,4 +1770,166 @@ void main() {
       expect(((units.data!['items'] as List).first as Map)['serial'], 'SN-1');
     });
   });
+
+  group('فواتير المخزون عبر الـAPI', () {
+    test('شراء نقدي ثم بيع ثم مرتجع وملخص تجارة', () async {
+      final token = await login();
+      final product = await client.post('/api/v1/inventory/products',
+          token: token,
+          idempotencyKey: 'inv-prd',
+          body: {'name': 'راوتر', 'salePrice': 2000});
+      final productId = product.data!['id'] as String;
+
+      final purchase = await client.post(
+          '/api/v1/inventory/purchase-invoices',
+          token: token,
+          idempotencyKey: 'inv-buy-1',
+          body: {
+            'items': [
+              {'productId': productId, 'quantity': 10, 'unitPrice': 1000}
+            ],
+            'transport': 500,
+            'discount': 100,
+          });
+      expect(purchase.status, 201, reason: purchase.text);
+      final purchaseId = purchase.data!['invoiceId'] as String;
+      final purchaseReplay = await client.post(
+          '/api/v1/inventory/purchase-invoices',
+          token: token,
+          idempotencyKey: 'inv-buy-1',
+          body: {
+            'items': [
+              {'productId': productId, 'quantity': 10, 'unitPrice': 1000}
+            ],
+            'transport': 500,
+            'discount': 100,
+          });
+      expect(purchaseReplay.data!['invoiceId'], purchaseId);
+
+      final sale = await client.post('/api/v1/inventory/sale-invoices',
+          token: token,
+          idempotencyKey: 'inv-sell-1',
+          body: {
+            'items': [
+              {'productId': productId, 'quantity': 4, 'unitPrice': 2000}
+            ],
+            'discount': 200,
+            'transport': 100,
+          });
+      expect(sale.status, 201, reason: sale.text);
+      final saleId = sale.data!['invoiceId'] as String;
+      final saleRow = (sale.data!['result'] as Map);
+      expect(saleRow['profitMicro'], 3640000000);
+
+      final detail =
+          await client.get('/api/v1/inventory/invoices/$saleId', token: token);
+      expect(detail.status, 200, reason: detail.text);
+      expect(((detail.data!['items'] as List).first as Map)['quantity'], 4);
+
+      final itemId = ((detail.data!['items'] as List).first as Map)['id'];
+      final returned = await client.post(
+          '/api/v1/inventory/invoices/$saleId/returns',
+          token: token,
+          idempotencyKey: 'inv-ret-1',
+          body: {
+            'items': [
+              {'invoiceItemId': itemId, 'quantity': 2}
+            ],
+          });
+      expect(returned.status, 200, reason: returned.text);
+      expect((returned.data!['result'] as Map)['refundMicro'], 3900000000);
+
+      final summary = await client.get('/api/v1/inventory/trade-summary',
+          token: token);
+      expect(summary.status, 200, reason: summary.text);
+      expect(summary.data!['salesTotal'], 4000000000);
+
+      final viewer = await pairViewer(token);
+      final denied = await client.post(
+          '/api/v1/inventory/sale-invoices',
+          token: viewer,
+          idempotencyKey: 'inv-v',
+          body: {
+            'items': [
+              {'productId': productId, 'quantity': 1, 'unitPrice': 1}
+            ],
+          });
+      expect(denied.status, 403);
+    });
+
+    test('الدفع الآجل: فاتورة ثم دفعة لاحقة ورفض الزيادة', () async {
+      final token = await login();
+      final product = await client.post('/api/v1/inventory/products',
+          token: token,
+          idempotencyKey: 'inv-credit-prd',
+          body: {'name': 'كابل'});
+      final productId = product.data!['id'] as String;
+      final purchase = await client.post(
+          '/api/v1/inventory/purchase-invoices',
+          token: token,
+          idempotencyKey: 'inv-credit-buy',
+          body: {
+            'paymentType': 'credit',
+            'items': [
+              {'productId': productId, 'quantity': 5, 'unitPrice': 1000}
+            ],
+          });
+      expect(purchase.status, 201, reason: purchase.text);
+      final id = purchase.data!['invoiceId'] as String;
+
+      final pay = await client.post(
+          '/api/v1/inventory/invoices/$id/payments',
+          token: token,
+          idempotencyKey: 'inv-credit-pay',
+          body: {'amount': 2000});
+      expect(pay.status, 200, reason: pay.text);
+      final row = await client.get('/api/v1/inventory/invoices/$id', token: token);
+      expect((row.data!['invoice'] as Map)['dueMicro'], 3000000000);
+
+      final over = await client.post(
+          '/api/v1/inventory/invoices/$id/payments',
+          token: token,
+          idempotencyKey: 'inv-credit-over',
+          body: {'amount': 4000});
+      expect(over.status, 409, reason: over.text);
+    });
+
+    test('الضمان عبر الـAPI بقفل إصدار', () async {
+      final token = await login();
+      final product = await client.post('/api/v1/inventory/products',
+          token: token,
+          idempotencyKey: 'inv-w-prd',
+          body: {'name': 'أونو', 'trackSerials': true});
+      final productId = product.data!['id'] as String;
+      await client.post('/api/v1/inventory/receipts',
+          token: token,
+          idempotencyKey: 'inv-w-rcv',
+          body: {
+            'productId': productId,
+            'serials': [
+              {'serial': 'SN-W1'}
+            ],
+            'unitCost': 5000,
+          });
+      final claim = await client.post('/api/v1/inventory/warranty-claims',
+          token: token,
+          idempotencyKey: 'inv-w-claim',
+          body: {'serial': 'SN-W1', 'note': 'عطل'});
+      expect(claim.status, 201, reason: claim.text);
+      final claimId = claim.data!['id'] as String;
+      final resolved = await client.patch(
+          '/api/v1/inventory/warranty-claims/$claimId',
+          token: token,
+          idempotencyKey: 'inv-w-resolve',
+          body: {'status': 'repaired', 'expectedRevision': 0});
+      expect(resolved.status, 200, reason: resolved.text);
+      expect(resolved.data!['status'], 'repaired');
+      final stale = await client.patch(
+          '/api/v1/inventory/warranty-claims/$claimId',
+          token: token,
+          idempotencyKey: 'inv-w-stale',
+          body: {'status': 'rejected', 'expectedRevision': 0});
+      expect(stale.status, 409, reason: stale.text);
+    });
+  });
 }

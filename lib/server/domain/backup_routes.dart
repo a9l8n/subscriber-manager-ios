@@ -159,7 +159,8 @@ List<ApiRoute> backupRoutes(DomainServices services) => [
       ApiRoute(
         method: 'GET',
         path: '/api/v1/backups/:id/envelope',
-        permission: Permission.backupRun,
+        // النسخة تحوي القاعدة كلها، ومنها بيانات المالك الحساسة.
+        permission: Permission.serverAdmin,
         handler: (ctx) async {
           final id = (ctx.pathParams['id'] ?? '').trim();
           if (!_backupIdPattern.hasMatch(id)) {

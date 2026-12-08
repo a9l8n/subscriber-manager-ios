@@ -148,6 +148,10 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
         if (active is! bool) {
           throw ApiError.badRequest('الحقل "active" مطلوب ويجب أن يكون true أو false');
         }
+        // أي مرسِل يستطيع الإيقاف؛ رفع الإيقاف قرار إعدادات.
+        if (!active && !ctx.requireAuth.can(Permission.settingsWrite)) {
+          throw ApiError.forbidden();
+        }
         final wa = service();
         if (active) {
           await wa.activateEmergencyStop(ctx.optionalString(body, 'reason') ?? 'api');
@@ -163,7 +167,7 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
     ApiRoute(
       method: 'PUT',
       path: '/api/v1/messaging/quiet-hours',
-      permission: Permission.messagingWrite,
+      permission: Permission.settingsWrite,
       idempotent: true,
       handler: (ctx) async {
         final body = ctx.requireObjectBody();

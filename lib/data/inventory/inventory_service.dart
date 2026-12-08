@@ -255,20 +255,43 @@ class InventoryService {
     String? sourceId,
     String? note,
   }) =>
-      UnitOfWork(db).run((txn) async {
-        final product = await _productRow(txn, productId);
-        if (((product['track_serials'] as num?) ?? 0).toInt() != 0) {
-          throw StateError('هذا المنتج يُستلم بوحدات مسلسلة، لا بكمية');
-        }
-        return _receiveQuantity(txn,
+      UnitOfWork(db).run((txn) => receiveStockInTxn(
+            txn,
             productId: productId,
             quantity: quantity,
-            unitCostMicro: toMicro(unitCost),
-            extraCostMicro: toMicro(extraCost),
+            unitCost: unitCost,
+            extraCost: extraCost,
             source: source,
             sourceId: sourceId,
-            note: note);
-      });
+            note: note,
+          ));
+
+  /// نفس الاستلام داخل معاملة يملكها المستدعي (فاتورة ذرّية).
+  Future<StockReceipt> receiveStockInTxn(
+    UnitOfWorkTxn txn, {
+    required String productId,
+    required double quantity,
+    required double unitCost,
+    double extraCost = 0,
+    required String source,
+    String? sourceId,
+    String? note,
+    int? exactAddedMicro,
+  }) async {
+    final product = await _productRow(txn, productId);
+    if (((product['track_serials'] as num?) ?? 0).toInt() != 0) {
+      throw StateError('هذا المنتج يُستلم بوحدات مسلسلة، لا بكمية');
+    }
+    return _receiveQuantity(txn,
+        productId: productId,
+        quantity: quantity,
+        unitCostMicro: toMicro(unitCost),
+        extraCostMicro: toMicro(extraCost),
+        source: source,
+        sourceId: sourceId,
+        note: note,
+        exactAddedMicro: exactAddedMicro);
+  }
 
   /// استلام وحدات مسلسلة بتكلفة فعلية لكل جهاز؛ تكلفة النقل الإضافية تُوزَّع
   /// على الوحدات بالتساوي مع توزيع الباقي، والدفعة كلها ذرّية.
@@ -281,109 +304,135 @@ class InventoryService {
     String? sourceId,
     String? note,
   }) =>
-      UnitOfWork(db).run((txn) async {
-        final product = await _productRow(txn, productId);
-        if (((product['track_serials'] as num?) ?? 0).toInt() == 0) {
-          throw StateError('هذا المنتج لا يتتبع السيريال');
-        }
-        if (units.isEmpty) throw ArgumentError('لا وحدات في الاستلام');
-        if (unitCost < 0 || extraCost < 0) {
-          throw ArgumentError('التكلفة لا تقبل قيمة سالبة');
-        }
-        final serials = <String>{};
-        for (final unit in units) {
-          final serial = unit.serial.trim();
-          if (serial.isEmpty) throw ArgumentError('السيريال مطلوب');
-          if (!serials.add(serial)) {
-            throw ArgumentError('سيريال مكرر داخل نفس الدفعة: $serial');
-          }
-        }
-        final unitCostMicro = toMicro(unitCost);
-        final extraMicro = toMicro(extraCost);
-        final base = extraMicro ~/ units.length;
-        final remainder = extraMicro % units.length;
-        final stamp = _stamp;
-        final results = <StockReceipt>[];
-        for (var i = 0; i < units.length; i++) {
-          final unit = units[i];
-          final cost = unitCostMicro + base + (i < remainder ? 1 : 0);
-          final unitId = 'u_${unit.serial.trim()}';
-          try {
-            await txn.insert('inv_units', {
-              'id': unitId,
-              'product_id': productId,
-              'serial': unit.serial.trim(),
-              'mac': (unit.mac ?? '').trim().isEmpty ? null : unit.mac!.trim(),
-              'unit_cost_micro': cost,
-              'status': 'inStock',
-              'purchase_ref': sourceId,
-              'revision': 0,
-              'created_at': stamp,
-              'updated_at': stamp,
-            });
-          } on DatabaseException catch (error) {
-            if (error.isUniqueConstraintError()) {
-              final existingSerial = await txn.query('inv_units',
-                  where: 'serial = ?',
-                  whereArgs: [unit.serial.trim()],
-                  limit: 1);
-              if (existingSerial.isNotEmpty) {
-                throw StateError(
-                    'السيريال مسجّل مسبقاً: ${unit.serial.trim()}');
-              }
-              throw StateError('الماك مسجّل مسبقاً: ${unit.mac}');
-            }
-            rethrow;
-          }
-          final balance = await _balance(txn, productId);
-          final newQuantity = balance.quantity + 1;
-          final newTotal = balance.totalCostMicro + cost;
-          final newAvg = divideRounded(newTotal, newQuantity);
-          await txn.update(
-            'inv_stock',
-            {
-              'quantity': newQuantity,
-              'avg_cost_micro': newAvg,
-              'total_cost_micro': newTotal,
-              'updated_at': stamp,
-            },
-            where: 'product_id = ?',
-            whereArgs: [productId],
-          );
-          await txn.insert('inv_movements', {
-            'product_id': productId,
-            'unit_id': unitId,
-            'kind': 'in',
-            'quantity': 1.0,
-            'unit_cost_micro': cost,
-            'total_cost_micro': cost,
-            'source': source,
-            'source_id': sourceId,
-            'at': stamp,
-            'note': note,
-          });
-          await txn.insert('inv_cost_history', {
-            'product_id': productId,
-            'unit_id': unitId,
-            'quantity': 1.0,
-            'unit_cost_micro': cost,
-            'avg_after_micro': newAvg,
-            'qty_after': newQuantity,
-            'source': source,
-            'source_id': sourceId,
-            'at': stamp,
-          });
-          results.add(StockReceipt(
-            quantity: 1,
-            unitCost: fromMicro(cost),
-            extraCost: fromMicro(base + (i < remainder ? 1 : 0)),
-            totalCost: fromMicro(cost),
-            avgCost: fromMicro(newAvg),
-            quantityAfter: newQuantity,
+      UnitOfWork(db).run((txn) => receiveSerializedUnitsInTxn(
+            txn,
+            productId: productId,
+            units: units,
+            unitCost: unitCost,
+            extraCost: extraCost,
+            source: source,
+            sourceId: sourceId,
+            note: note,
           ));
+
+  /// نفس استلام الوحدات المسلسلة داخل معاملة يملكها المستدعي.
+  Future<List<StockReceipt>> receiveSerializedUnitsInTxn(
+    UnitOfWorkTxn txn, {
+    required String productId,
+    required List<({String serial, String? mac})> units,
+    required double unitCost,
+    double extraCost = 0,
+    required String source,
+    String? sourceId,
+    String? note,
+    int? exactUnitCostMicro,
+    int? exactExtraCostMicro,
+  }) async {
+    final product = await _productRow(txn, productId);
+    if (((product['track_serials'] as num?) ?? 0).toInt() == 0) {
+      throw StateError('هذا المنتج لا يتتبع السيريال');
+    }
+    if (units.isEmpty) throw ArgumentError('لا وحدات في الاستلام');
+    if (unitCost < 0 || extraCost < 0) {
+      throw ArgumentError('التكلفة لا تقبل قيمة سالبة');
+    }
+    final serials = <String>{};
+    for (final unit in units) {
+      final serial = unit.serial.trim();
+      if (serial.isEmpty) throw ArgumentError('السيريال مطلوب');
+      if (!serials.add(serial)) {
+        throw ArgumentError('سيريال مكرر داخل نفس الدفعة: $serial');
+      }
+    }
+    final unitCostMicro = exactUnitCostMicro ?? toMicro(unitCost);
+    final extraMicro = exactExtraCostMicro ?? toMicro(extraCost);
+    if (unitCostMicro < 0 || extraMicro < 0) {
+      throw ArgumentError('التكلفة لا تقبل قيمة سالبة');
+    }
+    final base = extraMicro ~/ units.length;
+    final remainder = extraMicro % units.length;
+    final stamp = _stamp;
+    final results = <StockReceipt>[];
+    for (var i = 0; i < units.length; i++) {
+      final unit = units[i];
+      final cost = unitCostMicro + base + (i < remainder ? 1 : 0);
+      final unitId = 'u_${unit.serial.trim()}';
+      try {
+        await txn.insert('inv_units', {
+          'id': unitId,
+          'product_id': productId,
+          'serial': unit.serial.trim(),
+          'mac': (unit.mac ?? '').trim().isEmpty ? null : unit.mac!.trim(),
+          'unit_cost_micro': cost,
+          'status': 'inStock',
+          'purchase_ref': sourceId,
+          'revision': 0,
+          'created_at': stamp,
+          'updated_at': stamp,
+        });
+      } on DatabaseException catch (error) {
+        if (error.isUniqueConstraintError()) {
+          final existingSerial = await txn.query('inv_units',
+              where: 'serial = ?',
+              whereArgs: [unit.serial.trim()],
+              limit: 1);
+          if (existingSerial.isNotEmpty) {
+            throw StateError(
+                'السيريال مسجّل مسبقاً: ${unit.serial.trim()}');
+          }
+          throw StateError('الماك مسجّل مسبقاً: ${unit.mac}');
         }
-        return results;
+        rethrow;
+      }
+      final balance = await _balance(txn, productId);
+      final newQuantity = balance.quantity + 1;
+      final newTotal = balance.totalCostMicro + cost;
+      final newAvg = divideRounded(newTotal, newQuantity);
+      await txn.update(
+        'inv_stock',
+        {
+          'quantity': newQuantity,
+          'avg_cost_micro': newAvg,
+          'total_cost_micro': newTotal,
+          'updated_at': stamp,
+        },
+        where: 'product_id = ?',
+        whereArgs: [productId],
+      );
+      await txn.insert('inv_movements', {
+        'product_id': productId,
+        'unit_id': unitId,
+        'kind': 'in',
+        'quantity': 1.0,
+        'unit_cost_micro': cost,
+        'total_cost_micro': cost,
+        'source': source,
+        'source_id': sourceId,
+        'at': stamp,
+        'note': note,
       });
+      await txn.insert('inv_cost_history', {
+        'product_id': productId,
+        'unit_id': unitId,
+        'quantity': 1.0,
+        'unit_cost_micro': cost,
+        'avg_after_micro': newAvg,
+        'qty_after': newQuantity,
+        'source': source,
+        'source_id': sourceId,
+        'at': stamp,
+      });
+      results.add(StockReceipt(
+        quantity: 1,
+        unitCost: fromMicro(cost),
+        extraCost: fromMicro(base + (i < remainder ? 1 : 0)),
+        totalCost: fromMicro(cost),
+        avgCost: fromMicro(newAvg),
+        quantityAfter: newQuantity,
+      ));
+    }
+    return results;
+  }
 
   Future<StockReceipt> _receiveQuantity(
     UnitOfWorkTxn txn, {
@@ -394,13 +443,16 @@ class InventoryService {
     required String source,
     String? sourceId,
     String? note,
+    int? exactAddedMicro,
   }) async {
     if (!(quantity > 0)) throw ArgumentError('الكمية يجب أن تكون أكبر من صفر');
     if (unitCostMicro < 0 || extraCostMicro < 0) {
       throw ArgumentError('التكلفة لا تقبل قيمة سالبة');
     }
     final balance = await _balance(txn, productId);
-    final addedMicro = (quantity * unitCostMicro).round() + extraCostMicro;
+    final addedMicro =
+        exactAddedMicro ?? (quantity * unitCostMicro).round() + extraCostMicro;
+    if (addedMicro < 0) throw ArgumentError('التكلفة لا تقبل قيمة سالبة');
     final newQuantity = balance.quantity + quantity;
     final newTotal = balance.totalCostMicro + addedMicro;
     final newAvg = divideRounded(newTotal, newQuantity);
@@ -456,55 +508,72 @@ class InventoryService {
     String? sourceId,
     String? note,
   }) =>
-      UnitOfWork(db).run((txn) async {
-        final product = await _productRow(txn, productId);
-        if (((product['track_serials'] as num?) ?? 0).toInt() != 0) {
-          throw StateError('هذا المنتج يُباع بوحدات مسلسلة، لا بكمية');
-        }
-        if (!(quantity > 0)) throw ArgumentError('الكمية يجب أن تكون أكبر من صفر');
-        final balance = await _balance(txn, productId);
-        if (balance.quantity < quantity) {
-          throw StateError('الرصيد غير كافٍ');
-        }
-        // تكلفة الإخراج من التكلفة الكلية المحفوظة نفسها: لا انحراف تراكمي.
-        final totalMicro = quantity == balance.quantity
-            ? balance.totalCostMicro
-            : (balance.totalCostMicro * (quantity / balance.quantity)).round();
-        final effectiveUnit = divideRounded(totalMicro, quantity);
-        final newQuantity = balance.quantity - quantity;
-        final newTotal = balance.totalCostMicro - totalMicro;
-        final newAvg =
-            newQuantity == 0 ? 0 : divideRounded(newTotal, newQuantity);
-        final stamp = _stamp;
-        await txn.update(
-          'inv_stock',
-          {
-            'quantity': newQuantity,
-            'avg_cost_micro': newAvg,
-            'total_cost_micro': newTotal,
-            'updated_at': stamp,
-          },
-          where: 'product_id = ?',
-          whereArgs: [productId],
-        );
-        await txn.insert('inv_movements', {
-          'product_id': productId,
-          'kind': 'out',
-          'quantity': quantity,
-          'unit_cost_micro': effectiveUnit,
-          'total_cost_micro': totalMicro,
-          'source': source,
-          'source_id': sourceId,
-          'at': stamp,
-          'note': note,
-        });
-        return StockIssue(
-          quantity: quantity,
-          unitCost: fromMicro(effectiveUnit),
-          totalCost: fromMicro(totalMicro),
-          quantityAfter: newQuantity,
-        );
-      });
+      UnitOfWork(db).run((txn) => issueStockInTxn(
+            txn,
+            productId: productId,
+            quantity: quantity,
+            source: source,
+            sourceId: sourceId,
+            note: note,
+          ));
+
+  /// نفس الإخراج داخل معاملة يملكها المستدعي.
+  Future<StockIssue> issueStockInTxn(
+    UnitOfWorkTxn txn, {
+    required String productId,
+    required double quantity,
+    required String source,
+    String? sourceId,
+    String? note,
+  }) async {
+    final product = await _productRow(txn, productId);
+    if (((product['track_serials'] as num?) ?? 0).toInt() != 0) {
+      throw StateError('هذا المنتج يُباع بوحدات مسلسلة، لا بكمية');
+    }
+    if (!(quantity > 0)) throw ArgumentError('الكمية يجب أن تكون أكبر من صفر');
+    final balance = await _balance(txn, productId);
+    if (balance.quantity < quantity) {
+      throw StateError('الرصيد غير كافٍ');
+    }
+    // تكلفة الإخراج من التكلفة الكلية المحفوظة نفسها: لا انحراف تراكمي.
+    final totalMicro = quantity == balance.quantity
+        ? balance.totalCostMicro
+        : (balance.totalCostMicro * (quantity / balance.quantity)).round();
+    final effectiveUnit = divideRounded(totalMicro, quantity);
+    final newQuantity = balance.quantity - quantity;
+    final newTotal = balance.totalCostMicro - totalMicro;
+    final newAvg =
+        newQuantity == 0 ? 0 : divideRounded(newTotal, newQuantity);
+    final stamp = _stamp;
+    await txn.update(
+      'inv_stock',
+      {
+        'quantity': newQuantity,
+        'avg_cost_micro': newAvg,
+        'total_cost_micro': newTotal,
+        'updated_at': stamp,
+      },
+      where: 'product_id = ?',
+      whereArgs: [productId],
+    );
+    await txn.insert('inv_movements', {
+      'product_id': productId,
+      'kind': 'out',
+      'quantity': quantity,
+      'unit_cost_micro': effectiveUnit,
+      'total_cost_micro': totalMicro,
+      'source': source,
+      'source_id': sourceId,
+      'at': stamp,
+      'note': note,
+    });
+    return StockIssue(
+      quantity: quantity,
+      unitCost: fromMicro(effectiveUnit),
+      totalCost: fromMicro(totalMicro),
+      quantityAfter: newQuantity,
+    );
+  }
 
   /// بيع وحدة مسلسلة بتكلفتها الفعلية المحددة (لا بالمتوسط).
   Future<StockIssue> sellUnit({
@@ -513,64 +582,75 @@ class InventoryService {
     String? sourceId,
     String? note,
   }) =>
-      UnitOfWork(db).run((txn) async {
-        final unit = await _unitRow(txn, serial);
-        if ('${unit['status']}' != 'inStock') {
-          throw StateError('الوحدة ليست في المخزون (${unit['status']})');
-        }
-        final productId = '${unit['product_id']}';
-        final cost = ((unit['unit_cost_micro'] as num?) ?? 0).toInt();
-        final stamp = _stamp;
-        final changed = await txn.update(
-          'inv_units',
-          {
-            'status': 'sold',
-            'sale_ref': sourceId,
-            'revision': ((unit['revision'] as num?)?.toInt() ?? 0) + 1,
-            'updated_at': stamp,
-          },
-          where: "id = ? AND status = 'inStock'",
-          whereArgs: [unit['id']],
-        );
-        if (changed != 1) throw StateError('تغيّرت حالة الوحدة أثناء البيع');
-        final balance = await _balance(txn, productId);
-        if (balance.quantity < 1) {
-          throw StateError('رصيد المنتج لا يطابق الوحدة');
-        }
-        final newQuantity = balance.quantity - 1;
-        final newTotal = balance.totalCostMicro - cost;
-        final newAvg =
-            newQuantity == 0 ? 0 : divideRounded(newTotal, newQuantity);
-        await txn.update(
-          'inv_stock',
-          {
-            'quantity': newQuantity,
-            'avg_cost_micro': newAvg,
-            'total_cost_micro': newTotal,
-            'updated_at': stamp,
-          },
-          where: 'product_id = ?',
-          whereArgs: [productId],
-        );
-        await txn.insert('inv_movements', {
-          'product_id': productId,
-          'unit_id': unit['id'],
-          'kind': 'out',
-          'quantity': 1.0,
-          'unit_cost_micro': cost,
-          'total_cost_micro': cost,
-          'source': source,
-          'source_id': sourceId,
-          'at': stamp,
-          'note': note,
-        });
-        return StockIssue(
-          quantity: 1,
-          unitCost: fromMicro(cost),
-          totalCost: fromMicro(cost),
-          quantityAfter: newQuantity,
-        );
-      });
+      UnitOfWork(db).run((txn) => sellUnitInTxn(txn,
+          serial: serial, source: source, sourceId: sourceId, note: note));
+
+  /// نفس بيع الوحدة داخل معاملة يملكها المستدعي؛ القفل التفاؤلي على
+  /// `status = 'inStock'` يمنع بيع الجهاز نفسه مرتين حتى مع تزامن.
+  Future<StockIssue> sellUnitInTxn(
+    UnitOfWorkTxn txn, {
+    required String serial,
+    required String source,
+    String? sourceId,
+    String? note,
+  }) async {
+    final unit = await _unitRow(txn, serial);
+    if ('${unit['status']}' != 'inStock') {
+      throw StateError('الوحدة ليست في المخزون (${unit['status']})');
+    }
+    final productId = '${unit['product_id']}';
+    final cost = ((unit['unit_cost_micro'] as num?) ?? 0).toInt();
+    final stamp = _stamp;
+    final changed = await txn.update(
+      'inv_units',
+      {
+        'status': 'sold',
+        'sale_ref': sourceId,
+        'revision': ((unit['revision'] as num?)?.toInt() ?? 0) + 1,
+        'updated_at': stamp,
+      },
+      where: "id = ? AND status = 'inStock'",
+      whereArgs: [unit['id']],
+    );
+    if (changed != 1) throw StateError('تغيّرت حالة الوحدة أثناء البيع');
+    final balance = await _balance(txn, productId);
+    if (balance.quantity < 1) {
+      throw StateError('رصيد المنتج لا يطابق الوحدة');
+    }
+    final newQuantity = balance.quantity - 1;
+    final newTotal = balance.totalCostMicro - cost;
+    final newAvg =
+        newQuantity == 0 ? 0 : divideRounded(newTotal, newQuantity);
+    await txn.update(
+      'inv_stock',
+      {
+        'quantity': newQuantity,
+        'avg_cost_micro': newAvg,
+        'total_cost_micro': newTotal,
+        'updated_at': stamp,
+      },
+      where: 'product_id = ?',
+      whereArgs: [productId],
+    );
+    await txn.insert('inv_movements', {
+      'product_id': productId,
+      'unit_id': unit['id'],
+      'kind': 'out',
+      'quantity': 1.0,
+      'unit_cost_micro': cost,
+      'total_cost_micro': cost,
+      'source': source,
+      'source_id': sourceId,
+      'at': stamp,
+      'note': note,
+    });
+    return StockIssue(
+      quantity: 1,
+      unitCost: fromMicro(cost),
+      totalCost: fromMicro(cost),
+      quantityAfter: newQuantity,
+    );
+  }
 
   // ───────── المرتجعات ─────────
 
@@ -583,57 +663,79 @@ class InventoryService {
     String? sourceId,
     String? note,
   }) =>
-      UnitOfWork(db).run((txn) async {
-        if (!(quantity > 0)) throw ArgumentError('الكمية يجب أن تكون أكبر من صفر');
-        final originalMicro = toMicro(originalUnitCost);
-        if (originalMicro < 0) throw ArgumentError('التكلفة لا تقبل قيمة سالبة');
-        final balance = await _balance(txn, productId);
-        final returnedMicro = (quantity * originalMicro).round();
-        final newQuantity = balance.quantity + quantity;
-        final newTotal = balance.totalCostMicro + returnedMicro;
-        final newAvg = divideRounded(newTotal, newQuantity);
-        final stamp = _stamp;
-        await txn.update(
-          'inv_stock',
-          {
-            'quantity': newQuantity,
-            'avg_cost_micro': newAvg,
-            'total_cost_micro': newTotal,
-            'updated_at': stamp,
-          },
-          where: 'product_id = ?',
-          whereArgs: [productId],
-        );
-        await txn.insert('inv_movements', {
-          'product_id': productId,
-          'kind': 'return',
-          'quantity': quantity,
-          'unit_cost_micro': originalMicro,
-          'total_cost_micro': returnedMicro,
-          'source': source,
-          'source_id': sourceId,
-          'at': stamp,
-          'note': note,
-        });
-        await txn.insert('inv_cost_history', {
-          'product_id': productId,
-          'quantity': quantity,
-          'unit_cost_micro': originalMicro,
-          'avg_after_micro': newAvg,
-          'qty_after': newQuantity,
-          'source': source,
-          'source_id': sourceId,
-          'at': stamp,
-        });
-        return StockReceipt(
-          quantity: quantity,
-          unitCost: fromMicro(originalMicro),
-          extraCost: 0,
-          totalCost: fromMicro(returnedMicro),
-          avgCost: fromMicro(newAvg),
-          quantityAfter: newQuantity,
-        );
-      });
+      UnitOfWork(db).run((txn) => returnQuantityInTxn(
+            txn,
+            productId: productId,
+            quantity: quantity,
+            originalUnitCost: originalUnitCost,
+            source: source,
+            sourceId: sourceId,
+            note: note,
+          ));
+
+  /// نفس مرتجع الكمية داخل معاملة يملكها المستدعي.
+  Future<StockReceipt> returnQuantityInTxn(
+    UnitOfWorkTxn txn, {
+    required String productId,
+    required double quantity,
+    required double originalUnitCost,
+    required String source,
+    String? sourceId,
+    String? note,
+    int? exactReturnedMicro,
+  }) async {
+    if (!(quantity > 0)) throw ArgumentError('الكمية يجب أن تكون أكبر من صفر');
+    final originalMicro = toMicro(originalUnitCost);
+    if (originalMicro < 0) throw ArgumentError('التكلفة لا تقبل قيمة سالبة');
+    await _requireQuantityProduct(txn, productId);
+    final balance = await _balance(txn, productId);
+    final returnedMicro = exactReturnedMicro ?? (quantity * originalMicro).round();
+    if (returnedMicro < 0) throw ArgumentError('التكلفة لا تقبل قيمة سالبة');
+    final newQuantity = balance.quantity + quantity;
+    final newTotal = balance.totalCostMicro + returnedMicro;
+    final newAvg = divideRounded(newTotal, newQuantity);
+    final stamp = _stamp;
+    await txn.update(
+      'inv_stock',
+      {
+        'quantity': newQuantity,
+        'avg_cost_micro': newAvg,
+        'total_cost_micro': newTotal,
+        'updated_at': stamp,
+      },
+      where: 'product_id = ?',
+      whereArgs: [productId],
+    );
+    await txn.insert('inv_movements', {
+      'product_id': productId,
+      'kind': 'return',
+      'quantity': quantity,
+      'unit_cost_micro': originalMicro,
+      'total_cost_micro': returnedMicro,
+      'source': source,
+      'source_id': sourceId,
+      'at': stamp,
+      'note': note,
+    });
+    await txn.insert('inv_cost_history', {
+      'product_id': productId,
+      'quantity': quantity,
+      'unit_cost_micro': originalMicro,
+      'avg_after_micro': newAvg,
+      'qty_after': newQuantity,
+      'source': source,
+      'source_id': sourceId,
+      'at': stamp,
+    });
+    return StockReceipt(
+      quantity: quantity,
+      unitCost: fromMicro(originalMicro),
+      extraCost: 0,
+      totalCost: fromMicro(returnedMicro),
+      avgCost: fromMicro(newAvg),
+      quantityAfter: newQuantity,
+    );
+  }
 
   /// مرتجع وحدة مسلسلة يحفظ تكلفتها الأصلية ويعيدها للمخزون.
   Future<StockReceipt> returnUnit({
@@ -642,74 +744,218 @@ class InventoryService {
     String? sourceId,
     String? note,
   }) =>
-      UnitOfWork(db).run((txn) async {
-        final unit = await _unitRow(txn, serial);
-        final status = '${unit['status']}';
-        if (status != 'sold' && status != 'damaged') {
-          throw StateError('لا يمكن إرجاع وحدة بحالة $status');
-        }
-        final productId = '${unit['product_id']}';
-        final cost = ((unit['unit_cost_micro'] as num?) ?? 0).toInt();
-        final stamp = _stamp;
-        final changed = await txn.update(
-          'inv_units',
-          {
-            'status': 'inStock',
-            'sale_ref': null,
-            'revision': ((unit['revision'] as num?)?.toInt() ?? 0) + 1,
-            'updated_at': stamp,
-          },
-          where: 'id = ? AND status = ?',
-          whereArgs: [unit['id'], status],
-        );
-        if (changed != 1) throw StateError('تغيّرت حالة الوحدة أثناء الإرجاع');
-        final balance = await _balance(txn, productId);
-        final newQuantity = balance.quantity + 1;
-        final newTotal = balance.totalCostMicro + cost;
-        final newAvg = divideRounded(newTotal, newQuantity);
-        await txn.update(
-          'inv_stock',
-          {
-            'quantity': newQuantity,
-            'avg_cost_micro': newAvg,
-            'total_cost_micro': newTotal,
-            'updated_at': stamp,
-          },
-          where: 'product_id = ?',
-          whereArgs: [productId],
-        );
-        await txn.insert('inv_movements', {
-          'product_id': productId,
-          'unit_id': unit['id'],
-          'kind': 'return',
-          'quantity': 1.0,
-          'unit_cost_micro': cost,
-          'total_cost_micro': cost,
-          'source': source,
-          'source_id': sourceId,
-          'at': stamp,
-          'note': note,
-        });
-        await txn.insert('inv_cost_history', {
-          'product_id': productId,
-          'unit_id': unit['id'],
-          'quantity': 1.0,
-          'unit_cost_micro': cost,
-          'avg_after_micro': newAvg,
-          'qty_after': newQuantity,
-          'source': source,
-          'source_id': sourceId,
-          'at': stamp,
-        });
-        return StockReceipt(
-          quantity: 1,
-          unitCost: fromMicro(cost),
-          extraCost: 0,
-          totalCost: fromMicro(cost),
-          avgCost: fromMicro(newAvg),
-          quantityAfter: newQuantity,
-        );
-      });
+      UnitOfWork(db).run((txn) => returnUnitInTxn(txn,
+          serial: serial, source: source, sourceId: sourceId, note: note));
+
+  /// نفس مرتجع الوحدة داخل معاملة يملكها المستدعي.
+  Future<StockReceipt> returnUnitInTxn(
+    UnitOfWorkTxn txn, {
+    required String serial,
+    required String source,
+    String? sourceId,
+    String? note,
+  }) async {
+    final unit = await _unitRow(txn, serial);
+    final status = '${unit['status']}';
+    if (status != 'sold' && status != 'damaged') {
+      throw StateError('لا يمكن إرجاع وحدة بحالة $status');
+    }
+    final productId = '${unit['product_id']}';
+    final cost = ((unit['unit_cost_micro'] as num?) ?? 0).toInt();
+    final stamp = _stamp;
+    final changed = await txn.update(
+      'inv_units',
+      {
+        'status': 'inStock',
+        'sale_ref': null,
+        'revision': ((unit['revision'] as num?)?.toInt() ?? 0) + 1,
+        'updated_at': stamp,
+      },
+      where: 'id = ? AND status = ?',
+      whereArgs: [unit['id'], status],
+    );
+    if (changed != 1) throw StateError('تغيّرت حالة الوحدة أثناء الإرجاع');
+    final balance = await _balance(txn, productId);
+    final newQuantity = balance.quantity + 1;
+    final newTotal = balance.totalCostMicro + cost;
+    final newAvg = divideRounded(newTotal, newQuantity);
+    await txn.update(
+      'inv_stock',
+      {
+        'quantity': newQuantity,
+        'avg_cost_micro': newAvg,
+        'total_cost_micro': newTotal,
+        'updated_at': stamp,
+      },
+      where: 'product_id = ?',
+      whereArgs: [productId],
+    );
+    await txn.insert('inv_movements', {
+      'product_id': productId,
+      'unit_id': unit['id'],
+      'kind': 'return',
+      'quantity': 1.0,
+      'unit_cost_micro': cost,
+      'total_cost_micro': cost,
+      'source': source,
+      'source_id': sourceId,
+      'at': stamp,
+      'note': note,
+    });
+    await txn.insert('inv_cost_history', {
+      'product_id': productId,
+      'unit_id': unit['id'],
+      'quantity': 1.0,
+      'unit_cost_micro': cost,
+      'avg_after_micro': newAvg,
+      'qty_after': newQuantity,
+      'source': source,
+      'source_id': sourceId,
+      'at': stamp,
+    });
+    return StockReceipt(
+      quantity: 1,
+      unitCost: fromMicro(cost),
+      extraCost: 0,
+      totalCost: fromMicro(cost),
+      avgCost: fromMicro(newAvg),
+      quantityAfter: newQuantity,
+    );
+  }
+
+  /// إرجاع كمية إلى المورد بالتكلفة الأصلية: عكس استلام.
+  Future<StockIssue> reverseReceiptQuantityInTxn(
+    UnitOfWorkTxn txn, {
+    required String productId,
+    required double quantity,
+    required double originalUnitCost,
+    required String source,
+    String? sourceId,
+    String? note,
+    int? exactRemovedMicro,
+  }) async {
+    if (!(quantity > 0)) throw ArgumentError('الكمية يجب أن تكون أكبر من صفر');
+    final originalMicro = toMicro(originalUnitCost);
+    if (originalMicro < 0) throw ArgumentError('التكلفة لا تقبل قيمة سالبة');
+    await _requireQuantityProduct(txn, productId);
+    final balance = await _balance(txn, productId);
+    if (balance.quantity < quantity) throw StateError('الرصيد غير كافٍ');
+    final removedMicro = exactRemovedMicro ?? (quantity * originalMicro).round();
+    final newQuantity = balance.quantity - quantity;
+    final newTotal = balance.totalCostMicro - removedMicro;
+    // إخراج التكلفة الأصلية من وعاء المتوسط قد يترك قيمة سالبة أو قيمة بلا
+    // كمية؛ لا سياسة معتمدة لفرق السعر، فيُرفض بدل إفساد التقييم.
+    if (newTotal < 0 || (newQuantity == 0 && newTotal != 0)) {
+      throw StateError(
+          'تعذّر إرجاع الكمية للمورد بتكلفتها الأصلية دون إفساد تقييم المخزون');
+    }
+    final newAvg =
+        newQuantity == 0 ? 0 : divideRounded(newTotal, newQuantity);
+    final stamp = _stamp;
+    await txn.update(
+      'inv_stock',
+      {
+        'quantity': newQuantity,
+        'avg_cost_micro': newAvg,
+        'total_cost_micro': newTotal,
+        'updated_at': stamp,
+      },
+      where: 'product_id = ?',
+      whereArgs: [productId],
+    );
+    await txn.insert('inv_movements', {
+      'product_id': productId,
+      'kind': 'out',
+      'quantity': quantity,
+      'unit_cost_micro': originalMicro,
+      'total_cost_micro': removedMicro,
+      'source': source,
+      'source_id': sourceId,
+      'at': stamp,
+      'note': note,
+    });
+    await txn.insert('inv_cost_history', {
+      'product_id': productId,
+      'quantity': -quantity,
+      'unit_cost_micro': originalMicro,
+      'avg_after_micro': newAvg,
+      'qty_after': newQuantity,
+      'source': source,
+      'source_id': sourceId,
+      'at': stamp,
+    });
+    return StockIssue(
+      quantity: quantity,
+      unitCost: fromMicro(originalMicro),
+      totalCost: fromMicro(removedMicro),
+      quantityAfter: newQuantity,
+    );
+  }
+
+  /// إرجاع وحدة إلى المورد: تُخرَج من الرصيد وتُوسم returned بنفس التكلفة.
+  Future<StockIssue> reverseReceiptUnitInTxn(
+    UnitOfWorkTxn txn, {
+    required String serial,
+    required String source,
+    String? sourceId,
+    String? note,
+  }) async {
+    final unit = await _unitRow(txn, serial);
+    if ('${unit['status']}' != 'inStock') {
+      throw StateError('الوحدة ليست في المخزون (${unit['status']})');
+    }
+    final productId = '${unit['product_id']}';
+    final cost = ((unit['unit_cost_micro'] as num?) ?? 0).toInt();
+    final stamp = _stamp;
+    final changed = await txn.update(
+      'inv_units',
+      {
+        'status': 'returned',
+        'revision': ((unit['revision'] as num?)?.toInt() ?? 0) + 1,
+        'updated_at': stamp,
+      },
+      where: "id = ? AND status = 'inStock'",
+      whereArgs: [unit['id']],
+    );
+    if (changed != 1) throw StateError('تغيّرت حالة الوحدة أثناء الإرجاع للمورد');
+    final balance = await _balance(txn, productId);
+    if (balance.quantity < 1) {
+      throw StateError('رصيد المنتج لا يطابق الوحدة');
+    }
+    final newQuantity = balance.quantity - 1;
+    final newTotal = balance.totalCostMicro - cost;
+    final newAvg =
+        newQuantity == 0 ? 0 : divideRounded(newTotal, newQuantity);
+    await txn.update(
+      'inv_stock',
+      {
+        'quantity': newQuantity,
+        'avg_cost_micro': newAvg,
+        'total_cost_micro': newTotal,
+        'updated_at': stamp,
+      },
+      where: 'product_id = ?',
+      whereArgs: [productId],
+    );
+    await txn.insert('inv_movements', {
+      'product_id': productId,
+      'unit_id': unit['id'],
+      'kind': 'out',
+      'quantity': 1.0,
+      'unit_cost_micro': cost,
+      'total_cost_micro': cost,
+      'source': source,
+      'source_id': sourceId,
+      'at': stamp,
+      'note': note,
+    });
+    return StockIssue(
+      quantity: 1,
+      unitCost: fromMicro(cost),
+      totalCost: fromMicro(cost),
+      quantityAfter: newQuantity,
+    );
+  }
 
   // ───────── الجرد ─────────
 
@@ -723,76 +969,96 @@ class InventoryService {
     String? sourceId,
     String? note,
   }) =>
-      UnitOfWork(db).run((txn) async {
-        if (countedQuantity < 0) throw ArgumentError('الكمية لا تقبل قيمة سالبة');
-        final balance = await _balance(txn, productId);
-        final difference = countedQuantity - balance.quantity;
-        final stamp = _stamp;
-        if (difference == 0) {
-          return StockCount(
-            difference: 0,
-            avgCost: fromMicro(balance.avgCostMicro),
-            quantityAfter: countedQuantity,
-          );
-        }
-        var totalMicro = balance.totalCostMicro;
-        final int movementCostMicro;
-        if (difference > 0) {
-          final costMicro =
-              unitCost == null ? balance.avgCostMicro : toMicro(unitCost);
-          if (costMicro < 0) throw ArgumentError('التكلفة لا تقبل قيمة سالبة');
-          movementCostMicro = (difference * costMicro).round();
-          totalMicro += movementCostMicro;
-        } else {
-          movementCostMicro = countedQuantity == 0
-              ? totalMicro
-              : (totalMicro * (-difference / balance.quantity)).round();
-          totalMicro -= movementCostMicro;
-        }
-        final avgMicro =
-            countedQuantity == 0 ? 0 : divideRounded(totalMicro, countedQuantity);
-        await txn.update(
-          'inv_stock',
-          {
-            'quantity': countedQuantity,
-            'avg_cost_micro': avgMicro,
-            'total_cost_micro': totalMicro,
-            'updated_at': stamp,
-          },
-          where: 'product_id = ?',
-          whereArgs: [productId],
-        );
-        await txn.insert('inv_movements', {
-          'product_id': productId,
-          'kind': 'adjust',
-          'quantity': difference,
-          'unit_cost_micro': difference == 0
-              ? avgMicro
-              : (movementCostMicro / difference.abs()).round(),
-          'total_cost_micro': movementCostMicro,
-          'source': source,
-          'source_id': sourceId,
-          'at': stamp,
-          'note': note,
-        });
-        await txn.insert('inv_cost_history', {
-          'product_id': productId,
-          'quantity': difference,
-          'unit_cost_micro': difference == 0
-              ? avgMicro
-              : (movementCostMicro / difference.abs()).round(),
-          'avg_after_micro': avgMicro,
-          'qty_after': countedQuantity,
-          'source': source,
-          'source_id': sourceId,
-          'at': stamp,
-        });
-        return StockCount(
-          difference: difference,
-          avgCost: fromMicro(avgMicro),
-          quantityAfter: countedQuantity,
-        );
-      });
+      UnitOfWork(db).run((txn) => countAdjustmentInTxn(
+            txn,
+            productId: productId,
+            countedQuantity: countedQuantity,
+            unitCost: unitCost,
+            source: source,
+            sourceId: sourceId,
+            note: note,
+          ));
+
+  /// نفس تسوية الجرد داخل معاملة يملكها المستدعي.
+  Future<StockCount> countAdjustmentInTxn(
+    UnitOfWorkTxn txn, {
+    required String productId,
+    required double countedQuantity,
+    double? unitCost,
+    required String source,
+    String? sourceId,
+    String? note,
+  }) async {
+    if (countedQuantity < 0) throw ArgumentError('الكمية لا تقبل قيمة سالبة');
+    await _requireQuantityProduct(txn, productId);
+    final balance = await _balance(txn, productId);
+    final difference = countedQuantity - balance.quantity;
+    final stamp = _stamp;
+    if (difference == 0) {
+      return StockCount(
+        difference: 0,
+        avgCost: fromMicro(balance.avgCostMicro),
+        quantityAfter: countedQuantity,
+      );
+    }
+    var totalMicro = balance.totalCostMicro;
+    final int movementCostMicro;
+    if (difference > 0) {
+      final costMicro =
+          unitCost == null ? balance.avgCostMicro : toMicro(unitCost);
+      if (costMicro < 0) throw ArgumentError('التكلفة لا تقبل قيمة سالبة');
+      movementCostMicro = (difference * costMicro).round();
+      totalMicro += movementCostMicro;
+    } else {
+      movementCostMicro = countedQuantity == 0
+          ? totalMicro
+          : (totalMicro * (-difference / balance.quantity)).round();
+      totalMicro -= movementCostMicro;
+    }
+    final avgMicro =
+        countedQuantity == 0 ? 0 : divideRounded(totalMicro, countedQuantity);
+    await txn.update(
+      'inv_stock',
+      {
+        'quantity': countedQuantity,
+        'avg_cost_micro': avgMicro,
+        'total_cost_micro': totalMicro,
+        'updated_at': stamp,
+      },
+      where: 'product_id = ?',
+      whereArgs: [productId],
+    );
+    await txn.insert('inv_movements', {
+      'product_id': productId,
+      'kind': 'adjust',
+      'quantity': difference,
+      'unit_cost_micro': difference == 0
+          ? avgMicro
+          : (movementCostMicro / difference.abs()).round(),
+      'total_cost_micro': movementCostMicro,
+      'source': source,
+      'source_id': sourceId,
+      'at': stamp,
+      'note': note,
+    });
+    await txn.insert('inv_cost_history', {
+      'product_id': productId,
+      'quantity': difference,
+      'unit_cost_micro': difference == 0
+          ? avgMicro
+          : (movementCostMicro / difference.abs()).round(),
+      'avg_after_micro': avgMicro,
+      'qty_after': countedQuantity,
+      'source': source,
+      'source_id': sourceId,
+      'at': stamp,
+    });
+    return StockCount(
+      difference: difference,
+      avgCost: fromMicro(avgMicro),
+      quantityAfter: countedQuantity,
+    );
+  }
 
   // ───────── الوحدات والضمان والاستعلام ─────────
 
@@ -863,12 +1129,36 @@ class InventoryService {
 
   // ───────── داخلي ─────────
 
+  /// المنتج داخل معاملة المستدعي (فاتورة ذرّية).
+  Future<Map<String, Object?>> requireProductInTxn(
+          UnitOfWorkTxn txn, String productId) =>
+      _productRow(txn, productId);
+
+  /// الوحدة المسلسلة داخل معاملة المستدعي.
+  Future<Map<String, Object?>> unitBySerialInTxn(
+          UnitOfWorkTxn txn, String serial) =>
+      _unitRow(txn, serial);
+
+  /// الرصيد الحالي داخل معاملة المستدعي (كمية، متوسط، تكلفة كلية).
+  Future<({double quantity, int avgCostMicro, int totalCostMicro})>
+      balanceInTxn(UnitOfWorkTxn txn, String productId) =>
+          _balance(txn, productId);
+
   Future<Map<String, Object?>> _productRow(
       UnitOfWorkTxn txn, String productId) async {
     final rows = await txn.query('inv_products',
         where: 'id = ?', whereArgs: [productId], limit: 1);
     if (rows.isEmpty) throw StateError('المنتج غير موجود');
     return rows.first;
+  }
+
+  /// عمليات الكمية لا تلمس منتجاً مسلسلاً: رصيده = وحداته المسجلة فقط.
+  Future<void> _requireQuantityProduct(
+      UnitOfWorkTxn txn, String productId) async {
+    final product = await _productRow(txn, productId);
+    if (((product['track_serials'] as num?) ?? 0).toInt() != 0) {
+      throw StateError('هذا المنتج مسلسل؛ استخدم عمليات الوحدة بالسيريال');
+    }
   }
 
   Future<Map<String, Object?>> _unitRow(

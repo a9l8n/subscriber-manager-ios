@@ -78,6 +78,7 @@ class WaDispatcher {
     this.maxAttempts = 10,
     this.maxPagesPerTick = 10,
     this.primary = true,
+    this.mayWrite,
   });
 
   final Database db;
@@ -90,6 +91,9 @@ class WaDispatcher {
 
   /// هل هذه الحاسبة السيرفر الرئيسي؟ الاحتياطي لا يرسل.
   final bool primary;
+
+  /// حالة الدور الحية (سياج/احتياطي) تُفحص قبل كل دورة، لا عند الإقلاع فقط.
+  final Future<bool> Function()? mayWrite;
 
   static const String enabledKey = 'dispatch_enabled';
   static const String deliveryCursorKey = 'delivery_cursor';
@@ -171,6 +175,10 @@ class WaDispatcher {
     _ticking = true;
     try {
       if (!primary) return const WaDispatchTick.skipped('backup_role');
+      final gate = mayWrite;
+      if (gate != null && !await gate()) {
+        return const WaDispatchTick.skipped('write_fenced');
+      }
       if (!force && !await enabled()) {
         return const WaDispatchTick.skipped('disabled');
       }

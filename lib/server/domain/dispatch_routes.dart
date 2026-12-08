@@ -30,7 +30,7 @@ List<ApiRoute> dispatchRoutes(DomainServices services) {
     ApiRoute(
       method: 'PUT',
       path: '/api/v1/messaging/dispatcher',
-      permission: Permission.messagingWrite,
+      permission: Permission.settingsWrite,
       idempotent: true,
       handler: (ctx) async {
         final body = ctx.requireObjectBody();
@@ -52,7 +52,7 @@ List<ApiRoute> dispatchRoutes(DomainServices services) {
     ApiRoute(
       method: 'POST',
       path: '/api/v1/messaging/dispatcher/tick',
-      permission: Permission.messagingWrite,
+      permission: Permission.settingsWrite,
       idempotent: true,
       handler: (ctx) async {
         final report = await dispatcher.tick(force: true);

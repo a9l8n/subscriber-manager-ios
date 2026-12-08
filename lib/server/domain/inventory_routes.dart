@@ -1,3 +1,4 @@
+import '../../data/inventory/inventory_invoice_service.dart';
 import '../../data/inventory/inventory_service.dart';
 import '../api_server.dart';
 import '../api_tokens.dart';
@@ -35,6 +36,132 @@ Map<String, Object?> _issueJson(StockIssue issue) => {
       'quantityAfter': issue.quantityAfter,
     };
 
+Map<String, Object?> _invoiceJson(Map<String, Object?> row) => {
+      'id': row['id'],
+      'kind': row['kind'],
+      'number': row['number'],
+      'supplierId': row['supplier_id'],
+      'customerId': row['customer_id'],
+      'status': row['status'],
+      'paymentType': row['payment_type'],
+      'subtotalMicro': row['subtotal_micro'],
+      'discountMicro': row['discount_micro'],
+      'transportMicro': row['transport_micro'],
+      'totalMicro': row['total_micro'],
+      'costMicro': row['cost_micro'],
+      'profitMicro': row['profit_micro'],
+      'returnedTotalMicro': row['returned_total_micro'],
+      'returnedCostMicro': row['returned_cost_micro'],
+      'paidMicro': row['paid_micro'],
+      'dueMicro': row['due_micro'],
+      'opId': row['op_id'],
+      'note': row['note'],
+      'createdAt': row['created_at'],
+      'updatedAt': row['updated_at'],
+    };
+
+Map<String, Object?> _invoiceItemJson(Map<String, Object?> row) => {
+      'id': row['id'],
+      'invoiceId': row['invoice_id'],
+      'lineNo': row['line_no'],
+      'productId': row['product_id'],
+      'unitId': row['unit_id'],
+      'quantity': row['quantity'],
+      'unitPriceMicro': row['unit_price_micro'],
+      'unitCostMicro': row['unit_cost_micro'],
+      'lineDiscountMicro': row['line_discount_micro'],
+      'totalMicro': row['total_micro'],
+      'netTotalMicro': row['net_total_micro'],
+      'costTotalMicro': row['cost_total_micro'],
+      'returnedQuantity': row['returned_quantity'],
+    };
+
+/// خطأ عملية فاتورة: أخطاء الإدخال/الحالة صريحة، وأخطاء العمليات المعروفة
+/// تتحول بعقد الـAPI نفسه (تعارض تكرار، لقطة قديمة...).
+Never _invoiceError(Object error) {
+  if (error is ApiError) throw error;
+  if (error is ArgumentError || error is StateError) {
+    _inventoryError(error);
+  }
+  throw writeErrorToApi(error);
+}
+
+Map<String, Object?> _invoiceOutcomeJson(InvoiceOutcome outcome) {
+  if (!outcome.committed) {
+    throw ApiError(409, 'operation_pending',
+        'الفاتورة لم تُعتمد بعد؛ لا تُعاد تلقائياً حتى تُحسم.');
+  }
+  return {
+    'operationId': outcome.opId,
+    'invoiceId': outcome.invoiceId,
+    'state': outcome.state.name,
+    'replayed': outcome.replayed,
+    'result': outcome.result,
+  };
+}
+
+List<InvoiceLineInput> _invoiceLines(Map<String, Object?> body) {
+  final raw = body['items'] ?? body['lines'];
+  if (raw is! List || raw.isEmpty) {
+    throw ApiError.badRequest('الحقل "items" يجب أن يكون قائمة أصناف غير فارغة');
+  }
+  final lines = <InvoiceLineInput>[];
+  for (final entry in raw) {
+    if (entry is! Map) throw ApiError.badRequest('كل صنف يجب أن يكون كائناً');
+    final item = Map<String, Object?>.from(entry);
+    final serialsRaw = item['serials'];
+    final serials = <SerialInput>[];
+    if (serialsRaw != null) {
+      if (serialsRaw is! List) {
+        throw ApiError.badRequest('الحقل "serials" يجب أن يكون قائمة');
+      }
+      for (final serial in serialsRaw) {
+        if (serial is Map) {
+          final value = '${serial['serial'] ?? ''}'.trim();
+          if (value.isEmpty) throw ApiError.badRequest('السيريال مطلوب');
+          final mac = '${serial['mac'] ?? ''}'.trim();
+          serials.add(SerialInput(value, mac: mac.isEmpty ? null : mac));
+        } else {
+          final value = '$serial'.trim();
+          if (value.isEmpty) throw ApiError.badRequest('السيريال مطلوب');
+          serials.add(SerialInput(value));
+        }
+      }
+    }
+    lines.add(InvoiceLineInput(
+      productId: '${item['productId'] ?? ''}'.trim(),
+      quantity: optionalAmount(item, 'quantity'),
+      unitPrice: optionalAmount(item, 'unitPrice') ?? 0,
+      lineDiscount: optionalAmount(item, 'lineDiscount') ?? 0,
+      serials: serials,
+    ));
+  }
+  return lines;
+}
+
+List<ReturnLineInput> _returnLines(Map<String, Object?> body) {
+  final raw = body['items'];
+  if (raw is! List || raw.isEmpty) {
+    throw ApiError.badRequest('الحقل "items" يجب أن يكون قائمة أصناف غير فارغة');
+  }
+  final lines = <ReturnLineInput>[];
+  for (final entry in raw) {
+    if (entry is! Map) throw ApiError.badRequest('كل صنف يجب أن يكون كائناً');
+    final item = Map<String, Object?>.from(entry);
+    final id = item['invoiceItemId'];
+    if (id is! int || id <= 0) {
+      throw ApiError.badRequest('الحقل "invoiceItemId" مطلوب');
+    }
+    final serial = '${item['serial'] ?? ''}'.trim();
+    lines.add(ReturnLineInput(
+      invoiceItemId: id,
+      quantity: optionalAmount(item, 'quantity'),
+      serial: serial.isEmpty ? null : serial,
+    ));
+  }
+  return lines;
+}
+
 /// يحوّل أخطاء خدمة المخزون المعروفة إلى أخطاء API صريحة.
 Never _inventoryError(Object error) {
   if (error is ArgumentError) {
@@ -53,6 +180,9 @@ Never _inventoryError(Object error) {
 List<ApiRoute> inventoryRoutes(DomainServices services) {
   InventoryService inventory() =>
       InventoryService(db: services.db, now: services.clock);
+
+  InventoryInvoiceService invoices() =>
+      InventoryInvoiceService(db: services.db, now: services.clock);
 
   return [
     ApiRoute(
@@ -449,6 +579,251 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
               }
           ],
         });
+      },
+    ),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/trade-summary',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async => ApiResult(200, (await invoices().tradeSummary()).toJson()),
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/purchase-invoices',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final opId = await ApiOperationId.derive(
+            deviceId: ctx.requireAuth.deviceId,
+            idempotencyKey: requireIdempotencyKey(ctx));
+        try {
+          final outcome = await invoices().createPurchaseInvoice(
+            opId: opId,
+            id: ctx.optionalString(body, 'id'),
+            supplierId: ctx.optionalString(body, 'supplierId'),
+            paymentType: ctx.optionalString(body, 'paymentType') ?? 'cash',
+            paidAmount: optionalAmount(body, 'paidAmount') ?? 0,
+            account: ctx.optionalString(body, 'account') ?? 'cash',
+            discount: optionalAmount(body, 'discount') ?? 0,
+            transport: optionalAmount(body, 'transport') ?? 0,
+            lines: _invoiceLines(body),
+            note: ctx.optionalString(body, 'note') ?? '',
+          );
+          return ApiResult(201, _invoiceOutcomeJson(outcome));
+        } catch (error) {
+          _invoiceError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/sale-invoices',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final opId = await ApiOperationId.derive(
+            deviceId: ctx.requireAuth.deviceId,
+            idempotencyKey: requireIdempotencyKey(ctx));
+        try {
+          final outcome = await invoices().createSaleInvoice(
+            opId: opId,
+            id: ctx.optionalString(body, 'id'),
+            customerId: ctx.optionalString(body, 'customerId'),
+            paymentType: ctx.optionalString(body, 'paymentType') ?? 'cash',
+            paidAmount: optionalAmount(body, 'paidAmount') ?? 0,
+            account: ctx.optionalString(body, 'account') ?? 'cash',
+            discount: optionalAmount(body, 'discount') ?? 0,
+            transport: optionalAmount(body, 'transport') ?? 0,
+            lines: _invoiceLines(body),
+            note: ctx.optionalString(body, 'note') ?? '',
+          );
+          return ApiResult(201, _invoiceOutcomeJson(outcome));
+        } catch (error) {
+          _invoiceError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/invoices',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async {
+        final limit = queryInt(ctx, 'limit', fallback: 50, min: 1, max: 200);
+        final offset = queryInt(ctx, 'offset', fallback: 0, min: 0, max: 1 << 30);
+        final kind = (ctx.query['kind'] ?? '').trim();
+        final page = await invoices().invoices(
+            kind: kind.isEmpty ? null : kind, limit: limit, offset: offset);
+        return ApiResult(200, {
+          'items': [for (final row in page.items) _invoiceJson(row)],
+          'total': page.total,
+          'limit': limit,
+          'offset': offset,
+        });
+      },
+    ),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/invoices/:id',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async {
+        final id = (ctx.pathParams['id'] ?? '').trim();
+        if (id.isEmpty) throw ApiError.badRequest('معرّف الفاتورة مطلوب');
+        try {
+          final row = await invoices().invoice(id);
+          return ApiResult(200, {
+            'invoice': _invoiceJson(row),
+            'items': [
+              for (final item in await invoices().invoiceItems(id))
+                _invoiceItemJson(item)
+            ],
+            'payments': await invoices().invoicePayments(id),
+            'returns': await invoices().invoiceReturns(id),
+          });
+        } catch (error) {
+          _invoiceError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/invoices/:id/returns',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final id = (ctx.pathParams['id'] ?? '').trim();
+        if (id.isEmpty) throw ApiError.badRequest('معرّف الفاتورة مطلوب');
+        final body = ctx.requireObjectBody();
+        final opId = await ApiOperationId.derive(
+            deviceId: ctx.requireAuth.deviceId,
+            idempotencyKey: requireIdempotencyKey(ctx));
+        try {
+          final outcome = await invoices().returnInvoiceItems(
+            opId: opId,
+            invoiceId: id,
+            lines: _returnLines(body),
+            account: ctx.optionalString(body, 'account') ?? 'cash',
+            note: ctx.optionalString(body, 'note') ?? '',
+          );
+          return ApiResult(200, _invoiceOutcomeJson(outcome));
+        } catch (error) {
+          _invoiceError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/invoices/:id/payments',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final id = (ctx.pathParams['id'] ?? '').trim();
+        if (id.isEmpty) throw ApiError.badRequest('معرّف الفاتورة مطلوب');
+        final body = ctx.requireObjectBody();
+        final opId = await ApiOperationId.derive(
+            deviceId: ctx.requireAuth.deviceId,
+            idempotencyKey: requireIdempotencyKey(ctx));
+        try {
+          final outcome = await invoices().payInvoice(
+            opId: opId,
+            invoiceId: id,
+            amount: requireAmount(body, 'amount'),
+            account: ctx.optionalString(body, 'account') ?? 'cash',
+            note: ctx.optionalString(body, 'note') ?? '',
+          );
+          return ApiResult(200, _invoiceOutcomeJson(outcome));
+        } catch (error) {
+          _invoiceError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/warranty-claims',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async {
+        final status = (ctx.query['status'] ?? '').trim();
+        final limit = queryInt(ctx, 'limit', fallback: 100, min: 1, max: 500);
+        final rows = await invoices()
+            .warrantyClaims(status: status.isEmpty ? null : status, limit: limit);
+        return ApiResult(200, {
+          'items': [
+            for (final row in rows)
+              {
+                'id': row['id'],
+                'unitId': row['unit_id'],
+                'invoiceId': row['invoice_id'],
+                'status': row['status'],
+                'openedAt': row['opened_at'],
+                'resolvedAt': row['resolved_at'],
+                'note': row['note'],
+                'revision': row['revision'],
+              }
+          ],
+        });
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/warranty-claims',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final serial = ctx.requireString(body, 'serial');
+        final id = ctx.optionalString(body, 'id')?.trim().isNotEmpty == true
+            ? ctx.optionalString(body, 'id')!.trim()
+            : 'wc_${(await ApiTokens.hash('milano-warranty-claim\n${ctx.requireAuth.deviceId}\n${requireIdempotencyKey(ctx)}')).substring(0, 16)}';
+        try {
+          final row = await invoices().openWarrantyClaim(
+            id: id,
+            serial: serial,
+            invoiceId: ctx.optionalString(body, 'invoiceId'),
+            note: ctx.optionalString(body, 'note') ?? '',
+          );
+          return ApiResult(201, {
+            'id': row['id'],
+            'unitId': row['unit_id'],
+            'status': row['status'],
+            'revision': row['revision'],
+          });
+        } catch (error) {
+          _invoiceError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'PATCH',
+      path: '/api/v1/inventory/warranty-claims/:id',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final id = (ctx.pathParams['id'] ?? '').trim();
+        if (id.isEmpty) throw ApiError.badRequest('معرّف المطالبة مطلوب');
+        final body = ctx.requireObjectBody();
+        final status = ctx.requireString(body, 'status');
+        final revision = body['expectedRevision'];
+        if (revision is! int || revision < 0) {
+          throw ApiError.badRequest(
+              'الحقل "expectedRevision" مطلوب ويجب أن يكون رقماً غير سالب');
+        }
+        try {
+          final row = await invoices().resolveWarrantyClaim(
+            id,
+            status: status,
+            expectedRevision: revision,
+            note: ctx.optionalString(body, 'note') ?? '',
+          );
+          return ApiResult(200, {
+            'id': row['id'],
+            'status': row['status'],
+            'revision': row['revision'],
+            'resolvedAt': row['resolved_at'],
+          });
+        } catch (error) {
+          _invoiceError(error);
+        }
       },
     ),
   ];

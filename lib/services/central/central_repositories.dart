@@ -1,0 +1,34 @@
+import 'central_api_client.dart';
+import 'central_reachability.dart';
+import 'central_session.dart';
+import 'finance_api.dart';
+import 'inventory_api.dart';
+import 'messaging_api.dart';
+import 'subscribers_api.dart';
+
+/// حزمة واحدة لكل اتصال التطبيق بالسيرفر المركزي:
+/// الجلسة، حارس الاتصال، ومستودعات النطاقات. الواجهات الأصلية لا تتغيّر؛
+/// الشاشات تُربط لاحقاً بالتصاميم المعتمدة.
+class CentralRepositories {
+  CentralRepositories({
+    required this.client,
+    required this.store,
+    CentralReachability? reachability,
+  }) : reachability = reachability ?? CentralReachability(client) {
+    session = CentralSessionService(client: client, store: store);
+    subscribers = SubscribersApi(client);
+    finance = FinanceApi(client, reachability: this.reachability);
+    inventory = InventoryApi(client, reachability: this.reachability);
+    messaging = MessagingApi(client);
+  }
+
+  final CentralApiClient client;
+  final CentralSessionStore store;
+  final CentralReachability reachability;
+
+  late final CentralSessionService session;
+  late final SubscribersApi subscribers;
+  late final FinanceApi finance;
+  late final InventoryApi inventory;
+  late final MessagingApi messaging;
+}

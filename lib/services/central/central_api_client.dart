@@ -52,6 +52,15 @@ class CentralApiUnreachable implements Exception {
   String toString() => 'CentralApiUnreachable($message)';
 }
 
+/// كتابة غادرت الجهاز ولم يصل ردها: ربما نُفِّذت. لا تُعاد تلقائياً على أي
+/// عنوان؛ إعادتها بنفس مفتاح التكرار قرار المستدعي.
+class CentralApiOutcomeUnknown extends CentralApiUnreachable {
+  const CentralApiOutcomeUnknown(super.message);
+
+  @override
+  String toString() => 'CentralApiOutcomeUnknown($message)';
+}
+
 /// فشل التحقق من هوية السيرفر: الشهادة غير مثبتة أو غابت.
 class CentralApiIdentityException implements Exception {
   const CentralApiIdentityException(this.message);
@@ -100,9 +109,10 @@ class CentralApiConfig {
 typedef CertificateVerifier = bool Function(X509Certificate certificate);
 
 /// عميل الـAPI المركزي (CS3 مستقل عن الواجهات):
-/// - HTTPS مع تحقق صارم من هوية السيرفر عند تمرير [verifyCertificate]؛
-///   تُفحص الشهادة بعد الاتصال أيضاً، فلا تمر شهادة غير مثبتة حتى لو كانت من CA معروف.
-/// - HTTP عادي مسموح فقط داخل الشبكة المحلية (وهو ما يعرضه السيرفر المركزي هناك).
+/// - عند تمرير [verifyCertificate] لا يُوثق بأي جهة من النظام، فتمر كل شهادة
+///   على التثبيت أثناء المصافحة وقبل إرسال أي رمز أو جسم.
+/// - HTTP العادي لا يحمل رمزاً ولا جسماً إلا إلى loopback؛ السيرفر المركزي لا
+///   يستمع للشبكة بغير TLS أصلاً.
 /// - قراءة/كتابة JSON، مفتاح تكرار للكتابة، ولا تسجيل لأي سرّ أو نص رسالة.
 class CentralApiClient {
   CentralApiClient({
@@ -139,6 +149,10 @@ class CentralApiClient {
           {Object? body, String? idempotencyKey}) =>
       _request('PUT', path, body: body, idempotencyKey: idempotencyKey);
 
+  Future<Map<String, dynamic>> patch(String path,
+          {Object? body, String? idempotencyKey}) =>
+      _request('PATCH', path, body: body, idempotencyKey: idempotencyKey);
+
   Future<Map<String, dynamic>> _request(
     String method,
     String path, {
@@ -148,22 +162,42 @@ class CentralApiClient {
   }) async {
     final token = await tokens?.read();
     final payload = body == null ? null : jsonEncode(body);
+    final isRead = method == 'GET';
+    final carriesSecrets =
+        (token != null && token.isNotEmpty) || payload != null;
+    final verifier = verifyCertificate;
     CentralApiUnreachable? lastError;
+    var blockedInsecure = false;
     for (final base in candidates) {
+      if (base.scheme != 'https' && carriesSecrets && !_isLoopback(base.host)) {
+        blockedInsecure = true;
+        continue;
+      }
       final basePath = base.path.endsWith('/')
           ? base.path.substring(0, base.path.length - 1)
           : base.path;
       final uri = base.replace(
           path: '$basePath$path',
           queryParameters: (query?.isEmpty ?? true) ? null : query);
-      final client = HttpClient()..connectionTimeout = timeout;
-      final verifier = verifyCertificate;
+      final client = HttpClient(
+          context: verifier == null
+              ? null
+              : SecurityContext(withTrustedRoots: false))
+        ..connectionTimeout = timeout;
       if (verifier != null) {
         client.badCertificateCallback =
             (certificate, host, port) => verifier(certificate);
       }
+      // بعد هذه العلامة قد يكون الطلب وصل للسيرفر.
+      var sent = false;
+      void failed(String message) {
+        if (sent && !isRead) throw CentralApiOutcomeUnknown(message);
+        lastError = CentralApiUnreachable(message);
+      }
+
       try {
         final request = await client.openUrl(method, uri).timeout(timeout);
+        sent = true;
         request.headers.set('Accept', 'application/json');
         if (token != null && token.isNotEmpty) {
           request.headers.set('Authorization', 'Bearer $token');
@@ -177,22 +211,24 @@ class CentralApiClient {
           request.add(utf8.encode(payload));
         }
         final response = await request.close().timeout(timeout);
-        if (verifier != null) {
+        if (verifier != null && base.scheme == 'https') {
           final certificate = response.certificate;
           if (certificate == null || !verifier(certificate)) {
             throw const CentralApiIdentityException(
                 'شهادة السيرفر المركزي غير مثبتة');
           }
         }
-        final text = utf8.decode(
-            await response.fold<List<int>>(<int>[], (a, c) => a..addAll(c)));
+        final text = utf8.decode(await response
+            .fold<List<int>>(<int>[], (a, c) => a..addAll(c))
+            .timeout(timeout));
         _lastGood = base;
         return _decode(response.statusCode, text);
       } on SocketException catch (error) {
-        lastError =
-            CentralApiUnreachable('تعذّر الوصول للسيرفر: ${error.message}');
+        failed('تعذّر الوصول للسيرفر: ${error.message}');
+      } on HttpException {
+        failed('انقطع الاتصال بالسيرفر قبل اكتمال الرد');
       } on TimeoutException {
-        lastError = const CentralApiUnreachable('لم يرد السيرفر ضمن المهلة');
+        failed('لم يرد السيرفر ضمن المهلة');
       } on HandshakeException {
         // لا نخفف التحقق ولا نجرّب عنواناً آخر بشهادة غير موثوقة.
         throw const CentralApiIdentityException(
@@ -201,8 +237,16 @@ class CentralApiClient {
         client.close(force: true);
       }
     }
+    if (lastError == null && blockedInsecure) {
+      throw const CentralApiIdentityException(
+          'لا يُرسل رمز أو بيانات عبر HTTP غير مشفّر؛ استخدم عنوان HTTPS');
+    }
     throw lastError ?? const CentralApiUnreachable('تعذّر الوصول للسيرفر');
   }
+
+  static bool _isLoopback(String host) =>
+      host == 'localhost' ||
+      (InternetAddress.tryParse(host)?.isLoopback ?? false);
 
   Map<String, dynamic> _decode(int status, String text) {
     Map<String, dynamic> json = const {};

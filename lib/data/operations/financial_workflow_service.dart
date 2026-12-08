@@ -8,6 +8,7 @@ import '../../services/finance/finance_engine.dart';
 import '../../services/finance/finance_time.dart';
 import '../../services/finance/owner_ledger.dart';
 import '../finance/financial_revision.dart';
+import '../write/financial_write_session.dart';
 import '../write/write_errors.dart';
 import 'financial_operation_service.dart';
 
@@ -319,6 +320,7 @@ class FinancialWorkflowService {
     String? username,
     String? businessKey,
     DateTime? occurredAt,
+    Future<void> Function(FinancialWriteSession session)? afterEffects,
   }) {
     if (!amount.isFinite || amount < 0) {
       throw ArgumentError.value(amount, 'amount');
@@ -378,6 +380,7 @@ class FinancialWorkflowService {
             occurredAt: at,
           );
         }
+        await afterEffects?.call(session);
         return {
           'previousDebt': previous,
           'balanceAfter': await session.totalDebtFor(subscriptionId),
@@ -563,6 +566,13 @@ class FinancialWorkflowService {
             where: 'row_uid = ?', whereArgs: [targetRowUid], limit: 1);
         if (rows.isEmpty) throw StateError('الحركة الأصلية غير موجودة');
         final target = rows.first;
+        // الحركة تُعكس مرة واحدة فقط؛ الفحص داخل معاملة الكتابة نفسها.
+        final reversed = await session.operation.rawQuery(
+          'SELECT 1 FROM audit_corrections WHERE instr(raw_json, ?) > 0 '
+          'AND instr(raw_json, ?) > 0 LIMIT 1',
+          ['"kind":"reversal"', '"targetRowUid":${jsonEncode(targetRowUid)}'],
+        );
+        if (reversed.isNotEmpty) throw StateError('هذه الحركة معكوسة مسبقاً');
         final targetId = '${target['id'] ?? ''}';
         final targetOp = '${target['op_id'] ?? ''}';
         final targetKind = '${target['kind'] ?? ''}';
