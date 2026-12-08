@@ -1301,6 +1301,64 @@ void main() {
       expect(badExpiry.status, 400);
     });
 
+    test('الدفعة: تحقق كامل قبل الكتابة، تكرار آمن، وحد 200', () async {
+      await seedSubscriber();
+      final token = await login();
+      await setConsent(token, 'optedIn');
+
+      Map<String, Object?> item(String key) => {
+            'idempotencyKey': key,
+            'subscriberId': 'S-WA',
+            'eventType': 'debtReminder',
+            'text': 'رسالة $key',
+            'kind': 'reminder',
+            'expiresAt': now.add(const Duration(hours: 1)).toIso8601String(),
+          };
+
+      Future<_Res> batch(String header,
+              {List<Map<String, Object?>>? messages}) =>
+          client.post('/api/v1/messaging/messages/batch',
+              token: token,
+              idempotencyKey: header,
+              body: {
+                'messages': messages ?? [item('b-1'), item('b-2')],
+              });
+
+      final first = await batch('batch-1');
+      expect(first.status, 200, reason: first.text);
+      expect(first.data!['created'], 2);
+      final results = (first.data!['results'] as List).cast<Map>();
+      expect(results.length, 2);
+
+      final sameHeader = await batch('batch-1');
+      expect(sameHeader.data!['created'], 2,
+          reason: 'نفس مفتاح الطلب يعيد الرد المحفوظ');
+      expect((sameHeader.data!['results'] as List)[0]['opId'],
+          results[0]['opId']);
+
+      final replay = await batch('batch-1b');
+      expect(replay.data!['created'], 0);
+      expect(replay.data!['duplicates'], 2);
+      expect((replay.data!['results'] as List)[0]['opId'], results[0]['opId']);
+      expect(await countRows('SELECT COUNT(*) AS n FROM wa_outbox'), 2);
+
+      final bad = await batch('batch-2', messages: [
+        item('b-3'),
+        {'subscriberId': 'S-WA'},
+      ]);
+      expect(bad.status, 400, reason: bad.text);
+      expect(await countRows('SELECT COUNT(*) AS n FROM wa_outbox'), 2,
+          reason: 'الدفعة الخاطئة لا تنشئ شيئاً');
+
+      final empty = await batch('batch-3', messages: []);
+      expect(empty.status, 400);
+
+      final tooMany = await batch('batch-4', messages: [
+        for (var i = 0; i < 201; i++) item('m-$i'),
+      ]);
+      expect(tooMany.status, 400);
+    });
+
     test('الإرسال: يمر عبر البوابة مرة واحدة، والاستلام ليس تسليماً', () async {
       await seedSubscriber();
       final token = await login();
@@ -1580,6 +1638,136 @@ void main() {
         backupClient.close();
         await backup.close();
       }
+    });
+  });
+
+  group('المخزون عبر الـAPI', () {
+    test('منتج ثم استلام وإخراج ومرتجع وجرد وسجل حركات', () async {
+      final token = await login();
+
+      final created = await client.post('/api/v1/inventory/products',
+          token: token,
+          idempotencyKey: 'prd-1',
+          body: {'name': 'راوتر', 'barcode': 'BC-100', 'salePrice': 25000});
+      expect(created.status, 201, reason: created.text);
+      final productId = created.data!['id'] as String;
+      final replay = await client.post('/api/v1/inventory/products',
+          token: token,
+          idempotencyKey: 'prd-1',
+          body: {'name': 'راوتر', 'barcode': 'BC-100', 'salePrice': 25000});
+      expect(replay.data!['id'], productId);
+
+      final product = await client
+          .get('/api/v1/inventory/products/$productId', token: token);
+      expect(product.data!['product']['barcode'], 'BC-100');
+      expect((product.data!['stock'] as Map)['quantity'], 0);
+
+      final received = await client.post('/api/v1/inventory/receipts',
+          token: token,
+          idempotencyKey: 'rcv-1',
+          body: {
+            'productId': productId,
+            'quantity': 10,
+            'unitCost': 1000,
+            'extraCost': 500,
+            'source': 'purchase',
+            'sourceId': 'INV-1',
+          });
+      expect(received.status, 200, reason: received.text);
+      expect(received.data!['avgCost'], 1050);
+
+      final stock = await client.get('/api/v1/inventory/stock', token: token);
+      final stockItem = ((stock.data!['items'] as List).first as Map);
+      expect(stockItem['quantity'], 10);
+      expect(stockItem['avgCost'], 1050);
+
+      final issued = await client.post('/api/v1/inventory/issues',
+          token: token,
+          idempotencyKey: 'iss-1',
+          body: {'productId': productId, 'quantity': 4, 'source': 'sale'});
+      expect(issued.status, 200, reason: issued.text);
+      expect(issued.data!['totalCost'], 4200);
+
+      final returned = await client.post('/api/v1/inventory/returns',
+          token: token,
+          idempotencyKey: 'ret-1',
+          body: {
+            'productId': productId,
+            'quantity': 4,
+            'originalUnitCost': 1050,
+          });
+      expect(returned.status, 200, reason: returned.text);
+      expect(returned.data!['quantityAfter'], 10);
+
+      final count = await client.post('/api/v1/inventory/counts',
+          token: token,
+          idempotencyKey: 'cnt-1',
+          body: {'productId': productId, 'countedQuantity': 9});
+      expect(count.status, 200, reason: count.text);
+      expect(count.data!['difference'], -1);
+
+      final movements = await client.get(
+          '/api/v1/inventory/movements?productId=$productId',
+          token: token);
+      expect((movements.data!['items'] as List).length, 4);
+      final history = await client.get(
+          '/api/v1/inventory/cost-history?productId=$productId',
+          token: token);
+      expect((history.data!['items'] as List).length, 3);
+
+      final viewer = await pairViewer(token);
+      final viewerRead =
+          await client.get('/api/v1/inventory/products', token: viewer);
+      expect(viewerRead.status, 200);
+      final viewerWrite = await client.post('/api/v1/inventory/products',
+          token: viewer, idempotencyKey: 'prd-v', body: {'name': 'ممنوع'});
+      expect(viewerWrite.status, 403);
+    });
+
+    test('الوحدة المسلسلة: استلام ثم بيع وتكرار السيريال مرفوض', () async {
+      final token = await login();
+      final created = await client.post('/api/v1/inventory/products',
+          token: token,
+          idempotencyKey: 'prd-s',
+          body: {'name': 'أونو', 'trackSerials': true});
+      final productId = created.data!['id'] as String;
+
+      final received = await client.post('/api/v1/inventory/receipts',
+          token: token,
+          idempotencyKey: 'rcv-s',
+          body: {
+            'productId': productId,
+            'serials': [
+              {'serial': 'SN-1', 'mac': 'AA:BB:CC'}
+            ],
+            'unitCost': 5000,
+            'source': 'purchase',
+          });
+      expect(received.status, 200, reason: received.text);
+      expect((received.data!['items'] as List).first['unitCost'], 5000);
+
+      final duplicate = await client.post('/api/v1/inventory/receipts',
+          token: token,
+          idempotencyKey: 'rcv-s2',
+          body: {
+            'productId': productId,
+            'serials': [
+              {'serial': 'SN-1'}
+            ],
+            'unitCost': 5000,
+          });
+      expect(duplicate.status, 409, reason: duplicate.text);
+
+      final sale = await client.post('/api/v1/inventory/issues',
+          token: token,
+          idempotencyKey: 'iss-s',
+          body: {'serial': 'SN-1', 'source': 'sale'});
+      expect(sale.status, 200, reason: sale.text);
+      expect(sale.data!['unitCost'], 5000);
+
+      final units = await client
+          .get('/api/v1/inventory/units?status=sold', token: token);
+      expect(((units.data!['items'] as List).first as Map)['serial'], 'SN-1');
     });
   });
 }

@@ -61,6 +61,133 @@ ApiError? _gatewayError(Object error) {
   return null;
 }
 
+/// رسالة مجهزة من جسم طلب: نتيجة الفحوص المشتركة بين المسار المفرد والدفعة.
+class _PreparedWa {
+  const _PreparedWa({
+    required this.opId,
+    required this.idempotencyKey,
+    required this.kind,
+    required this.scheduledAt,
+    required this.expiresAt,
+    required this.message,
+  });
+
+  final String opId;
+  final String idempotencyKey;
+  final String kind;
+  final DateTime scheduledAt;
+  final DateTime expiresAt;
+  final OutgoingMessage message;
+}
+
+/// يبني `OutgoingMessage` من الجسم بلا أي كتابة:
+/// - الهاتف يُقرأ من المشترك ولا يُقبل من العميل،
+/// - المراجعة من `wa_revisions`،
+/// - معرّف العملية مشتق من (الجهاز، مفتاح التكرار) فلا يُقبل من العميل.
+Future<_PreparedWa> _prepareOutgoing(
+  DomainServices services,
+  ApiRequestContext ctx,
+  Map<String, Object?> body, {
+  required String idempotencyKey,
+}) async {
+  const allowed = {
+    'subscriberId',
+    'eventType',
+    'text',
+    'kind',
+    'ruleId',
+    'eventId',
+    'scheduledAt',
+    'expiresAt',
+    'maxDataAgeMinutes',
+    'requiresPortalData',
+    'dryRun',
+  };
+  final unknown = body.keys.where((name) => !allowed.contains(name)).toList();
+  if (unknown.isNotEmpty) {
+    throw ApiError.badRequest('حقول غير مدعومة: ${unknown.join(', ')}');
+  }
+  final subscriberId = ctx.requireString(body, 'subscriberId');
+  final eventType = ctx.requireString(body, 'eventType');
+  final text = ctx.requireString(body, 'text');
+  final kind = ctx.optionalString(body, 'kind') ?? 'reminder';
+  if (kind != 'reminder' && kind != 'operation') {
+    throw ApiError.badRequest('الحقل "kind" يجب أن يكون reminder أو operation');
+  }
+  final scheduledAt = optionalDate(body, 'scheduledAt') ?? services.clock();
+  final expiresAt = optionalDate(body, 'expiresAt');
+  if (expiresAt == null || !expiresAt.isAfter(scheduledAt)) {
+    throw ApiError.badRequest(
+        'الحقل "expiresAt" مطلوب ويجب أن يكون بعد موعد الإرسال');
+  }
+  final dryRunRaw = body['dryRun'];
+  if (dryRunRaw != null && dryRunRaw is! bool) {
+    throw ApiError.badRequest('الحقل "dryRun" يجب أن يكون true أو false');
+  }
+  final dryRun = dryRunRaw == true;
+  final requiresRaw = body['requiresPortalData'];
+  if (requiresRaw != null && requiresRaw is! bool) {
+    throw ApiError.badRequest(
+        'الحقل "requiresPortalData" يجب أن يكون true أو false');
+  }
+  final maxAgeRaw = body['maxDataAgeMinutes'];
+  if (maxAgeRaw != null &&
+      (maxAgeRaw is! int || maxAgeRaw <= 0 || maxAgeRaw > 10080)) {
+    throw ApiError.badRequest(
+        'الحقل "maxDataAgeMinutes" يجب أن يكون رقماً بين 1 و10080');
+  }
+
+  final subscriber = await _subscriber(services.db, subscriberId);
+  if (subscriber == null) {
+    throw ApiError.notFound('المشترك غير موجود');
+  }
+  final phone = '${subscriber['phone'] ?? ''}'.trim();
+  if (phone.isEmpty) {
+    throw ApiError.badRequest('لا يوجد رقم هاتف مسجّل لهذا المشترك');
+  }
+  final revisionRows = await services.db.query('wa_revisions',
+      where: 'subscriber_id = ?', whereArgs: [subscriberId], limit: 1);
+  if (revisionRows.isEmpty) {
+    throw const ApiError(409, 'subscriber_not_synced',
+        'لا توجد مراجعة مزامنة لهذا المشترك عند البوابة');
+  }
+  final revision = revisionRows.first;
+  final sourceAt =
+      DateTime.tryParse('${revision['at'] ?? ''}') ?? services.clock();
+
+  final opId = await ApiOperationId.derive(
+      deviceId: ctx.requireAuth.deviceId, idempotencyKey: idempotencyKey);
+  final message = OutgoingMessage(
+    idempotencyKey: dryRun ? 'dry:$opId' : opId,
+    subscriberId: subscriberId,
+    phone: phone,
+    text: text,
+    eventType: eventType,
+    ruleId: ctx.optionalString(body, 'ruleId') ?? 'central',
+    eventId: ctx.optionalString(body, 'eventId') ?? 'evt_$opId',
+    scheduledAt: scheduledAt,
+    expiresAt: expiresAt,
+    sourceUpdatedAt: sourceAt,
+    subscriberRevision: ((revision['rev'] as num?) ?? 0).toInt(),
+    validationRequired: true,
+    dryRun: dryRun,
+    maxDataAgeMinutes: (maxAgeRaw as int?) ?? 720,
+    requiresPortalData: requiresRaw == true,
+  );
+  final violation = message.violation;
+  if (violation != null) {
+    throw ApiError.badRequest(violation);
+  }
+  return _PreparedWa(
+    opId: opId,
+    idempotencyKey: message.idempotencyKey,
+    kind: kind,
+    scheduledAt: scheduledAt,
+    expiresAt: expiresAt,
+    message: message,
+  );
+}
+
 /// مسارات CS5/CS2 المركزية للواتساب فوق عقد البوابة الموثق:
 /// - تجهيز رسالة `OutgoingMessage` (الهاتف يُقرأ من المشترك ولا يُقبل من العميل)،
 /// - إرسال رسالة من الطابور باحترام الموافقة والإيقاف الطارئ وساعات الهدوء،
@@ -87,121 +214,110 @@ List<ApiRoute> waDispatchRoutes(DomainServices services) {
       idempotent: true,
       handler: (ctx) async {
         final body = ctx.requireObjectBody();
-        const allowed = {
-          'subscriberId',
-          'eventType',
-          'text',
-          'kind',
-          'ruleId',
-          'eventId',
-          'scheduledAt',
-          'expiresAt',
-          'maxDataAgeMinutes',
-          'requiresPortalData',
-          'dryRun',
-        };
-        final unknown =
-            body.keys.where((name) => !allowed.contains(name)).toList();
-        if (unknown.isNotEmpty) {
-          throw ApiError.badRequest('حقول غير مدعومة: ${unknown.join(', ')}');
-        }
-        final subscriberId = ctx.requireString(body, 'subscriberId');
-        final eventType = ctx.requireString(body, 'eventType');
-        final text = ctx.requireString(body, 'text');
-        final kind = ctx.optionalString(body, 'kind') ?? 'reminder';
-        if (kind != 'reminder' && kind != 'operation') {
-          throw ApiError.badRequest(
-              'الحقل "kind" يجب أن يكون reminder أو operation');
-        }
-        final scheduledAt =
-            optionalDate(body, 'scheduledAt') ?? services.clock();
-        final expiresAt = optionalDate(body, 'expiresAt');
-        if (expiresAt == null || !expiresAt.isAfter(scheduledAt)) {
-          throw ApiError.badRequest(
-              'الحقل "expiresAt" مطلوب ويجب أن يكون بعد موعد الإرسال');
-        }
-        final dryRunRaw = body['dryRun'];
-        if (dryRunRaw != null && dryRunRaw is! bool) {
-          throw ApiError.badRequest('الحقل "dryRun" يجب أن يكون true أو false');
-        }
-        final dryRun = dryRunRaw == true;
-        final requiresRaw = body['requiresPortalData'];
-        if (requiresRaw != null && requiresRaw is! bool) {
-          throw ApiError.badRequest(
-              'الحقل "requiresPortalData" يجب أن يكون true أو false');
-        }
-        final maxAgeRaw = body['maxDataAgeMinutes'];
-        if (maxAgeRaw != null &&
-            (maxAgeRaw is! int || maxAgeRaw <= 0 || maxAgeRaw > 10080)) {
-          throw ApiError.badRequest(
-              'الحقل "maxDataAgeMinutes" يجب أن يكون رقماً بين 1 و10080');
-        }
-
-        final subscriber = await _subscriber(services.db, subscriberId);
-        if (subscriber == null) {
-          throw ApiError.notFound('المشترك غير موجود');
-        }
-        final phone = '${subscriber['phone'] ?? ''}'.trim();
-        if (phone.isEmpty) {
-          throw ApiError.badRequest('لا يوجد رقم هاتف مسجّل لهذا المشترك');
-        }
-        final revisionRows = await services.db.query('wa_revisions',
-            where: 'subscriber_id = ?', whereArgs: [subscriberId], limit: 1);
-        if (revisionRows.isEmpty) {
-          throw const ApiError(409, 'subscriber_not_synced',
-              'لا توجد مراجعة مزامنة لهذا المشترك عند البوابة');
-        }
-        final revision = revisionRows.first;
-        final sourceAt =
-            DateTime.tryParse('${revision['at'] ?? ''}') ?? services.clock();
-
-        final key = requireIdempotencyKey(ctx);
-        final opId = await ApiOperationId.derive(
-            deviceId: ctx.requireAuth.deviceId, idempotencyKey: key);
-        final idempotencyKey = dryRun ? 'dry:$opId' : opId;
-        final message = OutgoingMessage(
-          idempotencyKey: idempotencyKey,
-          subscriberId: subscriberId,
-          phone: phone,
-          text: text,
-          eventType: eventType,
-          ruleId: ctx.optionalString(body, 'ruleId') ?? 'central',
-          eventId: ctx.optionalString(body, 'eventId') ?? 'evt_$opId',
-          scheduledAt: scheduledAt,
-          expiresAt: expiresAt,
-          sourceUpdatedAt: sourceAt,
-          subscriberRevision: ((revision['rev'] as num?) ?? 0).toInt(),
-          validationRequired: true,
-          dryRun: dryRun,
-          maxDataAgeMinutes: (maxAgeRaw as int?) ?? 720,
-          requiresPortalData: requiresRaw == true,
+        final prepared = await _prepareOutgoing(
+          services,
+          ctx,
+          body,
+          idempotencyKey: requireIdempotencyKey(ctx),
         );
-        final violation = message.violation;
-        if (violation != null) {
-          throw ApiError.badRequest(violation);
-        }
         try {
           final outcome = await service().enqueuePrepared(
-            opId: opId,
-            subscriberId: subscriberId,
-            kind: kind,
-            eventType: eventType,
-            payload: message.toJson(),
-            scheduledAt: scheduledAt,
-            expiresAt: expiresAt,
-            businessKey: idempotencyKey,
+            opId: prepared.opId,
+            subscriberId: prepared.message.subscriberId,
+            kind: prepared.kind,
+            eventType: prepared.message.eventType,
+            payload: prepared.message.toJson(),
+            scheduledAt: prepared.scheduledAt,
+            expiresAt: prepared.expiresAt,
+            businessKey: prepared.idempotencyKey,
           );
           return ApiResult(200, {
-            'opId': opId,
-            'idempotencyKey': idempotencyKey,
+            'opId': prepared.opId,
+            'idempotencyKey': prepared.idempotencyKey,
             'created': outcome.created,
-            'scheduledAt': scheduledAt.toUtc().toIso8601String(),
-            'expiresAt': expiresAt.toUtc().toIso8601String(),
-            'dryRun': dryRun,
+            'scheduledAt': prepared.scheduledAt.toUtc().toIso8601String(),
+            'expiresAt': prepared.expiresAt.toUtc().toIso8601String(),
+            'dryRun': prepared.message.dryRun,
           });
         } on StateError catch (error) {
           throw ApiError(409, 'consent_required', '${error.message}');
         }
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/messaging/messages/batch',
+      permission: Permission.messagingWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final raw = body['messages'];
+        if (raw is! List || raw.isEmpty || raw.length > 200) {
+          throw ApiError.badRequest(
+              'الحقل "messages" مطلوب ويجب أن يكون قائمة من 1 إلى 200');
+        }
+        final items = <Map<String, Object?>>[];
+        for (var i = 0; i < raw.length; i++) {
+          final item = raw[i];
+          if (item is! Map) {
+            throw ApiError.badRequest('العنصر $i يجب أن يكون كائناً');
+          }
+          items.add(Map<String, Object?>.from(item));
+        }
+        // تحقق كامل قبل أي كتابة: دفعة فيها عنصر خاطئ لا تنشئ شيئاً.
+        final prepared = <_PreparedWa>[];
+        for (var i = 0; i < items.length; i++) {
+          final item = items[i];
+          final key = '${item['idempotencyKey'] ?? ''}'.trim();
+          if (key.isEmpty) {
+            throw ApiError.badRequest(
+                'العنصر $i: الحقل "idempotencyKey" مطلوب');
+          }
+          final fields = Map<String, Object?>.from(item)
+            ..remove('idempotencyKey');
+          try {
+            prepared.add(await _prepareOutgoing(services, ctx, fields,
+                idempotencyKey: key));
+          } on ApiError catch (error) {
+            throw ApiError(
+                error.status, error.code, 'العنصر $i: ${error.message}');
+          }
+        }
+        final results = <Map<String, Object?>>[];
+        for (final entry in prepared) {
+          try {
+            final outcome = await service().enqueuePrepared(
+              opId: entry.opId,
+              subscriberId: entry.message.subscriberId,
+              kind: entry.kind,
+              eventType: entry.message.eventType,
+              payload: entry.message.toJson(),
+              scheduledAt: entry.scheduledAt,
+              expiresAt: entry.expiresAt,
+              businessKey: entry.idempotencyKey,
+            );
+            results.add({
+              'opId': entry.opId,
+              'idempotencyKey': entry.idempotencyKey,
+              'created': outcome.created,
+            });
+          } on StateError catch (error) {
+            results.add({
+              'opId': entry.opId,
+              'idempotencyKey': entry.idempotencyKey,
+              'created': false,
+              'error': '${error.message}',
+            });
+          }
+        }
+        return ApiResult(200, {
+          'results': results,
+          'created': results.where((r) => r['created'] == true).length,
+          'duplicates': results
+              .where((r) => r['created'] == false && !r.containsKey('error'))
+              .length,
+          'rejected': results.where((r) => r.containsKey('error')).length,
+        });
       },
     ),
     ApiRoute(

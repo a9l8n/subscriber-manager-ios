@@ -9,6 +9,7 @@ import 'backup_routes.dart';
 import 'dispatch_routes.dart';
 import 'domain_support.dart';
 import 'finance_routes.dart';
+import 'inventory_routes.dart';
 import 'messaging_routes.dart';
 import 'settings_routes.dart';
 import 'subscriber_routes.dart';
@@ -39,6 +40,7 @@ List<ApiRoute> centralDomainRoutes(
     ...messagingRoutes(services),
     ...waDispatchRoutes(services),
     ...dispatchRoutes(services),
+    ...inventoryRoutes(services),
     ...settingsRoutes(services),
     ...backupRoutes(services),
   ];

@@ -1,0 +1,455 @@
+import '../../data/inventory/inventory_service.dart';
+import '../api_server.dart';
+import '../api_tokens.dart';
+import '../permissions.dart';
+import 'domain_support.dart';
+
+Map<String, Object?> _productJson(Map<String, Object?> row) => {
+      'id': row['id'],
+      'name': row['name'],
+      'category': row['category'],
+      'barcode': row['barcode'],
+      'unit': row['unit'],
+      'salePrice': row['sale_price'],
+      'trackSerials': ((row['track_serials'] as num?) ?? 0).toInt() == 1,
+      'minStock': row['min_stock'],
+      'active': ((row['active'] as num?) ?? 1).toInt() == 1,
+      'revision': row['revision'],
+      'createdAt': row['created_at'],
+      'updatedAt': row['updated_at'],
+    };
+
+Map<String, Object?> _receiptJson(StockReceipt receipt) => {
+      'quantity': receipt.quantity,
+      'unitCost': receipt.unitCost,
+      'extraCost': receipt.extraCost,
+      'totalCost': receipt.totalCost,
+      'avgCost': receipt.avgCost,
+      'quantityAfter': receipt.quantityAfter,
+    };
+
+Map<String, Object?> _issueJson(StockIssue issue) => {
+      'quantity': issue.quantity,
+      'unitCost': issue.unitCost,
+      'totalCost': issue.totalCost,
+      'quantityAfter': issue.quantityAfter,
+    };
+
+/// يحوّل أخطاء خدمة المخزون المعروفة إلى أخطاء API صريحة.
+Never _inventoryError(Object error) {
+  if (error is ArgumentError) {
+    final name = error.name;
+    throw ApiError.badRequest(
+        name == null ? 'قيمة غير صالحة في الطلب' : 'قيمة غير صالحة: $name');
+  }
+  if (error is StateError) {
+    throw ApiError(409, 'inventory_conflict', '${error.message}');
+  }
+  throw error;
+}
+
+/// مسارات CS6 الأساسية: المنتجات، الأرصدة، الاستلام/الإخراج/المرتجع/الجرد،
+/// الوحدات المسلسلة، والحركات. لا واجهات ولا تصاميم جديدة هنا.
+List<ApiRoute> inventoryRoutes(DomainServices services) {
+  InventoryService inventory() =>
+      InventoryService(db: services.db, now: services.clock);
+
+  return [
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/products',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async {
+        final limit = queryInt(ctx, 'limit', fallback: 50, min: 1, max: 200);
+        final offset = queryInt(ctx, 'offset', fallback: 0, min: 0, max: 1 << 30);
+        final page =
+            await inventory().products(query: ctx.query['q'] ?? '', limit: limit, offset: offset);
+        return ApiResult(200, {
+          'items': [for (final row in page.items) _productJson(row)],
+          'total': page.total,
+          'limit': limit,
+          'offset': offset,
+        });
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/products',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final name = ctx.requireString(body, 'name');
+        final trackRaw = body['trackSerials'];
+        if (trackRaw != null && trackRaw is! bool) {
+          throw ApiError.badRequest(
+              'الحقل "trackSerials" يجب أن يكون true أو false');
+        }
+        final salePrice =
+            optionalAmount(body, 'salePrice') ?? 0;
+        final minStock = optionalAmount(body, 'minStock') ?? 0;
+        // معرّف حتمي من (الجهاز، مفتاح التكرار): نفس الطلب لا ينشئ منتجين.
+        final id = ctx.optionalString(body, 'id')?.trim().isNotEmpty == true
+            ? ctx.optionalString(body, 'id')!.trim()
+            : 'prd_${(await ApiTokens.hash('milano-inventory-product\n${ctx.requireAuth.deviceId}\n${requireIdempotencyKey(ctx)}')).substring(0, 16)}';
+        try {
+          final row = await inventory().createProduct(
+            id: id,
+            name: name,
+            category: ctx.optionalString(body, 'category'),
+            barcode: ctx.optionalString(body, 'barcode'),
+            unit: ctx.optionalString(body, 'unit') ?? 'piece',
+            salePrice: salePrice,
+            trackSerials: trackRaw == true,
+            minStock: minStock,
+          );
+          return ApiResult(201, _productJson(row));
+        } catch (error) {
+          _inventoryError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/products/:id',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async {
+        final id = (ctx.pathParams['id'] ?? '').trim();
+        if (id.isEmpty) throw ApiError.badRequest('معرّف المنتج مطلوب');
+        try {
+          final row = await inventory().product(id);
+          final stock = await inventory().stockOf(id);
+          return ApiResult(200, {
+            'product': _productJson(row),
+            'stock': {
+              'quantity': stock.quantity,
+              'avgCost': stock.avgCost,
+            },
+          });
+        } catch (error) {
+          _inventoryError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'PATCH',
+      path: '/api/v1/inventory/products/:id',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final id = (ctx.pathParams['id'] ?? '').trim();
+        if (id.isEmpty) throw ApiError.badRequest('معرّف المنتج مطلوب');
+        final body = ctx.requireObjectBody();
+        final revision = body['expectedRevision'];
+        if (revision is! int || revision < 0) {
+          throw ApiError.badRequest(
+              'الحقل "expectedRevision" مطلوب ويجب أن يكون رقماً غير سالب');
+        }
+        final trackRaw = body['trackSerials'];
+        if (trackRaw != null && trackRaw is! bool) {
+          throw ApiError.badRequest(
+              'الحقل "trackSerials" يجب أن يكون true أو false');
+        }
+        final activeRaw = body['active'];
+        if (activeRaw != null && activeRaw is! bool) {
+          throw ApiError.badRequest('الحقل "active" يجب أن يكون true أو false');
+        }
+        try {
+          final row = await inventory().updateProduct(
+            id,
+            expectedRevision: revision,
+            name: ctx.optionalString(body, 'name'),
+            category: ctx.optionalString(body, 'category'),
+            barcode: ctx.optionalString(body, 'barcode'),
+            salePrice: optionalAmount(body, 'salePrice'),
+            minStock: optionalAmount(body, 'minStock'),
+            active: activeRaw as bool?,
+            trackSerials: trackRaw as bool?,
+          );
+          return ApiResult(200, _productJson(row));
+        } catch (error) {
+          _inventoryError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/stock',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async {
+        final limit = queryInt(ctx, 'limit', fallback: 100, min: 1, max: 500);
+        final rows = await inventory().stockPage(limit: limit);
+        return ApiResult(200, {
+          'items': [
+            for (final row in rows)
+              {
+                'productId': row['product_id'],
+                'name': row['name'],
+                'category': row['category'],
+                'unit': row['unit'],
+                'trackSerials': ((row['track_serials'] as num?) ?? 0).toInt() == 1,
+                'quantity': row['quantity'],
+                'avgCost': InventoryService.fromMicro(
+                    ((row['avg_cost_micro'] as num?) ?? 0).toInt()),
+                'updatedAt': row['updated_at'],
+              }
+          ],
+        });
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/receipts',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final productId = ctx.requireString(body, 'productId');
+        final source = ctx.optionalString(body, 'source') ?? 'api';
+        final sourceId = ctx.optionalString(body, 'sourceId');
+        final note = ctx.optionalString(body, 'note');
+        final extraCost = optionalAmount(body, 'extraCost') ?? 0;
+        final serialsRaw = body['serials'];
+        try {
+          if (serialsRaw != null) {
+            if (serialsRaw is! List || serialsRaw.isEmpty) {
+              throw ApiError.badRequest(
+                  'الحقل "serials" يجب أن يكون قائمة غير فارغة');
+            }
+            final units = <({String serial, String? mac})>[];
+            for (final item in serialsRaw) {
+              if (item is! Map) {
+                throw ApiError.badRequest('كل وحدة يجب أن تكون كائناً');
+              }
+              final serial = '${item['serial'] ?? ''}'.trim();
+              if (serial.isEmpty) {
+                throw ApiError.badRequest('سيريال الوحدة مطلوب');
+              }
+              units.add((
+                serial: serial,
+                mac: '${item['mac'] ?? ''}'.trim().isEmpty
+                    ? null
+                    : '${item['mac']}'.trim(),
+              ));
+            }
+            final receipts = await inventory().receiveSerializedUnits(
+              productId: productId,
+              units: units,
+              unitCost: requireAmount(body, 'unitCost', allowZero: true),
+              extraCost: extraCost,
+              source: source,
+              sourceId: sourceId,
+              note: note,
+            );
+            return ApiResult(200, {
+              'items': [for (final receipt in receipts) _receiptJson(receipt)],
+            });
+          }
+          final receipt = await inventory().receiveStock(
+            productId: productId,
+            quantity: requireAmount(body, 'quantity'),
+            unitCost: requireAmount(body, 'unitCost', allowZero: true),
+            extraCost: extraCost,
+            source: source,
+            sourceId: sourceId,
+            note: note,
+          );
+          return ApiResult(200, _receiptJson(receipt));
+        } catch (error) {
+          _inventoryError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/issues',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final source = ctx.optionalString(body, 'source') ?? 'api';
+        final sourceId = ctx.optionalString(body, 'sourceId');
+        final note = ctx.optionalString(body, 'note');
+        final serial = ctx.optionalString(body, 'serial');
+        try {
+          final issue = serial != null && serial.trim().isNotEmpty
+              ? await inventory().sellUnit(
+                  serial: serial, source: source, sourceId: sourceId, note: note)
+              : await inventory().issueStock(
+                  productId: ctx.requireString(body, 'productId'),
+                  quantity: requireAmount(body, 'quantity'),
+                  source: source,
+                  sourceId: sourceId,
+                  note: note);
+          return ApiResult(200, _issueJson(issue));
+        } catch (error) {
+          _inventoryError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/returns',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final source = ctx.optionalString(body, 'source') ?? 'api_return';
+        final sourceId = ctx.optionalString(body, 'sourceId');
+        final note = ctx.optionalString(body, 'note');
+        final serial = ctx.optionalString(body, 'serial');
+        try {
+          final receipt = serial != null && serial.trim().isNotEmpty
+              ? await inventory().returnUnit(
+                  serial: serial, source: source, sourceId: sourceId, note: note)
+              : await inventory().returnQuantity(
+                  productId: ctx.requireString(body, 'productId'),
+                  quantity: requireAmount(body, 'quantity'),
+                  originalUnitCost:
+                      requireAmount(body, 'originalUnitCost', allowZero: true),
+                  source: source,
+                  sourceId: sourceId,
+                  note: note);
+          return ApiResult(200, _receiptJson(receipt));
+        } catch (error) {
+          _inventoryError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/counts',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final counted = body['countedQuantity'];
+        if (counted is! num || counted < 0) {
+          throw ApiError.badRequest(
+              'الحقل "countedQuantity" مطلوب ويجب أن يكون رقماً غير سالب');
+        }
+        final unitCost = optionalAmount(body, 'unitCost');
+        try {
+          final result = await inventory().countAdjustment(
+            productId: ctx.requireString(body, 'productId'),
+            countedQuantity: counted.toDouble(),
+            unitCost: unitCost,
+            source: ctx.optionalString(body, 'source') ?? 'count',
+            sourceId: ctx.optionalString(body, 'sourceId'),
+            note: ctx.optionalString(body, 'note'),
+          );
+          return ApiResult(200, {
+            'difference': result.difference,
+            'avgCost': result.avgCost,
+            'quantityAfter': result.quantityAfter,
+          });
+        } catch (error) {
+          _inventoryError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/units',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async {
+        final limit = queryInt(ctx, 'limit', fallback: 100, min: 1, max: 500);
+        final rows = await inventory().units(
+          productId: (ctx.query['productId'] ?? '').trim().isEmpty
+              ? null
+              : ctx.query['productId']!.trim(),
+          status: (ctx.query['status'] ?? '').trim().isEmpty
+              ? null
+              : ctx.query['status']!.trim(),
+          limit: limit,
+        );
+        return ApiResult(200, {
+          'items': [
+            for (final row in rows)
+              {
+                'id': row['id'],
+                'productId': row['product_id'],
+                'serial': row['serial'],
+                'mac': row['mac'],
+                'unitCost': InventoryService.fromMicro(
+                    ((row['unit_cost_micro'] as num?) ?? 0).toInt()),
+                'status': row['status'],
+                'warrantyStart': row['warranty_start'],
+                'warrantyEnd': row['warranty_end'],
+                'revision': row['revision'],
+              }
+          ],
+        });
+      },
+    ),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/movements',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async {
+        final productId = (ctx.query['productId'] ?? '').trim();
+        if (productId.isEmpty) {
+          throw ApiError.badRequest('الاستعلام "productId" مطلوب');
+        }
+        final limit = queryInt(ctx, 'limit', fallback: 100, min: 1, max: 500);
+        final rows = await inventory().movements(productId, limit: limit);
+        return ApiResult(200, {
+          'items': [
+            for (final row in rows)
+              {
+                'id': row['id'],
+                'productId': row['product_id'],
+                'unitId': row['unit_id'],
+                'kind': row['kind'],
+                'quantity': row['quantity'],
+                'unitCost': row['unit_cost_micro'] == null
+                    ? null
+                    : InventoryService.fromMicro(
+                        (row['unit_cost_micro'] as num).toInt()),
+                'totalCost': row['total_cost_micro'] == null
+                    ? null
+                    : InventoryService.fromMicro(
+                        (row['total_cost_micro'] as num).toInt()),
+                'source': row['source'],
+                'sourceId': row['source_id'],
+                'at': row['at'],
+                'note': row['note'],
+              }
+          ],
+        });
+      },
+    ),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/cost-history',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async {
+        final productId = (ctx.query['productId'] ?? '').trim();
+        if (productId.isEmpty) {
+          throw ApiError.badRequest('الاستعلام "productId" مطلوب');
+        }
+        final limit = queryInt(ctx, 'limit', fallback: 100, min: 1, max: 500);
+        final rows = await inventory().costHistory(productId, limit: limit);
+        return ApiResult(200, {
+          'items': [
+            for (final row in rows)
+              {
+                'id': row['id'],
+                'productId': row['product_id'],
+                'unitId': row['unit_id'],
+                'quantity': row['quantity'],
+                'unitCost': InventoryService.fromMicro(
+                    ((row['unit_cost_micro'] as num?) ?? 0).toInt()),
+                'avgAfter': InventoryService.fromMicro(
+                    ((row['avg_after_micro'] as num?) ?? 0).toInt()),
+                'qtyAfter': row['qty_after'],
+                'source': row['source'],
+                'sourceId': row['source_id'],
+                'at': row['at'],
+              }
+          ],
+        });
+      },
+    ),
+  ];
+}
