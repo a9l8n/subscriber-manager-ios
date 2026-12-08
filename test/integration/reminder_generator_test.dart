@@ -265,6 +265,40 @@ void main() {
     expect(await outbox(), isEmpty);
   });
 
+  test('تأكيد التسديد لعملية بعد التفعيل ورصيد لم يتغيّر فقط', () async {
+    await ready();
+    await rule('debtPartial');
+    await subscriber(debt: 20000);
+
+    Future<void> operation(String id, DateTime at, double after) =>
+        put('operations', {
+          'op_id': id,
+          'kind': 'payment',
+          'status': 'committed',
+          'source': 'test',
+          'subject_id': 'S1',
+          'amount': 5000,
+          'payload_hash': 'h',
+          'result_json': jsonEncode({'balanceAfter': after}),
+          'created_at': at.toIso8601String(),
+          'committed_at': at.toIso8601String(),
+        });
+
+    await operation('before', now.subtract(const Duration(hours: 1)), 20000);
+    await operation('stale', now, 99000);
+    final first = await generator().run();
+    expect(first.created, 0);
+    expect(first.skipped['balance_changed'], 1);
+
+    await operation('good', now, 20000);
+    expect((await generator().run(force: true)).created, 1);
+    final row = (await outbox()).single;
+    expect(row['kind'], 'operation');
+    expect(row['business_key'], 'debtPartial:S1:good');
+    expect('${row['payload_json']}', contains('5,000'));
+    expect((await generator().run(force: true)).created, 0);
+  });
+
   test('المحاكاة تُعلَّم dryRun ولا تتحول لاحقاً إلى رسالة حقيقية', () async {
     await ready();
     await rule('expiry3d');

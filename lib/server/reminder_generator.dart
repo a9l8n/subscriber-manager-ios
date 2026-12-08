@@ -48,8 +48,8 @@ class ReminderRun {
       };
 }
 
-/// مولّد التذكيرات الزمنية على السيرفر الرئيسي، بنفس [RulesEngine] المستعمل في
-/// التطبيق (لا قواعد موازية).
+/// مولّد التذكيرات الزمنية وتأكيدات التسديد/الدين على السيرفر الرئيسي، بنفس
+/// [RulesEngine] المستعمل في التطبيق (لا قواعد موازية).
 ///
 /// - متوقف افتراضياً (`reminders_enabled`)، والقواعد نفسها متوقفة افتراضياً.
 /// - لا يضيف للطابور إلا قواعد الوضع التلقائي مع موافقة صريحة؛ الباقي للمراجعة.
@@ -84,7 +84,16 @@ class ReminderGenerator {
     'promiseDue',
   ];
 
+  /// تأكيدات تُبنى من عمليات مالية ملتزمة. التجديد والتفعيل ليسا هنا: نصهما
+  /// يحتاج تاريخ انتهاء تؤكده البوابة بعد العملية.
+  static const List<String> operationTypes = [
+    'debtPaid',
+    'debtPartial',
+    'debtAdded',
+  ];
+
   static const Set<String> _debtTypes = {'debtReminder', 'promiseDue'};
+  static const String enabledAtKey = 'reminders_enabled_at';
 
   DateTime? _lastAttempt;
 
@@ -92,15 +101,20 @@ class ReminderGenerator {
 
   Future<bool> enabled() async => await _wa.stateValue(enabledKey) == true;
 
-  Future<void> setEnabled(bool value) => UnitOfWork(db).run((txn) => txn.insert(
-        'wa_state',
-        {
-          'key': enabledKey,
-          'value_json': jsonEncode(value),
-          'updated_at': clock().toUtc().toIso8601String(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      ));
+  /// وقت التفعيل يُحفظ: لا تأكيد لعملية سبقته.
+  Future<void> setEnabled(bool value) async {
+    final was = await enabled();
+    final stamp = clock().toUtc().toIso8601String();
+    await UnitOfWork(db).run((txn) async {
+      Future<void> put(String key, Object? v) => txn.insert(
+            'wa_state',
+            {'key': key, 'value_json': jsonEncode(v), 'updated_at': stamp},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+      await put(enabledKey, value);
+      if (value && !was) await put(enabledAtKey, stamp);
+    });
+  }
 
   /// القواعد الفعلية: الافتراضي (متوقف + مراجعة) تعلوه المحفوظة.
   Future<Map<String, RuleConfig>> rules() async {
@@ -151,7 +165,7 @@ class ReminderGenerator {
     return out;
   }
 
-  Future<Renderer> _renderer() async {
+  Future<({Renderer timed, OpRenderer operation})> _renderer() async {
     final settings = await _settings();
     final office = OfficeValues.from(settings);
     final legacyRaw = settings['messageTemplates'];
@@ -165,22 +179,47 @@ class ReminderGenerator {
       for (final row in await db.query('wa_templates'))
         '${row['event_type']}\u0000${row['variant_id']}': '${row['text']}'
     };
-    return (templateKey, facts,
-        {required int days, double amount = 0, double remainingDebt = 0}) {
-      final id = active[templateKey];
-      final custom = id == null || id == 'default'
-          ? null
-          : variants['$templateKey\u0000$id'];
-      return MilanoCatalog.render(
-        custom ?? MilanoStore.defaultTemplate(templateKey, legacy: legacy),
-        facts,
-        days: days,
-        amount: amount,
-        remainingDebt: remainingDebt,
-        office: office,
-        eventType: templateKey,
+    String text(String key) {
+      final id = active[key];
+      final custom =
+          id == null || id == 'default' ? null : variants['$key\u0000$id'];
+      return custom ?? MilanoStore.defaultTemplate(key, legacy: legacy);
+    }
+
+    String timed(String key, SubscriberFacts f,
+            {required int days,
+            double amount = 0,
+            double remainingDebt = 0}) =>
+        MilanoCatalog.render(text(key), f,
+            days: days,
+            amount: amount,
+            remainingDebt: remainingDebt,
+            office: office,
+            eventType: key);
+
+    ({String text, bool missingData}) operation(
+        String key, SubscriberFacts f, OpFigures x) {
+      final template = text(key);
+      // نفس شرط التطبيق: رقم يحتاجه القالب وغير معروف = مراجعة يدوية.
+      final missing =
+          (template.contains('{paidAmount}') && x.paidAmount == null) ||
+              (template.contains('{subscriptionAmount}') &&
+                  (x.subscriptionAmount ?? f.price) <= 0);
+      return (
+        text: MilanoCatalog.render(template, f,
+            days: 0,
+            amount: x.amount,
+            remainingDebt: f.currentDebt,
+            office: office,
+            eventType: x.eventType,
+            paidAmount: x.paidAmount,
+            previousDebt: x.previousDebt,
+            addedDebt: x.addedDebt),
+        missingData: missing,
       );
-    };
+    }
+
+    return (timed: timed, operation: operation);
   }
 
   static DateTime? _portalInstant(Object? raw) {
@@ -284,7 +323,7 @@ class ReminderGenerator {
     final disabled = await _wa.disabledTypes();
     final active = await rules();
     final usable = <String, RuleConfig>{
-      for (final type in timedTypes)
+      for (final type in [...timedTypes, ...operationTypes])
         if (!disabled.contains(type) &&
             active[type]!.enabled &&
             active[type]!.mode != RuleMode.off)
@@ -292,17 +331,90 @@ class ReminderGenerator {
     };
     if (usable.isEmpty) return const Evaluation([], []);
     final mode = await _wa.stateValue(WhatsappService.sendModeKey);
+    final renderer = await _renderer();
     final engine = RulesEngine(
       rules: usable,
-      render: await _renderer(),
+      render: renderer.timed,
+      renderOp: renderer.operation,
       autoSend: true,
       dryRun: mode == 'dryRun',
       handledEventIds: await _handled(),
     );
-    return engine.evaluate(
-        clock().toUtc(),
-        await facts(withDebt: usable.keys.any(_debtTypes.contains)),
-        preview: preview);
+    final confirms = usable.keys.any(operationTypes.contains);
+    final subs = await facts(
+        withDebt: confirms || usable.keys.any(_debtTypes.contains));
+    final timed = engine.evaluate(clock().toUtc(), subs, preview: preview);
+    if (!confirms) return timed;
+    final operations = await _confirmations(engine, subs);
+    return Evaluation(
+      [...timed.candidates, ...operations.candidates],
+      [...timed.skipped, ...operations.skipped],
+      timed.forecast,
+    );
+  }
+
+  /// تأكيد لكل تسديد أو إضافة دين ملتزمة خلال آخر 24 ساعة وبعد التفعيل، فقط
+  /// إذا بقي الرصيد كما تركته العملية (وإلا فأرقام الرسالة قديمة).
+  Future<Evaluation> _confirmations(
+      RulesEngine engine, List<SubscriberFacts> subs) async {
+    final now = clock().toUtc();
+    final enabledAt =
+        DateTime.tryParse('${await _wa.stateValue(enabledAtKey) ?? ''}')
+            ?.toUtc();
+    if (enabledAt == null) return const Evaluation([], []);
+    final dayAgo = now.subtract(const Duration(hours: 24));
+    final since = enabledAt.isAfter(dayAgo) ? enabledAt : dayAgo;
+    final byId = {for (final f in subs) f.id: f};
+    final portalIdOf = {
+      for (final row in await db.query('subscribers',
+          columns: ['id', 'portal_subscription_id']))
+        '${row['id']}': '${row['portal_subscription_id'] ?? ''}'
+    };
+    final out = <Candidate>[];
+    final skipped = <Skip>[];
+    for (final row in await db.query('operations',
+        where: "status = 'committed' AND kind IN ('payment', 'charge') "
+            'AND committed_at >= ?',
+        whereArgs: [since.toIso8601String()],
+        orderBy: 'committed_at ASC')) {
+      final subject = '${row['subject_id'] ?? ''}';
+      final f = byId[subject] ?? byId[portalIdOf[subject]];
+      final amount = (row['amount'] as num?)?.toDouble() ?? 0;
+      if (f == null || amount <= 0) continue;
+      double? after;
+      try {
+        final result = jsonDecode('${row['result_json']}');
+        final raw = result is Map ? result['balanceAfter'] : null;
+        if (raw is num) after = raw.toDouble();
+      } on FormatException {
+        after = null;
+      }
+      final charge = row['kind'] == 'charge';
+      final type = charge
+          ? 'debtAdded'
+          : (after != null && after <= 0 ? 'debtPaid' : 'debtPartial');
+      if (after == null || (after - f.currentDebt).abs() > 0.0001) {
+        skipped.add(Skip(f.id, type, 'balance_changed'));
+        continue;
+      }
+      final result = engine.onOperation(
+        f,
+        type: type,
+        opId: '${row['op_id']}',
+        now: now,
+        amount: amount,
+        figures: OpFigures(
+          type,
+          amount: amount,
+          paidAmount: charge ? null : amount,
+          addedDebt: charge ? amount : null,
+          previousDebt: charge ? after - amount : after + amount,
+        ),
+      );
+      if (result.c != null) out.add(result.c!);
+      if (result.s != null) skipped.add(result.s!);
+    }
+    return Evaluation(out, skipped);
   }
 
   /// دورة توليد واحدة. [force] يتجاوز الفاصل الزمني فقط، لا مفتاح التفعيل.
@@ -365,7 +477,9 @@ class ReminderGenerator {
               deviceId: 'server-reminders',
               idempotencyKey: message.idempotencyKey),
           subscriberId: message.subscriberId,
-          kind: 'reminder',
+          kind: operationTypes.contains(message.eventType)
+              ? 'operation'
+              : 'reminder',
           eventType: message.eventType,
           payload: payload,
           scheduledAt: message.scheduledAt,
