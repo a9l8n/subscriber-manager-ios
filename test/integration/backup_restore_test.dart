@@ -42,8 +42,10 @@ class _FaultPlan {
   String? failRenameToPrefix;
   String? failWritePath;
   String? failWritePrefix;
+  String? failFlushPrefix;
   bool partialWrite = false;
   List<int>? lastPartialBytes;
+  bool? lastFlush;
 }
 
 class _FaultyStorage implements StorageOperations {
@@ -59,6 +61,7 @@ class _FaultyStorage implements StorageOperations {
 
   @override
   Future<void> writeBytes(String path, List<int> bytes, {bool flush = true}) async {
+    plan.lastFlush = flush;
     final matches = plan.failWritePath == path ||
         (plan.failWritePrefix != null &&
             path.startsWith(plan.failWritePrefix!));
@@ -69,6 +72,13 @@ class _FaultyStorage implements StorageOperations {
         await inner.writeBytes(path, half);
       }
       throw StorageFailure('write', path, 'enospc');
+    }
+    if (plan.failFlushPrefix != null &&
+        flush &&
+        path.startsWith(plan.failFlushPrefix!)) {
+      // البايتات كاملة لكن flush (المتانة) فشل: لا يجوز النشر.
+      await inner.writeBytes(path, bytes, flush: false);
+      throw StorageFailure('write', path, 'flush');
     }
     return inner.writeBytes(path, bytes, flush: flush);
   }
@@ -908,6 +918,68 @@ void main() {
       env.dir.listSync().where((e) => e.path.startsWith('$outputPath.writing-')),
       isEmpty,
     );
+  });
+
+  /// ينشر نسخة سليمة أولى، ثم يحقن فشلاً في نشر ثانية، ويتحقق أن المصدر
+  /// والبصمة المالية وآخر نسخة سليمة لم تتغير، وأن الجزئي لم يُنشر.
+  Future<void> expectPublicationFailure(
+    String outputName,
+    void Function(_FaultPlan plan, String outputPath) configure,
+  ) async {
+    final outputPath = path(outputName);
+    final first = await backup().create();
+    await backup().writeArtifact(first, outputPath);
+    final validBytes = await File(outputPath).readAsBytes();
+    final sourceBefore = await FinancialIntegrityFingerprint.compute(env.db);
+
+    final plan = _FaultPlan();
+    configure(plan, outputPath);
+    final faulty = DatabaseBackupService(
+      db: env.db,
+      passphrase: _passphrase,
+      context: const BackupContext(
+          agentId: _agent, deviceId: _deviceA, appVersion: 'test'),
+      storage: _FaultyStorage(const IoStorageOperations(), plan),
+    );
+    final second = await faulty.create();
+    expect(second.envelopeJson, isNot(first.envelopeJson));
+
+    await expectLater(faulty.writeArtifact(second, outputPath),
+        throwsA(isA<StorageFailure>()));
+
+    // المتانة: كتابة مخرج النسخة تطلب flush.
+    expect(plan.lastFlush, isTrue);
+
+    // قاعدة المصدر والبصمة المالية لم تتغيرا.
+    expect(await FinancialIntegrityFingerprint.compute(env.db), sourceBefore);
+
+    // آخر نسخة سليمة بقيت بايتاً ببايت (لم تُحذف قبل الاستبدال) وتُقبل.
+    expect(await File(outputPath).readAsBytes(), validBytes);
+    final verified = await RestoreService(
+      targetPath: path('unused-$outputName.db'),
+      stagingPath: path('staging-$outputName.db'),
+      currentAgentId: _agent,
+    ).verify(envelopeJson: utf8.decode(validBytes), passphrase: _passphrase);
+    expect(verified.manifest.backupId, first.backupId);
+
+    // المخرج الجديد لم يُنشر، ولا ملف مؤقت متبقٍ.
+    expect(utf8.decode(validBytes), isNot(second.envelopeJson));
+    expect(
+      env.dir.listSync().where((e) => e.path.startsWith('$outputPath.writing-')),
+      isEmpty,
+    );
+  }
+
+  test('فشل flush أثناء نشر مخرج النسخة: لا نشر ويبقى السابق سليماً', () async {
+    await expectPublicationFailure('flush-output.enc', (plan, output) {
+      plan.failFlushPrefix = '$output.writing-';
+    });
+  });
+
+  test('فشل rename أثناء نشر مخرج النسخة: لا نشر ويبقى السابق سليماً', () async {
+    await expectPublicationFailure('rename-output.enc', (plan, output) {
+      plan.failRenameToPrefix = output;
+    });
   });
 
   test('نسخة أثناء كتابة متزامنة: لقطة متماسكة بلا أزواج ناقصة', () async {
