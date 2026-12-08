@@ -138,16 +138,16 @@
 | GET | `/api/v1/messaging/outbox` | `messaging.read` | الطابور بترقيم وتصفية المعلّق |
 | GET | `/api/v1/messaging/outbox/:opId` | `messaging.read` | رسالة واحدة |
 | GET | `/api/v1/messaging/state` | `messaging.read` | الإيقاف الطارئ وساعات الهدوء ووضع الإرسال |
-| POST | `/api/v1/messaging/emergency-stop` | `messaging.write` | تفعيل/رفع الإيقاف الطارئ |
-| PUT | `/api/v1/messaging/quiet-hours` | `messaging.write` | ضبط ساعات الهدوء |
+| POST | `/api/v1/messaging/emergency-stop` | `messaging.write`؛ الرفع `settings.write` | تفعيل/رفع الإيقاف الطارئ |
+| PUT | `/api/v1/messaging/quiet-hours` | `settings.write` | ضبط ساعات الهدوء |
 | POST | `/api/v1/messaging/messages` | `messaging.write` | تجهيز رسالة `OutgoingMessage` في الطابور الدائم (الهاتف من المشترك) |
 | POST | `/api/v1/messaging/outbox/:opId/send` | `messaging.write` | إرسال رسالة مؤهلة عبر بوابة MILANO Connect |
 | POST | `/api/v1/messaging/outbox/:opId/retry` | `messaging.write` | إعادة محاولة فشل مؤكد فقط |
 | POST | `/api/v1/messaging/outbox/:opId/cancel` | `messaging.write` | إلغاء رسالة لم تُرسل |
 | POST | `/api/v1/messaging/cancel-stale` | `messaging.write` | إلغاء تذكيرات قديمة بعد التسديد/التجديد |
 | GET | `/api/v1/messaging/dispatcher` | `messaging.read` | حالة الجدولة الخلفية وآخر دورة |
-| PUT | `/api/v1/messaging/dispatcher` | `messaging.write` | تشغيل/إيقاف الجدولة صراحةً |
-| POST | `/api/v1/messaging/dispatcher/tick` | `messaging.write` | دورة فورية (تتجاوز مفتاح التفعيل فقط) |
+| PUT | `/api/v1/messaging/dispatcher` | `settings.write` | تشغيل/إيقاف الجدولة صراحةً |
+| POST | `/api/v1/messaging/dispatcher/tick` | `settings.write` | دورة فورية (تتجاوز مفتاح التفعيل فقط) |
 | GET | `/api/v1/messaging/templates` | `messaging.read` | القوالب والنسخة النشطة لكل نوع |
 | PUT | `/api/v1/messaging/templates/:eventType/:variantId` | `messaging.write` | حفظ نسخة قالب |
 | POST | `/api/v1/messaging/templates/:eventType/active` | `messaging.write` | تفعيل نسخة موجودة |
@@ -196,8 +196,20 @@
   التكلفة الكلية المحفوظة (بلا انحراف تراكمي)، والمرتجع بالتكلفة الأصلية.
 - باركود الصنف ليس هوية الوحدة؛ السيريال والماك فريدان، والوحدة لا تُباع مرتين.
 - كل تغيير تكلفة يُسجَّل في `inv_cost_history`، وسجل الحركات لا يُعدّل.
-- **غير المنفذ:** فواتير الشراء/البيع، الدفع الآجل/الجزئي، الخصومات على الفاتورة،
-  ربط حركات المخزون بالصندوق والمالية، والباركود/OCR بالكاميرا.
+- الفواتير والمرتجع المرتبط بها والدفعات والضمان منفذة (الجدول التالي).
+- **غير المنفذ:** سياسة أنواع النقل (قرار مالك)، والباركود/OCR بالكاميرا.
+
+| الطريقة | المسار | الصلاحية | الغرض |
+|---|---|---|---|
+| GET/POST | `/api/v1/inventory/suppliers` و`/customers` | `inventory.read` / `.write` | قائمة وإنشاء بتكرار آمن (`?q=`، `?all=1`) |
+| PATCH | `/api/v1/inventory/suppliers/:id` و`/customers/:id` | `inventory.write` | تعديل/تعطيل بـ`expectedRevision`؛ لا حذف |
+| POST | `/api/v1/inventory/purchase-invoices` و`/sale-invoices` | `inventory.write` | فاتورة ذرّية مع المخزون والصندوق |
+| GET | `/api/v1/inventory/invoices` و`/:id` | `inventory.read` | الفواتير |
+| POST | `/api/v1/inventory/invoices/:id/returns` و`/payments` | `inventory.write` | مرتجع ودفعات الفاتورة |
+| GET | `/api/v1/inventory/trade-summary` | `inventory.read` | ملخص التجارة منفصلاً عن الاشتراكات |
+| GET/POST/PATCH | `/api/v1/inventory/warranty-claims` | `inventory.read` / `.write` | مطالبات الضمان |
+
+- `warrantyDays` (0–3650) على إنشاء/تعديل المنتج. الطرف في الفاتورة اختياري، وإن ذُكر يجب أن يكون موجوداً ونشطاً.
 
 ### طبقة اتصال العملاء (CS3 مستقلة عن الواجهات)
 
@@ -243,9 +255,9 @@
 | الطريقة | المسار | الصلاحية | الغرض |
 |---|---|---|---|
 | POST | `/api/v1/backups` | `backup.run` + مفتاح تكرار | إنشاء نسخة مشفّرة بعبارة العميل (لا تُخزَّن ولا تُسجَّل) |
-| GET | `/api/v1/backups` | `backup.run` | صفوف طابور النسخ (حالة، بصمة، محاولات) |
+| GET | `/api/v1/backups` | `backup.run` | صفوف الطابور (حالة، بصمة، وقت) و`lastRestorePoint`: أحدث نسخة سليمة وعمرها |
 | GET | `/api/v1/backups/:id` | `backup.run` | تفاصيل النسخة + manifest |
-| GET | `/api/v1/backups/:id/envelope` | `backup.run` | تسليم الحمولة المشفّرة بعد التحقق من بصمتها |
+| GET | `/api/v1/backups/:id/envelope` | `server.admin` | تسليم الحمولة المشفّرة بعد التحقق من بصمتها |
 | GET | `/api/v1/backups/:id/verify` | `backup.run` | مطابقة الملف المحلي للبصمة المسجلة (بلا تعديل) |
 
 - الإنشاء يستخدم `DatabaseBackupService` نفسه: لقطة متماسكة من القاعدة الحية،
@@ -281,6 +293,20 @@
   ويرفض غير المثبت، وHTTP العادي لا يُقبل على منفذ TLS.
 - `test/central_api_client_test.dart`: **2 ناجحان** لسياسة عنوان العميل (HTTPS أو شبكة محلية
   خاصة فقط، ورفض بيانات الدخول بالرابط).
+
+## التفعيل الخارجي ودور السيرفر
+
+| الطريقة | المسار | الصلاحية |
+|---|---|---|
+| GET | `/api/v1/finance/external-activations` | `finance.read` |
+| POST | `/api/v1/finance/external-activations/detect` و`/:id/confirm` و`/:id/dismiss` | `finance.write` + مفتاح تكرار |
+| GET | `/api/v1/server/role` | `server.admin` |
+| POST | `/api/v1/server/handover` و`/handover/cancel` و`/promote` و`/demote` | `server.admin` |
+
+- «مفعّل من الشركة» بلا أثر مالي. لا مزامنة بوابة تلقائية على السيرفر بعد.
+- الكتابة مسموحة فقط لدور `primary` غير المسيَّج على الحاسبة التي تملك ملف `<db>.node`.
+- تذكيرات الواتساب القديمة بعد التسديد/التجديد تُلغى قبل الإرسال (`409 reminder_obsolete` يدوياً).
+- السيرفر مربوط بأول حساب وكيل دخل (`403 agent_mismatch` لغيره).
 
 ## فتح عقد البوابة بأمان (CS1)
 
