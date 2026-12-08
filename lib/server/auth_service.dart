@@ -431,6 +431,9 @@ class AuthService {
       where: 'session_id = ? AND revoked_at IS NULL',
       whereArgs: [auth.sessionId],
     );
+    // لا إشعارات لجهاز خرج؛ يعيد تسجيل رمزه عند الدخول.
+    await _db.delete('push_tokens',
+        where: 'device_id = ?', whereArgs: [auth.deviceId]);
     await _audit(
       action: 'auth.logout',
       outcome: changed == 1 ? 'success' : 'noop',
@@ -501,6 +504,8 @@ class AuthService {
         where: 'device_id = ? AND revoked_at IS NULL',
         whereArgs: [deviceId],
       );
+      await txn.delete('push_tokens',
+          where: 'device_id = ?', whereArgs: [deviceId]);
       await AuditLog(txn.raw, clock: _clock).append(
         action: 'device.revoke',
         outcome: n == 1 ? 'success' : 'noop',

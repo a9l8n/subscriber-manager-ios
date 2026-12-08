@@ -540,6 +540,28 @@ class MilanoApiServer {
     });
   }
 
+  /// من نفّذ كل كتابة ناجحة: الجهاز والمسار ومعرّف العملية، بلا جسم الطلب.
+  /// فشل التدقيق لا يقلب نتيجة عملية اعتُمدت فعلاً.
+  Future<void> _auditWrite(ApiRequestContext ctx, ApiResult result) async {
+    final auth = ctx.auth;
+    if (auth == null || ctx.method == 'GET' || result.status >= 300) return;
+    final data = result.data;
+    try {
+      await _audit.append(
+        action: 'api.write',
+        outcome: 'success',
+        actor: auth.deviceId,
+        sessionId: auth.sessionId,
+        resource: '${ctx.method} ${ctx.path}',
+        detail: {
+          if (data is Map && data['operationId'] != null)
+            'operationId': data['operationId'],
+        },
+        requestId: ctx.requestId,
+      );
+    } catch (_) {}
+  }
+
   Future<ApiResult> _revokeDevice(ApiRequestContext ctx) async {
     final id = ctx.pathParams['id'] ?? '';
     final changed =
@@ -660,6 +682,7 @@ class MilanoApiServer {
       final result = route.idempotent
           ? await _runIdempotent(route, ctx)
           : await route.handler(ctx);
+      await _auditWrite(ctx, result);
       await respond(
           result.status, {'data': result.data, 'requestId': requestId});
     } on ApiError catch (error) {

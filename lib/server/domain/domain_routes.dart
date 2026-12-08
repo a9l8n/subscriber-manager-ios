@@ -12,6 +12,7 @@ import 'external_activation_routes.dart';
 import 'finance_routes.dart';
 import 'inventory_routes.dart';
 import 'messaging_routes.dart';
+import 'push_routes.dart';
 import 'settings_routes.dart';
 import 'subscriber_routes.dart';
 import 'wa_dispatch_routes.dart';
@@ -45,5 +46,6 @@ List<ApiRoute> centralDomainRoutes(
     ...inventoryRoutes(services),
     ...settingsRoutes(services),
     ...backupRoutes(services),
+    ...pushRoutes(services),
   ];
 }

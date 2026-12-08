@@ -19,6 +19,9 @@ import 'package:wakeel_app/data/schema/field_ownership.dart';
 
 const _expectedTables = {
   'api_audit_log',
+  'push_tokens',
+  'push_queue',
+  'push_disabled',
   'api_devices',
   'api_idempotency',
   'api_identity',
@@ -126,6 +129,7 @@ const _expectedIndexes = {
   'ix_inv_movements_product',
   'ix_inv_movements_source',
   'ix_inv_products_category',
+  'ix_push_queue_status',
   'ix_inv_products_name',
   'ix_inv_return_items_return',
   'ix_inv_units_product_status',

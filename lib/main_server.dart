@@ -9,8 +9,10 @@ import 'data/crypto/key_manager.dart';
 import 'data/crypto/server_database_encryption.dart';
 import 'data/db/database.dart';
 import 'server/app_server.dart';
+import 'server/background_monitor.dart';
 import 'server/domain/domain_routes.dart';
 import 'server/ftth_portal_authenticator.dart';
+import 'server/push/push_service.dart';
 import 'server/role_control.dart';
 import 'server/server_cli.dart';
 import 'server/tls.dart';
@@ -20,10 +22,11 @@ import 'services/ftth_api.dart';
 
 /// مقبض رفيع حول السيرفر المضمّن في هذه العملية.
 class _BootstrapHandle implements ServerCliHandle {
-  _BootstrapHandle(this._bootstrap, this._dispatcher);
+  _BootstrapHandle(this._bootstrap, this._dispatcher, this._monitor);
 
   final AppServerBootstrap _bootstrap;
   final WaDispatcher? _dispatcher;
+  final BackgroundMonitor? _monitor;
 
   @override
   int get port => _bootstrap.port;
@@ -35,6 +38,7 @@ class _BootstrapHandle implements ServerCliHandle {
   Future<void> stop() async {
     // إيقاف الجدولة قبل إغلاق القاعدة حتى لا تكتب دورة جارية بعد الإغلاق.
     await _dispatcher?.stop();
+    await _monitor?.stop();
     await _bootstrap.stop();
   }
 }
@@ -110,6 +114,7 @@ Future<void> main(List<String> args) async {
   }
 
   WaDispatcher? dispatcherRef;
+  BackgroundMonitor? monitorRef;
   final code = await runServerCli(
     args: args,
     defaultDatabasePath: defaultDatabasePath,
@@ -151,6 +156,14 @@ Future<void> main(List<String> args) async {
             mayWrite: () async => (await role.read()).writable,
           );
           dispatcherRef = dispatcher;
+          // بلا مزوّد FCM: الأحداث تُحفظ بالطابور ولا يُرسل شيء.
+          monitorRef = BackgroundMonitor(
+            db: db,
+            clock: clock,
+            push: PushService(db: db, clock: clock),
+            primary: config.isPrimary,
+            mayWrite: () async => (await role.read()).writable,
+          );
           return centralDomainRoutes(db,
               clock: clock,
               gateway: gateway,
@@ -161,7 +174,8 @@ Future<void> main(List<String> args) async {
       // يبدأ بعد تشغيل الـAPI: يستصلح العالق من انهيار سابق ثم يجدول دورياً
       // (معطّل منطقياً حتى يُفعَّل صراحةً من الإعدادات أو مسار التحكم).
       await dispatcherRef?.start();
-      return _BootstrapHandle(bootstrap, dispatcherRef);
+      monitorRef?.start();
+      return _BootstrapHandle(bootstrap, dispatcherRef, monitorRef);
     },
     shutdown: _shutdownSignal(),
   );

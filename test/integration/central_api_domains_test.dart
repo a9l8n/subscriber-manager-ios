@@ -1974,6 +1974,25 @@ void main() {
       expect(bad.status, 400);
     });
 
+    test('رمز الإشعارات للجهاز نفسه، وكل كتابة ناجحة تُدقَّق باسم منفذها',
+        () async {
+      final token = await login();
+      final registered = await client
+          .put('/api/v1/push/token', token: token, body: {'token': 'fcm-test'});
+      expect(registered.status, 200, reason: registered.text);
+      final rows = await env.db.query('push_tokens');
+      expect(rows.single['token'], 'fcm-test');
+
+      final audit = await env.db.query('api_audit_log',
+          where: "action = 'api.write' AND resource = 'PUT /api/v1/push/token'");
+      expect(audit.single['actor'], rows.single['device_id']);
+      // جسم الطلب لا يدخل السجل.
+      expect('${audit.single}', isNot(contains('fcm-test')));
+
+      await client.post('/api/v1/auth/logout', token: token);
+      expect(await env.db.query('push_tokens'), isEmpty);
+    });
+
     test('الضمان عبر الـAPI بقفل إصدار', () async {
       final token = await login();
       final product = await client.post('/api/v1/inventory/products',
