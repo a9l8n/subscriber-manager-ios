@@ -13,6 +13,7 @@ import '../db/migration_catalog.dart';
 import 'backup_format.dart';
 import 'financial_integrity_fingerprint.dart';
 import 'operation_history_fingerprint.dart';
+import 'staging_cleanup_journal.dart';
 import 'storage_operations.dart';
 
 class BackupOwnershipMismatch extends BackupFormatException {
@@ -225,18 +226,58 @@ class RestoreService {
 
   /// يحذف ملفات staging النصية المتبقية (الجزئية والقديمة) — لا يمس الهدف
   /// ولا نسخة before-restore.
+  ///
+  /// فشل الحذف يُسجَّل دواماً في سجل التنظيف ليُستعاد تحت القفل الحصري؛
+  /// لا يُبتلع الفشل، والحذف اليدوي ليس الحل الأمني النهائي.
   Future<void> cleanupLeftovers() async {
     final parent = Directory(File(stagingPath).parent.path);
     if (!await parent.exists()) return;
+    final journal = StagingCleanupJournal(
+        path: '$targetPath.staging-cleanup.json', storage: storage);
     for (final entity in parent.listSync()) {
       if (entity is! File) continue;
       final p = entity.path;
       if (p == stagingPath || p.startsWith('$stagingPath.stale-')) {
         try {
           await storage.delete(p);
-        } catch (_) {}
+        } catch (_) {
+          try {
+            await journal.record(StagingCleanupEntry(
+              path: p,
+              kind: 'restore-staging',
+              root: stagingPath,
+              recordedAt: _stamp,
+            ));
+          } catch (_) {}
+        }
       }
     }
+  }
+
+  /// يستعيد التنظيف المعلّق لملفات staging تحت القفل الحصري للهدف.
+  ///
+  /// قابل للتكرار بأمان، ولا يحذف إلا staging/القديم التابع لـ[stagingPath]
+  /// الحالي؛ الهدف النشط ونسخة التراجع وjournal الاستعادة والمرشّح محمية.
+  Future<StagingCleanupReport> recoverPendingCleanup({
+    Duration lockTimeout = const Duration(seconds: 10),
+  }) =>
+      DatabaseScheduler.exclusive(targetPath, _recoverPendingCleanupLocked,
+          lockTimeout: lockTimeout);
+
+  Future<StagingCleanupReport> _recoverPendingCleanupLocked() {
+    final journal = StagingCleanupJournal(
+        path: '$targetPath.staging-cleanup.json', storage: storage);
+    return journal.recover(
+      protectedPath: targetPath,
+      isAllowed: _isAllowedStagingCleanup,
+    );
+  }
+
+  bool _isAllowedStagingCleanup(StagingCleanupEntry entry) {
+    if (entry.kind != 'restore-staging') return false;
+    final staging = StagingCleanupJournal.canonical(stagingPath);
+    final p = StagingCleanupJournal.canonical(entry.path);
+    return p == staging || p.startsWith('$staging.stale-');
   }
 
   /// الاستبدال الفعلي: لا يبدأ قبل [authorized]، ويحتفظ بالأصل دائماً.
@@ -355,10 +396,12 @@ class RestoreService {
   Future<String> recover() =>
       DatabaseScheduler.exclusive(targetPath, _recoverImpl);
 
-  /// للاستدعاء عند بدء التطبيق: استعادة الحالة ثم حذف بقايا staging النصية.
+  /// للاستدعاء عند بدء التطبيق: استعادة الحالة ثم التنظيف المعلّق ثم حذف
+  /// بقايا staging النصية.
   Future<String> recoverAndCleanupOnStartup() =>
       DatabaseScheduler.exclusive(targetPath, () async {
         final result = await _recoverImpl();
+        await _recoverPendingCleanupLocked();
         await cleanupLeftovers();
         return result;
       });

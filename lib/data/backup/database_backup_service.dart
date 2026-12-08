@@ -7,11 +7,13 @@ import 'package:cryptography/cryptography.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../crypto/database_cipher.dart';
+import '../db/database_scheduler.dart';
 import '../db/migration_catalog.dart';
 import '../import/legacy_field_policy.dart';
 import 'backup_format.dart';
 import 'financial_integrity_fingerprint.dart';
 import 'operation_history_fingerprint.dart';
+import 'staging_cleanup_journal.dart';
 import 'storage_operations.dart';
 
 /// قاعدة تحوي حقولاً سرية: النسخ يُرفض ولا تُنشأ أي نسخة.
@@ -163,18 +165,66 @@ class DatabaseBackupService {
         await snapshot.close();
       }
     } finally {
-      // فشل التنظيف لا يُلغي النسخة الناتجة ولا يُخفي الخطأ الأصلي؛
-      // الملف يبقى قابلاً للحذف يدوياً (قابل للاسترجاع).
-      try {
-        await storage.delete(tempPath);
-        if (exportPath != null) await storage.delete(exportPath);
-      } catch (_) {}
+      // فشل التنظيف لا يُلغي النسخة الناتجة ولا يُخفي الخطأ الأصلي؛ يُسجَّل
+      // دواماً لاستعادته لاحقاً تحت القفل الحصري (الحذف اليدوي ليس الحل).
+      await _cleanupTemp(tempPath, exportPath);
       if (tempDirectory == null) {
         try {
           await tempDir.delete(recursive: true);
         } catch (_) {}
       }
     }
+  }
+
+  Future<void> _cleanupTemp(String tempPath, String? exportPath) async {
+    final journal = StagingCleanupJournal(
+        path: '${db.path}.staging-cleanup.json', storage: storage);
+    for (final p in [tempPath, if (exportPath != null) exportPath]) {
+      try {
+        await storage.delete(p);
+        if (await storage.exists(p)) {
+          throw StorageFailure('delete', p, 'still_exists');
+        }
+      } catch (_) {
+        try {
+          await journal.record(StagingCleanupEntry(
+            path: p,
+            kind: 'backup-temp',
+            root: File(p).parent.path,
+            recordedAt: _now().toUtc().toIso8601String(),
+          ));
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// ينفّذ التنظيف المعلّق المسجّل دواماً تحت القفل الحصري لقاعدة البيانات.
+  ///
+  /// يُستدعى عند بدء التطبيق قبل فتح الاتصال (أو بعد إغلاقه). قابل للتكرار:
+  /// لا يحذف إلا ملفات مؤقتة من إنشاء النسخ، ولا يمس القاعدة النشطة ولا
+  /// النسخة السليمة ولا نسخة التراجع.
+  Future<StagingCleanupReport> recoverPendingCleanup({
+    Duration lockTimeout = const Duration(seconds: 10),
+  }) {
+    final dbPath = db.path;
+    return DatabaseScheduler.exclusive(dbPath, () {
+      final journal = StagingCleanupJournal(
+          path: '$dbPath.staging-cleanup.json', storage: storage);
+      return journal.recover(
+        protectedPath: dbPath,
+        isAllowed: _isAllowedTempCleanup,
+      );
+    }, lockTimeout: lockTimeout);
+  }
+
+  static bool _isAllowedTempCleanup(StagingCleanupEntry entry) {
+    if (entry.kind != 'backup-temp') return false;
+    if (StagingCleanupJournal.canonical(File(entry.path).parent.path) !=
+        StagingCleanupJournal.canonical(entry.root)) {
+      return false;
+    }
+    final name = File(entry.path).uri.pathSegments.last;
+    return RegExp(r'^(snapshot|export)-[0-9a-f]{16}\.db$').hasMatch(name);
   }
 
   /// يكتب مخرج النسخة إلى [path] عبر [storage] القابل للحقن.

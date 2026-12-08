@@ -50,6 +50,10 @@ class _FaultPlan {
   String writeFailureKind = 'enospc';
   int writeAttempts = 0;
   int renameAttempts = 0;
+  String? failDeletePrefix;
+  String deleteFailureKind = 'delete_failed';
+  int deleteAttempts = 0;
+  bool failRead = false;
 }
 
 class _FaultyStorage implements StorageOperations {
@@ -61,7 +65,10 @@ class _FaultyStorage implements StorageOperations {
   Future<bool> exists(String path) => inner.exists(path);
 
   @override
-  Future<List<int>> readBytes(String path) => inner.readBytes(path);
+  Future<List<int>> readBytes(String path) async {
+    if (plan.failRead) throw StorageFailure('read', path, 'io_error');
+    return inner.readBytes(path);
+  }
 
   @override
   Future<void> writeBytes(String path, List<int> bytes, {bool flush = true}) async {
@@ -99,7 +106,14 @@ class _FaultyStorage implements StorageOperations {
   }
 
   @override
-  Future<void> delete(String path) => inner.delete(path);
+  Future<void> delete(String path) async {
+    plan.deleteAttempts++;
+    if (plan.failDeletePrefix != null &&
+        path.startsWith(plan.failDeletePrefix!)) {
+      throw StorageFailure('delete', path, plan.deleteFailureKind);
+    }
+    return inner.delete(path);
+  }
 }
 
 class _ReadFailStorage implements StorageOperations {
@@ -249,6 +263,29 @@ void main() {
     final db = await openDatabase(dbPath, readOnly: true, singleInstance: false);
     try {
       return await FinancialIntegrityFingerprint.compute(db);
+    } finally {
+      await db.close();
+    }
+  }
+
+  /// إغلاق كامل كما يفعل `WakeelDatabase.close`: إلغاء التسجيل ثم إغلاق
+  /// الاتصال ثم تحرير القفل المشترك، حتى يصبح القفل الحصري ممكناً.
+  Future<void> closeEnvDatabase() async {
+    DatabaseScheduler.unregister(env.db);
+    await env.db.close();
+    await RestoreCoordinator.releaseShared(env.dbPath);
+  }
+
+  /// البصمة المالية وسلامة القاعدة معاً قبل/بعد الاستعادة.
+  Future<({String fingerprint, String integrity})> dbState(String dbPath) async {
+    final db = await openDatabase(dbPath, readOnly: true, singleInstance: false);
+    try {
+      final fingerprint = await FinancialIntegrityFingerprint.compute(db);
+      final integrity = await db.rawQuery('PRAGMA integrity_check');
+      return (
+        fingerprint: fingerprint,
+        integrity: '${integrity.first.values.first}',
+      );
     } finally {
       await db.close();
     }
@@ -1119,6 +1156,196 @@ void main() {
     holder.stdin.writeln('go');
     await holder.stdin.flush();
     await holder.exitCode.timeout(const Duration(seconds: 30));
+  });
+
+  test('فشل حذف مؤقت النسخة بعد نجاحها: يُسجَّل دواماً ويُستعاد تحت القفل',
+      () async {
+    final temp = Directory(path('cleanup-success-temp'))..createSync();
+    final plan = _FaultPlan()..failDeletePrefix = temp.path;
+    final service = DatabaseBackupService(
+      db: env.db,
+      passphrase: _passphrase,
+      context: const BackupContext(
+          agentId: _agent, deviceId: _deviceA, appVersion: 'test'),
+      tempDirectory: temp,
+      storage: _FaultyStorage(const IoStorageOperations(), plan),
+    );
+    final sourceBefore = await FinancialIntegrityFingerprint.compute(env.db);
+
+    final artifact = await service.create();
+    expect(artifact.envelopeJson, isNotEmpty);
+    expect(temp.listSync(), isNotEmpty, reason: 'لم يُحقن فشل الحذف');
+    final journalPath = '${env.dbPath}.staging-cleanup.json';
+    final journalText = await File(journalPath).readAsString();
+    expect(journalText, isNot(contains(_passphrase)));
+    expect(journalText, isNot(contains('milano.db-backup')));
+    expect(journalText, isNot(contains(artifact.envelopeJson)));
+
+    await closeEnvDatabase();
+    final recovery = DatabaseBackupService(
+      db: env.db,
+      passphrase: _passphrase,
+      context: const BackupContext(
+          agentId: _agent, deviceId: _deviceA, appVersion: 'test'),
+    );
+    final report = await recovery.recoverPendingCleanup();
+    expect(report.deleted, isNotEmpty);
+    expect(temp.listSync(), isEmpty);
+    expect(await File(journalPath).exists(), isFalse);
+
+    final after = await dbState(env.dbPath);
+    expect(after.fingerprint, sourceBefore);
+    expect(after.integrity, 'ok');
+
+    final again = await recovery.recoverPendingCleanup();
+    expect(again.deleted, isEmpty);
+  });
+
+  test('فشل النسخ مع فشل التنظيف: الخطأ الأصلي يبقى ويُستعاد التنظيف', () async {
+    final temp = Directory(path('cleanup-fail-temp'))..createSync();
+    final plan = _FaultPlan()
+      ..failRead = true
+      ..failDeletePrefix = temp.path;
+    final service = DatabaseBackupService(
+      db: env.db,
+      passphrase: _passphrase,
+      context: const BackupContext(
+          agentId: _agent, deviceId: _deviceA, appVersion: 'test'),
+      tempDirectory: temp,
+      storage: _FaultyStorage(const IoStorageOperations(), plan),
+    );
+    final sourceBefore = await FinancialIntegrityFingerprint.compute(env.db);
+
+    await expectLater(
+      service.create(),
+      throwsA(isA<StorageFailure>()
+          .having((e) => e.operation, 'operation', 'read')),
+    );
+
+    expect(temp.listSync(), isNotEmpty);
+    final journalPath = '${env.dbPath}.staging-cleanup.json';
+    expect(await File(journalPath).exists(), isTrue);
+
+    await closeEnvDatabase();
+    final recovery = DatabaseBackupService(
+      db: env.db,
+      passphrase: _passphrase,
+      context: const BackupContext(
+          agentId: _agent, deviceId: _deviceA, appVersion: 'test'),
+    );
+    final report = await recovery.recoverPendingCleanup();
+    expect(report.deleted, isNotEmpty);
+    expect(temp.listSync(), isEmpty);
+    expect(await File(journalPath).exists(), isFalse);
+
+    final after = await dbState(env.dbPath);
+    expect(after.fingerprint, sourceBefore);
+    expect(after.integrity, 'ok');
+  });
+
+  test('فشل التحقق من الاستعادة مع فشل حذف staging: الخطأ الأصلي يبقى ويُستعاد',
+      () async {
+    final artifact = await backup().create();
+    final outputPath = path('cleanup-restore-backup.enc');
+    await backup().writeArtifact(artifact, outputPath);
+    final backupBytes = await File(outputPath).readAsBytes();
+
+    // صف أحدث من النسخة → التحقق يفشل بعد كتابة staging.
+    await env.db.insert('settings', {
+      'key': 'cleanup-newer',
+      'value_json': '1',
+      'updated_at': 'now',
+    });
+    final target = await copyTarget('cleanup-target.db');
+    final targetBefore = await File(target).readAsBytes();
+    final beforeState = await dbState(target);
+
+    final staging = path('cleanup-staging.db');
+    final plan = _FaultPlan()..failDeletePrefix = staging;
+    final service = RestoreService(
+      targetPath: target,
+      stagingPath: staging,
+      currentAgentId: _agent,
+      storage: _FaultyStorage(const IoStorageOperations(), plan),
+    );
+    await expectLater(
+      service.verify(
+          envelopeJson: artifact.envelopeJson, passphrase: _passphrase),
+      throwsA(isA<StaleBackupException>()),
+    );
+
+    expect(await File(staging).exists(), isTrue);
+    final journalPath = '$target.staging-cleanup.json';
+    final journalText = await File(journalPath).readAsString();
+    expect(journalText, isNot(contains(_passphrase)));
+    expect(journalText, isNot(contains('milano.db-backup')));
+    expect(await File(target).readAsBytes(), targetBefore);
+    expect(await File(outputPath).readAsBytes(), backupBytes);
+
+    final recovery = RestoreService(
+        targetPath: target, stagingPath: staging, currentAgentId: _agent);
+    final report = await recovery.recoverPendingCleanup();
+    expect(report.deleted, contains(staging));
+    expect(await File(staging).exists(), isFalse);
+    expect(await File(journalPath).exists(), isFalse);
+
+    final afterState = await dbState(target);
+    expect(afterState.fingerprint, beforeState.fingerprint);
+    expect(afterState.integrity, 'ok');
+
+    final again = await recovery.recoverPendingCleanup();
+    expect(again.deleted, isEmpty);
+  });
+
+  test('استعادة التنظيف لا تحذف القاعدة النشطة ولا نسخة التراجع ولا آخر نسخة',
+      () async {
+    final target = await copyTarget('protect-target.db');
+    final rollback = '$target.before-restore-test';
+    await File(rollback).writeAsString('ROLLBACK-DB');
+    final lastBackup = path('protect-backup.enc');
+    final artifact = await backup().create();
+    await backup().writeArtifact(artifact, lastBackup);
+
+    final staging = path('protect-staging.db');
+    await File(staging).writeAsString('PLAINTEXT-STAGING');
+    final stale = '$staging.stale-old';
+    await File(stale).writeAsString('OLD-STAGING');
+
+    final journalPath = '$target.staging-cleanup.json';
+    await File(journalPath).writeAsString(jsonEncode({
+      'version': 1,
+      'entries': [
+        for (final p in [target, rollback, lastBackup, staging, stale])
+          {
+            'path': p,
+            'kind': 'restore-staging',
+            'root': staging,
+            'recordedAt': 't',
+          },
+      ],
+    }));
+
+    final targetBefore = await File(target).readAsBytes();
+    final rollbackBefore = await File(rollback).readAsBytes();
+    final backupBefore = await File(lastBackup).readAsBytes();
+    final stateBefore = await dbState(target);
+
+    final service = RestoreService(
+        targetPath: target, stagingPath: staging, currentAgentId: _agent);
+    final report = await service.recoverPendingCleanup();
+    expect(report.deleted.toSet(), {staging, stale});
+    expect(report.refused.toSet(), {target, rollback, lastBackup});
+
+    expect(await File(target).readAsBytes(), targetBefore);
+    expect(await File(rollback).readAsBytes(), rollbackBefore);
+    expect(await File(lastBackup).readAsBytes(), backupBefore);
+    final stateAfter = await dbState(target);
+    expect(stateAfter.fingerprint, stateBefore.fingerprint);
+    expect(stateAfter.integrity, 'ok');
+
+    final again = await service.recoverPendingCleanup();
+    expect(again.deleted, isEmpty);
+    expect(again.refused.toSet(), {target, rollback, lastBackup});
   });
 
   test('نسخة أثناء كتابة متزامنة: لقطة متماسكة بلا أزواج ناقصة', () async {
