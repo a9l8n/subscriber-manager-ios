@@ -33,7 +33,12 @@
 - **كلمة مرور البوابة لا تُخزَّن ولا تُسجَّل**: تُمرَّر إلى `PortalAuthenticator` ثم تُنسى.
 - **الرموز**: 256 بت عشوائية، تُخزَّن SHA-256 فقط. الرمز يُعرض مرة واحدة.
 - **الجلسات**: صلاحية مطلقة (افتراضي 12 ساعة)، إلغاء فوري، وتحديث «آخر استخدام» مرة/دقيقة.
-- **الأدوار**: `owner` (البوابة فقط) · `manager` · `employee` · `viewer`. الفحص على السيرفر لكل طلب.
+- **الأدوار**: `owner` (البوابة فقط) · `partner` · `manager` · `employee` · `viewer`. الفحص على السيرفر لكل طلب.
+- **جهاز الشريك** (`partner`): كل الصلاحيات بهوية جهاز مستقلة. الاقتران يعيد مرة واحدة `deviceSecret`
+  (تُخزَّن بصمته فقط)، و`POST /api/v1/auth/renew` بـ`deviceId` و`deviceSecret` يعيد جلسة جديدة لنفس
+  الجهاز ويلغي السابقة. يسقط السر بالإلغاء أو الخروج أو الإهمال 30 يوماً أو استعادة نسخة.
+  من يحصل على السر يملك صلاحيات كاملة حتى يُلغى الجهاز: احفظه في التخزين المحمي، وألغِ الجهاز المفقود فوراً.
+- **التدقيق**: `GET /api/v1/audit` يعيد `actor` (معرّف الجهاز) و`actorName` لكل مدخل منسوب لجهاز.
 - **الاقتران**: رمز 16 حرفاً من أبجدية بلا أحرف متشابهة، يُخزَّن مجزّأً، أحادي الاستخدام، 10 دقائق.
 - **إلغاء الجهاز**: يلغي كل جلساته فوراً؛ الطلب نفسه idempotent.
 - **التدقيق**: إلحاق فقط، مع تنقية المفاتيح الحساسة والرموز المكتشفة بالشكل.
@@ -326,7 +331,7 @@
 | GET | `/api/v1/messaging/types` | `messaging.read` | أنواع الرسائل وحالة كل نوع |
 | PUT | `/api/v1/messaging/types/:eventType` | `settings.write` | تشغيل/إيقاف نوع |
 | GET/PUT | `/api/v1/messaging/reminders` | `messaging.read` / `settings.write` | مولّد التذكيرات على السيرفر: حالته وقواعده، وتشغيله (متوقف افتراضياً) |
-| PUT | `/api/v1/messaging/reminders/rules/:eventType` | `settings.write` | قاعدة نوع زمني (`expiry3d`, `expiry1d`, `expiryDay`, `debtReminder`, `promiseDue`) أو تأكيد (`debtPaid`, `debtPartial`, `debtAdded`, `archivedDebtPaid`, `renewal`, `activation`). تأكيد التجديد/التفعيل لا يُبنى إلا بعد أن ترصد مزامنة البوابة تقدّم تاريخ الانتهاء، وأرقامه من عملية تفعيل مسجلة خلال 6 ساعات من الرصد؛ بلا عملية يبقى للمراجعة |
+| PUT | `/api/v1/messaging/reminders/rules/:eventType` | `settings.write` | قاعدة نوع زمني (`expiry3d`, `expiry1d`, `expiryDay`, `afterExpiry` وحقلها `afterDays` من 1 إلى 30، `debtReminder`, `promiseDue`) أو تأكيد (`debtPaid`, `debtPartial`, `debtAdded`, `archivedDebtPaid`, `renewal`, `activation`). تأكيد التجديد/التفعيل لا يُبنى إلا بعد أن ترصد مزامنة البوابة تقدّم تاريخ الانتهاء، وأرقامه من عملية تفعيل مسجلة خلال 6 ساعات من الرصد؛ بلا عملية يبقى للمراجعة |
 | GET | `/api/v1/messaging/reminders/preview` | `messaging.read` | معاينة بلا كتابة ولا إرسال |
 | PUT/DELETE | `/api/v1/push/token` | جهاز مصادَق (لنفسه) | تسجيل/إزالة رمز الإشعارات |
 | GET | `/api/v1/push/categories` | `settings.read` | فئات الإشعارات |

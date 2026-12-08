@@ -716,9 +716,11 @@ class RestoreService {
         final hasBefore = await before.exists();
         if (hasBefore || data['hadTarget'] != true) {
           await target.rename('$targetPath.mismatched-$_stamp');
+          await onPhase?.call('recover-moved-aside');
         }
         if (hasBefore) {
           await before.rename(target.path);
+          await onPhase?.call('recover-restored');
           await _writeJournal(journal, {...data, 'phase': 'rolled-back'});
           return 'rolled-back-after-mismatch';
         }
@@ -730,6 +732,7 @@ class RestoreService {
     }
     if (!await target.exists() && await before.exists()) {
       await before.rename(target.path);
+      await onPhase?.call('recover-restored');
       await _writeJournal(journal, {...data, 'phase': 'rolled-back'});
       return 'rolled-back';
     }

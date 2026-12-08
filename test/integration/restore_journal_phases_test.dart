@@ -61,11 +61,13 @@ void main() {
     }));
   }
 
-  Future<String> recover() => RestoreService(
+  Future<String> recover({String? dieAt}) => RestoreService(
           targetPath: target.path,
           stagingPath: staging.path,
-          currentAgentId: 'agent')
-      .recover();
+          currentAgentId: 'agent',
+          onPhase: (phase) async {
+            if (phase == dieAt) throw StateError('انقطاع');
+          }).recover();
 
   Future<String?> read(File file) async =>
       await file.exists() ? file.readAsString() : null;
@@ -132,6 +134,31 @@ void main() {
     await arrange(stagingText: _new);
     expect(await recover(), 'needs-manual');
   });
+
+  // انقطاع الاسترداد الحقيقي نفسه عند كل خطوة يلمس بها الملفات، ثم استرداد ثانٍ.
+  for (final (name, arrangeState, step, outcome) in [
+    ('إعادة الأصل المزاح', (targetText: null, stagingText: _new),
+        'recover-restored', 'rolled-back'),
+    ('إزاحة الهدف المخالف', (targetText: 'PARTIAL', stagingText: null),
+        'recover-moved-aside', 'rolled-back'),
+    ('إعادة الأصل بعد المخالف', (targetText: 'PARTIAL', stagingText: null),
+        'recover-restored', 'needs-manual'),
+  ]) {
+    test('انقطاع الاسترداد بعد $name: الأصل لا يضيع', () async {
+      await arrange(
+          targetText: arrangeState.targetText,
+          stagingText: arrangeState.stagingText,
+          beforeText: _old,
+          hadTarget: true);
+      await expectLater(recover(dieAt: step), throwsStateError);
+      expect(await contents(), contains(_old));
+
+      expect(await recover(), outcome);
+      expect(await read(target), _old);
+      await recover();
+      expect(await read(target), _old);
+    });
+  }
 
   test('سجل مبتور يوقف الفتح ولا يلمس الملفات', () async {
     await target.writeAsString(_old);
