@@ -491,7 +491,7 @@ class FinancialWorkflowService {
           amount: amount.toInt().toDouble(),
           date: date,
           note: note.trim(),
-          // cashAffected وcreatedAt لا يملكهما المخطط الحالي؛ لا نخترع أعمدة.
+          cashAffected: cashAffected ? null : false,
         );
         return {'ownerEntry': opId};
       },
@@ -530,6 +530,8 @@ class FinancialWorkflowService {
           note: note.trim().isEmpty
               ? (full ? 'تسديد كامل حساب المالك' : 'تسديد جزئي لحساب المالك')
               : note.trim(),
+          // دفعة خرجت من الصندوق سابقاً: لا تُخصم مرة ثانية.
+          cashAffected: alreadyDeducted ? false : null,
         );
         return {'remainingDue': (await session.ownerSummary()).totalDue};
       },

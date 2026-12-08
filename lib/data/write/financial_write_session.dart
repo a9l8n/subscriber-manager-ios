@@ -183,6 +183,8 @@ class FinancialWriteSession {
           'note': row['note'],
           if (row['voided'] != null) 'voided': scalar(row['voided']),
           if (row['to_card'] != null) 'toCard': scalar(row['to_card']),
+          if (row['cash_affected'] != null)
+            'cashAffected': scalar(row['cash_affected']),
         }
     ]);
   }

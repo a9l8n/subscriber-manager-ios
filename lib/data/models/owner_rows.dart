@@ -11,5 +11,6 @@ class OwnerEntryRow extends DbRow {
   /// قد تكون bool أو رقماً أو نصاً حسب ما خزّنه التطبيق القديم.
   Object? get voided => jsonScalar('voided');
   Object? get toCard => jsonScalar('to_card');
+  Object? get cashAffected => jsonScalar('cash_affected');
   String get rawJson => text('raw_json');
 }

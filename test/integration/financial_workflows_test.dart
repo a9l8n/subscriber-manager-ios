@@ -471,6 +471,30 @@ void main() {
     _expectEquivalent(legacy, await _projected(env), 'تسديد مالك');
   });
 
+  test('دفعة مالك مسددة سابقاً لا تخصم الصندوق مرتين', () async {
+    final legacy = await _legacyWith(financialFixtures['owner_and_intents']!());
+    await env.seed(legacy.exportBackup());
+    final workflow = FinancialWorkflowService(db: env.db);
+    final before = (await _projected(env)).ownerSummary;
+
+    await legacy.payOwnerAccount(
+        amount: 10000,
+        opId: 'm6-set-ded',
+        alreadyDeducted: true,
+        note: 'دفعة سابقة خرجت من الصندوق');
+    await workflow.settleOwner(
+        opId: 'm6-set-ded',
+        amount: 10000,
+        alreadyDeducted: true,
+        note: 'دفعة سابقة خرجت من الصندوق');
+
+    _expectEquivalent(legacy, await _projected(env), 'تسديد سابق');
+    final after = (await _projected(env)).ownerSummary;
+    expect(after.totalDue, closeTo(before.totalDue - 10000, 0.0001));
+    expect(after.cashDelta, closeTo(before.cashDelta, 0.0001),
+        reason: 'الدفعة المسددة سابقاً خصمت الصندوق مرة ثانية');
+  });
+
   test('تفعيل مدفوع وتفعيل بدين', () async {
     final legacy = await _legacyWith(financialFixtures['local_ledger']!());
     await env.seed(legacy.exportBackup());
@@ -546,6 +570,55 @@ void main() {
     expect(summary.previousDebtCollected, greaterThanOrEqualTo(4000));
     expect(summary.subscriptionNetFlow, beforeNet,
         reason: 'تحصيل الدين السابق غيّر إيراد الاشتراكات');
+  });
+
+  test('تحصيل الأرشيف يزيد الصندوق ويخفض الدين القديم بلا ربح جديد', () async {
+    final legacy = await _legacyWith(_archiveFixture());
+    await env.seed(legacy.exportBackup());
+    final workflow = FinancialWorkflowService(db: env.db);
+    final cycleKey = AppState.archiveKeyOf(legacy.closedPeriods.first);
+    final range = FinRange.monthOf('2026-02');
+
+    Future<double> archivedRemaining() async {
+      final period = await env.db.rawQuery(
+          'SELECT id FROM closed_periods WHERE id = ? OR cycle_from = ? LIMIT 1',
+          [cycleKey, cycleKey]);
+      final debtor = await env.db.rawQuery(
+          'SELECT debt FROM closed_period_debtors WHERE period_id = ? AND subscriber_id = ? LIMIT 1',
+          ['${period.first['id']}', 'S1']);
+      final collected = await env.db.rawQuery(
+          "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE archive_cycle_id = ? AND archive_subject = ? AND typeof(amount) IN ('integer','real')",
+          [cycleKey, 'S1']);
+      return ((debtor.first['debt'] as num).toDouble()) -
+          ((collected.first['s'] as num?)?.toDouble() ?? 0);
+    }
+
+    final before = (await _projected(env)).finance.summarize(range);
+    final beforeRemaining = await archivedRemaining();
+    expect(beforeRemaining, greaterThan(4000));
+
+    await workflow.collectArchivedDebt(
+      opId: 'm6-arc-cash',
+      subscriberId: 'S1',
+      amount: 4000,
+      archiveCycleId: cycleKey,
+      allocationSnapshot: await FinancialDashboard(env.db).snapshot(),
+      occurredAt: DateTime.utc(2026, 2, 5, 9, 30),
+    );
+
+    final after = (await _projected(env)).finance.summarize(range);
+    expect(after.cashBoxFlow, closeTo(before.cashBoxFlow + 4000, 0.0001),
+        reason: 'التحصيل لم يزد الصندوق');
+    expect(after.previousDebtCollected,
+        closeTo(before.previousDebtCollected + 4000, 0.0001));
+    expect(after.archivedDebtCollected,
+        closeTo(before.archivedDebtCollected + 4000, 0.0001));
+    expect(after.subscriptionNetFlow, closeTo(before.subscriptionNetFlow, 0.0001),
+        reason: 'تحصيل الدين القديم احتُسب إيراداً للدورة الجديدة');
+    expect(after.accrualRevenue, closeTo(before.accrualRevenue, 0.0001),
+        reason: 'تحصيل الدين القديم احتُسب ربحاً جديداً');
+    expect(await archivedRemaining(), closeTo(beforeRemaining - 4000, 0.0001),
+        reason: 'الدين القديم لم ينقص');
   });
 
   test('تحصيل الأرشيف: جزئي وكامل، رفض الزيادة، وحفظ التاريخ', () async {

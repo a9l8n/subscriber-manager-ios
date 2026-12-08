@@ -15,6 +15,7 @@ class OwnerWriteRepository {
     String? note,
     Object? voided,
     Object? toCard,
+    Object? cashAffected,
   }) async {
     await txn.insert('owner_entries', {
       'id': id,
@@ -24,6 +25,8 @@ class OwnerWriteRepository {
       'note': note,
       'voided': voided == null ? null : _jsonScalar(voided),
       'to_card': toCard == null ? null : _jsonScalar(toCard),
+      'cash_affected':
+          cashAffected == null ? null : _jsonScalar(cashAffected),
       'raw_json': '{}',
       'revision': 0,
     });

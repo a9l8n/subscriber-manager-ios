@@ -305,6 +305,9 @@ class RelationalStateWriter {
           'note': entry['note']?.toString(),
           'voided': entry['voided'] == null ? null : jsonEncode(entry['voided']),
           'to_card': entry['toCard'] == null ? null : jsonEncode(entry['toCard']),
+          'cash_affected': entry['cashAffected'] == null
+              ? null
+              : jsonEncode(entry['cashAffected']),
           'raw_json': jsonEncode(_scrubSecrets(entry)),
         });
         await writeUnknown('owner_entry', id, unknown);

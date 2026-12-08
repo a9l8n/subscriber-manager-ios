@@ -168,6 +168,7 @@ class LegacyStateProjector {
         if (row.note != null) 'note': row.note,
         if (row.voided != null) 'voided': row.voided,
         if (row.toCard != null) 'toCard': row.toCard,
+        if (row.cashAffected != null) 'cashAffected': row.cashAffected,
       };
 
   Map<String, dynamic> _transactionMap(

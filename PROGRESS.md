@@ -43,6 +43,28 @@ TLS/هوية السيرفر (شهادات معتمدة) · موصّل البوا
 
 ---
 
+## المالية — حماية القواعد الذهبية (قرار 2026-12-08)
+
+- **التاريخ:** 2026-12-08 · **الحالة:** منفّذ ومختبَر · **الإصدار:** `4.3.5+521` (لم يتغيّر).
+- **الملفات:** جديد `lib/data/db/migrations/0010_owner_cash_affected.dart` · معدّل `migration_catalog` · `owner_write_repository` · `financial_workflow_service` · `financial_write_session` · `owner_rows` · `legacy_state_projector` · `relational_state_writer` · `legacy_field_policy` · `test/integration/financial_workflows_test.dart`.
+
+### ما أُنجز
+
+- **تحصيل الدين القديم:** اختبار ذهبي يثبت أن التحصيل يزيد الصندوق (`cashBoxFlow +4000`)، ينقص متبقي الدين في الدورة المؤرشفة، يزيد `previousDebtCollected`/`archivedDebtCollected`، **ولا يغيّر** `subscriptionNetFlow` ولا `accrualRevenue` (لا إيراد ولا ربح للدورة الجديدة).
+- **دفعة المالك المسددة سابقاً:** كُشف أن `settleOwner(alreadyDeducted:)` كان يُهمل العلم في المسار العلائقي فيُخصم الكاش مرتين، رغم أن `OwnerLedger.summarize` الأصلي يدعم `cashAffected`. أُضيف العمود `owner_entries.cash_affected` بترحيل `0010`، وحُمل في الكتابة والاستيراد والإسقاط والقراءة. اختبار تكافؤ كامل مع القديم + `cashDelta` ثابت و`totalDue` ينقص 10000.
+- **لم تُغيَّر أي معادلة مالية.**
+
+### النتائج
+
+| المجموعة | النتيجة |
+|---|---|
+| الوحدة | **689 ناجح · 0 فاشل** |
+| التكامل | **469 ناجح · 0 فاشل** |
+| التحليل | **0 error · 0 warning** |
+| ملف `financial_workflows_test` | **22 ناجحاً** بما فيها 1000 عملية متقاطعة |
+
+---
+
 ## CS8/CS1 — ربط دورة حياة السيرفر وموصّل البوابة (جزئي)
 
 - **التاريخ:** 2026-12-08

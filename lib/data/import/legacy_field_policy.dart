@@ -41,7 +41,7 @@ class LegacyFieldPolicy {
   };
 
   static const Set<String> ownerEntryKnown = {
-    'id', 'kind', 'amount', 'date', 'note', 'voided', 'toCard',
+    'id', 'kind', 'amount', 'date', 'note', 'voided', 'toCard', 'cashAffected',
   };
 
   static const Set<String> portalSubscriptionKnown = {
