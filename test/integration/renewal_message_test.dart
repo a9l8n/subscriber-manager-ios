@@ -226,4 +226,50 @@ void main() {
     expect(run.created, 0);
     expect(run.review, 0);
   });
+
+  test('تحصيل دين مؤرشف: تأكيد بالمبلغ، ولا تأكيد للمعكوس', () async {
+    await generator().putRule(const RuleConfig(
+        id: 'r_archivedDebtPaid',
+        eventType: 'archivedDebtPaid',
+        templateKey: 'archivedDebtPaid',
+        enabled: true,
+        mode: RuleMode.auto,
+        minDebt: 0));
+    await put('closed_periods', {
+      'id': 'cycle-1',
+      'cycle_from': '2026-01-01',
+      'cycle_to': '2026-01-31',
+      'kind': 'cycle',
+      'closed_at': '2026-02-01',
+      'raw_json': '{}',
+    });
+    await put('closed_period_debtors',
+        {'period_id': 'cycle-1', 'subscriber_id': 'S1', 'debt': 20000});
+    final workflow = FinancialWorkflowService(db: env.db, now: () => now);
+    await workflow.recordCharge(
+        opId: 'c1', subscriberId: 'S1', amount: 20000);
+    Future<void> collect(String opId) => workflow.collectArchivedDebt(
+        opId: opId,
+        subscriberId: 'S1',
+        amount: 5000,
+        archiveCycleId: 'cycle-1');
+
+    await collect('x1');
+    final rows = await env.db
+        .query('transactions', where: "op_id = ?", whereArgs: ['x1']);
+    await workflow.reverseOperation(
+        opId: 'rev-x1',
+        targetRowUid: '${rows.single['row_uid']}',
+        reason: 'اختبار');
+    final reversed = await generator().run();
+    expect(reversed.created, 0);
+    expect(reversed.skipped['reversed'], 1);
+
+    await collect('x2');
+    now = now.add(const Duration(minutes: 1));
+    expect((await generator().run()).created, 1);
+    final row = (await sent()).single;
+    expect(row['event_type'], 'archivedDebtPaid');
+    expect('${row['payload']['text']}', contains('5'));
+  });
 }

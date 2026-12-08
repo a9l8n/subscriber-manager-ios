@@ -326,7 +326,7 @@
 | GET | `/api/v1/messaging/types` | `messaging.read` | أنواع الرسائل وحالة كل نوع |
 | PUT | `/api/v1/messaging/types/:eventType` | `settings.write` | تشغيل/إيقاف نوع |
 | GET/PUT | `/api/v1/messaging/reminders` | `messaging.read` / `settings.write` | مولّد التذكيرات على السيرفر: حالته وقواعده، وتشغيله (متوقف افتراضياً) |
-| PUT | `/api/v1/messaging/reminders/rules/:eventType` | `settings.write` | قاعدة نوع زمني (`expiry3d`, `expiry1d`, `expiryDay`, `debtReminder`, `promiseDue`) أو تأكيد (`debtPaid`, `debtPartial`, `debtAdded`, `renewal`, `activation`). تأكيد التجديد/التفعيل لا يُبنى إلا بعد أن ترصد مزامنة البوابة تقدّم تاريخ الانتهاء، وأرقامه من عملية تفعيل مسجلة خلال 6 ساعات من الرصد؛ بلا عملية يبقى للمراجعة |
+| PUT | `/api/v1/messaging/reminders/rules/:eventType` | `settings.write` | قاعدة نوع زمني (`expiry3d`, `expiry1d`, `expiryDay`, `debtReminder`, `promiseDue`) أو تأكيد (`debtPaid`, `debtPartial`, `debtAdded`, `archivedDebtPaid`, `renewal`, `activation`). تأكيد التجديد/التفعيل لا يُبنى إلا بعد أن ترصد مزامنة البوابة تقدّم تاريخ الانتهاء، وأرقامه من عملية تفعيل مسجلة خلال 6 ساعات من الرصد؛ بلا عملية يبقى للمراجعة |
 | GET | `/api/v1/messaging/reminders/preview` | `messaging.read` | معاينة بلا كتابة ولا إرسال |
 | PUT/DELETE | `/api/v1/push/token` | جهاز مصادَق (لنفسه) | تسجيل/إزالة رمز الإشعارات |
 | GET | `/api/v1/push/categories` | `settings.read` | فئات الإشعارات |

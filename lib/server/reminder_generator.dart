@@ -90,6 +90,7 @@ class ReminderGenerator {
     'debtPaid',
     'debtPartial',
     'debtAdded',
+    'archivedDebtPaid',
   ];
 
   /// تُبنى من تقدّم تاريخ الانتهاء الذي رصدته مزامنة البوابة، وأرقامها من
@@ -470,8 +471,16 @@ class ReminderGenerator {
     return Evaluation(out, skipped);
   }
 
+  Future<bool> _reversed(String opId) async => (await db.rawQuery(
+        'SELECT 1 FROM audit_corrections WHERE instr(raw_json, ?) > 0 '
+        'AND instr(raw_json, ?) > 0 LIMIT 1',
+        ['"kind":"reversal"', '"targetOpId":${jsonEncode(opId)}'],
+      ))
+          .isNotEmpty;
+
   /// تأكيد لكل تسديد أو إضافة دين ملتزمة خلال آخر 24 ساعة وبعد التفعيل، فقط
-  /// إذا بقي الرصيد كما تركته العملية (وإلا فأرقام الرسالة قديمة).
+  /// إذا بقي الرصيد كما تركته العملية (وإلا فأرقام الرسالة قديمة). تأكيد الدين
+  /// المؤرشف لا يذكر رصيداً، فيكفيه ألا تكون العملية معكوسة.
   Future<Evaluation> _confirmations(
       RulesEngine engine, List<SubscriberFacts> subs) async {
     final now = clock().toUtc();
@@ -486,7 +495,8 @@ class ReminderGenerator {
     final out = <Candidate>[];
     final skipped = <Skip>[];
     for (final row in await db.query('operations',
-        where: "status = 'committed' AND kind IN ('payment', 'charge') "
+        where: "status = 'committed' "
+            "AND kind IN ('payment', 'charge', 'archived_debt_payment') "
             'AND committed_at >= ?',
         whereArgs: [since.toIso8601String()],
         orderBy: 'committed_at ASC')) {
@@ -494,6 +504,24 @@ class ReminderGenerator {
       final f = byId[subject] ?? byId[portalIdOf[subject]];
       final amount = (row['amount'] as num?)?.toDouble() ?? 0;
       if (f == null || amount <= 0) continue;
+      if (row['kind'] == 'archived_debt_payment') {
+        const type = 'archivedDebtPaid';
+        if (await _reversed('${row['op_id']}')) {
+          skipped.add(Skip(f.id, type, 'reversed'));
+          continue;
+        }
+        final archived = engine.onOperation(
+          f,
+          type: type,
+          opId: '${row['op_id']}',
+          now: now,
+          amount: amount,
+          figures: OpFigures(type, amount: amount, paidAmount: amount),
+        );
+        if (archived.c != null) out.add(archived.c!);
+        if (archived.s != null) skipped.add(archived.s!);
+        continue;
+      }
       double? after;
       try {
         final result = jsonDecode('${row['result_json']}');
