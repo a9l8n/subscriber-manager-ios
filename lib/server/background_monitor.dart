@@ -4,15 +4,17 @@ import 'package:sqflite/sqflite.dart';
 
 import '../data/operations/external_activation_service.dart';
 import 'clock.dart';
+import 'portal_sync.dart';
 import 'push/push_service.dart';
 
-/// دورة خلفية على السيرفر الرئيسي: اكتشاف التفعيل الخارجي من بيانات البوابة
-/// المخزنة، ثم رفع أحداث الإشعارات وإرسالها. لا تكتب أي أثر مالي.
+/// دورة خلفية على السيرفر الرئيسي: مزامنة البوابة (إن هُيئت)، ثم اكتشاف التفعيل
+/// الخارجي، ثم رفع أحداث الإشعارات وإرسالها. لا تكتب أي أثر مالي.
 class BackgroundMonitor {
   BackgroundMonitor({
     required this.db,
     required this.clock,
     required this.push,
+    this.portal,
     this.interval = const Duration(minutes: 1),
     this.primary = true,
     this.mayWrite,
@@ -21,6 +23,10 @@ class BackgroundMonitor {
   final Database db;
   final Clock clock;
   final PushService push;
+  final PortalSync? portal;
+
+  /// نتيجة آخر مزامنة فعلية (غير المتجاوزة بسبب الفاصل الزمني).
+  PortalSyncResult? lastSync;
   final Duration interval;
   final bool primary;
   final Future<bool> Function()? mayWrite;
@@ -53,6 +59,13 @@ class BackgroundMonitor {
     lastError = null;
     // كل خطوة مستقلة: فشل إحداها لا يمنع الباقي.
     for (final step in <Future<Object?> Function()>[
+      () async {
+        final result = await portal?.run();
+        if (result != null && result != PortalSyncResult.throttled) {
+          lastSync = result;
+        }
+        return result;
+      },
       () => ExternalActivationService(db: db, now: clock).detectFromPortal(),
       push.collect,
       push.deliver,

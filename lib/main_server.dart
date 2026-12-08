@@ -12,6 +12,7 @@ import 'server/app_server.dart';
 import 'server/background_monitor.dart';
 import 'server/domain/domain_routes.dart';
 import 'server/ftth_portal_authenticator.dart';
+import 'server/portal_sync.dart';
 import 'server/push/push_service.dart';
 import 'server/role_control.dart';
 import 'server/server_cli.dart';
@@ -160,6 +161,9 @@ Future<void> main(List<String> args) async {
   }
   final stopFile = config?.stopFilePath;
 
+  // نفس العميل للدخول وللمزامنة: المزامنة تستعمل الجلسة المحفوظة بعد دخول الوكيل.
+  final ftth = FtthApi();
+
   WaDispatcher? dispatcherRef;
   BackgroundMonitor? monitorRef;
   final code = await runServerCli(
@@ -180,7 +184,7 @@ Future<void> main(List<String> args) async {
       final bootstrap = await AppServerBootstrap.start(
         databasePath: config.databasePath,
         portalAuthenticator: FtthApiPortalAuthenticator(
-          session: FtthPortalSession(FtthApi()),
+          session: FtthPortalSession(ftth),
         ),
         bindAddress: config.bindAddress,
         allowLan: config.allowLan,
@@ -208,6 +212,8 @@ Future<void> main(List<String> args) async {
             db: db,
             clock: clock,
             push: PushService(db: db, clock: clock),
+            portal: PortalSync(
+                db: db, clock: clock, reader: FtthPortalReader(ftth)),
             primary: config.isPrimary,
             mayWrite: () async => (await role.read()).writable,
           );

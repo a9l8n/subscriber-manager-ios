@@ -261,6 +261,15 @@ class AuthService {
   }) async {
     return UnitOfWork(_db).run((txn) async {
       final now = _clock();
+      // الفحص يتكرر داخل معاملة الكتابة: دخولان متزامنان لحسابين على قاعدة
+      // جديدة لا يجعلان الثاني يحل محل الأول.
+      final existing =
+          await txn.raw.query('api_identity', where: 'id = 1', limit: 1);
+      if (existing.isNotEmpty &&
+          existing.first['portal_account_id'] != identity.portalAccountId) {
+        throw const ApiAuthException('agent_mismatch',
+            'هذا السيرفر مرتبط بحساب وكيل آخر', status: 403);
+      }
       // هوية الوكيل الموثوقة (آخر اسم حقيقي من البوابة) تُحفظ للعرض عند الانقطاع.
       await txn.raw.insert(
         'api_identity',
