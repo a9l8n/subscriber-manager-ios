@@ -1,6 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
-import 'key_manager.dart';
+import 'key_contract.dart';
 
 /// لا محرك تشفير متاح: يُرفض الفتح. لا رجوع صامت إلى SQLite عادي.
 class EncryptionUnavailableException implements Exception {

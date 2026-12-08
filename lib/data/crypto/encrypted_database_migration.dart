@@ -5,7 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import '../db/migration.dart';
 import '../db/migration_runner.dart';
 import 'database_cipher.dart';
-import 'key_manager.dart';
+import 'key_contract.dart';
 
 class EncryptedMigrationResult {
   const EncryptedMigrationResult({

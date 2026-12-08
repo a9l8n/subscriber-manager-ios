@@ -6,7 +6,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../crypto/database_cipher.dart';
 import '../crypto/encrypted_database_migration.dart';
-import '../crypto/key_manager.dart';
+import '../crypto/key_contract.dart';
 import '../db/database_scheduler.dart';
 import '../db/migration.dart';
 import '../db/migration_catalog.dart';
@@ -14,6 +14,7 @@ import '../db/migration_runner.dart';
 import 'backup_format.dart';
 import 'financial_integrity_fingerprint.dart';
 import 'operation_history_fingerprint.dart';
+import 'schema_fingerprint.dart';
 import 'staging_cleanup_journal.dart';
 import 'storage_operations.dart';
 
@@ -69,6 +70,25 @@ class RestoreOutcome {
   final String backupId;
   final bool committed;
   final String? beforePath;
+}
+
+/// نتيجة الاسترداد عند بدء التشغيل: حالة journal الاستعادة + تنظيف staging
+/// + مصير ملفات المرشّح اليتيمة. لا تُحذف أي قاعدة ولا نسخة تراجع هنا.
+class StartupRecoveryReport {
+  const StartupRecoveryReport({
+    required this.restore,
+    required this.cleanup,
+    required this.removedCandidates,
+    required this.remainingCandidates,
+  });
+
+  final String restore;
+  final StagingCleanupReport cleanup;
+  final List<String> removedCandidates;
+  final List<String> remainingCandidates;
+
+  /// حالة لا يجوز معها فتح القاعدة للاستخدام العادي.
+  bool get blocked => restore == 'needs-manual' || restore == 'journal-corrupt';
 }
 
 /// استعادة آمنة من نسخة مشفرة:
@@ -181,6 +201,13 @@ class RestoreService {
         }
         counts = await _tableCounts(stagingDb);
         financial = await FinancialIntegrityFingerprint.snapshot(stagingDb);
+        if (manifest.schemaFingerprint.isNotEmpty) {
+          final actualSchema = await SchemaFingerprint.of(stagingDb);
+          if (actualSchema != manifest.schemaFingerprint) {
+            throw const BackupVerificationException(
+                'بصمة المخطط لا تطابق (جدول/فهرس/مشغّل/قيد)');
+          }
+        }
       } finally {
         await stagingDb.close();
       }
@@ -462,6 +489,12 @@ class RestoreService {
           throw const BackupVerificationException(
               'البصمة المالية للمرشّح لا تطابق');
         }
+        if (verification.manifest.schemaFingerprint.isNotEmpty &&
+            await SchemaFingerprint.of(candidateDb) !=
+                verification.manifest.schemaFingerprint) {
+          throw const BackupVerificationException(
+              'بصمة مخطط المرشّح لا تطابق');
+        }
       }
 
       final stagingKey = verification.stagingKey;
@@ -584,14 +617,75 @@ class RestoreService {
       DatabaseScheduler.exclusive(targetPath, _recoverImpl);
 
   /// للاستدعاء عند بدء التطبيق: استعادة الحالة ثم التنظيف المعلّق ثم حذف
-  /// بقايا staging النصية.
-  Future<String> recoverAndCleanupOnStartup() =>
-      DatabaseScheduler.exclusive(targetPath, () async {
-        final result = await _recoverImpl();
-        await _recoverPendingCleanupLocked();
-        await cleanupLeftovers();
-        return result;
-      });
+  /// بقايا staging النصية (التوافق الخلفي: حالة الاستعادة فقط).
+  Future<String> recoverAndCleanupOnStartup() async =>
+      (await recoverForStartup()).restore;
+
+  /// الاسترداد الكامل عند بدء التشغيل تحت القفل الحصري.
+  ///
+  /// - يعيد حالة journal الاستعادة ويستعيد سجل التنظيف الدائم.
+  /// - لا يحذف القاعدة النشطة ولا نسخة التراجع ولا journal الاستعادة.
+  /// - ملفات المرشّح اليتيمة (`<target>.restore-candidate-*`) تُحذف فقط بعد
+  ///   انتهاء الاستعادة إلى حالة نهائية أو عدم وجود journal؛ في `needs-manual`
+  ///   أو `journal-corrupt` تبقى للمراجعة اليدوية.
+  /// - قابل للتكرار: الملف المحذوف/المفقود يُسقط بلا حذف ثانٍ.
+  Future<StartupRecoveryReport> recoverForStartup({
+    Duration lockTimeout = const Duration(seconds: 10),
+  }) =>
+      DatabaseScheduler.exclusive(targetPath, _recoverForStartupLocked,
+          lockTimeout: lockTimeout);
+
+  Future<StartupRecoveryReport> _recoverForStartupLocked() async {
+    final restore = await _recoverImpl();
+    // انقطاع بين كتابة السجل المؤقت وإعادة تسميته: المحتوى الكامل موجود في
+    // `.writing`، فتُرقّى قبل الاسترداد بدل تجاهلها وفقدان قائمة التنظيف.
+    final journalPath = '$targetPath.staging-cleanup.json';
+    if (!await storage.exists(journalPath) &&
+        await storage.exists('$journalPath.writing')) {
+      await storage.rename('$journalPath.writing', journalPath);
+    }
+    final cleanup = await storage.exists(journalPath)
+        ? await _recoverPendingCleanupLocked()
+        : const StagingCleanupReport(
+            deleted: [], remaining: [], refused: []);
+    await cleanupLeftovers();
+
+    final removed = <String>[];
+    final remaining = <String>[];
+    if (restore != 'needs-manual' && restore != 'journal-corrupt') {
+      final parent = Directory(File(targetPath).parent.path);
+      if (await parent.exists()) {
+        final prefix = '$targetPath.restore-candidate-';
+        final candidates = <String>{};
+        for (final entity in parent.listSync()) {
+          if (entity is File && entity.path.startsWith(prefix)) {
+            candidates.add(_withoutSqliteSuffix(entity.path));
+          }
+        }
+        for (final candidate in candidates.toList()..sort()) {
+          for (final p in [..._sqliteSuffixes.map((s) => '$candidate$s'),
+              candidate]) {
+            try {
+              await storage.delete(p);
+              if (await storage.exists(p)) {
+                remaining.add(p);
+              } else if (p == candidate) {
+                removed.add(candidate);
+              }
+            } catch (_) {
+              remaining.add(p);
+            }
+          }
+        }
+      }
+    }
+    return StartupRecoveryReport(
+      restore: restore,
+      cleanup: cleanup,
+      removedCandidates: removed,
+      remainingCandidates: remaining,
+    );
+  }
 
   Future<String> _recoverImpl() async {
     final journal = File('$targetPath.restore-journal.json');

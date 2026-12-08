@@ -7,13 +7,14 @@ import 'package:cryptography/cryptography.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../crypto/database_cipher.dart';
-import '../crypto/key_manager.dart';
+import '../crypto/key_contract.dart';
 import '../db/database_scheduler.dart';
 import '../db/migration_catalog.dart';
 import '../import/legacy_field_policy.dart';
 import 'backup_format.dart';
 import 'financial_integrity_fingerprint.dart';
 import 'operation_history_fingerprint.dart';
+import 'schema_fingerprint.dart';
 import 'staging_cleanup_journal.dart';
 import 'storage_operations.dart';
 
@@ -85,8 +86,7 @@ class DatabaseBackupService {
           'SQLCipher غير متاح لإنشاء حمولة نسخة مشفّرة؛ لا يُنشأ بديل نصي');
     }
 
-    final tempDir = tempDirectory ??
-        await Directory.systemTemp.createTemp('wakeel_backup_');
+    final tempDir = tempDirectory ?? await _newRunDirectory();
     final portablePath =
         '${tempDir.path}${Platform.pathSeparator}portable-${_hex(8)}.db';
     try {
@@ -115,8 +115,11 @@ class DatabaseBackupService {
             final hasSequence =
                 sequence.first['m'] != null && sequence.first['p'] != null;
             if (hasSequence) {
+              // sqlite_sequence بلا قيد تفرّد على name، فـINSERT OR REPLACE
+              // كان يضيف صفاً مكرراً في كل نسخة. يُفرَّغ أولاً ثم يُنسخ.
+              await db.rawQuery('DELETE FROM portable.sqlite_sequence');
               await db.rawQuery('''
-                INSERT OR REPLACE INTO portable.sqlite_sequence(name, seq)
+                INSERT INTO portable.sqlite_sequence(name, seq)
                 SELECT name, seq FROM main.sqlite_sequence
               ''');
             }
@@ -138,6 +141,7 @@ class DatabaseBackupService {
       Map<String, int> counts;
       Map<String, dynamic> financial;
       String fingerprint;
+      String schemaFingerprint;
       ({int watermark, String chain}) history;
       try {
         await portable.execute('PRAGMA temp_store = MEMORY');
@@ -153,6 +157,7 @@ class DatabaseBackupService {
         counts = await _tableCounts(portable);
         financial = await FinancialIntegrityFingerprint.snapshot(portable);
         fingerprint = await FinancialIntegrityFingerprint.hash(financial);
+        schemaFingerprint = await SchemaFingerprint.of(portable);
         history = await OperationHistoryFingerprint.of(portable);
       } finally {
         await portable.close();
@@ -179,6 +184,7 @@ class DatabaseBackupService {
         operationEventChain: history.chain,
         databaseEncryption: BackupManifest.databaseEncryptionSqlCipher,
         databaseSalt: base64Encode(salt),
+        schemaFingerprint: schemaFingerprint,
       );
       final envelope = await BackupEnvelopeV2.seal(
         databaseBytes: bytes,
@@ -200,8 +206,75 @@ class DatabaseBackupService {
         try {
           await tempDir.delete(recursive: true);
         } catch (_) {}
+        try {
+          final root = backupTempRoot(db.path);
+          if (await root.exists() && root.listSync().isEmpty) {
+            await root.delete();
+          }
+        } catch (_) {}
       }
     }
+  }
+
+  /// جذر مجلدات التشغيل المؤقتة لنسخ هذه القاعدة (بجوارها، لا في temp النظام):
+  /// انهيار العملية يترك مساراً معروفاً قابلاً للتنظيف عند إعادة التشغيل.
+  static Directory backupTempRoot(String dbPath) =>
+      Directory('$dbPath.backup-tmp');
+
+  Future<Directory> _newRunDirectory() async {
+    final root = backupTempRoot(db.path);
+    await root.create(recursive: true);
+    final run =
+        Directory('${root.path}${Platform.pathSeparator}run-${_hex(8)}');
+    await run.create();
+    return run;
+  }
+
+  /// يحذف مجلدات التشغيل اليتيمة لنسخ [dbPath]. يُستدعى عند بدء التشغيل تحت
+  /// القفل الحصري (لا نسخة جارية). لا يحذف إلا:
+  /// - مجلداً باسم `run-<16 hex>` تحت `<dbPath>.backup-tmp` نفسه (بعد حل
+  ///   الروابط، فلا junction إلى خارج الجذر)،
+  /// - وكل محتوياته ملفات SQLite من إنشاء النسخ بأسماء صارمة.
+  /// أي محتوى غير معروف يترك المجلد كاملاً للمراجعة، بلا حذف جزئي.
+  static Future<List<String>> cleanupOrphanTempDirs(String dbPath) async {
+    final root = backupTempRoot(dbPath);
+    if (!await root.exists()) return const [];
+    final canonicalRoot = StagingCleanupJournal.canonical(root.path);
+    final namePattern = RegExp(
+        r'^(portable|snapshot|export)-[0-9a-f]{16}\.db(-wal|-shm|-journal)?$');
+    final removed = <String>[];
+    for (final run in root.listSync(followLinks: false)) {
+      if (run is! Directory) continue;
+      // uri.pathSegments ينتهي بعنصر فارغ للمجلدات على Windows.
+      final name = run.path.split(Platform.pathSeparator).last;
+      if (!RegExp(r'^run-[0-9a-f]{16}$').hasMatch(name)) continue;
+      final canonicalRun = StagingCleanupJournal.canonical(run.path);
+      if (!canonicalRun.startsWith('$canonicalRoot${Platform.pathSeparator}')) {
+        continue;
+      }
+      var safe = true;
+      for (final entity in run.listSync(recursive: true, followLinks: false)) {
+        if (entity is! File) {
+          safe = false;
+          break;
+        }
+        final canonical = StagingCleanupJournal.canonical(entity.path);
+        if (!canonical.startsWith('$canonicalRun${Platform.pathSeparator}') ||
+            !namePattern.hasMatch(entity.uri.pathSegments.last)) {
+          safe = false;
+          break;
+        }
+      }
+      if (!safe) continue;
+      try {
+        await run.delete(recursive: true);
+        removed.add(run.path);
+      } catch (_) {}
+    }
+    try {
+      if (await root.exists() && root.listSync().isEmpty) await root.delete();
+    } catch (_) {}
+    return removed;
   }
 
   /// يحذف ملف الحمولة المؤقتة ومرافقات SQLite (-wal/-shm/-journal).

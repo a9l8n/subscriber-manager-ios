@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../backup/startup_recovery.dart';
 import 'database_scheduler.dart';
 import 'restore_coordinator.dart';
 
@@ -76,8 +77,24 @@ class WakeelDatabase {
 
   /// يفتح (أو ينشئ) قاعدة البيانات الجديدة ويطبّق إعدادات الأمان.
   /// لا يشغّل أي ترحيل؛ الترحيل مسؤولية [MigrationRunner] صراحة.
-  static Future<WakeelDatabase> open({String? path}) async {
+  ///
+  /// قبل الفتح يُشغَّل استرداد بدء التشغيل إن وُجدت آثار استعادة/تنظيف: قاعدة
+  /// غير مستقرة لا تُفتح للاستخدام العادي. على مسار نظيف لا يفعل شيئاً.
+  static Future<WakeelDatabase> open({
+    String? path,
+    bool recoverBeforeOpen = true,
+    String? restoreStagingPath,
+    String currentAgentId = '',
+  }) async {
     final dbPath = path ?? await defaultPath();
+    if (recoverBeforeOpen) {
+      await DatabaseStartupRecovery.runIfNeeded(
+        targetPath: dbPath,
+        stagingPath:
+            restoreStagingPath ?? DatabaseStartupRecovery.stagingPathFor(dbPath),
+        currentAgentId: currentAgentId,
+      );
+    }
     // قفل مشترك عبر العزل والعمليات: يمنع فتح اتصال أثناء استعادة حصرية.
     await RestoreCoordinator.acquireShared(dbPath);
     try {

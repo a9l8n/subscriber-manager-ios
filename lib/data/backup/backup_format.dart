@@ -39,6 +39,7 @@ class BackupManifest {
     this.manifestVersion = 1,
     this.databaseEncryption = databaseEncryptionNone,
     this.databaseSalt = '',
+    this.schemaFingerprint = '',
   });
 
   static const String format = 'milano.db-backup.manifest';
@@ -69,6 +70,9 @@ class BackupManifest {
   /// ملح اشتقاق مفتاح staging المشفّر (base64)؛ ليس سراً.
   final String databaseSalt;
 
+  /// بصمة المخطط (فارغة في النسخ القديمة قبل إضافة الحقل).
+  final String schemaFingerprint;
+
   bool get hasEncryptedDatabase =>
       databaseEncryption == databaseEncryptionSqlCipher;
 
@@ -98,6 +102,8 @@ class BackupManifest {
         if (databaseEncryption != databaseEncryptionNone)
           'databaseEncryption': databaseEncryption,
         if (databaseSalt.isNotEmpty) 'databaseSalt': databaseSalt,
+        if (schemaFingerprint.isNotEmpty)
+          'schemaFingerprint': schemaFingerprint,
       };
 
   factory BackupManifest.fromJson(Object? json) {
@@ -171,6 +177,11 @@ class BackupManifest {
       throw const BackupFormatException(
           'manifest: databaseSalt بلا databaseEncryption');
     }
+    final schemaFingerprint = '${m['schemaFingerprint'] ?? ''}'.trim();
+    if (schemaFingerprint.isNotEmpty &&
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(schemaFingerprint)) {
+      throw const BackupFormatException('manifest: schemaFingerprint');
+    }
     return BackupManifest(
       manifestVersion: version,
       backupId: text('backupId'),
@@ -193,6 +204,7 @@ class BackupManifest {
       operationEventChain: historyChain,
       databaseEncryption: databaseEncryption,
       databaseSalt: databaseSalt,
+      schemaFingerprint: schemaFingerprint,
     );
   }
 }
