@@ -6,14 +6,18 @@ import '../../data/write/write_errors.dart';
 import '../api_server.dart';
 import '../api_tokens.dart';
 import '../clock.dart';
+import '../wa_gateway.dart';
 
 /// الخدمات المشتركة لمسارات النطاق (CS2): نفس اتصال القاعدة والساعة التي
 /// يستخدمها السيرفر، بلا اتصال ثانٍ ولا قاعدة موازية.
 class DomainServices {
-  const DomainServices({required this.db, required this.clock});
+  const DomainServices({required this.db, required this.clock, this.gateway});
 
   final Database db;
   final Clock clock;
+
+  /// بوابة الواتساب عند تهيئتها في بيئة التشغيل؛ غيابها يعني رفض الإرسال.
+  final WaGateway? gateway;
 }
 
 /// عدد صحيح من الاستعلام مع حدين: القيمة غير الرقمية خطأ 400، والحدود تقصّ.
@@ -46,8 +50,9 @@ double requireAmount(Map<String, Object?> body, String key,
     {bool allowZero = false}) {
   final amount = _amount(body[key], key);
   if (amount < 0 || (!allowZero && amount == 0)) {
-    throw ApiError.badRequest(
-        allowZero ? 'الحقل "$key" لا يقبل قيمة سالبة' : 'الحقل "$key" يجب أن يكون أكبر من صفر');
+    throw ApiError.badRequest(allowZero
+        ? 'الحقل "$key" لا يقبل قيمة سالبة'
+        : 'الحقل "$key" يجب أن يكون أكبر من صفر');
   }
   return amount;
 }
@@ -64,7 +69,8 @@ DateTime? optionalDate(Map<String, Object?> body, String key) {
   final raw = (body[key] ?? '').toString().trim();
   if (raw.isEmpty) return null;
   final parsed = DateTime.tryParse(raw);
-  if (parsed == null) throw ApiError.badRequest('الحقل "$key" ليس تاريخاً صالحاً');
+  if (parsed == null)
+    throw ApiError.badRequest('الحقل "$key" ليس تاريخاً صالحاً');
   return parsed;
 }
 
@@ -93,9 +99,8 @@ Map<String, Object?> ledgerEntryJson(LedgerEntryRow row) => {
       'description': row.description,
       'fundingAccount': row.fundingAccount,
       'archiveCycleId': row.archiveCycleId,
-      'priorDebtPayment': row.priorDebtPayment == null
-          ? null
-          : row.priorDebtPayment != 0,
+      'priorDebtPayment':
+          row.priorDebtPayment == null ? null : row.priorDebtPayment != 0,
       'rebateMonth': row.rebateMonth,
       'category': row.category,
       'removed': row.removed,
@@ -143,16 +148,16 @@ ApiError writeErrorToApi(Object error) {
         'هوية المشترك تطابق أكثر من عميل محلي؛ راجع البيانات قبل المحاولة.');
   }
   if (error is HistoricalOperationConflict) {
-    return ApiError(409, 'operation_conflict',
-        'معرّف العملية يتعارض مع سجل تاريخي محفوظ.');
+    return ApiError(
+        409, 'operation_conflict', 'معرّف العملية يتعارض مع سجل تاريخي محفوظ.');
   }
   if (error is SemanticDuplicateException) {
     return ApiError(409, 'semantic_duplicate',
         'العملية التجارية مسجلة مسبقاً بمعرّف عملية آخر.');
   }
   if (error is OperationPayloadConflict) {
-    return ApiError(409, 'operation_conflict',
-        'نفس معرّف العملية مستخدم ببيانات مختلفة.');
+    return ApiError(
+        409, 'operation_conflict', 'نفس معرّف العملية مستخدم ببيانات مختلفة.');
   }
   if (error is StaleAllocationSnapshotException) {
     return ApiError(409, 'stale_snapshot',

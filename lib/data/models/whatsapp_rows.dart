@@ -81,6 +81,12 @@ class WaOutboxRow extends DbRow {
   bool get rejected => flag('rejected');
   String? get error => textOrNull('error');
   String get createdAt => text('created_at');
+  String? get subscriberId => textOrNull('subscriber_id');
+  String? get eventType => textOrNull('event_type');
+  String? get scheduledAt => textOrNull('scheduled_at');
+  String? get expiresAt => textOrNull('expires_at');
+  String? get updatedAt => textOrNull('updated_at');
+  int get attempts => integer('attempts');
 }
 
 class WaRevisionRow extends DbRow {

@@ -96,9 +96,10 @@ class WhatsappService {
 
   // ───────── الحالة الدائمة ─────────
 
-  Future<Object?> stateValue(String key) => ReadSession.run(db, (session) async {
-        final row = await session.first('wa_state',
-            where: 'key = ?', whereArgs: [key]);
+  Future<Object?> stateValue(String key) =>
+      ReadSession.run(db, (session) async {
+        final row =
+            await session.first('wa_state', where: 'key = ?', whereArgs: [key]);
         if (row == null) return null;
         return jsonDecode('${row['value_json']}');
       });
@@ -133,7 +134,9 @@ class WhatsappService {
   }
 
   Future<void> setQuietHours(
-          {required bool enabled, required int startMinute, required int endMinute}) =>
+          {required bool enabled,
+          required int startMinute,
+          required int endMinute}) =>
       UnitOfWork(db).run((txn) => _putState(txn, quietHoursKey, {
             'enabled': enabled,
             'start': startMinute.clamp(0, 1439),
@@ -167,8 +170,8 @@ class WhatsappService {
         ? (minute >= quiet.start && minute < quiet.end)
         : (minute >= quiet.start || minute < quiet.end);
     if (!inQuiet) return at;
-    var endWall = DateTime.utc(wall.year, wall.month, wall.day,
-        quiet.end ~/ 60, quiet.end % 60);
+    var endWall = DateTime.utc(
+        wall.year, wall.month, wall.day, quiet.end ~/ 60, quiet.end % 60);
     if (!endWall.isAfter(wall)) endWall = endWall.add(const Duration(days: 1));
     // نهاية الهدوء ساعة جدارية بغدادية → نحوّلها للحظة مطلقة.
     return endWall.subtract(BaghdadTime.offset);
@@ -187,7 +190,9 @@ class WhatsappService {
         return;
       }
       final consent = await txn.query('wa_consents',
-          where: 'subscriber_id = ?', whereArgs: [request.subscriberId], limit: 1);
+          where: 'subscriber_id = ?',
+          whereArgs: [request.subscriberId],
+          limit: 1);
       final status = consent.isEmpty ? 'unknown' : '${consent.first['status']}';
       if (request.kind == WaMessageKind.reminder && status != 'optedIn') {
         throw StateError('لا موافقة صريحة على رسائل الواتساب لهذا المشترك');
@@ -220,8 +225,8 @@ class WhatsappService {
               where: 'business_key = ?',
               whereArgs: [request.businessKey],
               limit: 1);
-          outcome = WaEnqueueOutcome(
-              row: WaOutboxRow(row.first), created: false);
+          outcome =
+              WaEnqueueOutcome(row: WaOutboxRow(row.first), created: false);
           return;
         }
         rethrow;
@@ -271,8 +276,8 @@ class WhatsappService {
 
   Future<WaOutboxRow?> outboxItem(String opId) =>
       ReadSession.run(db, (session) async {
-        final row = await session.first('wa_outbox',
-            where: 'op_id = ?', whereArgs: [opId]);
+        final row = await session
+            .first('wa_outbox', where: 'op_id = ?', whereArgs: [opId]);
         return row == null ? null : WaOutboxRow(row);
       });
 
@@ -284,8 +289,7 @@ class WhatsappService {
   }) =>
       UnitOfWork(db).run((txn) async {
         if (eventTypes.isEmpty) return 0;
-        final marks =
-            List.filled(eventTypes.length, '?').join(',');
+        final marks = List.filled(eventTypes.length, '?').join(',');
         return txn.update(
           'wa_outbox',
           {'status': 'cancelled', 'error': reason, 'updated_at': _stamp},
@@ -383,6 +387,133 @@ class WhatsappService {
         if (changed != 1) {
           throw StateError('لا يمكن إعادة المحاولة إلا لفشل مؤكد (failed)');
         }
+      });
+
+  /// إدراج رسالة مجهزة للإرسال عبر البوابة (الحمولة عقد `OutgoingMessage`).
+  /// الموافقة الصريحة شرط دائماً: لا إرسال عبر البوابة بموافقة مجهولة أو مرفوضة.
+  Future<WaEnqueueOutcome> enqueuePrepared({
+    required String opId,
+    required String subscriberId,
+    required String kind,
+    required String eventType,
+    required Map<String, dynamic> payload,
+    DateTime? scheduledAt,
+    DateTime? expiresAt,
+    String? businessKey,
+  }) async {
+    late WaEnqueueOutcome outcome;
+    await UnitOfWork(db).run((txn) async {
+      final existing = await txn.query('wa_outbox',
+          where: 'op_id = ?', whereArgs: [opId], limit: 1);
+      if (existing.isNotEmpty) {
+        outcome =
+            WaEnqueueOutcome(row: WaOutboxRow(existing.first), created: false);
+        return;
+      }
+      final consent = await txn.query('wa_consents',
+          where: 'subscriber_id = ?', whereArgs: [subscriberId], limit: 1);
+      final status = consent.isEmpty ? 'unknown' : '${consent.first['status']}';
+      if (status != 'optedIn') {
+        throw StateError(
+            'لا موافقة صريحة على رسائل الواتساب لهذا المشترك ($status)');
+      }
+      try {
+        await txn.insert('wa_outbox', {
+          'op_id': opId,
+          'kind': kind,
+          'payload_json': jsonEncode(SecretScrubber.scrub(payload)),
+          'status': 'queued',
+          'rejected': 0,
+          'attempts': 0,
+          'subscriber_id': subscriberId,
+          'event_type': eventType,
+          'scheduled_at': scheduledAt?.toUtc().toIso8601String(),
+          'expires_at': expiresAt?.toUtc().toIso8601String(),
+          'business_key': businessKey,
+          'created_at': _stamp,
+          'updated_at': _stamp,
+        });
+      } on DatabaseException catch (error) {
+        if (error.isUniqueConstraintError()) {
+          final row = await txn.query('wa_outbox',
+              where: 'business_key = ?', whereArgs: [businessKey], limit: 1);
+          outcome =
+              WaEnqueueOutcome(row: WaOutboxRow(row.first), created: false);
+          return;
+        }
+        rethrow;
+      }
+      final row = await txn.query('wa_outbox',
+          where: 'op_id = ?', whereArgs: [opId], limit: 1);
+      outcome = WaEnqueueOutcome(row: WaOutboxRow(row.first), created: true);
+    });
+    return outcome;
+  }
+
+  /// البوابة استلمت الرسالة (ليس دليل تسليم). ينتقل sending → accepted.
+  Future<void> markAccepted(String opId,
+          {required String gatewayId, required String gatewayStatus}) =>
+      UnitOfWork(db).run((txn) async {
+        final rows = await txn.query('wa_outbox',
+            where: 'op_id = ?', whereArgs: [opId], limit: 1);
+        if (rows.isEmpty) throw StateError('رسالة غير موجودة: $opId');
+        final current = '${rows.first['status']}';
+        if (current == 'accepted') return;
+        if (current != 'sending') {
+          throw StateError('لا يمكن قبول رسالة بحالة $current');
+        }
+        final changed = await txn.update(
+          'wa_outbox',
+          {'status': 'accepted', 'error': null, 'updated_at': _stamp},
+          where: "op_id = ? AND status = 'sending'",
+          whereArgs: [opId],
+        );
+        if (changed != 1) throw StateError('تغيّرت حالة الرسالة أثناء القبول');
+        await txn.insert('wa_comm_log', {
+          'subscriber_id': rows.first['subscriber_id'],
+          'event_type': rows.first['event_type'],
+          'status': 'accepted',
+          'at': _stamp,
+          'raw_json': jsonEncode({
+            'opId': opId,
+            'gatewayId': gatewayId,
+            'gatewayStatus': gatewayStatus,
+          }),
+        });
+      });
+
+  /// إعادة الرسالة المحجوزة إلى الطابور بعد فشل نقل مؤكد أو غامض.
+  /// مفتاح منع التكرار نفسه يجعل إعادة المحاولة آمنة بلا إرسال مزدوج.
+  Future<void> requeueForRetry(String opId, {required String reason}) =>
+      UnitOfWork(db).run((txn) async {
+        final changed = await txn.update(
+          'wa_outbox',
+          {'status': 'queued', 'error': reason, 'updated_at': _stamp},
+          where: "op_id = ? AND status = 'sending'",
+          whereArgs: [opId],
+        );
+        if (changed != 1) {
+          final rows = await txn.query('wa_outbox',
+              where: 'op_id = ?', whereArgs: [opId], limit: 1);
+          if (rows.isNotEmpty && '${rows.first['status']}' == 'queued') return;
+          throw StateError('لا يمكن إعادة رسالة بهذه الحالة إلى الطابور');
+        }
+      });
+
+  /// إلغاء رسالة لم تُرسل بعد (queued/held). لا يمس المرسل ولا النهائي.
+  Future<void> cancelOutbox(String opId, {required String reason}) =>
+      UnitOfWork(db).run((txn) async {
+        final changed = await txn.update(
+          'wa_outbox',
+          {'status': 'cancelled', 'error': reason, 'updated_at': _stamp},
+          where: "op_id = ? AND status IN ('queued','held')",
+          whereArgs: [opId],
+        );
+        if (changed == 1) return;
+        final rows = await txn.query('wa_outbox',
+            where: 'op_id = ?', whereArgs: [opId], limit: 1);
+        if (rows.isNotEmpty && '${rows.first['status']}' == 'cancelled') return;
+        throw StateError('لا يمكن إلغاء رسالة بهذه الحالة');
       });
 
   // ───────── القوالب ─────────

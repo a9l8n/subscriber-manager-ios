@@ -11,6 +11,7 @@ import 'server/domain/domain_routes.dart';
 import 'server/ftth_portal_authenticator.dart';
 import 'server/server_cli.dart';
 import 'server/tls.dart';
+import 'server/wa_gateway.dart';
 import 'services/ftth_api.dart';
 
 /// مقبض رفيع حول السيرفر المضمّن في هذه العملية.
@@ -76,7 +77,13 @@ Future<void> main(List<String> args) async {
         allowLan: config.allowLan,
         port: config.port,
         tls: tls,
-        domainRoutes: (db, clock) => centralDomainRoutes(db, clock: clock),
+        domainRoutes: (db, clock) {
+          final gatewayConfig =
+              WaGatewayConfig.fromEnvironment(Platform.environment);
+          final gateway =
+              gatewayConfig == null ? null : ConnectWaGateway(gatewayConfig);
+          return centralDomainRoutes(db, clock: clock, gateway: gateway);
+        },
       );
       return _BootstrapHandle(bootstrap);
     },

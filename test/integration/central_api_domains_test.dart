@@ -10,9 +10,29 @@ import 'package:wakeel_app/data/finance/financial_dashboard.dart';
 import 'package:wakeel_app/server/agent_identity.dart';
 import 'package:wakeel_app/server/api_server.dart';
 import 'package:wakeel_app/server/domain/domain_routes.dart';
+import 'package:wakeel_app/server/wa_gateway.dart';
+import 'package:wakeel_app/services/messaging/gateway_models.dart';
 
 import '../support/financial_fixtures.dart';
 import '../support/relational_env.dart';
+
+class _FakeGateway implements WaGateway {
+  final List<OutgoingMessage> sent = [];
+  Object? error;
+
+  @override
+  Future<WaGatewayAck> enqueue(OutgoingMessage message) async {
+    final failure = error;
+    if (failure != null) throw failure;
+    sent.add(message);
+    return WaGatewayAck(
+      idempotencyKey: message.idempotencyKey,
+      duplicate: false,
+      status: 'scheduled',
+      gatewayId: 'gw_${sent.length}',
+    );
+  }
+}
 
 class _FakePortal implements PortalAuthenticator {
   final Map<String, String> users = {'agent': 'portal-pass'};
@@ -99,17 +119,20 @@ void main() {
   late MilanoApiServer server;
   late _Client client;
   late DateTime now;
+  late _FakeGateway gateway;
 
   setUp(() async {
     env = RelationalEnv();
     await env.setUp();
     now = DateTime.utc(2026, 1, 10, 12);
+    gateway = _FakeGateway();
     server = MilanoApiServer(
       db: env.db,
       portalAuthenticator: _FakePortal(),
       clock: () => now,
       random: Random(7),
-      extraRoutes: centralDomainRoutes(env.db, clock: () => now),
+      extraRoutes:
+          centralDomainRoutes(env.db, clock: () => now, gateway: gateway),
     );
     await server.start();
     client = _Client(server.baseUri);
@@ -1172,6 +1195,222 @@ void main() {
       expect(audits.length, 1);
       expect('${audits.first['detail_json']}', isNot(contains(passphrase)));
       expect('${audits.first['detail_json']}', contains(id));
+    });
+  });
+
+  group('الواتساب المركزي عبر البوابة', () {
+    Future<void> seedSubscriber() async {
+      await env.db.insert('subscribers', {
+        'id': 'C-WA',
+        'portal_subscription_id': 'S-WA',
+        'username': 'wa-sub',
+        'name': 'مشترك واتساب',
+        'phone': '9647700000001',
+        'opening_debt': 0,
+        'ledger_adjust': 0,
+        'ledger_version': 1,
+        'legacy_debt': 0,
+        'suspended': 0,
+        'legacy_seq': 1,
+        'raw_json': '{}',
+        'created_at': '',
+        'updated_at': '',
+      });
+      await env.db.insert('wa_revisions', {
+        'subscriber_id': 'S-WA',
+        'rev': 7,
+        'at': now.subtract(const Duration(minutes: 1)).toIso8601String(),
+      });
+    }
+
+    Future<void> setConsent(String token, String status) async {
+      final res = await client.put('/api/v1/messaging/consent/S-WA',
+          token: token,
+          idempotencyKey: 'consent-$status',
+          body: {'status': status});
+      expect(res.status, 200, reason: res.text);
+    }
+
+    Future<_Res> enqueue(String token,
+            {String key = 'wa-1', Map<String, Object?> extra = const {}}) =>
+        client.post('/api/v1/messaging/messages',
+            token: token,
+            idempotencyKey: key,
+            body: {
+              'subscriberId': 'S-WA',
+              'eventType': 'debtReminder',
+              'text': 'تذكير ودّي بمبلغ مستحق',
+              'kind': 'reminder',
+              'expiresAt': now.add(const Duration(hours: 1)).toIso8601String(),
+              ...extra,
+            });
+
+    test('التجهيز: الموافقة شرط، الهاتف من المشترك، والتكرار آمن', () async {
+      await seedSubscriber();
+      final token = await login();
+
+      final noConsent = await enqueue(token);
+      expect(noConsent.status, 409, reason: noConsent.text);
+      expect((noConsent.error!)['code'], 'consent_required');
+      expect(await countRows('SELECT COUNT(*) AS n FROM wa_outbox'), 0);
+
+      await setConsent(token, 'optedIn');
+
+      final withPhone = await enqueue(token,
+          key: 'wa-phone', extra: {'phone': '9647000000000'});
+      expect(withPhone.status, 400);
+
+      final created = await enqueue(token);
+      expect(created.status, 200, reason: created.text);
+      final opId = created.data!['opId'] as String;
+      final rows = await env.db.rawQuery(
+          'SELECT payload_json, subscriber_id FROM wa_outbox WHERE op_id = ?',
+          [opId]);
+      expect(rows.length, 1);
+      final payload =
+          jsonDecode('${rows.first['payload_json']}') as Map<String, dynamic>;
+      expect(payload['phone'], '9647700000001');
+      expect(payload['validationRequired'], true);
+      expect(payload['subscriberRevision'], 7);
+
+      final replay = await enqueue(token);
+      expect(replay.status, 200);
+      expect(replay.data!['opId'], opId);
+      expect(await countRows('SELECT COUNT(*) AS n FROM wa_outbox'), 1);
+
+      final dry = await enqueue(token, key: 'wa-dry', extra: {'dryRun': true});
+      expect(dry.status, 200, reason: dry.text);
+      expect('${dry.data!['idempotencyKey']}'.startsWith('dry:'), true);
+
+      final badExpiry = await enqueue(token, key: 'wa-bad', extra: {
+        'expiresAt': now.subtract(const Duration(hours: 1)).toIso8601String()
+      });
+      expect(badExpiry.status, 400);
+    });
+
+    test('الإرسال: يمر عبر البوابة مرة واحدة، والاستلام ليس تسليماً', () async {
+      await seedSubscriber();
+      final token = await login();
+      await setConsent(token, 'optedIn');
+      final created = await enqueue(token, key: 'wa-send');
+      expect(created.status, 200, reason: created.text);
+      final opId = created.data!['opId'] as String;
+
+      final sent = await client.post('/api/v1/messaging/outbox/$opId/send',
+          token: token, idempotencyKey: 'send-1');
+      expect(sent.status, 200, reason: sent.text);
+      expect(sent.data!['accepted'], true);
+      expect(sent.data!['delivered'], false);
+      expect(gateway.sent.length, 1);
+      expect(gateway.sent.first.validationRequired, true);
+      expect(gateway.sent.first.subscriberId, 'S-WA');
+      expect(gateway.sent.first.phone, '9647700000001');
+      final row = await env.db
+          .rawQuery('SELECT status FROM wa_outbox WHERE op_id = ?', [opId]);
+      expect(row.first['status'], 'accepted');
+
+      final replay = await client.post('/api/v1/messaging/outbox/$opId/send',
+          token: token, idempotencyKey: 'send-1');
+      expect(replay.status, 200);
+      expect(gateway.sent.length, 1);
+
+      final again = await client.post('/api/v1/messaging/outbox/$opId/send',
+          token: token, idempotencyKey: 'send-2');
+      expect(again.status, 409, reason: again.text);
+    });
+
+    test('فشل البوابة يعيد الرسالة للطابور ولا يعلن نجاحاً', () async {
+      await seedSubscriber();
+      final token = await login();
+      await setConsent(token, 'optedIn');
+      final created = await enqueue(token, key: 'wa-fail');
+      final opId = created.data!['opId'] as String;
+
+      gateway.error = const GatewayOffline('انقطاع تجريبي');
+      final failed = await client.post('/api/v1/messaging/outbox/$opId/send',
+          token: token, idempotencyKey: 'send-fail-1');
+      expect(failed.status, 503, reason: failed.text);
+      expect(gateway.sent, isEmpty);
+      final row = await env.db
+          .rawQuery('SELECT status FROM wa_outbox WHERE op_id = ?', [opId]);
+      expect(row.first['status'], 'queued');
+
+      gateway.error = null;
+      final retried = await client.post('/api/v1/messaging/outbox/$opId/send',
+          token: token, idempotencyKey: 'send-fail-2');
+      expect(retried.status, 200, reason: retried.text);
+      expect(gateway.sent.length, 1);
+    });
+
+    test('الإيقاف الطارئ والموافقة الملغاة يمنعان الإرسال', () async {
+      await seedSubscriber();
+      final token = await login();
+      await setConsent(token, 'optedIn');
+      final created = await enqueue(token, key: 'wa-block');
+      final opId = created.data!['opId'] as String;
+
+      final stop = await client.post('/api/v1/messaging/emergency-stop',
+          token: token, idempotencyKey: 'stop-wa', body: {'active': true});
+      expect(stop.status, 200);
+      final blocked = await client.post('/api/v1/messaging/outbox/$opId/send',
+          token: token, idempotencyKey: 'send-block-1');
+      expect(blocked.status, 409, reason: blocked.text);
+      expect(gateway.sent, isEmpty);
+
+      await client.post('/api/v1/messaging/emergency-stop',
+          token: token,
+          idempotencyKey: 'stop-wa-clear',
+          body: {'active': false});
+      await setConsent(token, 'optedOut');
+      final denied = await client.post('/api/v1/messaging/outbox/$opId/send',
+          token: token, idempotencyKey: 'send-block-2');
+      expect(denied.status, 409, reason: denied.text);
+      expect((denied.error!)['code'], 'consent_required');
+      expect(gateway.sent, isEmpty);
+      final row = await env.db
+          .rawQuery('SELECT status FROM wa_outbox WHERE op_id = ?', [opId]);
+      expect(row.first['status'], 'queued');
+    });
+
+    test('إلغاء التذكيرات القديمة لا يمس رسائل العمليات المرسلة', () async {
+      await seedSubscriber();
+      final token = await login();
+      await setConsent(token, 'optedIn');
+      Future<void> row(String op, String kind, String type, String status) =>
+          env.db.insert('wa_outbox', {
+            'op_id': op,
+            'kind': kind,
+            'payload_json': '{}',
+            'status': status,
+            'rejected': 0,
+            'subscriber_id': 'S-WA',
+            'event_type': type,
+            'created_at': now.toIso8601String(),
+          });
+      await row('r1', 'reminder', 'debtReminder', 'queued');
+      await row('r2', 'reminder', 'expiry3d', 'held');
+      await row('o1', 'operation', 'debtPaid', 'queued');
+      await row('r3', 'reminder', 'debtReminder', 'sent');
+
+      final res = await client.post('/api/v1/messaging/cancel-stale',
+          token: token,
+          idempotencyKey: 'cancel-stale-1',
+          body: {
+            'subscriberId': 'S-WA',
+            'eventTypes': ['debtReminder', 'expiry3d'],
+            'reason': 'paid',
+          });
+      expect(res.status, 200, reason: res.text);
+      expect(res.data!['cancelled'], 2);
+      final statuses = {
+        for (final r in await env.db
+            .rawQuery('SELECT op_id, status FROM wa_outbox ORDER BY op_id'))
+          '${r['op_id']}': '${r['status']}'
+      };
+      expect(statuses['r1'], 'cancelled');
+      expect(statuses['r2'], 'cancelled');
+      expect(statuses['o1'], 'queued');
+      expect(statuses['r3'], 'sent');
     });
   });
 }

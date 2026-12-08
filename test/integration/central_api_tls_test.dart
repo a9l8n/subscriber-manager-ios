@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wakeel_app/server/agent_identity.dart';
 import 'package:wakeel_app/server/api_server.dart';
 import 'package:wakeel_app/server/tls.dart';
+import 'package:wakeel_app/services/central/central_api_client.dart';
 
 import '../support/relational_env.dart';
 
@@ -140,6 +141,44 @@ void main() {
     } finally {
       wrong.close(force: true);
     }
+  }, skip: skip);
+
+  test('عميل الـAPI المركزي: تثبيت الشهادة، الدخول، ورفض غير المثبت', () async {
+    final client = CentralApiClient(
+      config: CentralApiConfig([server.baseUri]),
+      tokens: MemoryTokenStore(),
+      verifyCertificate: pins.allows,
+    );
+    final health = await client.get('/api/v1/health');
+    expect(health['status'], 'ok');
+
+    final login = await client.post('/api/v1/auth/login', body: {
+      'username': 'agent',
+      'password': 'portal-pass',
+      'deviceName': 'حاسبة المحل',
+      'platform': 'windows',
+    });
+    expect(login['token'], isA<String>());
+    expect(login['role'], 'owner');
+
+    final unauthorized = CentralApiClient(
+      config: CentralApiConfig([server.baseUri]),
+      verifyCertificate: pins.allows,
+    );
+    await expectLater(
+      unauthorized.get('/api/v1/auth/session'),
+      throwsA(predicate((e) => e is CentralApiException && e.isUnauthorized)),
+    );
+
+    final wrongPins = CertificatePinSet.fromPem([
+      '-----BEGIN CERTIFICATE-----\n${base64Encode(utf8.encode('other'))}\n-----END CERTIFICATE-----'
+    ]);
+    final untrusted = CentralApiClient(
+      config: CentralApiConfig([server.baseUri]),
+      verifyCertificate: wrongPins.allows,
+    );
+    await expectLater(untrusted.get('/api/v1/health'),
+        throwsA(isA<CentralApiIdentityException>()));
   }, skip: skip);
 
   test('HTTP العادي لا يُقبل على منفذ TLS', () async {
