@@ -25,6 +25,9 @@ class ServerCliConfig {
     this.serverRole = 'primary',
     this.encryptDatabase = false,
     this.discardPlaintext = false,
+    this.stopFilePath,
+    this.promoteAfterIsolation = false,
+    this.reason,
   });
 
   /// منفذ الـAPI المركزي الافتراضي (يطابق `MilanoServerRuntime.defaultPort`).
@@ -45,6 +48,13 @@ class ServerCliConfig {
   /// أمر لمرة واحدة: تشفير قاعدة نصية قائمة ثم الخروج.
   final bool encryptDatabase;
   final bool discardPlaintext;
+
+  /// ظهور هذا الملف طلب إيقاف نظيف (يستعمله مضيف خدمة Windows).
+  final String? stopFilePath;
+
+  /// أمر طوارئ لمرة واحدة على الاحتياطي بعد عزل الرئيسي، مع [reason].
+  final bool promoteAfterIsolation;
+  final String? reason;
 
   bool get isPrimary => serverRole == 'primary';
 
@@ -76,6 +86,8 @@ const String serverCliUsage = '''
                 [--tls-cert <pem> --tls-key <pem>]
                 [--role primary|backup]
   milano_server --database <path> --encrypt-database [--discard-plaintext]
+  milano_server --database <path> --promote-after-isolation
+                --confirm-primary-isolated --reason <text>
   milano_server --help
 
 الخيارات:
@@ -88,6 +100,10 @@ const String serverCliUsage = '''
   --role             دور الحاسبة: primary (افتراضي) أو backup (أو MILANO_SERVER_ROLE)
   --encrypt-database ترحيل قاعدة نصية إلى مشفّرة ثم الخروج (السيرفر متوقف)
   --discard-plaintext حذف الأصل النصي بعد نجاح التحقق (وإلا يبقى للرجوع)
+  --stop-file        ملف يطلب ظهوره إيقافاً نظيفاً (لمضيف الخدمة)
+  --promote-after-isolation  ترقية طارئة للاحتياطي عند تعذّر رمز التحويل
+  --confirm-primary-isolated تأكيد صريح أن الرئيسي مفصول فعلياً
+  --reason           سبب الترقية (يُسجَّل)
   --help, -h         هذه المساعدة
 
 ملاحظات:
@@ -114,6 +130,10 @@ ServerCliCommand parseServerCli(
   var help = false;
   var encryptDatabase = false;
   var discardPlaintext = false;
+  String? stopFile;
+  var promote = false;
+  var isolationConfirmed = false;
+  String? reason;
 
   String valueAfter(int index, String option) {
     if (index + 1 >= args.length) {
@@ -162,6 +182,16 @@ ServerCliCommand parseServerCli(
         encryptDatabase = true;
       case '--discard-plaintext':
         discardPlaintext = true;
+      case '--stop-file':
+        stopFile = valueAfter(i, arg);
+        i++;
+      case '--promote-after-isolation':
+        promote = true;
+      case '--confirm-primary-isolated':
+        isolationConfirmed = true;
+      case '--reason':
+        reason = valueAfter(i, arg);
+        i++;
       case '--help' || '-h':
         help = true;
       default:
@@ -215,6 +245,15 @@ ServerCliCommand parseServerCli(
         '--discard-plaintext يستعمل مع --encrypt-database فقط');
   }
 
+  if (promote && (!isolationConfirmed || (reason ?? '').trim().isEmpty)) {
+    throw const ServerCliUsageException(
+        'الترقية الطارئة تتطلب --confirm-primary-isolated و--reason');
+  }
+  if (!promote && (isolationConfirmed || reason != null)) {
+    throw const ServerCliUsageException(
+        '--confirm-primary-isolated و--reason مع --promote-after-isolation فقط');
+  }
+
   return ServerCliRun(ServerCliConfig(
     databasePath: path,
     port: port ?? envPort ?? ServerCliConfig.defaultPort,
@@ -225,6 +264,9 @@ ServerCliCommand parseServerCli(
     serverRole: effectiveRole.isEmpty ? 'primary' : effectiveRole,
     encryptDatabase: encryptDatabase,
     discardPlaintext: discardPlaintext,
+    stopFilePath: stopFile,
+    promoteAfterIsolation: promote,
+    reason: reason?.trim(),
   ));
 }
 
@@ -233,6 +275,14 @@ abstract interface class ServerCliHandle {
   int get port;
   String get host;
   Future<void> stop();
+}
+
+/// يكتمل عند ظهور ملف طلب الإيقاف.
+Future<void> waitForStopFile(String path,
+    {Duration poll = const Duration(milliseconds: 500)}) async {
+  while (!await File(path).exists()) {
+    await Future<void>.delayed(poll);
+  }
 }
 
 typedef ServerCliStarter = Future<ServerCliHandle> Function(

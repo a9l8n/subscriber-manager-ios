@@ -44,12 +44,46 @@ class _BootstrapHandle implements ServerCliHandle {
 }
 
 /// ينتظر أول إشارة إيقاف متاحة على المنصة.
-Future<void> _shutdownSignal() async {
-  final signals = <Future<ProcessSignal>>[ProcessSignal.sigint.watch().first];
+Future<void> _shutdownSignal(String? stopFile) async {
+  final signals = <Future<Object?>>[
+    ProcessSignal.sigint.watch().first,
+    if (stopFile != null) waitForStopFile(stopFile),
+  ];
   if (!Platform.isWindows) {
     signals.add(ProcessSignal.sigterm.watch().first);
   }
   await Future.any(signals);
+}
+
+/// ترقية طارئة والسيرفر متوقف؛ تمسك قفل السيرفر نفسه.
+Future<int> _promoteAfterIsolation(
+    ServerCliConfig config, ServerDatabaseEncryption encryption) async {
+  try {
+    final lock = await File('${config.databasePath}.server.lock')
+        .open(mode: FileMode.write);
+    try {
+      await lock.lock(FileLock.exclusive);
+      final db = await encryption.open(config.databasePath);
+      try {
+        final state = await ServerRoleController(
+          db: db.db,
+          instanceId:
+              await ServerRoleController.machineIdFor(config.databasePath),
+        ).promoteAfterIsolation(
+            reason: config.reason!, primaryIsolationConfirmed: true);
+        stdout.writeln('تمت الترقية؛ الجيل ${state.epoch}.');
+        stdout.writeln('لا تشغّل الرئيسي القديم إلا بدور احتياطي (--role backup).');
+        return 0;
+      } finally {
+        await db.close();
+      }
+    } finally {
+      await lock.close();
+    }
+  } catch (error) {
+    stdout.writeln('فشلت الترقية: ${error.runtimeType}');
+    return 1;
+  }
 }
 
 /// ترحيل لمرة واحدة والسيرفر متوقف؛ يمسك قفل السيرفر نفسه طوال العملية.
@@ -112,6 +146,19 @@ Future<void> main(List<String> args) async {
   if (args.contains('--encrypt-database')) {
     exit(await _encryptDatabase(args, defaultDatabasePath, encryption));
   }
+
+  final ServerCliCommand parsed;
+  try {
+    parsed = parseServerCli(args, defaultDatabasePath: defaultDatabasePath);
+  } on ServerCliUsageException catch (error) {
+    stdout.writeln('${error.message}\n\n$serverCliUsage');
+    exit(64);
+  }
+  final config = parsed is ServerCliRun ? parsed.config : null;
+  if (config != null && config.promoteAfterIsolation) {
+    exit(await _promoteAfterIsolation(config, encryption));
+  }
+  final stopFile = config?.stopFilePath;
 
   WaDispatcher? dispatcherRef;
   BackgroundMonitor? monitorRef;
@@ -177,7 +224,7 @@ Future<void> main(List<String> args) async {
       monitorRef?.start();
       return _BootstrapHandle(bootstrap, dispatcherRef, monitorRef);
     },
-    shutdown: _shutdownSignal(),
+    shutdown: _shutdownSignal(stopFile),
   );
   exit(code);
 }

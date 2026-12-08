@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -226,6 +227,43 @@ class ServerRoleController {
         await _put(txn, _instanceKey, instanceId);
         await _put(txn, _reasonKey,
             'رُقّي يدوياً بعد رمز تحويل ${parsed.epoch}');
+        return _readInTxn(txn);
+      });
+
+  /// ترقية طارئة حين يتعذر رمز التحويل (الرئيسي معطل). السيرفر لا يستطيع إثبات
+  /// العزل؛ المشغّل يقرّ به صراحةً بعد فصل الرئيسي فعلياً، ويُسجَّل السبب.
+  /// **حد معلن:** الرئيسي القديم لا يعلم بهذا؛ يجب ألا يُشغَّل إلا بدور احتياطي.
+  Future<ServerRoleState> promoteAfterIsolation({
+    required String reason,
+    required bool primaryIsolationConfirmed,
+  }) =>
+      UnitOfWork(db).run((txn) async {
+        if (!primaryIsolationConfirmed || reason.trim().isEmpty) {
+          throw const WriteFencedException(
+              'الترقية الطارئة تتطلب تأكيد عزل الرئيسي وسبباً.');
+        }
+        final state = await _readInTxn(txn);
+        if (state.writable) {
+          throw const WriteFencedException('هذه الحاسبة رئيسية بالفعل.');
+        }
+        // حاسبة سيّجت نفسها لتحويل لا تتجاوز سياجها بهذا الطريق.
+        if (state.fenced && !state.foreignCopy) {
+          throw const WriteFencedException(
+              'هذه الحاسبة مُسيَّجة لتحويل؛ استعمل إلغاء التحويل.');
+        }
+        await _put(txn, _roleKey, 'primary');
+        await _put(txn, _fencedKey, '0');
+        await _put(txn, _epochKey, '${state.epoch + 1}');
+        await _put(txn, _instanceKey, instanceId);
+        await _put(txn, _reasonKey, 'ترقية طارئة: ${reason.trim()}');
+        await txn.insert('api_audit_log', {
+          'at': _now().toUtc().toIso8601String(),
+          'actor': 'console',
+          'action': 'server.promote_after_isolation',
+          'resource': instanceId,
+          'outcome': 'success',
+          'detail_json': jsonEncode({'reason': reason.trim()}),
+        });
         return _readInTxn(txn);
       });
 
