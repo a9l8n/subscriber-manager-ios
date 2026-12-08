@@ -20,7 +20,7 @@ flutter build windows --release -t lib/main_windows.dart
 - غير مدعوم على الويندوز: تسجيل Google Drive للنسخ الاحتياطي (google_sign_in)، الإشعارات المحلية، بصمة الوجه (تتحول Windows Hello إن وُجدت). التطبيق يلتقط أخطاءها ولا يتعطل.
 - شاشة تجديد اللوحة (WebView) غير متاحة؛ الكود يفتح `https://admin.ftth.iq` بالمتصفح على الويندوز.
 - إن ظهرت أخطاء ترجمة بمكتبة معينة على الويندوز، الحل: استبدالها أو تغليف استخدامها بـ `if (Platform.isWindows)`.
-- المشروع لم يُجرَّب على الويندوز بعد (لم يُترجَم)؛ أي خطأ يظهر عند أول بناء يحتاج إصلاح بسيط.
+- بُني مدخل السيرفر `lib/main_server.dart` وجُرِّب (2026-12-08، `docs/WINDOWS_SERVICE.md`). واجهة المكتب `lib/main_windows.dart` لم يُؤهَّل تشغيلها بعد.
 
 ## نص جاهز لإرساله لـ ChatGPT
 > هذا مشروع Flutter مرفق كملف zip. أريد بناء نسخة Windows منه. اتبع ملف WINDOWS_BUILD.md،
@@ -35,7 +35,7 @@ flutter build windows --release -t lib/main_server.dart
 ```
 ثم شغّل الناتج بـ`--database <path> [--port 4848]`. الاستماع على loopback فقط،
 وسيرفر واحد لكل قاعدة (قفل ملف حصري). التسجيل كخدمة Windows والبدء التلقائي
-ما زالا مانعين: انظر `docs/WINDOWS_SERVICE.md`.
+لم يُختبرا بعد: انظر `docs/WINDOWS_SERVICE.md`.
 
 ## Google Drive على الويندوز (نسخ احتياطي تلقائي)
 - الكود جاهز: `lib/services/desktop_drive_auth.dart` + فرع الويندوز في `cloud_backup_service.dart`.
