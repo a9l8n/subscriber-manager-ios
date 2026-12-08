@@ -218,6 +218,26 @@ void main() {
         target.open(standby), throwsA(isA<ServerEncryptionStateException>()));
   });
 
+  test('هدف غير مشفّر لا يُستبدل ولا يتغير', () async {
+    final backup = await takeBackup();
+    final target = encryption(2);
+    await target.keys.loadOrCreateKey();
+    final plain = await openDatabase(standby, singleInstance: false);
+    await plain.execute('CREATE TABLE t (x INTEGER)');
+    await plain.close();
+    final before = await File(standby).readAsBytes();
+
+    await expectLater(
+        ServerRestore(encryption: target).run(
+            databasePath: standby,
+            envelopeJson: backup.envelope,
+            passphrase: _phrase,
+            agentId: 'P-1'),
+        throwsA(isA<ServerRestoreRefused>()
+            .having((e) => e.code, 'code', 'plaintext-target')));
+    expect(await File(standby).readAsBytes(), before);
+  });
+
   test('أمر الاستعادة يتطلب تأكيداً صريحاً', () {
     ServerCliCommand parse(List<String> args) =>
         parseServerCli(args, defaultDatabasePath: 'db', environment: const {});
@@ -266,5 +286,69 @@ void main() {
     await expectLater(restore(allow: true),
         throwsA(isNot(isA<ServerRestoreRefused>())));
     expect(await File(target).exists(), isFalse);
+  });
+
+  test('نسخة بمخطط أقدم تُرحَّل ثم تُستعاد ببصمتها المالية نفسها', () async {
+    final value = encryption(1);
+    final old = await value.open(primary);
+    await MigrationRunner(
+            db: old.db,
+            migrations: kMigrations
+                .where((m) => m.version <= RestoreService.oldestRestorableSchema)
+                .toList())
+        .run();
+    await old.db.insert('api_identity', {
+      'id': 1,
+      'portal_account_id': 'P-1',
+      'agent_name': 'وكيل اختبار',
+      'updated_at': '',
+    });
+    await old.db.insert('subscribers', {
+      'id': 'C-1',
+      'portal_subscription_id': 'S-1',
+      'username': 'u1',
+      'name': 'مشترك اختبار',
+      'phone': '9647700000001',
+      'opening_debt': 25000,
+      'ledger_adjust': 0,
+      'ledger_version': 1,
+      'legacy_debt': 0,
+      'suspended': 0,
+      'legacy_seq': 1,
+      'raw_json': '{}',
+      'created_at': '',
+      'updated_at': '',
+    });
+    final fingerprint = await FinancialIntegrityFingerprint.hash(
+        await FinancialIntegrityFingerprint.snapshot(old.db));
+    final artifact = await DatabaseBackupService(
+      db: old.db,
+      passphrase: _phrase,
+      context: const BackupContext(
+          agentId: 'P-1', deviceId: 'dev', appVersion: 'test'),
+    ).create();
+    expect(artifact.manifest.schemaVersion,
+        RestoreService.oldestRestorableSchema);
+    await old.close();
+
+    final target = encryption(2);
+    await ServerRestore(encryption: target).run(
+        databasePath: standby,
+        envelopeJson: artifact.envelopeJson,
+        passphrase: _phrase,
+        agentId: 'P-1');
+
+    final database = await target.open(standby);
+    final db = database.db;
+    expect(
+        (await db.rawQuery('SELECT MAX(version) AS v FROM schema_migrations'))
+            .single['v'],
+        kMigrations.last.version);
+    expect(
+        await FinancialIntegrityFingerprint.hash(
+            await FinancialIntegrityFingerprint.snapshot(db)),
+        fingerprint);
+    expect((await db.query('subscribers')).single['opening_debt'], 25000);
+    await database.close();
   });
 }

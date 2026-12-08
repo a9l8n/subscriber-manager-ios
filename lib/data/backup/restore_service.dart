@@ -126,6 +126,9 @@ class RestoreService {
 
   String get _stamp => _now().toUtc().toIso8601String().replaceAll(':', '-');
 
+  /// أقدم مخطط تُقبل نسخه: تحديث السيرفر لا يُبطل النسخ السابقة منذ هذا الإصدار.
+  static const int oldestRestorableSchema = 17;
+
   Future<RestoreVerification> verify({
     required String envelopeJson,
     required String passphrase,
@@ -138,7 +141,9 @@ class RestoreService {
       throw const BackupOwnershipMismatch(
           'النسخة تعود لوكيل مختلف عن هذا الحساب');
     }
-    if (manifest.schemaVersion != kMigrations.last.version) {
+    // الأقدم يُتحقق على مخططه ثم يُرحَّل؛ الأحدث من هذا الكود يُرفض دائماً.
+    if (manifest.schemaVersion > kMigrations.last.version ||
+        manifest.schemaVersion < oldestRestorableSchema) {
       throw UnsupportedBackupVersion(
           'إصدار مخطط النسخة ${manifest.schemaVersion} غير مدعوم (المدعوم ${kMigrations.last.version})');
     }
@@ -461,6 +466,11 @@ class RestoreService {
         }
       }
 
+      // مرشّح رُحِّل من نسخة أقدم: يزيد سجل الترحيلات ويتغير المخطط، أما صفوف
+      // النسخة وبصمتها المالية فيجب أن تبقى كما هي.
+      final upgraded = cipher != null &&
+          verification.manifest.schemaVersion < migrations.last.version;
+
       Future<void> verifyCandidate(Database candidateDb,
           {required bool encrypted}) async {
         final integrity = await candidateDb.rawQuery('PRAGMA integrity_check');
@@ -477,6 +487,7 @@ class RestoreService {
         }
         final counts = await _tableCounts(candidateDb);
         for (final entry in verification.manifest.tableCounts.entries) {
+          if (upgraded && entry.key == MigrationRunner.table) continue;
           if ((counts[entry.key] ?? 0) != entry.value) {
             throw const BackupVerificationException(
                 'أعداد صفوف المرشّح لا تطابق manifest');
@@ -489,7 +500,9 @@ class RestoreService {
           throw const BackupVerificationException(
               'البصمة المالية للمرشّح لا تطابق');
         }
-        if (verification.manifest.schemaFingerprint.isNotEmpty &&
+        // بصمة مخطط النسخة تحقّقت على staging قبل الترحيل.
+        if (!upgraded &&
+            verification.manifest.schemaFingerprint.isNotEmpty &&
             await SchemaFingerprint.of(candidateDb) !=
                 verification.manifest.schemaFingerprint) {
           throw const BackupVerificationException(

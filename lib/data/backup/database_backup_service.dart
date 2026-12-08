@@ -142,6 +142,7 @@ class DatabaseBackupService {
       Map<String, dynamic> financial;
       String fingerprint;
       String schemaFingerprint;
+      var schemaVersion = kMigrations.last.version;
       ({int watermark, String chain}) history;
       try {
         await portable.execute('PRAGMA temp_store = MEMORY');
@@ -158,6 +159,15 @@ class DatabaseBackupService {
         financial = await FinancialIntegrityFingerprint.snapshot(portable);
         fingerprint = await FinancialIntegrityFingerprint.hash(financial);
         schemaFingerprint = await SchemaFingerprint.of(portable);
+        // إصدار القاعدة المنسوخة فعلاً، لا إصدار الكود.
+        final tables = await portable.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE name = 'schema_migrations'");
+        if (tables.isNotEmpty) {
+          final rows = await portable.rawQuery(
+              'SELECT MAX(version) AS v FROM schema_migrations');
+          schemaVersion =
+              (rows.first['v'] as num?)?.toInt() ?? schemaVersion;
+        }
         history = await OperationHistoryFingerprint.of(portable);
       } finally {
         await portable.close();
@@ -170,7 +180,7 @@ class DatabaseBackupService {
         backupId: 'bk-${now.millisecondsSinceEpoch}-${_hex(6)}',
         createdAt: now.toIso8601String(),
         appVersion: context.appVersion,
-        schemaVersion: kMigrations.last.version,
+        schemaVersion: schemaVersion,
         agentId: context.agentId,
         deviceId: context.deviceId,
         operationWatermark: (financial['operationWatermark'] as num).toInt(),
