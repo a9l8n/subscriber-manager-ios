@@ -20,6 +20,9 @@ enum OwnerKind {
   zainCashToCard,
   cashToElectronic,
   electronicToCash,
+
+  /// مصروف عمل دفعه المالك من ماله الخاص: يزيد مستحقه ولا يمر بالصندوق.
+  paidOnBehalf,
 }
 
 OwnerKind? ownerKindOf(Object? s) {
@@ -103,6 +106,8 @@ class OwnerLedger {
           cash -= a;
         case OwnerKind.rebateShare:
           share += a;
+        case OwnerKind.paidOnBehalf:
+          cin += a;
         case OwnerKind.settlement:
           settlements += a;
           // تسديد سابق سُجّل خروجه من الصندوق قبل ذلك: لا يُخصم مرتين.

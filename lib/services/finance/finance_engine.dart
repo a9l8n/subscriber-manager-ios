@@ -160,6 +160,9 @@ class FinSummary {
   /// صافي حركة صندوق التجارة (بيع/شراء/مرتجع/تحصيل) من حركات `trade_*`.
   /// منفصل عن إيرادات الاشتراكات ولا يدخل ربحها.
   final double tradeCashNet;
+
+  /// الجزء المدفوع نقداً فقط من حركة التجارة: وحده يدخل الصندوق النقدي.
+  final double tradeCashBoxNet;
   final int archivedDebtCount;
   /// تفاصيل تحصيل الديون السابقة (الحركة + الجزء المحتسب منها): مجموعها = previousDebtCollected.
   final List<({FinTx tx, double amount})> previousCollections;
@@ -185,6 +188,7 @@ class FinSummary {
     this.workLiquidAdjustment = 0,
     this.workCashAdjustment = 0,
     this.tradeCashNet = 0,
+    this.tradeCashBoxNet = 0,
     this.archivedDebtCount = 0,
     this.previousCollections = const [],
     required this.paymentsCount,
@@ -221,7 +225,7 @@ class FinSummary {
   /// تُخصم من الصندوق النقدي التعبئة المموّلة منه فقط.
   double get cashBoxFlow =>
       collected + archivedDebtCollected + rebateReceived - expenses -
-      fundingFrom(FinanceAccount.cash) + workCashAdjustment + tradeCashNet;
+      fundingFrom(FinanceAccount.cash) + workCashAdjustment + tradeCashBoxNet;
 
   /// الإيراد المحاسبي للفترة (استحقاق).
   double get accrualRevenue =>
@@ -533,6 +537,7 @@ class FinanceEngine {
     var activationCosts = 0.0;
     var workLiquidAdjustment = 0.0, workCashAdjustment = 0.0;
     var tradeCashNet = 0.0;
+    var tradeCashBoxNet = 0.0;
     final payers = <String>{};
     final reductions = <FinTx>[];
     final prevList = <({FinTx tx, double amount})>[];
@@ -600,8 +605,13 @@ class FinanceEngine {
         case FinKind.rebate:
           reb += t.amount;
         case FinKind.other:
-          if (TradeLedgerTypes.inflows.contains(t.type)) tradeCashNet += t.amount;
-          if (TradeLedgerTypes.outflows.contains(t.type)) tradeCashNet -= t.amount;
+          final signed = TradeLedgerTypes.inflows.contains(t.type)
+              ? t.amount
+              : TradeLedgerTypes.outflows.contains(t.type)
+                  ? -t.amount
+                  : 0.0;
+          tradeCashNet += signed;
+          if (t.fundingAccount == FinanceAccount.cash) tradeCashBoxNet += signed;
       }
     }
     final priorLeft = <String, double>{};
@@ -646,6 +656,7 @@ class FinanceEngine {
       workLiquidAdjustment: workLiquidAdjustment,
       workCashAdjustment: workCashAdjustment,
       tradeCashNet: tradeCashNet,
+      tradeCashBoxNet: tradeCashBoxNet,
       archivedDebtCount: arcN,
       previousCollections: List.unmodifiable(prevList),
       unpairedCount: unpN,

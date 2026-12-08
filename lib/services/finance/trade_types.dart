@@ -11,6 +11,9 @@ abstract final class TradeLedgerTypes {
   static const receivableCollection = 'trade_receivable_collection';
   static const payablePayment = 'trade_payable_payment';
 
+  /// نقل أو مصروف مباشر على بضاعة دُفع من صندوق العمل.
+  static const charge = 'trade_charge';
+
   /// كل الأنواع المعروفة (لتمييزها عن الأنواع المجهولة في المحرك).
   static const all = <String>{
     purchase,
@@ -19,6 +22,7 @@ abstract final class TradeLedgerTypes {
     saleRefund,
     receivableCollection,
     payablePayment,
+    charge,
   };
 
   /// الأنواع التي تزيد الصندوق النقدي.
@@ -33,6 +37,7 @@ abstract final class TradeLedgerTypes {
     purchase,
     saleRefund,
     payablePayment,
+    charge,
   };
 
   static bool isTrade(Object? type) => all.contains('$type');

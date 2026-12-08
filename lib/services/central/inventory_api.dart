@@ -36,6 +36,18 @@ class InventoryApi {
           '/api/v1/inventory/$collection/${Uri.encodeComponent(id)}', body,
           idempotencyKey);
 
+  Future<Map<String, dynamic>> invoiceCharges(String invoiceId) => client.get(
+      '/api/v1/inventory/invoices/${Uri.encodeComponent(invoiceId)}/charges');
+
+  Future<Map<String, dynamic>> payCharge(
+          String chargeId, Map<String, Object?> body,
+          {required String idempotencyKey}) =>
+      _write(
+          'POST',
+          '/api/v1/inventory/charges/${Uri.encodeComponent(chargeId)}/payments',
+          body,
+          idempotencyKey);
+
   Future<Map<String, dynamic>> product(String id) =>
       client.get('/api/v1/inventory/products/${Uri.encodeComponent(id)}');
 

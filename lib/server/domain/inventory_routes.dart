@@ -158,6 +158,9 @@ Map<String, Object?> _invoiceJson(Map<String, Object?> row) => {
       'subtotalMicro': row['subtotal_micro'],
       'discountMicro': row['discount_micro'],
       'transportMicro': row['transport_micro'],
+      'transportMode': row['transport_mode'],
+      'allocationMethod': row['allocation_method'],
+      'chargesMicro': row['charges_micro'],
       'totalMicro': row['total_micro'],
       'costMicro': row['cost_micro'],
       'profitMicro': row['profit_micro'],
@@ -245,9 +248,34 @@ List<InvoiceLineInput> _invoiceLines(Map<String, Object?> body) {
       unitPrice: optionalAmount(item, 'unitPrice') ?? 0,
       lineDiscount: optionalAmount(item, 'lineDiscount') ?? 0,
       serials: serials,
+      weight: optionalAmount(item, 'weight'),
+      chargeShare: optionalAmount(item, 'chargeShare'),
     ));
   }
   return lines;
+}
+
+List<InvoiceChargeInput> _invoiceCharges(Map<String, Object?> body) {
+  final raw = body['charges'];
+  if (raw == null) return const [];
+  if (raw is! List || raw.length > 20) {
+    throw ApiError.badRequest('الحقل "charges" يجب أن يكون قائمة (حتى 20)');
+  }
+  return [
+    for (final entry in raw)
+      if (entry is Map)
+        InvoiceChargeInput(
+          kind: '${entry['kind'] ?? ''}',
+          amount: optionalAmount(Map<String, Object?>.from(entry), 'amount') ??
+              (throw ApiError.badRequest('مبلغ التكلفة مطلوب')),
+          payment: '${entry['payment'] ?? 'cash'}',
+          account: '${entry['account'] ?? 'cash'}',
+          payee: entry['payee']?.toString(),
+          note: entry['note']?.toString(),
+        )
+      else
+        throw ApiError.badRequest('كل تكلفة يجب أن تكون كائناً'),
+  ];
 }
 
 List<ReturnLineInput> _returnLines(Map<String, Object?> body) {
@@ -298,6 +326,53 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
   return [
     ..._partyRoutes(services, PartyKind.supplier, 'suppliers'),
     ..._partyRoutes(services, PartyKind.customer, 'customers'),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/invoices/:id/charges',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async {
+        final rows = await invoices()
+            .invoiceCharges((ctx.pathParams['id'] ?? '').trim());
+        return ApiResult(200, {
+          'items': [
+            for (final row in rows)
+              {
+                'id': row['id'],
+                'kind': row['kind'],
+                'amountMicro': row['amount_micro'],
+                'payment': row['payment'],
+                'payee': row['payee'],
+                'paidMicro': row['paid_micro'],
+                'dueMicro': row['due_micro'],
+              }
+          ],
+        });
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/charges/:id/payments',
+      permission: Permission.inventoryWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final amount = optionalAmount(body, 'amount');
+        if (amount == null) throw ApiError.badRequest('الحقل "amount" مطلوب');
+        try {
+          final outcome = await invoices().payCharge(
+            opId: await ApiOperationId.derive(
+                deviceId: ctx.requireAuth.deviceId,
+                idempotencyKey: requireIdempotencyKey(ctx)),
+            chargeId: (ctx.pathParams['id'] ?? '').trim(),
+            amount: amount,
+            account: ctx.optionalString(body, 'account') ?? 'cash',
+          );
+          return ApiResult(200, _invoiceOutcomeJson(outcome));
+        } catch (error) {
+          _invoiceError(error);
+        }
+      },
+    ),
     ApiRoute(
       method: 'GET',
       path: '/api/v1/inventory/products',
@@ -717,6 +792,9 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
             opId: opId,
             id: ctx.optionalString(body, 'id'),
             supplierId: ctx.optionalString(body, 'supplierId'),
+            transportMode: ctx.optionalString(body, 'transportMode'),
+            charges: _invoiceCharges(body),
+            allocation: ctx.optionalString(body, 'allocation') ?? 'value',
             paymentType: ctx.optionalString(body, 'paymentType') ?? 'cash',
             paidAmount: optionalAmount(body, 'paidAmount') ?? 0,
             account: ctx.optionalString(body, 'account') ?? 'cash',

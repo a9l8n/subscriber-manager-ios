@@ -17,6 +17,8 @@ class InvoiceLineInput {
     required this.unitPrice,
     this.lineDiscount = 0,
     this.serials = const [],
+    this.weight,
+    this.chargeShare,
   });
 
   final String productId;
@@ -24,6 +26,42 @@ class InvoiceLineInput {
   final double unitPrice;
   final double lineDiscount;
   final List<SerialInput> serials;
+
+  /// وزن السطر كاملاً (للتوزيع حسب الوزن).
+  final double? weight;
+
+  /// حصة السطر من التكاليف (للتوزيع اليدوي).
+  final double? chargeShare;
+}
+
+/// أجرة نقل أو مصروف مباشر على فاتورة شراء.
+class InvoiceChargeInput {
+  const InvoiceChargeInput({
+    required this.kind,
+    required this.amount,
+    this.payment = 'cash',
+    this.account = 'cash',
+    this.payee,
+    this.note,
+  });
+
+  /// `external_carrier` أو `owner_car` أو `direct_expense`.
+  final String kind;
+  final double amount;
+
+  /// `cash` من صندوق العمل، `credit` آجل، `owner` دفعه المالك من ماله.
+  final String payment;
+  final String account;
+  final String? payee;
+  final String? note;
+
+  Map<String, Object?> toPayload() => {
+        'kind': kind,
+        'amount': amount,
+        'payment': payment,
+        'account': account,
+        if (payee != null) 'payee': payee,
+      };
 }
 
 class SerialInput {
@@ -74,7 +112,15 @@ class TradeSummary {
     required this.payableOutstanding,
     required this.cashIn,
     required this.cashOut,
+    this.chargesPayable = 0,
+    this.returnVariance = 0,
   });
+
+  /// أجور نقل ومصاريف آجلة لم تُسدد.
+  final int chargesPayable;
+
+  /// صافي فروقات مرتجعات الشراء: موجب ربح، سالب خسارة. حساب مستقل.
+  final int returnVariance;
 
   final int salesTotal;
   final int salesCost;
@@ -98,6 +144,8 @@ class TradeSummary {
         'purchaseReturns': purchaseReturns,
         'receivableOutstanding': receivableOutstanding,
         'payableOutstanding': payableOutstanding,
+        'chargesPayable': chargesPayable,
+        'returnVariance': returnVariance,
         'cashIn': cashIn,
         'cashOut': cashOut,
         'cashNet': cashNet,
@@ -145,11 +193,17 @@ class InventoryInvoiceService {
     String account = 'cash',
     double discount = 0,
     double transport = 0,
+    String? transportMode,
+    List<InvoiceChargeInput> charges = const [],
+    String allocation = 'value',
     required List<InvoiceLineInput> lines,
     String note = '',
     String? businessKey,
   }) =>
       _createInvoice(
+        transportMode: transportMode,
+        charges: charges,
+        allocation: allocation,
         kind: 'purchase',
         opId: opId,
         id: id,
@@ -205,8 +259,12 @@ class InventoryInvoiceService {
     required List<InvoiceLineInput> lines,
     required String note,
     String? businessKey,
+    String? transportMode,
+    List<InvoiceChargeInput> charges = const [],
+    String allocation = 'value',
   }) async {
     if (opId.trim().isEmpty) throw ArgumentError('معرّف العملية مطلوب');
+    _validateCharges(transportMode, charges, allocation, transport);
     if (!_paymentTypes.contains(paymentType)) {
       throw ArgumentError('نوع الدفع غير معروف');
     }
@@ -228,6 +286,14 @@ class InventoryInvoiceService {
       'account': account,
       'discount': discount,
       'transport': transport,
+      // تُضاف فقط عند استعمالها حتى لا تتغير بصمة طلبات سابقة.
+      if (transportMode != null) 'transportMode': transportMode,
+      if (charges.isNotEmpty) ...{
+        'allocation': allocation,
+        'charges': [for (final c in charges) c.toPayload()],
+        'weights': [for (final line in lines) line.weight],
+        'chargeShares': [for (final line in lines) line.chargeShare],
+      },
       'lines': [
         for (final line in lines)
           {
@@ -261,9 +327,98 @@ class InventoryInvoiceService {
         transportMicro: InventoryService.toMicro(transport),
         lines: lines,
         note: note,
+        transportMode: transportMode,
+        charges: charges,
+        allocation: allocation,
       ),
     );
     return _outcome(outcome, invoiceId);
+  }
+
+  static const _chargeKinds = {
+    'external_carrier',
+    'owner_car',
+    'direct_expense',
+  };
+  static const _allocations = {'value', 'quantity', 'weight', 'manual'};
+
+  /// سياسة النقل المعتمدة؛ أي تركيبة قد تحتسب التكلفة مرتين تُرفض.
+  static void _validateCharges(String? mode, List<InvoiceChargeInput> charges,
+      String allocation, double transport) {
+    if (mode != null &&
+        !const {'external', 'owner_car', 'included'}.contains(mode)) {
+      throw ArgumentError.value(mode, 'transportMode');
+    }
+    if (!_allocations.contains(allocation)) {
+      throw ArgumentError.value(allocation, 'allocation');
+    }
+    if ((mode != null || charges.isNotEmpty) && transport != 0) {
+      throw ArgumentError('لا يجمع حقل النقل القديم مع تكاليف مفصلة');
+    }
+    for (final charge in charges) {
+      if (!_chargeKinds.contains(charge.kind)) {
+        throw ArgumentError.value(charge.kind, 'charges.kind');
+      }
+      if (!charge.amount.isFinite ||
+          InventoryService.toMicro(charge.amount) <= 0) {
+        throw ArgumentError.value(charge.amount, 'charges.amount');
+      }
+      if (!const {'cash', 'credit', 'owner'}.contains(charge.payment)) {
+        throw ArgumentError.value(charge.payment, 'charges.payment');
+      }
+      if (!_accounts.contains(charge.account)) {
+        throw ArgumentError('حساب الدفع غير معروف');
+      }
+      if (charge.kind == 'owner_car' && charge.payment == 'credit') {
+        throw ArgumentError('مصاريف سيارة المالك تُسجل مدفوعة فعلاً');
+      }
+      if (charge.payment == 'owner' &&
+          charge.amount != charge.amount.roundToDouble()) {
+        throw ArgumentError('ما دفعه المالك يُسجل بالدنانير الكاملة');
+      }
+    }
+    final kinds = {for (final c in charges) c.kind}..remove('direct_expense');
+    final expected = switch (mode) {
+      'external' => {'external_carrier'},
+      'owner_car' => {'owner_car'},
+      _ => <String>{},
+    };
+    if (kinds.length != expected.length || !kinds.containsAll(expected)) {
+      throw ArgumentError('تكاليف النقل لا تطابق نوع النقل المحدد');
+    }
+  }
+
+  /// حصة كل سطر من التكاليف؛ مجموعها يساوي الأصل بالميكرو تماماً.
+  static List<int> _allocateCharges(int total, String method,
+      List<InvoiceLineInput> inputs, List<_ResolvedLine> resolved) {
+    if (total == 0) return List<int>.filled(resolved.length, 0);
+    switch (method) {
+      case 'quantity':
+        return allocate(total, [
+          for (final line in resolved) InventoryService.toMicro(line.quantity)
+        ]);
+      case 'weight':
+        if (inputs.any((l) => l.weight == null || !(l.weight! > 0))) {
+          throw ArgumentError('التوزيع حسب الوزن يحتاج وزن كل سطر');
+        }
+        return allocate(total, [
+          for (final line in inputs) InventoryService.toMicro(line.weight!)
+        ]);
+      case 'manual':
+        if (inputs.any((l) => l.chargeShare == null || l.chargeShare! < 0)) {
+          throw ArgumentError('التوزيع اليدوي يحتاج حصة كل سطر');
+        }
+        final shares = [
+          for (final line in inputs)
+            InventoryService.toMicro(line.chargeShare!)
+        ];
+        if (shares.fold<int>(0, (a, b) => a + b) != total) {
+          throw ArgumentError('مجموع الحصص اليدوية لا يساوي التكاليف');
+        }
+        return shares;
+      default:
+        return allocate(total, [for (final line in resolved) line.totalMicro]);
+    }
   }
 
   Future<Map<String, dynamic>> _applyInvoice({
@@ -279,6 +434,9 @@ class InventoryInvoiceService {
     required int transportMicro,
     required List<InvoiceLineInput> lines,
     required String note,
+    String? transportMode,
+    List<InvoiceChargeInput> charges = const [],
+    String allocation = 'value',
   }) async {
     final txn = session.operation;
     final isSale = kind == 'sale';
@@ -353,6 +511,11 @@ class InventoryInvoiceService {
     final transportShares = allocate(transportMicro,
         [for (final line in resolved) line.totalMicro]);
 
+    final chargesTotal = charges.fold<int>(
+        0, (sum, c) => sum + InventoryService.toMicro(c.amount));
+    final chargeShares =
+        _allocateCharges(chargesTotal, allocation, lines, resolved);
+
     // 2) المخزون: استلام للشراء أو إخراج/بيع للوحدات، مع جمع التكلفة الفعلية.
     final items = <_ResolvedItem>[];
     var costTotal = 0;
@@ -363,9 +526,17 @@ class InventoryInvoiceService {
         costTotal += await _issueSaleLine(txn, line, netGoods, items,
             invoiceId: invoiceId, stamp: stamp);
       } else {
-        final lineCost = netGoods + transportShares[i];
+        final lineCost = netGoods + transportShares[i] + chargeShares[i];
+        final first = items.length;
         await _receivePurchaseLine(txn, line, lineCost, netGoods, items,
             invoiceId: invoiceId, stamp: stamp);
+        // حصة كل صنف من التكاليف تُحفظ تاريخياً ولا يعاد حسابها.
+        final added = items.sublist(first);
+        final shares = allocate(
+            chargeShares[i], [for (final item in added) item.totalMicro]);
+        for (var k = 0; k < added.length; k++) {
+          added[k].chargeMicro = shares[k];
+        }
         costTotal += lineCost;
       }
     }
@@ -415,6 +586,9 @@ class InventoryInvoiceService {
       'note': note.trim().isEmpty ? null : note.trim(),
       'created_at': stamp,
       'updated_at': stamp,
+      'transport_mode': transportMode,
+      'allocation_method': charges.isEmpty ? null : allocation,
+      'charges_micro': chargesTotal,
     });
     for (final item in items) {
       await txn.insert('inv_invoice_items', {
@@ -430,7 +604,13 @@ class InventoryInvoiceService {
         'net_total_micro': item.netTotalMicro,
         'cost_total_micro': item.costTotalMicro,
         'returned_quantity': 0,
+        'charge_micro': item.chargeMicro,
       });
+    }
+
+    for (var i = 0; i < charges.length; i++) {
+      await _postCharge(session, charges[i],
+          index: i, opId: opId, invoiceId: invoiceId, stamp: stamp);
     }
 
     // 4) الصندوق: حركة سجل واحدة بالمبلغ المدفوع فعلاً (لا الآجل).
@@ -469,6 +649,138 @@ class InventoryInvoiceService {
       'profitMicro': profitMicro,
     };
   }
+
+  /// أثر تكلفة واحدة: صندوق (cash) أو التزام (credit) أو دفتر المالك (owner).
+  Future<void> _postCharge(
+    FinancialWriteSession session,
+    InvoiceChargeInput charge, {
+    required int index,
+    required String opId,
+    required String invoiceId,
+    required String stamp,
+  }) async {
+    final amount = InventoryService.toMicro(charge.amount);
+    final chargeId = 'chg_${opId}_$index';
+    final credit = charge.payment == 'credit';
+    await session.operation.insert('inv_invoice_charges', {
+      'id': chargeId,
+      'invoice_id': invoiceId,
+      'kind': charge.kind,
+      'amount_micro': amount,
+      'payment': charge.payment,
+      'account': charge.account,
+      'payee': charge.payee,
+      'note': charge.note,
+      'paid_micro': credit ? 0 : amount,
+      'due_micro': credit ? amount : 0,
+      'op_id': opId,
+      'created_at': stamp,
+    });
+    if (charge.payment == 'cash') {
+      await _chargeCash(session, chargeId, amount, charge.account,
+          opId: opId, entryId: '$opId|charge$index', invoiceId: invoiceId,
+          stamp: stamp);
+    } else if (charge.payment == 'owner') {
+      await session.owner.insertEntry(
+        id: '$opId|owner$index',
+        kind: 'paidOnBehalf',
+        amount: charge.amount,
+        date: stamp,
+        note: 'تكلفة فاتورة شراء دفعها المالك',
+      );
+    }
+  }
+
+  /// حركة الصندوق لتكلفة. لكل حركة معرّف عملية خاص: المحرك يعدّ تكرار المعرّف
+  /// نفس الحركة.
+  Future<void> _chargeCash(
+    FinancialWriteSession session,
+    String chargeId,
+    int amount,
+    String account, {
+    required String opId,
+    required String entryId,
+    required String invoiceId,
+    required String stamp,
+  }) async {
+    await session.operation.insert('inv_charge_payments', {
+      'charge_id': chargeId,
+      'amount_micro': amount,
+      'account': account,
+      'transaction_uid': '$entryId:tx',
+      'op_id': opId,
+      'at': stamp,
+    });
+    await session.ledger.insertEntry(
+      rowUid: '$entryId:tx',
+      opId: entryId,
+      type: TradeLedgerTypes.charge,
+      amount: InventoryService.fromMicro(amount),
+      fundingAccount: account,
+      category: 'trade',
+      description: 'نقل/مصروف على بضاعة',
+      extras: {'invoiceId': invoiceId, 'chargeId': chargeId},
+      occurredAt: _now(),
+    );
+  }
+
+  /// تسديد أجرة آجلة: حركة صندوق فقط، لا تمس تكلفة البضاعة.
+  Future<InvoiceOutcome> payCharge({
+    required String opId,
+    required String chargeId,
+    required double amount,
+    String account = 'cash',
+    String? businessKey,
+  }) async {
+    if (opId.trim().isEmpty) throw ArgumentError('معرّف العملية مطلوب');
+    if (!_accounts.contains(account)) throw ArgumentError('حساب الدفع غير معروف');
+    final micro = InventoryService.toMicro(amount);
+    if (!(amount > 0) || micro <= 0) {
+      throw ArgumentError('المبلغ يجب أن يكون أكبر من صفر');
+    }
+    var invoiceId = '';
+    final rows = await db.query('inv_invoice_charges',
+        where: 'id = ?', whereArgs: [chargeId], limit: 1);
+    if (rows.isEmpty) throw StateError('التكلفة غير موجودة');
+    invoiceId = '${rows.first['invoice_id']}';
+    final outcome = await _operations.executeLocal(
+      OperationRequest(
+        opId: opId,
+        kind: 'trade_charge_payment',
+        subjectId: chargeId,
+        amount: amount,
+        businessKey: businessKey,
+        payload: {'chargeId': chargeId, 'amount': amount, 'account': account},
+      ),
+      (session) async {
+        final current = (await session.operation.query('inv_invoice_charges',
+                where: 'id = ?', whereArgs: [chargeId], limit: 1))
+            .first;
+        final due = (current['due_micro'] as num).toInt();
+        if (micro > due) throw StateError('المبلغ أكبر من المتبقي');
+        await session.operation.update(
+          'inv_invoice_charges',
+          {
+            'due_micro': due - micro,
+            'paid_micro': (current['paid_micro'] as num).toInt() + micro,
+          },
+          where: 'id = ?',
+          whereArgs: [chargeId],
+        );
+        await _chargeCash(session, chargeId, micro, account,
+            opId: opId,
+            entryId: opId,
+            invoiceId: invoiceId,
+            stamp: _stamp);
+        return {'chargeId': chargeId, 'dueAfterMicro': due - micro};
+      },
+    );
+    return _outcome(outcome, invoiceId);
+  }
+
+  Future<List<Map<String, Object?>>> invoiceCharges(String invoiceId) =>
+      db.query('inv_invoice_charges',
+          where: 'invoice_id = ?', whereArgs: [invoiceId], orderBy: 'id ASC');
 
   /// إخراج أصناف البيع من المخزون وتسجيل تكلفتها الفعلية.
   Future<int> _issueSaleLine(
@@ -765,7 +1077,9 @@ class InventoryInvoiceService {
       costTotal += costShare;
     }
 
-    // المخزون أولاً: استعادة بالتكلفة الأصلية أو إرجاع للمورد.
+    // المخزون أولاً: مرتجع البيع يعود بتكلفته الأصلية، ومرتجع الشراء يخرج
+    // بالتكلفة الدفترية الحالية ويُسجل فرقه عن المسترد في حساب مستقل.
+    var bookTotal = 0;
     for (final entry in resolvedReturns) {
       final item = entry.item;
       final productId = '${item['product_id']}';
@@ -788,20 +1102,22 @@ class InventoryInvoiceService {
         }
       } else {
         if (entry.serial != null) {
-          await _inventory.reverseReceiptUnitInTxn(txn,
+          final issue = await _inventory.reverseReceiptUnitInTxn(txn,
               serial: entry.serial!,
               source: 'purchase_return',
               sourceId: returnId,
               note: note);
+          bookTotal += InventoryService.toMicro(issue.totalCost);
         } else {
-          await _inventory.reverseReceiptQuantityInTxn(txn,
+          final issue = await _inventory.reverseReceiptQuantityInTxn(txn,
               productId: productId,
               quantity: entry.quantity,
               originalUnitCost: 0,
               source: 'purchase_return',
               sourceId: returnId,
               note: note,
-              exactRemovedMicro: entry.costMicro);
+              atBookCost: true);
+          bookTotal += InventoryService.toMicro(issue.totalCost);
         }
       }
     }
@@ -847,7 +1163,8 @@ class InventoryInvoiceService {
       'invoice_id': invoiceId,
       'kind': isSale ? 'sale_return' : 'purchase_return',
       'total_micro': valueTotal,
-      'cost_micro': costTotal,
+      'cost_micro': isSale ? costTotal : bookTotal,
+      'variance_micro': isSale ? 0 : valueTotal - bookTotal,
       'refund_micro': cashRefund,
       'op_id': opId,
       'note': note.trim().isEmpty ? null : note.trim(),
@@ -897,6 +1214,7 @@ class InventoryInvoiceService {
       'valueMicro': valueTotal,
       'costMicro': costTotal,
       'refundMicro': cashRefund,
+      'varianceMicro': isSale ? 0 : valueTotal - bookTotal,
       'dueAfterMicro': newDue,
       'profitAfterMicro': isSale ? oldProfit - (valueTotal - costTotal) : oldProfit,
     };
@@ -1076,8 +1394,11 @@ class InventoryInvoiceService {
         [kind]);
     final cashIn =
         await payments('sale', '>') + await payments('purchase', '<');
-    final cashOut =
-        await payments('purchase', '>') + await payments('sale', '<');
+    final chargesPaid = await scalar(
+        'SELECT COALESCE(SUM(amount_micro), 0) FROM inv_charge_payments');
+    final cashOut = await payments('purchase', '>') +
+        await payments('sale', '<') +
+        chargesPaid;
     return TradeSummary(
       salesTotal: salesTotal,
       salesCost: salesCost,
@@ -1089,6 +1410,10 @@ class InventoryInvoiceService {
       payableOutstanding: payable,
       cashIn: cashIn,
       cashOut: cashOut,
+      chargesPayable: await scalar(
+          'SELECT COALESCE(SUM(due_micro), 0) FROM inv_invoice_charges'),
+      returnVariance: await scalar(
+          'SELECT COALESCE(SUM(variance_micro), 0) FROM inv_invoice_returns'),
     );
   }
 
@@ -1282,6 +1607,8 @@ class _ResolvedItem {
     required this.netTotalMicro,
     required this.costTotalMicro,
   });
+
+  int chargeMicro = 0;
 
   final int lineNo;
   final String productId;

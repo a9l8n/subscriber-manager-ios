@@ -845,14 +845,22 @@ class InventoryService {
     String? sourceId,
     String? note,
     int? exactRemovedMicro,
+    bool atBookCost = false,
   }) async {
     if (!(quantity > 0)) throw ArgumentError('الكمية يجب أن تكون أكبر من صفر');
-    final originalMicro = toMicro(originalUnitCost);
+    var originalMicro = toMicro(originalUnitCost);
     if (originalMicro < 0) throw ArgumentError('التكلفة لا تقبل قيمة سالبة');
     await _requireQuantityProduct(txn, productId);
     final balance = await _balance(txn, productId);
     if (balance.quantity < quantity) throw StateError('الرصيد غير كافٍ');
-    final removedMicro = exactRemovedMicro ?? (quantity * originalMicro).round();
+    // الدفترية: حصة الكمية من التكلفة الكلية الحالية؛ استنفاد الرصيد يأخذها كلها.
+    final bookMicro = balance.quantity == quantity
+        ? balance.totalCostMicro
+        : (balance.totalCostMicro * quantity / balance.quantity).round();
+    final removedMicro = atBookCost
+        ? bookMicro
+        : exactRemovedMicro ?? (quantity * originalMicro).round();
+    if (atBookCost) originalMicro = divideRounded(removedMicro, quantity);
     final newQuantity = balance.quantity - quantity;
     final newTotal = balance.totalCostMicro - removedMicro;
     // إخراج التكلفة الأصلية من وعاء المتوسط قد يترك قيمة سالبة أو قيمة بلا

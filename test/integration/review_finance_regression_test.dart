@@ -145,7 +145,9 @@ void main() {
     expect(summary.salesProfit, summary.salesTotal - summary.salesCost);
   });
 
-  test('مرتجع شراء يترك قيمة بلا كمية أو قيمة سالبة مرفوض', () async {
+  // السياسة المعتمدة (V6): الإخراج بالتكلفة الدفترية والفرق في حساب مستقل،
+  // فلا تبقى قيمة بلا كمية ولا قيمة سالبة.
+  test('مرتجع شراء أغلى من المتوسط لا يترك قيمة بلا كمية أو سالبة', () async {
     await product('P1');
     await buy(const [
       InvoiceLineInput(productId: 'P1', quantity: 1, unitPrice: 10),
@@ -157,21 +159,23 @@ void main() {
       InvoiceLineInput(productId: 'P1', quantity: 1, unitPrice: 2000),
     ]);
     final item = (await invoices.invoiceItems(expensive.invoiceId)).single;
-    final result = await invoices
-        .returnInvoiceItems(
-            opId: op(),
-            invoiceId: expensive.invoiceId,
-            lines: [
-              ReturnLineInput(
-                  invoiceItemId: (item['id'] as num).toInt(), quantity: 1),
-            ])
-        .then<bool>((o) => o.committed, onError: (Object _) => false);
-    expect(result, isFalse);
+    final result = await invoices.returnInvoiceItems(
+        opId: op(),
+        invoiceId: expensive.invoiceId,
+        lines: [
+          ReturnLineInput(
+              invoiceItemId: (item['id'] as num).toInt(), quantity: 1),
+        ]);
+    expect(result.committed, isTrue);
+    final ret = (await env.db.query('inv_invoice_returns')).single;
+    expect(ret['variance_micro'],
+        (ret['total_micro'] as int) - (ret['cost_micro'] as int));
+    expect(ret['variance_micro'] as int, greaterThan(0));
     final stock = (await env.db
             .query('inv_stock', where: 'product_id = ?', whereArgs: ['P1']))
         .single;
-    expect(stock['quantity'], 1);
-    expect(stock['total_cost_micro'] as int, greaterThanOrEqualTo(0));
+    expect(stock['quantity'], 0);
+    expect(stock['total_cost_micro'], 0);
   });
 
   test('الجرد والمرتجع الكمي مرفوضان لمنتج مسلسل', () async {
