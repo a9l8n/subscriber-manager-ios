@@ -1,5 +1,6 @@
 import '../../data/access/read_session.dart';
 import '../../data/finance/financial_dashboard.dart';
+import '../../data/models/ledger_rows.dart';
 import '../../data/operations/financial_operation_service.dart';
 import '../../data/operations/financial_workflow_service.dart';
 import '../../data/repositories/owner_repository.dart';
@@ -74,16 +75,16 @@ Map<String, Object?> financeSummaryJson(FinSummary s) => {
       },
     };
 
-String _idempotencyKey(ApiRequestContext ctx) {
-  final key = (ctx.header('idempotency-key') ?? '').trim();
-  if (key.isEmpty) {
-    throw ApiError.badRequest('ترويسة Idempotency-Key مطلوبة لهذه العملية');
-  }
-  return key;
-}
+String _idempotencyKey(ApiRequestContext ctx) => requireIdempotencyKey(ctx);
 
 String _fundingAccount(ApiRequestContext ctx, Map<String, Object?> body) {
-  final value = ctx.optionalString(body, 'fundingAccount') ?? 'cash';
+  return _optionalFundingAccount(ctx, body) ?? 'cash';
+}
+
+String? _optionalFundingAccount(
+    ApiRequestContext ctx, Map<String, Object?> body) {
+  final value = ctx.optionalString(body, 'fundingAccount');
+  if (value == null) return null;
   final known = FinanceAccount.values.map((account) => account.name);
   if (!known.contains(value)) {
     throw ApiError.badRequest(
@@ -234,6 +235,58 @@ List<ApiRoute> financeRoutes(DomainServices services) {
       },
     ),
     ApiRoute(
+      method: 'GET',
+      path: '/api/v1/finance/operations',
+      permission: Permission.financeRead,
+      handler: (ctx) async {
+        final limit = queryInt(ctx, 'limit', fallback: 50, min: 1, max: 200);
+        final offset =
+            queryInt(ctx, 'offset', fallback: 0, min: 0, max: 1 << 30);
+        final clauses = <String>[];
+        final args = <Object?>[];
+        final subscriberId = (ctx.query['subscriberId'] ?? '').trim();
+        if (subscriberId.isNotEmpty) {
+          clauses.add('(subscriber_id = ? OR portal_subscription_id = ?)');
+          args.addAll([subscriberId, subscriberId]);
+        }
+        final kind = (ctx.query['kind'] ?? '').trim();
+        if (kind.isNotEmpty) {
+          clauses.add('kind = ?');
+          args.add(kind);
+        }
+        final source = (ctx.query['source'] ?? '').trim();
+        if (source.isNotEmpty) {
+          if (source != 'local' && source != 'portal') {
+            throw ApiError.badRequest(
+                'الحقل "source" يجب أن يكون local أو portal');
+          }
+          clauses.add('source = ?');
+          args.add(source);
+        }
+        final where = clauses.isEmpty ? null : clauses.join(' AND ');
+        return ReadSession.run(services.db, (session) async {
+          final total = await session.count('transactions',
+              where: where, whereArgs: args);
+          final rows = await session.query(
+            'transactions',
+            where: where,
+            whereArgs: args,
+            orderBy: 'legacy_seq DESC, row_uid DESC',
+            limit: limit,
+            offset: offset,
+          );
+          return ApiResult(200, {
+            'items': [
+              for (final row in rows) ledgerEntryJson(LedgerEntryRow(row))
+            ],
+            'total': total,
+            'limit': limit,
+            'offset': offset,
+          });
+        });
+      },
+    ),
+    ApiRoute(
       method: 'POST',
       path: '/api/v1/finance/payments',
       permission: Permission.financeWrite,
@@ -268,6 +321,119 @@ List<ApiRoute> financeRoutes(DomainServices services) {
           expectedDebt: optionalAmount(body, 'expectedDebt'),
           businessKey: ctx.optionalString(body, 'businessKey'),
           occurredAt: optionalDate(body, 'occurredAt'),
+        );
+      }),
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/finance/activations',
+      permission: Permission.financeWrite,
+      idempotent: true,
+      handler: (ctx) => _runWrite(ctx, services, (workflow, opId) {
+        final body = ctx.requireObjectBody();
+        return workflow.recordActivation(
+          opId: opId,
+          subscriptionId: ctx.requireString(body, 'subscriptionId'),
+          amount: requireAmount(body, 'amount', allowZero: true),
+          paid: requireBool(body, 'paid'),
+          portalCost: optionalAmount(body, 'portalCost'),
+          chargeNote: ctx.optionalString(body, 'chargeNote') ?? '',
+          payNote: ctx.optionalString(body, 'payNote'),
+          username: ctx.optionalString(body, 'username'),
+          businessKey: ctx.optionalString(body, 'businessKey'),
+          occurredAt: optionalDate(body, 'occurredAt'),
+        );
+      }),
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/finance/expenses',
+      permission: Permission.financeWrite,
+      idempotent: true,
+      handler: (ctx) => _runWrite(ctx, services, (workflow, opId) {
+        final body = ctx.requireObjectBody();
+        return workflow.recordExpense(
+          opId: opId,
+          amount: requireAmount(body, 'amount'),
+          category: ctx.requireString(body, 'category'),
+          note: ctx.optionalString(body, 'note') ?? '',
+          fundingAccount: _fundingAccount(ctx, body),
+          businessKey: ctx.optionalString(body, 'businessKey'),
+          occurredAt: optionalDate(body, 'occurredAt'),
+        );
+      }),
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/finance/rebates',
+      permission: Permission.financeWrite,
+      idempotent: true,
+      handler: (ctx) => _runWrite(ctx, services, (workflow, opId) {
+        final body = ctx.requireObjectBody();
+        final forMonth = ctx.requireString(body, 'forMonth');
+        if (!_monthPattern.hasMatch(forMonth)) {
+          throw ApiError.badRequest('الحقل "forMonth" يجب أن يكون بصيغة yyyy-MM');
+        }
+        return workflow.recordRebate(
+          opId: opId,
+          amount: requireAmount(body, 'amount'),
+          forMonth: forMonth,
+          note: ctx.optionalString(body, 'note') ?? '',
+          fundingAccount: _optionalFundingAccount(ctx, body),
+          businessKey: ctx.optionalString(body, 'businessKey'),
+          occurredAt: optionalDate(body, 'occurredAt'),
+        );
+      }),
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/finance/owner-entries',
+      permission: Permission.serverAdmin,
+      idempotent: true,
+      handler: (ctx) => _runWrite(ctx, services, (workflow, opId) async {
+        final body = ctx.requireObjectBody();
+        final date = ctx.requireString(body, 'date');
+        if (DateTime.tryParse(date) == null) {
+          throw ApiError.badRequest('الحقل "date" ليس تاريخاً صالحاً');
+        }
+        try {
+          return await workflow.recordOwnerEntry(
+            opId: opId,
+            kind: ctx.requireString(body, 'kind'),
+            amount: requireAmount(body, 'amount'),
+            date: date,
+            note: ctx.optionalString(body, 'note') ?? '',
+            cashAffected: body.containsKey('cashAffected')
+                ? requireBool(body, 'cashAffected')
+                : true,
+            businessKey: ctx.optionalString(body, 'businessKey'),
+          );
+        } on StateError catch (error) {
+          throw ApiError.badRequest('${error.message}');
+        }
+      }),
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/finance/owner-settlements',
+      permission: Permission.serverAdmin,
+      idempotent: true,
+      handler: (ctx) => _runWrite(ctx, services, (workflow, opId) {
+        final body = ctx.requireObjectBody();
+        final amount = optionalAmount(body, 'amount');
+        final full = body.containsKey('full') ? requireBool(body, 'full') : false;
+        if (!full && amount == null) {
+          throw ApiError.badRequest(
+              'حدد "amount" أو اجعل "full" صحيحاً لتسديد كل المستحق');
+        }
+        return workflow.settleOwner(
+          opId: opId,
+          amount: amount,
+          full: full,
+          date: ctx.optionalString(body, 'date'),
+          alreadyDeducted: body['alreadyDeducted'] == true,
+          note: ctx.optionalString(body, 'note') ?? '',
+          businessKey: ctx.optionalString(body, 'businessKey'),
         );
       }),
     ),

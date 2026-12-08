@@ -1,8 +1,11 @@
 import '../../data/access/read_session.dart';
+import '../../data/db/unit_of_work.dart';
 import '../../data/models/ledger_rows.dart';
 import '../../data/models/subscriber_rows.dart';
 import '../../data/repositories/subscriber_repository.dart';
+import '../../data/write/subscriber_write_repository.dart';
 import '../api_server.dart';
+import '../api_tokens.dart';
 import '../permissions.dart';
 import 'domain_support.dart';
 
@@ -33,28 +36,7 @@ Map<String, Object?> _portalJson(PortalSubscriptionRow row) => {
     };
 
 /// حركة سجل للعرض: القيمة غير الرقمية تبقى كما خزّنها SQLite ولا تصبح صفراً.
-Map<String, Object?> _operationJson(LedgerEntryRow row) => {
-      'rowUid': row.rowUid,
-      'id': row.id,
-      'opId': row.opId,
-      'kind': row.kind,
-      'type': row.rawType,
-      'amount': row.amountOrNull,
-      if (row.amountOrNull == null) 'storedAmount': row.amountRaw,
-      'occurredAt': row.occurredAtUtc ?? row.occurredAtRaw,
-      'subscriberId': row.subscriberId,
-      'portalSubscriptionId': row.portalSubscriptionId,
-      'source': row.source,
-      'description': row.description,
-      'fundingAccount': row.fundingAccount,
-      'archiveCycleId': row.archiveCycleId,
-      'priorDebtPayment': row.priorDebtPayment == null
-          ? null
-          : row.priorDebtPayment != 0,
-      'rebateMonth': row.rebateMonth,
-      'category': row.category,
-      'removed': row.removed,
-    };
+Map<String, Object?> _operationJson(LedgerEntryRow row) => ledgerEntryJson(row);
 
 /// مسارات المشتركين (قراءة فقط في هذه الدفعة): قائمة/بحث، ملف، حركات.
 List<ApiRoute> subscriberRoutes(DomainServices services) => [
@@ -169,6 +151,104 @@ List<ApiRoute> subscriberRoutes(DomainServices services) => [
               'offset': offset,
             });
           });
+        },
+      ),
+      ApiRoute(
+        method: 'POST',
+        path: '/api/v1/subscribers',
+        permission: Permission.subscribersWrite,
+        idempotent: true,
+        handler: (ctx) async {
+          final body = ctx.requireObjectBody();
+          final key = requireIdempotencyKey(ctx);
+          const allowed = {
+            'id',
+            'portalSubscriptionId',
+            'username',
+            'name',
+            'phone'
+          };
+          final unknown =
+              body.keys.where((name) => !allowed.contains(name)).toList();
+          if (unknown.isNotEmpty) {
+            throw ApiError.badRequest('حقول غير مدعومة: ${unknown.join(', ')}');
+          }
+          final explicit = ctx.optionalString(body, 'id');
+          if (explicit != null &&
+              !RegExp(r'^[A-Za-z0-9._-]{1,64}$').hasMatch(explicit)) {
+            throw ApiError.badRequest('الحقل "id" يجب أن يكون 1-64 حرفاً آمناً');
+          }
+          // معرّف حتمي من الجهاز ومفتاح التكرار: نفس الطلب لا ينشئ مشتركين.
+          final id = explicit ??
+              'api_sub_${(await ApiTokens.hash('milano-api-subscriber\n${ctx.requireAuth.deviceId}\n$key')).substring(0, 24)}';
+          return UnitOfWork(services.db).run((txn) async {
+            final exists = await txn.query('subscribers',
+                where: 'id = ?', whereArgs: [id], limit: 1);
+            if (exists.isNotEmpty) {
+              throw ApiError(
+                  409, 'subscriber_exists', 'معرّف المشترك مستخدم مسبقاً');
+            }
+            await SubscriberWriteRepository(txn).insert(
+              id: id,
+              portalSubscriptionId:
+                  ctx.optionalString(body, 'portalSubscriptionId'),
+              username: ctx.optionalString(body, 'username'),
+              name: ctx.optionalString(body, 'name'),
+              phone: ctx.optionalString(body, 'phone'),
+            );
+            return ApiResult(201, {'id': id, 'revision': 0});
+          });
+        },
+      ),
+      ApiRoute(
+        method: 'PATCH',
+        path: '/api/v1/subscribers/:id',
+        permission: Permission.subscribersWrite,
+        idempotent: true,
+        handler: (ctx) async {
+          final id = (ctx.pathParams['id'] ?? '').trim();
+          if (id.isEmpty) throw ApiError.badRequest('معرّف المشترك مطلوب');
+          final body = ctx.requireObjectBody();
+          final revision = body['expectedRevision'];
+          if (revision is! int || revision < 0) {
+            throw ApiError.badRequest(
+                'الحقل "expectedRevision" مطلوب ويجب أن يكون رقماً غير سالب');
+          }
+          // حقول الملف فقط: لا مبالغ ولا إصدارات دفتر ولا raw_json عبر هذا المسار.
+          const fields = {
+            'portalSubscriptionId': 'portal_subscription_id',
+            'username': 'username',
+            'name': 'name',
+            'phone': 'phone',
+          };
+          final changes = <String, Object?>{};
+          for (final entry in fields.entries) {
+            if (!body.containsKey(entry.key)) continue;
+            final value = body[entry.key];
+            if (value != null && value is! String) {
+              throw ApiError.badRequest(
+                  'الحقل "${entry.key}" يجب أن يكون نصاً أو null');
+            }
+            changes[entry.value] = value is String ? value.trim() : null;
+          }
+          final unknown = body.keys
+              .where((name) =>
+                  name != 'expectedRevision' && !fields.containsKey(name))
+              .toList();
+          if (unknown.isNotEmpty) {
+            throw ApiError.badRequest('حقول غير مدعومة: ${unknown.join(', ')}');
+          }
+          if (changes.isEmpty) {
+            throw ApiError.badRequest('لا يوجد أي حقل للتعديل');
+          }
+          try {
+            final next = await UnitOfWork(services.db).run((txn) =>
+                SubscriberWriteRepository(txn)
+                    .updateWithRevision(id, revision, changes));
+            return ApiResult(200, {'id': id, 'revision': next});
+          } catch (error) {
+            throw writeErrorToApi(error);
+          }
         },
       ),
     ];

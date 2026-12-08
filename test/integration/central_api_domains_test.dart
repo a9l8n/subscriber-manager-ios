@@ -84,6 +84,13 @@ class _Client {
         if (idempotencyKey != null) 'idempotency-key': idempotencyKey,
       });
 
+  Future<_Res> patch(String path,
+          {Object? body, String? token, String? idempotencyKey}) =>
+      send('PATCH', path, body: body, headers: {
+        if (token != null) 'authorization': 'Bearer $token',
+        if (idempotencyKey != null) 'idempotency-key': idempotencyKey,
+      });
+
   void close() => _http.close(force: true);
 }
 
@@ -221,6 +228,49 @@ void main() {
       final missing =
           await client.get('/api/v1/subscribers/nope', token: token);
       expect(missing.status, 404);
+    });
+
+    test('إنشاء وتعديل مشترك بقفل إصدار', () async {
+      final token = await login();
+      final create = await client.post('/api/v1/subscribers',
+          token: token,
+          idempotencyKey: 'sub-1',
+          body: {'name': 'مشترك جديد', 'phone': '0770'});
+      expect(create.status, 201, reason: create.text);
+      final id = create.data!['id'] as String;
+
+      final replay = await client.post('/api/v1/subscribers',
+          token: token,
+          idempotencyKey: 'sub-1',
+          body: {'name': 'مشترك جديد', 'phone': '0770'});
+      expect(replay.status, 201);
+      expect(replay.data!['id'], id);
+
+      final duplicate = await client.post('/api/v1/subscribers',
+          token: token,
+          idempotencyKey: 'sub-2',
+          body: {'id': id, 'name': 'مكرر'});
+      expect(duplicate.status, 409);
+
+      final patch = await client.patch('/api/v1/subscribers/$id',
+          token: token,
+          idempotencyKey: 'patch-1',
+          body: {'expectedRevision': 0, 'name': 'اسم محدث'});
+      expect(patch.status, 200, reason: patch.text);
+      expect(patch.data!['revision'], 1);
+
+      final stale = await client.patch('/api/v1/subscribers/$id',
+          token: token,
+          idempotencyKey: 'patch-2',
+          body: {'expectedRevision': 0, 'name': 'قديم'});
+      expect(stale.status, 409);
+      expect(stale.error!['code'], 'stale_write');
+
+      final forbidden = await client.patch('/api/v1/subscribers/$id',
+          token: token,
+          idempotencyKey: 'patch-3',
+          body: {'expectedRevision': 1, 'raw_json': '{}'});
+      expect(forbidden.status, 400);
     });
 
     test('حركات المشترك من السجل بالترتيب العكسي وبلا raw JSON', () async {
@@ -409,6 +459,153 @@ void main() {
           idempotencyKey: 'viewer-1',
           body: {'subscriberId': 'C1', 'amount': 100});
       expect(write.status, 403);
+    });
+  });
+
+  group('توسيع مسارات المالية', () {
+    test('صفحة الحركات العامة بالمرشحات والترقيم', () async {
+      await seed('local_ledger');
+      final token = await login();
+
+      final all = await client
+          .get('/api/v1/finance/operations?limit=2', token: token);
+      expect(all.status, 200, reason: all.text);
+      expect(all.data!['total'], 5);
+      expect((all.data!['items'] as List).length, 2);
+
+      final income = await client
+          .get('/api/v1/finance/operations?kind=payment', token: token);
+      expect(income.data!['total'], 3);
+      expect(
+          (income.data!['items'] as List)
+              .every((item) => (item as Map)['kind'] == 'payment'),
+          isTrue);
+
+      final forSubscriber = await client.get(
+          '/api/v1/finance/operations?subscriberId=C1', token: token);
+      expect(forSubscriber.data!['total'], 3);
+
+      final badSource = await client
+          .get('/api/v1/finance/operations?source=cloud', token: token);
+      expect(badSource.status, 400);
+    });
+
+    test('مصروف عبر الـAPI يُسجَّل في السجل بنوعه وحسابه', () async {
+      await seed('local_ledger');
+      final token = await login();
+
+      final res = await client.post('/api/v1/finance/expenses',
+          token: token,
+          idempotencyKey: 'exp-1',
+          body: {
+            'amount': 2000,
+            'category': 'إيجار',
+            'note': 'إيجار شهري',
+            'fundingAccount': 'cash',
+          });
+      expect(res.status, 200, reason: res.text);
+      final opId = res.data!['operationId'] as String;
+      final rows = await env.db.rawQuery(
+          'SELECT kind, funding_account FROM transactions WHERE op_id = ?',
+          [opId]);
+      expect(rows.length, 1);
+      expect(rows.first['kind'], 'expense');
+
+      final invalidAccount = await client.post('/api/v1/finance/expenses',
+          token: token,
+          idempotencyKey: 'exp-2',
+          body: {
+            'amount': 100,
+            'category': 'إيجار',
+            'fundingAccount': 'gold',
+          });
+      expect(invalidAccount.status, 400);
+    });
+
+    test('تفعيل عبر الـAPI يكتب الاستحقاق والقبض بمعرّفين مشتقين', () async {
+      await seed('local_ledger');
+      final token = await login();
+
+      final res = await client.post('/api/v1/finance/activations',
+          token: token,
+          idempotencyKey: 'act-1',
+          body: {'subscriptionId': 'S1', 'amount': 35000, 'paid': true});
+      expect(res.status, 200, reason: res.text);
+      final opId = res.data!['operationId'] as String;
+      final rows = await env.db.rawQuery(
+          'SELECT op_id FROM transactions WHERE op_id LIKE ? ORDER BY op_id',
+          ['$opId%']);
+      expect(rows.length, 2);
+      expect(
+          rows.map((row) => '${row['op_id']}'),
+          containsAll(['$opId|charge', '$opId|pay']));
+
+      final missingPaid = await client.post('/api/v1/finance/activations',
+          token: token,
+          idempotencyKey: 'act-2',
+          body: {'subscriptionId': 'S1', 'amount': 35000});
+      expect(missingPaid.status, 400);
+    });
+
+    test('راجع الشركة: شهر صالح مطلوب ويُسجَّل بالشهر', () async {
+      await seed('local_ledger');
+      final token = await login();
+
+      final res = await client.post('/api/v1/finance/rebates',
+          token: token,
+          idempotencyKey: 'reb-1',
+          body: {'amount': 5000, 'forMonth': '2026-01'});
+      expect(res.status, 200, reason: res.text);
+      final opId = res.data!['operationId'] as String;
+      final rows = await env.db.rawQuery(
+          'SELECT rebate_month FROM transactions WHERE op_id = ?', [opId]);
+      expect(rows.first['rebate_month'], '2026-01');
+
+      final bad = await client.post('/api/v1/finance/rebates',
+          token: token,
+          idempotencyKey: 'reb-2',
+          body: {'amount': 5000, 'forMonth': '01-2026'});
+      expect(bad.status, 400);
+    });
+
+    test('دفتر المالك كتابةً: حركة ثم تسديد كامل، ولا تسديد بلا مستحق', () async {
+      await seed('owner_and_intents');
+      final token = await login();
+
+      final entry = await client.post('/api/v1/finance/owner-entries',
+          token: token,
+          idempotencyKey: 'owner-1',
+          body: {
+            'kind': 'capitalIn',
+            'amount': 10000,
+            'date': '2026-01-15',
+            'note': 'إيداع مالك',
+          });
+      expect(entry.status, 200, reason: entry.text);
+      expect(
+          await countRows(
+              'SELECT COUNT(*) AS n FROM owner_entries WHERE id = ?',
+              [entry.data!['operationId']]),
+          1);
+
+      final invalidKind = await client.post('/api/v1/finance/owner-entries',
+          token: token,
+          idempotencyKey: 'owner-2',
+          body: {'kind': 'nope', 'amount': 1000, 'date': '2026-01-15'});
+      expect(invalidKind.status, 400);
+
+      final settle = await client.post('/api/v1/finance/owner-settlements',
+          token: token,
+          idempotencyKey: 'owner-3',
+          body: {'full': true, 'note': 'تسوية كاملة تجريبية'});
+      expect(settle.status, 200, reason: settle.text);
+      expect((settle.data!['result'] as Map)['remainingDue'], 0);
+
+      final again = await client.post('/api/v1/finance/owner-settlements',
+          token: token,
+          idempotencyKey: 'owner-4',
+          body: {'full': true});
+      expect(again.status, 409, reason: 'لا مستحق بعد التسوية الكاملة');
     });
   });
 

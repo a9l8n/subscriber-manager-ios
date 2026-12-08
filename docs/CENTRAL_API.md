@@ -70,6 +70,80 @@
   ورفض تعريض الشبكة قبل TLS).
 - **إجمالي المشروع بعد التغيير:** وحدة **689** · تكامل **467** · التحليل 0 error/warning.
 
+## مسارات النطاق (CS2)
+
+> نُفِّذت في `lib/server/domain/` وتُركَّب على نفس اتصال القاعدة والساعة عبر
+> `centralDomainRoutes(db, clock: clock)` (لا اتصال ثانٍ ولا قاعدة موازية).
+> كل مسار يعلن صلاحيته، والمسارات المتغيرة معلَّمة idempotent وتتطلب
+> `Idempotency-Key`.
+
+### المشتركون
+
+| الطريقة | المسار | الصلاحية | الغرض |
+|---|---|---|---|
+| GET | `/api/v1/subscribers` | `subscribers.read` | صفحة/بحث `q` في الاسم والمستخدم والهاتف ورقم البوابة والمعرف |
+| GET | `/api/v1/subscribers/:id` | `subscribers.read` | الملف + بيانات البوابة + الإيقاف + صفوف ترحيل الدين |
+| GET | `/api/v1/subscribers/:id/operations` | `finance.read` | حركات السجل لهذا المشترك بترقيم |
+| POST | `/api/v1/subscribers` | `subscribers.write` | إنشاء ملف (بيانات الملف فقط) |
+| PATCH | `/api/v1/subscribers/:id` | `subscribers.write` | تعديل الملف بـ`expectedRevision` (قفل إصدار) |
+
+- البحث يستخدم `LIKE ... ESCAPE`: `%` و`_` حرفان حرفيان لا وعاءان.
+- العرض لا يعيد `raw_json` أبداً؛ والقيمة المالية غير الرقمية تبقى `storedAmount`
+  ولا تصبح صفراً.
+- لا يمكن تعديل المبالغ أو `ledger_version` أو `raw_json` من مسار المشتركين؛
+  المال يُكتب فقط عبر مسارات المالية أدناه.
+- إنشاء بلا `id` صريح يشتق معرّفاً حتمياً من (الجهاز، مفتاح التكرار): نفس الطلب
+  لا ينشئ مشتركين.
+
+### المالية
+
+| الطريقة | المسار | الصلاحية | الغرض |
+|---|---|---|---|
+| GET | `/api/v1/finance/summary?month=yyyy-MM` | `finance.read` | ملخص المحرك: الحقول الأصلية + القيم المشتقة |
+| GET | `/api/v1/finance/debts` | `finance.read` | صفوف `debt_mirror` كما هي مع ربط المشترك وعقدة الدمج |
+| GET | `/api/v1/finance/owner` | `server.admin` | دفتر المالك + مستنداته |
+| GET | `/api/v1/finance/operations` | `finance.read` | صفحة السجل العام بمرشحات المشترك/النوع/المصدر |
+| POST | `/api/v1/finance/payments` | `finance.write` | تسديد (كامل/جزئي) مع تحقق دين اختياري |
+| POST | `/api/v1/finance/charges` | `finance.write` | إضافة استحقاق |
+| POST | `/api/v1/finance/activations` | `finance.write` | تفعيل/تجديد (استحقاق + قبض إن مدفوع + تكلفة بوابة) |
+| POST | `/api/v1/finance/expenses` | `finance.write` | مصروف تشغيلي أو تعبئة رصيد البوابة |
+| POST | `/api/v1/finance/rebates` | `finance.write` | راجع الشركة لشهر |
+| POST | `/api/v1/finance/owner-entries` | `server.admin` | حركة دفتر المالك |
+| POST | `/api/v1/finance/owner-settlements` | `server.admin` | تسديد حساب المالك (كامل/جزئي) |
+
+- **لا معادلة جديدة**: الملخص من `FinanceEngine` نفسه، والكتابات من
+  `FinancialWorkflowService` نفسه المستخدم في التطبيق. الـAPI طبقة نقل فقط.
+- **معرّف العملية**: `op1_api_<32 hex>` مشتق من SHA-256 لـ(الجهاز، مفتاح التكرار).
+  لا يقبل السيرفر `operationId` من العميل، فلا يُحقن معرّف تاريخي، ونفس الطلب
+  يعطي نفس المعرّف حتى لو فُقد صف التكرار المؤقت.
+- أخطاء الكتابة المعروفة تُترجم صراحة: `stale_balance` و`ambiguous_subscriber`
+  و`operation_conflict` و`semantic_duplicate` و`stale_snapshot` و`stale_write`
+  و`needs_review` و`operation_pending` (409)، و`operation_failed` (422).
+- لا تُعاد أي رسالة استثناء داخلية للعميل.
+
+### الواتساب
+
+| الطريقة | المسار | الصلاحية | الغرض |
+|---|---|---|---|
+| GET | `/api/v1/messaging/consent/:subscriberId` | `messaging.read` | الموافقة الحالية (`unknown` إن لم تُسجّل) |
+| PUT | `/api/v1/messaging/consent/:subscriberId` | `messaging.write` | تسجيل موافقة صريحة مع سجل تاريخي |
+| GET | `/api/v1/messaging/outbox` | `messaging.read` | الطابور بترقيم وتصفية المعلّق |
+| GET | `/api/v1/messaging/outbox/:opId` | `messaging.read` | رسالة واحدة |
+| GET | `/api/v1/messaging/state` | `messaging.read` | الإيقاف الطارئ وساعات الهدوء ووضع الإرسال |
+| POST | `/api/v1/messaging/emergency-stop` | `messaging.write` | تفعيل/رفع الإيقاف الطارئ |
+| PUT | `/api/v1/messaging/quiet-hours` | `messaging.write` | ضبط ساعات الهدوء |
+
+- لا يرسل السيرفر أي رسالة شبكياً من هذه المسارات؛ هي قراءة/تهيئة للطابور فقط.
+- الموافقة الصريحة شرط لتذكيرات الواتساب في `WhatsappService` نفسه.
+
+## فتح عقد البوابة بأمان (CS1)
+
+`lib/server/portal_contract_probe.dart` + `tool/portal_contract_probe.dart`:
+يوصف شكل استجابة `/api/current-user` المحفوظة في ملف **بأسماء الحقول والأنواع
+فقط**، بلا طباعة أي قيمة نصية أو رقمية، وبلا أي اتصال شبكي. الملف الحقيقي لا
+يُرفع للمستودع. بعد توثيق حقل الاسم الحقيقي يُكتب محلّل الهوية ويُحقن في
+`FtthApiPortalAuthenticator`؛ حتى ذلك الحين يفشل الدخول برسالة صريحة ولا يُخترع اسم.
+
 ## غير المنفذ (موانع صريحة)
 
 - TLS وشهادة السيرفر والتحقق من هويته قبل إرسال أسرار: يحتاج شهادات معتمدة (لم تُلمس).
@@ -79,6 +153,15 @@
 - خدمة Windows: `AppServerBootstrap` مربوط بمسار البدء عبر `MILANO_CENTRAL_SERVER` (معطّل افتراضياً)
   ويستمع على loopback فقط. الاستمرار بعد إغلاق الواجهة والبدء التلقائي يحتاجان خدمة Windows منفصلة؛
   مجلد `windows/` يُولَّد وقت البناء ولم يُختبر تشغيل الواجهة في هذه البيئة.
-- تشغيل الخادم كخدمة Windows وربطه ببدء التطبيق (CS8).
+- تشغيل الخادم كخدمة Windows وربطه ببدء التطبيق (CS8): أُضيف مدخل بلا واجهة
+  (`lib/main_server.dart`) و`docs/WINDOWS_SERVICE.md`، لكن مضيف خدمة SCM ومنصة بناء
+  Windows ما زالا مانعين.
+- إعدادات التطبيق عبر الـAPI: لم تُفتح بعد؛ تحتاج تصنيف المفاتيح الحساسة أولاً
+  حتى لا يُعرض سرّ لمن يملك `settings.read` فقط.
+- تحصيل الدين المؤرشف وعكس العمليات وتصحيح التدقيق: تحتاج مرجع دورة/لقطة تخصيص
+  من العميل؛ الخدمات موجودة لكن العقد يحتاج تصميم طلب واضح.
+- توليد رسائل الواتساب وإرسالها عبر البوابة: يبقى في مسار الواتساب/الـgateway
+  (CS5)؛ الـAPI الحالي يقرأ الطابور ويهيّئه فقط.
+- ربط واجهات Windows/iOS/Android بالـAPI (CS3) وحل R15/R16.
 - حسابات موظفين بكلمات مرور: اعتمدنا الاقتران بالأجهزة بدل كلمة مرور إضافية؛ القرار قابل للمراجعة.
 - Push notifications، التحديثات اللحظية، والترقيم keyset بدل offset لبقية الموارد (عند الحاجة).

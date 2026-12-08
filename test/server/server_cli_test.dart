@@ -64,6 +64,10 @@ void main() {
           reason: bad,
         );
       }
+      expect(
+        () => configOf(const [], environment: {'MILANO_SERVER_PORT': 'abc'}),
+        throwsA(isA<ServerCliUsageException>()),
+      );
     });
 
     test('وسيط غير معروف أو قيمة مفقودة مرفوضان', () {

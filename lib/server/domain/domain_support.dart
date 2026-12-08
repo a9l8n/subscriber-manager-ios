@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
+import '../../data/models/ledger_rows.dart';
 import '../../data/operations/financial_operation_service.dart';
 import '../../data/write/write_errors.dart';
 import '../api_server.dart';
@@ -67,6 +68,48 @@ DateTime? optionalDate(Map<String, Object?> body, String key) {
   return parsed;
 }
 
+/// قيمة منطقية مطلوبة صراحةً: الغياب ليس false ضمنياً في عمليات مالية.
+bool requireBool(Map<String, Object?> body, String key) {
+  final value = body[key];
+  if (value is! bool) {
+    throw ApiError.badRequest('الحقل "$key" مطلوب ويجب أن يكون true أو false');
+  }
+  return value;
+}
+
+/// حركة سجل للعرض: القيمة غير الرقمية تبقى كما خزّنها SQLite ولا تصبح صفراً.
+Map<String, Object?> ledgerEntryJson(LedgerEntryRow row) => {
+      'rowUid': row.rowUid,
+      'id': row.id,
+      'opId': row.opId,
+      'kind': row.kind,
+      'type': row.rawType,
+      'amount': row.amountOrNull,
+      if (row.amountOrNull == null) 'storedAmount': row.amountRaw,
+      'occurredAt': row.occurredAtUtc ?? row.occurredAtRaw,
+      'subscriberId': row.subscriberId,
+      'portalSubscriptionId': row.portalSubscriptionId,
+      'source': row.source,
+      'description': row.description,
+      'fundingAccount': row.fundingAccount,
+      'archiveCycleId': row.archiveCycleId,
+      'priorDebtPayment': row.priorDebtPayment == null
+          ? null
+          : row.priorDebtPayment != 0,
+      'rebateMonth': row.rebateMonth,
+      'category': row.category,
+      'removed': row.removed,
+    };
+
+/// مفتاح التكرار الإلزامي لمسار معلَّم idempotent (طبقة الـAPI تتحقق منه أيضاً).
+String requireIdempotencyKey(ApiRequestContext ctx) {
+  final key = (ctx.header('idempotency-key') ?? '').trim();
+  if (key.isEmpty) {
+    throw ApiError.badRequest('ترويسة Idempotency-Key مطلوبة لهذه العملية');
+  }
+  return key;
+}
+
 /// معرّف العملية المالية الدائم للطلبات الآتية من الـAPI.
 ///
 /// مشتق حتمياً من (الجهاز، مفتاح التكرار) ببادئة العمليات الجديدة `op1_`،
@@ -114,6 +157,10 @@ ApiError writeErrorToApi(Object error) {
   if (error is StaleAllocationSnapshotException) {
     return ApiError(409, 'stale_snapshot',
         'تغيّرت القاعدة المالية منذ بناء اللقطة؛ أعد المحاولة.');
+  }
+  if (error is StaleWriteException) {
+    return ApiError(409, 'stale_write',
+        'تغيّر الصف منذ قراءته. أعد القراءة ثم حاول مجدداً.');
   }
   if (error is StateError) {
     return ApiError(409, 'operation_rejected',

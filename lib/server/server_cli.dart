@@ -104,7 +104,15 @@ ServerCliCommand parseServerCli(
         'مسار قاعدة البيانات مطلوب (--database أو MILANO_SERVER_DB)');
   }
 
-  final envPort = int.tryParse((env['MILANO_SERVER_PORT'] ?? '').trim());
+  final envPortRaw = (env['MILANO_SERVER_PORT'] ?? '').trim();
+  int? envPort;
+  if (envPortRaw.isNotEmpty) {
+    envPort = int.tryParse(envPortRaw);
+    if (envPort == null || envPort < 0 || envPort > 65535) {
+      throw const ServerCliUsageException(
+          'منفذ غير صالح في MILANO_SERVER_PORT');
+    }
+  }
   return ServerCliRun(ServerCliConfig(
     databasePath: path,
     port: port ?? envPort ?? ServerCliConfig.defaultPort,

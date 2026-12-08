@@ -27,6 +27,16 @@ flutter build windows --release -t lib/main_windows.dart
 > نفّذ الأوامر المذكورة، وأصلح أي أخطاء ترجمة تظهر تخص الويندوز دون تغيير سلوك التطبيق على iOS/Android،
 > ثم أعطني مجلد Release جاهزاً (مضغوطاً zip) مع شرح تشغيله.
 
+## وضع السيرفر بلا واجهة (CS8)
+
+لبناء عملية السيرفر المركزي وحدها (بلا نافذة) استخدم نفس الخطوات أعلاه مع:
+```
+flutter build windows --release -t lib/main_server.dart
+```
+ثم شغّل الناتج بـ`--database <path> [--port 4848]`. الاستماع على loopback فقط،
+وسيرفر واحد لكل قاعدة (قفل ملف حصري). التسجيل كخدمة Windows والبدء التلقائي
+ما زالا مانعين: انظر `docs/WINDOWS_SERVICE.md`.
+
 ## Google Drive على الويندوز (نسخ احتياطي تلقائي)
 - الكود جاهز: `lib/services/desktop_drive_auth.dart` + فرع الويندوز في `cloud_backup_service.dart`.
 - يحتاج مرة واحدة: Google Cloud Console ← فعّل Google Drive API ← Credentials ← Create OAuth client ID ← نوع **Desktop app**.
