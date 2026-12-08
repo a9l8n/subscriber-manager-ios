@@ -35,6 +35,7 @@ class BackgroundMonitor {
   final Future<bool> Function()? mayWrite;
 
   Timer? _timer;
+  String? _startedAt;
   Future<void>? _running;
 
   /// نوع آخر خطأ فقط، بلا بيانات.
@@ -55,6 +56,20 @@ class BackgroundMonitor {
         _running = null;
       });
 
+  /// إشعار واحد لكل تشغيل، وواحد باليوم لكل سبب تعذّر مزامنة البوابة.
+  Future<void> _serverStatus() async {
+    final stamp = clock().toUtc().toIso8601String();
+    final started = _startedAt ??= stamp;
+    await push.raise(PushCategory.serverStatus, 'server:start:$started');
+    final sync = lastSync;
+    if (sync != null &&
+        sync != PortalSyncResult.synced &&
+        sync != PortalSyncResult.notBound) {
+      await push.raise(PushCategory.serverStatus,
+          'portal:${sync.name}:${stamp.substring(0, 10)}');
+    }
+  }
+
   Future<void> _tick() async {
     if (!primary) return;
     final gate = mayWrite;
@@ -69,6 +84,7 @@ class BackgroundMonitor {
         }
         return result;
       },
+      _serverStatus,
       () => ExternalActivationService(db: db, now: clock).detectFromPortal(),
       () async => reminders?.run(),
       push.collect,

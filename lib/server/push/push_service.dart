@@ -13,6 +13,8 @@ enum PushCategory {
   sendFailure('send_failure', 'رسائل واتساب تحتاج مراجعة', 'messaging/outbox'),
   stockAlert('stock_alert', 'تنبيه مخزون', 'inventory/low-stock'),
   warrantyAlert('warranty_alert', 'مطالبة ضمان مفتوحة', 'inventory/warranty'),
+  financialAlert('financial_alert', 'عملية عكس أو تصحيح مالي',
+      'finance/operations'),
   backupResult('backup_result', 'حالة النسخ الاحتياطي', 'backups'),
   serverStatus('server_status', 'حالة السيرفر', 'server/status');
 
@@ -216,6 +218,17 @@ class PushService {
         whereArgs: [since])) {
       created += await raise(
           PushCategory.sendFailure, 'wa:${row['op_id']}:${row['status']}',
+          ref: '${row['op_id']}');
+    }
+    // عكس أو تصحيح: يعلم به الشخص الآخر. المعرّف فقط، بلا مبلغ أو اسم.
+    for (final row in await db.query('operations',
+        columns: ['op_id'],
+        where: "status = 'committed' "
+            "AND kind IN ('reversal', 'audit_correction') "
+            'AND committed_at >= ?',
+        whereArgs: [since])) {
+      created += await raise(
+          PushCategory.financialAlert, 'fin:${row['op_id']}',
           ref: '${row['op_id']}');
     }
     for (final row in await db.query('backup_queue',

@@ -109,11 +109,38 @@ void main() {
     await monitor.tick();
     await monitor.tick();
     expect(monitor.lastError, isNull);
+    // إشعار تشغيل السيرفر مرة واحدة ثم أحداث البيانات.
     expect([for (final m in sender.sent) m.category], [
+      PushCategory.serverStatus,
       PushCategory.subscriptionExpiring,
       PushCategory.externalActivation,
     ]);
     expect((await env.db.query('transactions')).length, before);
+  });
+
+  test('العكس والتصحيح يرفعان تنبيهاً مالياً واحداً بلا مبلغ', () async {
+    await device('d1');
+    await push.register('d1', 't1');
+    for (final (id, kind) in [('r1', 'reversal'), ('p1', 'payment')]) {
+      await env.db.insert('operations', {
+        'op_id': id,
+        'kind': kind,
+        'status': 'committed',
+        'source': 'test',
+        'amount': 5000,
+        'payload_hash': 'h',
+        'created_at': now.toIso8601String(),
+        'committed_at': now.toIso8601String(),
+      });
+    }
+    expect(await push.collect(), 1);
+    expect(await push.collect(), 0);
+    await push.deliver();
+    expect(sender.sent.single.data, {
+      'category': 'financial_alert',
+      'route': 'finance/operations',
+      'ref': 'r1',
+    });
   });
 
   test('الاحتياطي والمُسيَّج لا يكتبان', () async {
