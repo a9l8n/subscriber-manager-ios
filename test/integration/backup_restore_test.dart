@@ -23,6 +23,7 @@ import 'package:wakeel_app/data/backup/restore_service.dart';
 import 'package:wakeel_app/data/backup/storage_operations.dart';
 import 'package:wakeel_app/data/db/database.dart';
 import 'package:wakeel_app/data/db/database_scheduler.dart';
+import 'package:wakeel_app/data/db/restore_coordinator.dart';
 import 'package:wakeel_app/data/crypto/database_cipher.dart';
 import 'package:wakeel_app/data/crypto/encrypted_database_migration.dart';
 import 'package:wakeel_app/data/crypto/key_manager.dart';
@@ -46,6 +47,9 @@ class _FaultPlan {
   bool partialWrite = false;
   List<int>? lastPartialBytes;
   bool? lastFlush;
+  String writeFailureKind = 'enospc';
+  int writeAttempts = 0;
+  int renameAttempts = 0;
 }
 
 class _FaultyStorage implements StorageOperations {
@@ -61,6 +65,7 @@ class _FaultyStorage implements StorageOperations {
 
   @override
   Future<void> writeBytes(String path, List<int> bytes, {bool flush = true}) async {
+    plan.writeAttempts++;
     plan.lastFlush = flush;
     final matches = plan.failWritePath == path ||
         (plan.failWritePrefix != null &&
@@ -71,7 +76,7 @@ class _FaultyStorage implements StorageOperations {
         plan.lastPartialBytes = half;
         await inner.writeBytes(path, half);
       }
-      throw StorageFailure('write', path, 'enospc');
+      throw StorageFailure('write', path, plan.writeFailureKind);
     }
     if (plan.failFlushPrefix != null &&
         flush &&
@@ -85,6 +90,7 @@ class _FaultyStorage implements StorageOperations {
 
   @override
   Future<void> rename(String from, String to) async {
+    plan.renameAttempts++;
     final prefix = plan.failRenameToPrefix;
     if (prefix != null && to.startsWith(prefix)) {
       throw StorageFailure('rename', to, 'rename_failed');
@@ -236,6 +242,16 @@ void main() {
     final escaped = target.replaceAll("'", "''");
     await env.db.rawQuery("VACUUM INTO '$escaped'");
     return target;
+  }
+
+  /// بصمة السلامة المالية لقاعدة على القرص (تُفتح وتُغلق بلا اتصال دائم).
+  Future<String> fingerprintOf(String dbPath) async {
+    final db = await openDatabase(dbPath, readOnly: true, singleInstance: false);
+    try {
+      return await FinancialIntegrityFingerprint.compute(db);
+    } finally {
+      await db.close();
+    }
   }
 
   test('نسخة مشفّرة → staging → استبدال مؤكد → بصمة ذهبية', () async {
@@ -922,7 +938,7 @@ void main() {
 
   /// ينشر نسخة سليمة أولى، ثم يحقن فشلاً في نشر ثانية، ويتحقق أن المصدر
   /// والبصمة المالية وآخر نسخة سليمة لم تتغير، وأن الجزئي لم يُنشر.
-  Future<void> expectPublicationFailure(
+  Future<_FaultPlan> expectPublicationFailure(
     String outputName,
     void Function(_FaultPlan plan, String outputPath) configure,
   ) async {
@@ -968,18 +984,141 @@ void main() {
       env.dir.listSync().where((e) => e.path.startsWith('$outputPath.writing-')),
       isEmpty,
     );
+    return plan;
   }
 
   test('فشل flush أثناء نشر مخرج النسخة: لا نشر ويبقى السابق سليماً', () async {
-    await expectPublicationFailure('flush-output.enc', (plan, output) {
+    final plan = await expectPublicationFailure('flush-output.enc', (plan, output) {
       plan.failFlushPrefix = '$output.writing-';
     });
+    expect(plan.writeAttempts, 1, reason: 'لا إعادة محاولة تدميرية');
   });
 
   test('فشل rename أثناء نشر مخرج النسخة: لا نشر ويبقى السابق سليماً', () async {
-    await expectPublicationFailure('rename-output.enc', (plan, output) {
+    final plan = await expectPublicationFailure('rename-output.enc', (plan, output) {
       plan.failRenameToPrefix = output;
     });
+    expect(plan.renameAttempts, 1, reason: 'لا إعادة محاولة تدميرية');
+  });
+
+  test('فشل صلاحيات أثناء نشر مخرج النسخة (محقون): لا نشر ويبقى السابق سليماً',
+      () async {
+    final plan =
+        await expectPublicationFailure('permission-output.enc', (plan, output) {
+      plan.failWritePrefix = '$output.writing-';
+      plan.writeFailureKind = 'permission_denied';
+    });
+    expect(plan.writeAttempts, 1, reason: 'لا إعادة محاولة تدميرية');
+  });
+
+  test('صلاحيات نظامية (Windows): هدف النسخة للقراءة فقط لا يُستبدل', () async {
+    final outputPath = path('native-readonly-output.enc');
+    final first = await backup().create();
+    await backup().writeArtifact(first, outputPath);
+    final validBytes = await File(outputPath).readAsBytes();
+    final sourceBefore = await FinancialIntegrityFingerprint.compute(env.db);
+    expect(Process.runSync('attrib', ['+R', outputPath]).exitCode, 0);
+    addTearDown(() => Process.runSync('attrib', ['-R', outputPath]));
+    final second = await backup().create();
+    await expectLater(backup().writeArtifact(second, outputPath),
+        throwsA(isA<FileSystemException>()));
+
+    expect(await File(outputPath).readAsBytes(), validBytes);
+    expect(await FinancialIntegrityFingerprint.compute(env.db), sourceBefore);
+    expect(
+      env.dir.listSync().where((e) => e.path.startsWith('$outputPath.writing-')),
+      isEmpty,
+    );
+  }, skip: !Platform.isWindows ? 'Windows فقط (سمة للقراءة فقط)' : null);
+
+  test('فشل صلاحيات أثناء staging الاستعادة (محقون): الهدف والنسخة السليمة سليمان',
+      () async {
+    final artifact = await backup().create();
+    final outputPath = path('permission-restore-backup.enc');
+    await backup().writeArtifact(artifact, outputPath);
+    final validBackupBytes = await File(outputPath).readAsBytes();
+
+    final target = await copyTarget('permission-target.db');
+    final targetBefore = await File(target).readAsBytes();
+    final fingerprintBefore = await fingerprintOf(target);
+    final staging = path('permission-staging.db');
+
+    final plan = _FaultPlan()
+      ..failWritePath = staging
+      ..writeFailureKind = 'permission_denied';
+    final service = RestoreService(
+      targetPath: target,
+      stagingPath: staging,
+      currentAgentId: _agent,
+      storage: _FaultyStorage(const IoStorageOperations(), plan),
+    );
+    await expectLater(
+      service.verify(
+          envelopeJson: artifact.envelopeJson, passphrase: _passphrase),
+      throwsA(isA<StorageFailure>()),
+    );
+
+    expect(plan.writeAttempts, 1, reason: 'لا إعادة محاولة تدميرية');
+    expect(await File(target).readAsBytes(), targetBefore);
+    expect(await fingerprintOf(target), fingerprintBefore);
+    expect(await File(outputPath).readAsBytes(), validBackupBytes);
+    expect(await File(staging).exists(), isFalse,
+        reason: 'بقي staging بعد الفشل');
+  });
+
+  test('قفل استعادة نظامي من عملية منفصلة: commit يفشل مغلقاً بلا تعديل',
+      () async {
+    final artifact = await backup().create();
+    final outputPath = path('locked-backup.enc');
+    await backup().writeArtifact(artifact, outputPath);
+    final validBackupBytes = await File(outputPath).readAsBytes();
+
+    final target = await copyTarget('locked-target.db');
+    final targetBefore = await File(target).readAsBytes();
+    final fingerprintBefore = await fingerprintOf(target);
+    final staging = path('locked-staging.db');
+    final service = RestoreService(
+        targetPath: target, stagingPath: staging, currentAgentId: _agent);
+    final verified = await service.verify(
+        envelopeJson: artifact.envelopeJson, passphrase: _passphrase);
+
+    // عملية Dart منفصلة تحمل قفلاً مشتركاً نظامياً على <target>.restore.lock.
+    final holder = await Process.start(
+      'dart',
+      ['run', 'tool/restore_lock_holder.dart', target, 'shared'],
+      runInShell: true,
+      workingDirectory: Directory.current.path,
+    );
+    addTearDown(holder.kill);
+    final ready = Completer<void>();
+    holder.stdout.transform(utf8.decoder).listen((chunk) {
+      if (chunk.contains('locked') && !ready.isCompleted) ready.complete();
+    });
+    final errors = StringBuffer();
+    holder.stderr.transform(utf8.decoder).listen(errors.write);
+    await ready.future.timeout(const Duration(seconds: 60), onTimeout: () {
+      holder.kill();
+      throw StateError('لم تحصل العملية المنفصلة على القفل: $errors');
+    });
+
+    await expectLater(service.commit(verified, authorized: true),
+        throwsA(isA<RestoreLockTimeout>()));
+
+    expect(await File(target).readAsBytes(), targetBefore);
+    expect(await fingerprintOf(target), fingerprintBefore);
+    expect(await File(outputPath).readAsBytes(), validBackupBytes);
+    expect(await File(staging).exists(), isTrue,
+        reason: 'حُذف staging رغم الفشل');
+    expect(await File('$target.restore-journal.json').exists(), isFalse);
+    expect(await File(RestoreCoordinator.intentPathFor(target)).exists(), isFalse);
+    expect(
+      env.dir.listSync().where((e) => e.path.contains('.restore-candidate-')),
+      isEmpty,
+    );
+
+    holder.stdin.writeln('go');
+    await holder.stdin.flush();
+    await holder.exitCode.timeout(const Duration(seconds: 30));
   });
 
   test('نسخة أثناء كتابة متزامنة: لقطة متماسكة بلا أزواج ناقصة', () async {
