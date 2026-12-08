@@ -79,6 +79,12 @@ void main() {
     expect(await files(), isEmpty);
   });
 
+  test('قاعدة بلا وكيل مرتبط لا تُنسخ (نسختها غير قابلة للاستعادة)', () async {
+    await database.db.delete('api_identity');
+    expect(await auto().run(), AutoBackupResult.notBound);
+    expect(await files(), isEmpty);
+  });
+
   test('نسخة واحدة لكل يوم بغدادي، حتى بعد إعادة التشغيل', () async {
     expect(await auto().run(), AutoBackupResult.created);
     now = now.add(const Duration(hours: 5));

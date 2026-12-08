@@ -159,7 +159,7 @@ Future<Map<String, Object?>> applyServerRetention({
   };
 }
 
-enum AutoBackupResult { disabled, notDue, backingOff, created, failed }
+enum AutoBackupResult { disabled, notBound, notDue, backingOff, created, failed }
 
 /// نسخة مشفّرة واحدة لكل يوم (بتوقيت بغداد). متوقفة ما لم يضبط المالك عبارة.
 ///
@@ -221,6 +221,10 @@ class AutoBackup {
     try {
       final phrase = await passphrase();
       if (phrase == null || phrase.isEmpty) return AutoBackupResult.disabled;
+      // نسخة قاعدة بلا وكيل مرتبط يرفضها أمر الاستعادة، فلا تؤخذ.
+      if ((await db.query('api_identity', where: 'id = 1', limit: 1)).isEmpty) {
+        return AutoBackupResult.notBound;
+      }
       final now = clock();
       if (await _doneToday(now)) return AutoBackupResult.notDue;
       final failed = _failedAt;
