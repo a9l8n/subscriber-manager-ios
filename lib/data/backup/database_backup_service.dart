@@ -38,9 +38,11 @@ class BackupContext {
 
 /// يلتقط نسخة متسقة من القاعدة العلائقية ويشفّرها بmanifest موثّق.
 ///
-/// - الالتقاط بـ`VACUUM INTO`: نسخة واحدة متماسكة، تشمل WAL الملتزم، ولا تُنتج
-///   صفوفاً نصف مكتوبة. الكتابة المتزامنة لا تنتج نسخة جزئية.
-/// - ملف الالتقاط النصي مؤقت ويُحذف دائماً (نجاحاً أو فشلاً).
+/// - الالتقاط مباشرة إلى حمولة SQLCipher داخل معاملة قراءة: نسخة واحدة
+///   متماسكة، تشمل WAL الملتزم، ولا تُنتج صفوفاً نصف مكتوبة. لا يُنشأ أي
+///   ملف قاعدة نصي وسيط (حتى لو كانت قاعدة المصدر نصية).
+/// - الكتابة المتزامنة لا تنتج نسخة جزئية.
+/// - الحمولة المؤقتة مشفّرة وتُحذف دائماً (نجاحاً أو فشلاً).
 /// - لا يوجد مفتاح جهاز في النسخة: الاستعادة بعبارة المستخدم فقط.
 class DatabaseBackupService {
   DatabaseBackupService({
@@ -59,8 +61,8 @@ class DatabaseBackupService {
   final BackupContext context;
   final Directory? tempDirectory;
 
-  /// عند قاعدة مشفّرة: محرك SQLCipher ومفتاح الجهاز لفتح اللقطة المؤقتة.
-  /// المفتاح لا يدخل النسخة أبداً.
+  /// محرك SQLCipher للتحقق من الحمولة المشفّرة. لا يُستعمل أي مفتاح جهاز في
+  /// مسار التصدير المباشر، ولا يدخل مفتاح الجهاز النسخة أبداً.
   final DatabaseCipher? cipher;
   final List<int>? databaseKey;
   final StorageOperations storage;
@@ -76,108 +78,124 @@ class DatabaseBackupService {
       throw BackupContainsSecretsException(findings);
     }
 
+    // الحمولة دائماً SQLCipher. غياب المحرك فشل مغلق، لا ملف نصي بديل.
+    final engine = cipher ?? SqlCipherDatabaseCipher(factory: databaseFactory);
+    if (!await engine.isEncryptionAvailable()) {
+      throw const EncryptionUnavailableException(
+          'SQLCipher غير متاح لإنشاء حمولة نسخة مشفّرة؛ لا يُنشأ بديل نصي');
+    }
+
     final tempDir = tempDirectory ??
         await Directory.systemTemp.createTemp('wakeel_backup_');
-    final tempPath =
-        '${tempDir.path}${Platform.pathSeparator}snapshot-${_hex(8)}.db';
-    String? portablePath;
+    final portablePath =
+        '${tempDir.path}${Platform.pathSeparator}portable-${_hex(8)}.db';
     try {
-      final escaped = tempPath.replaceAll("'", "''");
-      await db.rawQuery("VACUUM INTO '$escaped'");
+      final salt = BackupEnvelopeV2.newDatabaseSalt();
+      final portableKey = await BackupEnvelopeV2.deriveDatabaseKey(
+          passphrase: passphrase, salt: salt);
+      final out = portablePath.replaceAll("'", "''");
+
+      // تصدير مباشر من اتصال المصدر إلى حمولة مشفّرة: لا توجد لقطة قاعدة
+      // نصية وسيطة إطلاقاً. معاملة القراءة تضمن لقطة واحدة متماسكة تشمل WAL
+      // الملتزم. ATTACH خارج المعاملة لأن SQLite يمنع ATTACH/DETACH داخلها.
+      await DatabaseScheduler.onConnection(db, () async {
+        // لا ملفات SQLite مؤقتة على القرص أثناء التصدير.
+        await db.execute('PRAGMA temp_store = MEMORY');
+        await db.execute(
+            'ATTACH DATABASE \'$out\' AS portable KEY "x\'${DatabaseKeyService.hex(portableKey)}\'"');
+        try {
+          await db.execute('BEGIN');
+          try {
+            await db.rawQuery("SELECT sqlcipher_export('portable')");
+            // تسلسل AUTOINCREMENT يُحفظ صراحة إن وُجد في الطرفين؛ التصدير
+            // وحده يعيد بناءه من أكبر مفتاح وقد يفقد تسلسلاً محذوفاً.
+            final sequence = await db.rawQuery(
+                "SELECT (SELECT 1 FROM main.sqlite_master WHERE name = 'sqlite_sequence') AS m, "
+                "(SELECT 1 FROM portable.sqlite_master WHERE name = 'sqlite_sequence') AS p");
+            final hasSequence =
+                sequence.first['m'] != null && sequence.first['p'] != null;
+            if (hasSequence) {
+              await db.rawQuery('''
+                INSERT OR REPLACE INTO portable.sqlite_sequence(name, seq)
+                SELECT name, seq FROM main.sqlite_sequence
+              ''');
+            }
+            await db.execute('COMMIT');
+          } catch (_) {
+            try {
+              await db.execute('ROLLBACK');
+            } catch (_) {}
+            rethrow;
+          }
+        } finally {
+          await db.execute('DETACH DATABASE portable');
+        }
+      });
       onStage?.call('snapshot');
 
-      // VACUUM INTO من قاعدة مشفّرة ينتج قاعدة بنفس مفتاح الجهاز (مُثبت
-      // بالاختبار). لا نصدّرها نصية: نفتحها بمفتاحها ثم نصدّر إلى قاعدة
-      // SQLCipher بمفتاح مشتق من عبارة المستخدم، فتكون النسخة محمولة بين
-      // الأجهزة ولا تحمل مفتاح الجهاز ولا تمر بأي ملف نصي.
-      final cipher = this.cipher;
-      final key = databaseKey;
-      if (cipher != null && key == null) {
-        throw const BackupFormatException(
-            'مفتاح قاعدة مطلوب لنسخة قاعدة مشفّرة');
-      }
-      final snapshot = cipher != null
-          ? await cipher.openEncrypted(tempPath, key: key!)
-          : await openDatabase(tempPath, singleInstance: false);
+      final portable =
+          await engine.openEncrypted(portablePath, key: portableKey);
+      Map<String, int> counts;
+      Map<String, dynamic> financial;
+      String fingerprint;
+      ({int watermark, String chain}) history;
       try {
-        final integrity = await snapshot.rawQuery('PRAGMA integrity_check');
+        await portable.execute('PRAGMA temp_store = MEMORY');
+        final integrity = await portable.rawQuery('PRAGMA integrity_check');
         final integrityValue =
             integrity.isEmpty ? 'unknown' : '${integrity.first.values.first}';
         if (integrityValue.toLowerCase() != 'ok') {
           throw BackupFormatException('integrity_check فشل: $integrityValue');
         }
-        if ((await snapshot.rawQuery('PRAGMA foreign_key_check')).isNotEmpty) {
+        if ((await portable.rawQuery('PRAGMA foreign_key_check')).isNotEmpty) {
           throw const BackupFormatException('foreign_key_check فشل');
         }
-        final counts = await _tableCounts(snapshot);
-        final financial =
-            await FinancialIntegrityFingerprint.snapshot(snapshot);
-        final fingerprint = await FinancialIntegrityFingerprint.hash(financial);
-        final history = await OperationHistoryFingerprint.of(snapshot);
-
-        // الحمولة دائماً SQLCipher. غياب المحرك فشل مغلق، لا staging نصي بديل.
-        final engine =
-            cipher ?? SqlCipherDatabaseCipher(factory: databaseFactory);
-        if (!await engine.isEncryptionAvailable()) {
-          throw const EncryptionUnavailableException(
-              'SQLCipher غير متاح لإنشاء حمولة نسخة مشفّرة؛ لا يُنشأ بديل نصي');
-        }
-        final salt = BackupEnvelopeV2.newDatabaseSalt();
-        final portableKey = await BackupEnvelopeV2.deriveDatabaseKey(
-            passphrase: passphrase, salt: salt);
-        portablePath =
-            '${tempDir.path}${Platform.pathSeparator}portable-${_hex(8)}.db';
-        final out = portablePath.replaceAll("'", "''");
-        await snapshot.rawQuery(
-            "ATTACH DATABASE '$out' AS portable KEY \"x'${DatabaseKeyService.hex(portableKey)}'\"");
-        try {
-          await snapshot.rawQuery("SELECT sqlcipher_export('portable')");
-        } finally {
-          await snapshot.rawQuery('DETACH DATABASE portable');
-        }
-
-        final bytes = Uint8List.fromList(await storage.readBytes(portablePath));
-        final sha = await _sha256(bytes);
-        final now = _now().toUtc();
-        final manifest = BackupManifest(
-          backupId: 'bk-${now.millisecondsSinceEpoch}-${_hex(6)}',
-          createdAt: now.toIso8601String(),
-          appVersion: context.appVersion,
-          schemaVersion: kMigrations.last.version,
-          agentId: context.agentId,
-          deviceId: context.deviceId,
-          operationWatermark: (financial['operationWatermark'] as num).toInt(),
-          committedOperations:
-              (financial['committedOperations'] as num).toInt(),
-          ledgerEntries: (financial['ledgerEntries'] as num).toInt(),
-          tableCounts: counts,
-          databaseSha256: sha,
-          financialFingerprint: fingerprint,
-          integrity: 'ok',
-          operationEventWatermark: history.watermark,
-          operationEventChain: history.chain,
-          databaseEncryption: BackupManifest.databaseEncryptionSqlCipher,
-          databaseSalt: base64Encode(salt),
-        );
-        final envelope = await BackupEnvelopeV2.seal(
-          databaseBytes: bytes,
-          manifest: manifest,
-          passphrase: passphrase,
-          now: now,
-        );
-        return BackupArtifact(
-          backupId: manifest.backupId,
-          envelopeJson: envelope,
-          envelopeSha256: await _sha256(utf8.encode(envelope)),
-          manifest: manifest,
-        );
+        counts = await _tableCounts(portable);
+        financial = await FinancialIntegrityFingerprint.snapshot(portable);
+        fingerprint = await FinancialIntegrityFingerprint.hash(financial);
+        history = await OperationHistoryFingerprint.of(portable);
       } finally {
-        await snapshot.close();
+        await portable.close();
       }
+
+      final bytes = Uint8List.fromList(await storage.readBytes(portablePath));
+      final sha = await _sha256(bytes);
+      final now = _now().toUtc();
+      final manifest = BackupManifest(
+        backupId: 'bk-${now.millisecondsSinceEpoch}-${_hex(6)}',
+        createdAt: now.toIso8601String(),
+        appVersion: context.appVersion,
+        schemaVersion: kMigrations.last.version,
+        agentId: context.agentId,
+        deviceId: context.deviceId,
+        operationWatermark: (financial['operationWatermark'] as num).toInt(),
+        committedOperations: (financial['committedOperations'] as num).toInt(),
+        ledgerEntries: (financial['ledgerEntries'] as num).toInt(),
+        tableCounts: counts,
+        databaseSha256: sha,
+        financialFingerprint: fingerprint,
+        integrity: 'ok',
+        operationEventWatermark: history.watermark,
+        operationEventChain: history.chain,
+        databaseEncryption: BackupManifest.databaseEncryptionSqlCipher,
+        databaseSalt: base64Encode(salt),
+      );
+      final envelope = await BackupEnvelopeV2.seal(
+        databaseBytes: bytes,
+        manifest: manifest,
+        passphrase: passphrase,
+        now: now,
+      );
+      return BackupArtifact(
+        backupId: manifest.backupId,
+        envelopeJson: envelope,
+        envelopeSha256: await _sha256(utf8.encode(envelope)),
+        manifest: manifest,
+      );
     } finally {
       // فشل التنظيف لا يُلغي النسخة الناتجة ولا يُخفي الخطأ الأصلي؛ يُسجَّل
       // دواماً لاستعادته لاحقاً تحت القفل الحصري (الحذف اليدوي ليس الحل).
-      await _cleanupTemp(tempPath, portablePath);
+      await _cleanupTemp(portablePath);
       if (tempDirectory == null) {
         try {
           await tempDir.delete(recursive: true);
@@ -186,10 +204,14 @@ class DatabaseBackupService {
     }
   }
 
-  Future<void> _cleanupTemp(String tempPath, String? portablePath) async {
+  /// يحذف ملف الحمولة المؤقتة ومرافقات SQLite (-wal/-shm/-journal).
+  ///
+  /// الحمولة مشفّرة، لكن تُنظَّف كل المرافقات أيضاً؛ وفشل الحذف يُسجَّل دواماً
+  /// في سجل التنظيف بدل ادعاء النجاح.
+  Future<void> _cleanupTemp(String portablePath) async {
     final journal = StagingCleanupJournal(
         path: '${db.path}.staging-cleanup.json', storage: storage);
-    for (final p in [tempPath, if (portablePath != null) portablePath]) {
+    for (final p in _sqliteFamily(portablePath)) {
       try {
         await storage.delete(p);
         if (await storage.exists(p)) {
@@ -207,6 +229,10 @@ class DatabaseBackupService {
       }
     }
   }
+
+  /// الملف ومرافقات SQLite المؤقتة المرتبطة به.
+  static List<String> _sqliteFamily(String path) =>
+      [path, '$path-wal', '$path-shm', '$path-journal'];
 
   /// ينفّذ التنظيف المعلّق المسجّل دواماً تحت القفل الحصري لقاعدة البيانات.
   ///
@@ -234,7 +260,9 @@ class DatabaseBackupService {
       return false;
     }
     final name = File(entry.path).uri.pathSegments.last;
-    return RegExp(r'^(snapshot|export|portable)-[0-9a-f]{16}\.db$')
+    // ملفات النسخ المؤقتة القديمة والجديدة ومرافقات SQLite المرتبطة بها.
+    return RegExp(
+            r'^(snapshot|export|portable)-[0-9a-f]{16}\.db(-wal|-shm|-journal)?$')
         .hasMatch(name);
   }
 

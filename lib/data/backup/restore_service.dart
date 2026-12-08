@@ -55,7 +55,8 @@ class RestoreVerification {
   final List<String> warnings;
   final Map<String, dynamic> financial;
 
-  /// مفتاح SQLCipher لـstaging إن كانت مشفّرة؛ null للحمولات القديمة النصية.
+  /// مفتاح SQLCipher لـstaging. الحمولات القديمة النصية تُحوَّل إلى staging
+  /// مشفّر بمفتاح مؤقت، فلا يبقى مسار نصي بعد التحقق. null فقط لتحقق مُنشأ يدوياً.
   final List<int>? stagingKey;
 }
 
@@ -127,6 +128,13 @@ class RestoreService {
       if (await storage.exists(stagingPath)) {
         await storage.rename(stagingPath, '$stagingPath.stale-$_stamp');
       }
+      // بقايا تحويل سابق (مفتاحه المؤقت فُقد): تُحفظ جانباً ولا تُحذف بصمت.
+      if (await storage.exists('$stagingPath.enc')) {
+        await storage.rename(
+            '$stagingPath.enc', '$stagingPath.stale-$_stamp.enc');
+      }
+      final engine =
+          cipher ?? SqlCipherDatabaseCipher(factory: databaseFactory);
       List<int>? stagingKey;
       Database stagingDb;
       if (manifest.hasEncryptedDatabase) {
@@ -135,18 +143,29 @@ class RestoreService {
           passphrase: passphrase,
           salt: base64Decode(manifest.databaseSalt),
         );
-        final engine =
-            cipher ?? SqlCipherDatabaseCipher(factory: databaseFactory);
         if (!await engine.isEncryptionAvailable()) {
           throw const EncryptionUnavailableException(
               'SQLCipher غير متاح لفتح staging المشفّر؛ لا رجوع نصي');
         }
-        await storage.writeBytes(stagingPath, payload.databaseBytes, flush: true);
+        await storage.writeBytes(stagingPath, payload.databaseBytes,
+            flush: true);
         stagingDb = await engine.openEncrypted(stagingPath, key: stagingKey);
       } else {
-        await storage.writeBytes(stagingPath, payload.databaseBytes, flush: true);
-        stagingDb = await openDatabase(stagingPath,
-            readOnly: true, singleInstance: false);
+        // حمولة v2 قديمة نصية: تُحوَّل فوراً إلى staging مشفّر بمفتاح مؤقت
+        // في الذاكرة، ثم يُمحى الملف النصي ويُحذف. لا يبقى staging نصي بعد
+        // التحقق، ولا رجوع نصي عند غياب SQLCipher.
+        if (!await engine.isEncryptionAvailable()) {
+          throw const EncryptionUnavailableException(
+              'SQLCipher غير متاح لتحويل الحمولة القديمة النصية؛ لا يُنشأ staging نصي');
+        }
+        stagingKey = await BackupEnvelopeV2.deriveDatabaseKey(
+          passphrase: passphrase,
+          salt: BackupEnvelopeV2.newDatabaseSalt(),
+        );
+        await storage.writeBytes(stagingPath, payload.databaseBytes,
+            flush: true);
+        await _convertPlaintextStaging(stagingPath, stagingKey);
+        stagingDb = await engine.openEncrypted(stagingPath, key: stagingKey);
       }
       Map<String, int> counts;
       Map<String, dynamic> financial;
@@ -190,7 +209,9 @@ class RestoreService {
         final current = cipher != null && key != null
             ? await cipher.openEncrypted(targetPath, key: key)
             : await openDatabase(targetPath,
-                readOnly: true, singleInstance: false);
+                readOnly: true,
+                singleInstance: false,
+                onConfigure: (db) => db.execute('PRAGMA temp_store = MEMORY'));
         try {
           final live = await FinancialIntegrityFingerprint.snapshot(current);
           stale = ((live['operationWatermark'] as num) >
@@ -248,6 +269,47 @@ class RestoreService {
     }
   }
 
+  /// يحوّل حمولة قديمة نصية إلى staging مشفّر بمفتاح مؤقت في الذاكرة.
+  ///
+  /// المحرك الحالي لا يفتح صورة قاعدة من الذاكرة مباشرة، فيبقى الملف النصي
+  /// لحظة التحويل فقط: يُفتح، يُصدَّر مشفّراً، يُفتح SQLCipher جديد، ثم يُمحى
+  /// المحتوى النصي ويُحذف ويُستبدل بالمشفّر. أي انقطاع يترك مساراً معروفاً
+  /// يُنظَّف عند البدء، ولا يُدّعى أنه لا يوجد أي تعرّض لحظي.
+  Future<void> _convertPlaintextStaging(
+      String plaintextPath, List<int> key) async {
+    final encryptedPath = '$plaintextPath.enc';
+    final plain = await openDatabase(plaintextPath, singleInstance: false,
+        onConfigure: (db) async {
+      // لا journal/WAL على القرص للنسخة النصية الوسيطة.
+      await db.execute('PRAGMA temp_store = MEMORY');
+      await db.execute('PRAGMA journal_mode = MEMORY');
+    });
+    try {
+      final out = encryptedPath.replaceAll("'", "''");
+      await plain.execute(
+          'ATTACH DATABASE \'$out\' AS encrypted KEY "x\'${DatabaseKeyService.hex(key)}\'"');
+      try {
+        await plain.rawQuery("SELECT sqlcipher_export('encrypted')");
+      } finally {
+        await plain.execute('DETACH DATABASE encrypted');
+      }
+    } finally {
+      await plain.close();
+    }
+
+    // محو المحتوى النصي قبل الحذف (تقليل بقايا القرص) ثم الاستبدال بالمشفّر.
+    try {
+      final length = (await storage.readBytes(plaintextPath)).length;
+      await storage.writeBytes(plaintextPath, List<int>.filled(length, 0),
+          flush: true);
+    } catch (_) {}
+    await storage.delete(plaintextPath);
+    if (await storage.exists(plaintextPath)) {
+      throw StateError('تعذّر حذف staging النصي بعد التحويل المشفّر');
+    }
+    await storage.rename(encryptedPath, plaintextPath);
+  }
+
   /// يحذف ملفات staging النصية المتبقية (الجزئية والقديمة) — لا يمس الهدف
   /// ولا نسخة before-restore.
   ///
@@ -272,7 +334,7 @@ class RestoreService {
     for (final entity in parent.listSync()) {
       if (entity is! File) continue;
       final p = entity.path;
-      if (p == stagingPath || p.startsWith('$stagingPath.stale-')) {
+      if (_isStagingFamily(p)) {
         try {
           await storage.delete(p);
           if (await storage.exists(p)) await recordPending(p);
@@ -281,6 +343,26 @@ class RestoreService {
         }
       }
     }
+  }
+
+  /// staging ومرافقات SQLite (-wal/-shm/-journal) والنسخ القديمة والمشفّرة
+  /// الوسيطة. المسارات الأخرى لا تُمس.
+  bool _isStagingFamily(String p) {
+    final core = _withoutSqliteSuffix(p);
+    return core == stagingPath ||
+        core == '$stagingPath.enc' ||
+        core.startsWith('$stagingPath.stale-');
+  }
+
+  static const List<String> _sqliteSuffixes = ['-wal', '-shm', '-journal'];
+
+  static String _withoutSqliteSuffix(String path) {
+    for (final suffix in _sqliteSuffixes) {
+      if (path.endsWith(suffix)) {
+        return path.substring(0, path.length - suffix.length);
+      }
+    }
+    return path;
   }
 
   /// يستعيد التنظيف المعلّق لملفات staging تحت القفل الحصري للهدف.
@@ -305,8 +387,10 @@ class RestoreService {
   bool _isAllowedStagingCleanup(StagingCleanupEntry entry) {
     if (entry.kind != 'restore-staging') return false;
     final staging = StagingCleanupJournal.canonical(stagingPath);
-    final p = StagingCleanupJournal.canonical(entry.path);
-    return p == staging || p.startsWith('$staging.stale-');
+    final p = _withoutSqliteSuffix(StagingCleanupJournal.canonical(entry.path));
+    return p == staging ||
+        p == '$staging.enc' ||
+        p.startsWith('$staging.stale-');
   }
 
   /// الاستبدال الفعلي: لا يبدأ قبل [authorized]، ويحتفظ بالأصل دائماً.
@@ -335,6 +419,19 @@ class RestoreService {
           final current = await cipher.openEncrypted(targetPath, key: key);
           await current.close();
         }
+      } else if (await storage.exists(targetPath)) {
+        // لا تخفيض صامت: هدف قائم يجب أن يُثبت أنه قاعدة نصية قبل استبداله.
+        Database? current;
+        try {
+          current = await openDatabase(targetPath,
+              readOnly: true, singleInstance: false);
+          await current.rawQuery('SELECT COUNT(*) FROM sqlite_master');
+        } catch (error) {
+          throw StateError(
+              'الهدف القائم لا يُفتح كقاعدة نصية؛ يُرفض استبداله بنص (لا تخفيض صامت): $error');
+        } finally {
+          await current?.close();
+        }
       }
 
       Future<void> verifyCandidate(Database candidateDb,
@@ -345,9 +442,11 @@ class RestoreService {
               ? 'integrity_check للقاعدة المشفرة فشل'
               : 'integrity_check للمرشّح فشل');
         }
-        if ((await candidateDb.rawQuery('PRAGMA foreign_key_check')).isNotEmpty) {
-          throw BackupVerificationException(
-              encrypted ? 'foreign_key_check للقاعدة المشفرة فشل' : 'foreign_key_check للمرشّح فشل');
+        if ((await candidateDb.rawQuery('PRAGMA foreign_key_check'))
+            .isNotEmpty) {
+          throw BackupVerificationException(encrypted
+              ? 'foreign_key_check للقاعدة المشفرة فشل'
+              : 'foreign_key_check للمرشّح فشل');
         }
         final counts = await _tableCounts(candidateDb);
         for (final entry in verification.manifest.tableCounts.entries) {
@@ -374,10 +473,9 @@ class RestoreService {
           throw StateError('مرشّح استعادة سابق موجود: $candidatePath');
         }
         await onPhase?.call('candidate-start');
-        final stagingCipher =
-            SqlCipherDatabaseCipher(factory: databaseFactory);
-        final source = await stagingCipher.openEncrypted(
-            verification.stagingPath, key: stagingKey);
+        final stagingCipher = SqlCipherDatabaseCipher(factory: databaseFactory);
+        final source = await stagingCipher
+            .openEncrypted(verification.stagingPath, key: stagingKey);
         try {
           final out = candidatePath.replaceAll("'", "''");
           final destination = cipher != null
@@ -397,7 +495,9 @@ class RestoreService {
         final candidateDb = cipher != null
             ? await cipher.openEncrypted(candidatePath, key: key!)
             : await openDatabase(candidatePath,
-                readOnly: true, singleInstance: false);
+                readOnly: true,
+                singleInstance: false,
+                onConfigure: (db) => db.execute('PRAGMA temp_store = MEMORY'));
         try {
           if (cipher != null) {
             await MigrationRunner(db: candidateDb, migrations: migrations)
@@ -423,7 +523,9 @@ class RestoreService {
           cipher: cipher,
           keyService: DatabaseKeyService(_StaticKeyManager(key!)),
           migrations: migrations,
-        ).run(plaintextPath: verification.stagingPath, encryptedPath: candidatePath);
+        ).run(
+            plaintextPath: verification.stagingPath,
+            encryptedPath: candidatePath);
 
         final encrypted = await cipher.openEncrypted(candidatePath, key: key);
         try {
@@ -513,8 +615,7 @@ class RestoreService {
 
     if (await target.exists() && !await staging.exists()) {
       final expected = '${data['stagingSha256'] ?? ''}';
-      if (expected.isNotEmpty &&
-          await _sha256File(target.path) != expected) {
+      if (expected.isNotEmpty && await _sha256File(target.path) != expected) {
         // الهدف الحالي ليس النسخة الجديدة (استبدال لم يكتمل/ملف خارجي).
         // نحفظه جانباً ثم نعيد الأصل إن وُجد.
         final mismatched = '$targetPath.mismatched-$_stamp';

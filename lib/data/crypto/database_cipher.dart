@@ -85,6 +85,8 @@ class SqlCipherDatabaseCipher implements DatabaseCipher {
       await db.rawQuery('PRAGMA journal_mode = WAL');
       await db.execute('PRAGMA foreign_keys = ON');
       await db.execute('PRAGMA synchronous = FULL');
+      // لا ملفات SQLite مؤقتة على القرص: قد تحوي صفحات نصية غير مشفّرة.
+      await db.execute('PRAGMA temp_store = MEMORY');
       await db.rawQuery('PRAGMA busy_timeout = $busyTimeoutMs');
       return db;
     } catch (error) {
