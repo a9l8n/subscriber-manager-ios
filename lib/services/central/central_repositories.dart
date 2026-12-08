@@ -1,4 +1,5 @@
 import 'central_api_client.dart';
+import 'central_read_cache.dart';
 import 'central_reachability.dart';
 import 'central_session.dart';
 import 'finance_api.dart';
@@ -14,8 +15,10 @@ class CentralRepositories {
     required this.client,
     required this.store,
     CentralReachability? reachability,
+    this.cache,
   }) : reachability = reachability ?? CentralReachability(client) {
-    session = CentralSessionService(client: client, store: store);
+    session = CentralSessionService(
+        client: client, store: store, onSessionChanged: cache?.clear);
     subscribers = SubscribersApi(client);
     finance = FinanceApi(client, reachability: this.reachability);
     inventory = InventoryApi(client, reachability: this.reachability);
@@ -25,6 +28,9 @@ class CentralRepositories {
   final CentralApiClient client;
   final CentralSessionStore store;
   final CentralReachability reachability;
+
+  /// اختياري؛ للعرض عند انقطاع السيرفر فقط.
+  final CentralReadCache? cache;
 
   late final CentralSessionService session;
   late final SubscribersApi subscribers;

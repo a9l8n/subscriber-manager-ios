@@ -77,10 +77,14 @@ class MemorySessionStore implements CentralSessionStore {
 /// إدارة الجلسات والصلاحيات على العميل: تسجيل الدخول/الاقتران يحفظان الرمز،
 /// والصلاحيات تأتي من السيرفر ولا تُخمَّن محلياً.
 class CentralSessionService {
-  CentralSessionService({required this.client, required this.store});
+  CentralSessionService(
+      {required this.client, required this.store, this.onSessionChanged});
 
   final CentralApiClient client;
   final CentralSessionStore store;
+
+  /// عند الدخول أو الاقتران أو الخروج: ما قُرئ بالجلسة السابقة يُمسح.
+  final Future<void> Function()? onSessionChanged;
 
   Future<CentralSessionInfo> login({
     required String username,
@@ -127,6 +131,7 @@ class CentralSessionService {
       await client.post('/api/v1/auth/logout');
     } finally {
       await store.clear();
+      await onSessionChanged?.call();
     }
   }
 
@@ -136,6 +141,7 @@ class CentralSessionService {
       throw const CentralApiException(
           500, 'invalid_response', 'السيرفر لم يعد رمز جلسة');
     }
+    await onSessionChanged?.call();
     await store.save(token);
     return CentralSessionInfo.fromJson(data, token: token);
   }
