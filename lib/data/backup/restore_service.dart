@@ -3,7 +3,11 @@ import 'dart:io';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../crypto/database_cipher.dart';
+import '../crypto/encrypted_database_migration.dart';
+import '../crypto/key_manager.dart';
 import '../db/database_scheduler.dart';
+import '../db/migration.dart';
 import '../db/migration_catalog.dart';
 import 'backup_format.dart';
 import 'financial_integrity_fingerprint.dart';
@@ -72,13 +76,22 @@ class RestoreService {
     required this.currentAgentId,
     DateTime Function()? now,
     this.onPhase,
-  }) : _now = now ?? DateTime.now;
+    this.cipher,
+    this.databaseKey,
+    List<Migration>? migrations,
+  })  : _now = now ?? DateTime.now,
+        migrations = migrations ?? kMigrations;
 
   final String targetPath;
   final String stagingPath;
   final String currentAgentId;
   final DateTime Function() _now;
   final Future<void> Function(String phase)? onPhase;
+
+  /// عند استبدال قاعدة مشفّرة: محرك SQLCipher ومفتاح جهاز الهدف.
+  final DatabaseCipher? cipher;
+  final List<int>? databaseKey;
+  final List<Migration> migrations;
 
   String get _stamp => _now().toUtc().toIso8601String().replaceAll(':', '-');
 
@@ -220,6 +233,9 @@ class RestoreService {
   }
 
   /// الاستبدال الفعلي: لا يبدأ قبل [authorized]، ويحتفظ بالأصل دائماً.
+  ///
+  /// عند تمرير [cipher] و[databaseKey] يُعاد تشفير staging بمفتاح جهاز الهدف
+  /// ويُتحقق منه، ثم يُستبدل الملف المشفّر فقط. staging النصي يُحذف قبل التبديل.
   Future<RestoreOutcome> commit(
     RestoreVerification verification, {
     required bool authorized,
@@ -228,17 +244,81 @@ class RestoreService {
       throw StateError('الاستبدال يحتاج تأكيداً صريحاً من المستخدم');
     }
     final target = File(targetPath);
-    final staging = File(verification.stagingPath);
-    if (!await staging.exists()) {
+    final plaintextStaging = File(verification.stagingPath);
+    if (!await plaintextStaging.exists()) {
       throw StateError('ملف staging غير موجود');
     }
-    // تنسيق مع الاتصالات المسجلة في هذا العزل: لا استبدال فوق اتصال نشط.
+    final cipher = this.cipher;
+    final key = databaseKey;
+    var swapSource = verification.stagingPath;
+
     return DatabaseScheduler.exclusive(targetPath, () async {
+      if (cipher != null) {
+        if (key == null) throw StateError('مفتاح جهاز الهدف مطلوب');
+        // إن وُجد هدف مشفّر: لا يُستبدل إلا إذا فُتح بالمفتاح المقدَّم.
+        if (await target.exists()) {
+          final current = await cipher.openEncrypted(targetPath, key: key);
+          await current.close();
+        }
+        final candidatePath = '$targetPath.restore-candidate-$_stamp.db';
+        final candidate = File(candidatePath);
+        if (await candidate.exists()) {
+          throw StateError('مرشّح استعادة سابق موجود: $candidatePath');
+        }
+        await onPhase?.call('candidate-start');
+        await EncryptedDatabaseMigration(
+          cipher: cipher,
+          keyService: DatabaseKeyService(_StaticKeyManager(key)),
+          migrations: migrations,
+        ).run(plaintextPath: verification.stagingPath, encryptedPath: candidatePath);
+
+        final encrypted = await cipher.openEncrypted(candidatePath, key: key);
+        try {
+          final integrity = await encrypted.rawQuery('PRAGMA integrity_check');
+          if ('${integrity.first.values.first}'.toLowerCase() != 'ok') {
+            throw const BackupVerificationException(
+                'integrity_check للقاعدة المشفرة فشل');
+          }
+          if ((await encrypted.rawQuery('PRAGMA foreign_key_check')).isNotEmpty) {
+            throw const BackupVerificationException(
+                'foreign_key_check للقاعدة المشفرة فشل');
+          }
+          final counts = await _tableCounts(encrypted);
+          for (final entry in verification.manifest.tableCounts.entries) {
+            if ((counts[entry.key] ?? 0) != entry.value) {
+              throw const BackupVerificationException(
+                  'أعداد صفوف القاعدة المشفرة لا تطابق manifest');
+            }
+          }
+          final financial =
+              await FinancialIntegrityFingerprint.snapshot(encrypted);
+          if (await FinancialIntegrityFingerprint.hash(financial) !=
+              verification.manifest.financialFingerprint) {
+            throw const BackupVerificationException(
+                'البصمة المالية للقاعدة المشفرة لا تطابق');
+          }
+        } finally {
+          await encrypted.close();
+        }
+        swapSource = candidatePath;
+        await onPhase?.call('candidate-verified');
+
+        // لا نُبقي نسخة نصية بعد توفر بديل مشفّر موثّق.
+        await cleanupLeftovers();
+        if (await plaintextStaging.exists()) {
+          throw StateError('تعذّر حذف staging النصي؛ أُلغي الاستبدال');
+        }
+      }
+
+      final source = File(swapSource);
+      if (!await source.exists()) {
+        throw StateError('ملف التبديل غير موجود');
+      }
       final journal = File('$targetPath.restore-journal.json');
       final beforePath = '$targetPath.before-restore-$_stamp';
       final base = {
         'target': targetPath,
-        'staging': verification.stagingPath,
+        'staging': swapSource,
         'before': beforePath,
         'backupId': verification.manifest.backupId,
         'at': _stamp,
@@ -249,7 +329,7 @@ class RestoreService {
         await target.rename(beforePath);
       }
       await onPhase?.call('moved-before');
-      await staging.rename(targetPath);
+      await source.rename(targetPath);
       await onPhase?.call('moved-staging');
       await journal.writeAsString(jsonEncode({...base, 'phase': 'done'}),
           flush: true);
@@ -322,4 +402,19 @@ class RestoreService {
     }
     return out;
   }
+}
+
+/// يمرّر مفتاح جهاز الهدف إلى مسار الهجرة بلا أي كتابة إلى Secure Storage.
+class _StaticKeyManager implements KeyManager {
+  _StaticKeyManager(this._key);
+  final List<int> _key;
+
+  @override
+  Future<List<int>?> readKey() async => _key;
+
+  @override
+  Future<void> writeKey(List<int> key) async {}
+
+  @override
+  Future<void> deleteKey() async {}
 }

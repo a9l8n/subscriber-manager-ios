@@ -506,6 +506,59 @@ void main() {
     }
   });
 
+  test('استعادة إلى قاعدة مشفرة بمفتاح جهاز جديد', () async {
+    final artifact = await backup().create();
+    final cipher = SqlCipherDatabaseCipher(factory: databaseFactory);
+    final targetKey = DatabaseKeyService(MemoryKeyManager()).generateKey();
+    final target = path('enc-restore-target.db');
+    final staging = path('enc-restore-stage.db');
+    final service = RestoreService(
+      targetPath: target,
+      stagingPath: staging,
+      currentAgentId: _agent,
+      cipher: cipher,
+      databaseKey: targetKey,
+    );
+    final verified = await service.verify(
+        envelopeJson: artifact.envelopeJson, passphrase: _passphrase);
+    final outcome = await service.commit(verified, authorized: true);
+    expect(outcome.committed, isTrue);
+    expect(File(staging).existsSync(), isFalse,
+        reason: 'بقي staging نصي بعد الاستعادة المشفرة');
+
+    final db = await cipher.openEncrypted(target, key: targetKey);
+    try {
+      final projected =
+          await ReadSession.run(db, const LegacyStateProjector().project);
+      final app = AppState.forTest(
+        api: FtthApi(client: MockClient((_) async => http.Response('{}', 404))),
+        dbName: 'm9_enc_${DateTime.now().microsecondsSinceEpoch}.db',
+      );
+      app.notifier = (id, title, body, {String payload = ''}) async {};
+      await app.loadLocal();
+      await app.importBackup(projected, merge: false);
+      final golden = Map<String, dynamic>.from(jsonDecode(File(
+              'test/fixtures/financial_fingerprints.golden.json')
+          .readAsStringSync()) as Map);
+      final diff = financialDiff(
+          golden['local_ledger'], captureFinancialFingerprint(app));
+      expect(diff, isEmpty, reason: diff.take(20).join('\n'));
+    } finally {
+      await db.close();
+    }
+
+    // المفتاح الهدف فقط يفتح؛ ولا SQLite عادي.
+    await expectLater(
+      cipher.openEncrypted(target,
+          key: DatabaseKeyService(MemoryKeyManager()).generateKey()),
+      throwsA(isA<DatabaseWrongKeyException>()),
+    );
+    final plain = await openDatabase(target, singleInstance: false);
+    await expectLater(
+        plain.query('subscribers'), throwsA(isA<DatabaseException>()));
+    await plain.close();
+  });
+
   test('نسخة أثناء كتابة متزامنة: لقطة متماسكة بلا أزواج ناقصة', () async {
     final port = ReceivePort();
     addTearDown(port.close);
