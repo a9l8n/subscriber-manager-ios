@@ -1,0 +1,214 @@
+import 'dart:convert';
+import 'dart:io';
+
+import '../../core/app_version.dart';
+import '../../data/access/read_session.dart';
+import '../../data/backup/backup_queue.dart';
+import '../../data/backup/database_backup_service.dart';
+import '../api_server.dart';
+import '../api_tokens.dart';
+import '../audit_log.dart';
+import '../permissions.dart';
+import 'domain_support.dart';
+
+final RegExp _backupIdPattern = RegExp(r'^bk-[0-9]+-[0-9a-f]{12}$');
+
+/// مجلد النسخ المشفرة بجوار قاعدة البيانات (لا داخل مجلد النظام المؤقت).
+Directory _backupDir(String dbPath) => Directory('$dbPath.backups');
+
+String _fileName(String backupId) => '$backupId.milano-backup.json';
+
+File _artifactFile(String dbPath, String backupId) => File(
+    '${_backupDir(dbPath).path}${Platform.pathSeparator}${_fileName(backupId)}');
+
+String _requireDbPath(ApiRequestContext ctx) {
+  final path = ctx.services.db.path;
+  if (path.trim().isEmpty || path == ':memory:') {
+    throw const ApiError(409, 'backup_unavailable',
+        'النسخ الاحتياطي يحتاج قاعدة بيانات على القرص');
+  }
+  return path;
+}
+
+Future<Map<String, Object?>?> _queueRow(
+        ApiRequestContext ctx, String backupId) =>
+    ReadSession.run(ctx.services.db, (session) async {
+      final row = await session
+          .first('backup_queue', where: 'backup_id = ?', whereArgs: [backupId]);
+      return row == null ? null : BackupQueueRow.fromRow(row).toRowJson();
+    });
+
+extension on BackupQueueRow {
+  Map<String, Object?> toRowJson() => {
+        'backupId': backupId,
+        'status': status,
+        'encryptedSha256': encryptedSha256,
+        'attempts': attempts,
+        if (provider != null) 'provider': provider,
+        if (error != null) 'error': error,
+      };
+}
+
+/// مسارات النسخ الاحتياطي المشفّر عبر الـAPI (CS7):
+/// - الإنشاء يلتقط لقطة متماسكة من القاعدة الحية ويشفّرها بعبارة العميل
+///   (`DatabaseBackupService` نفسه). العبارة لا تُخزَّن ولا تُسجَّل.
+/// - الملف الناتج مشفّر فقط، ببصمة SHA-256 موثقة، ولا يُحذف ولا يُستبدل.
+/// - الاستعادة ليست مساراً شبكياً: تحتاج إيقاف السيرفر وتأكيداً صريحاً.
+List<ApiRoute> backupRoutes(DomainServices services) => [
+      ApiRoute(
+        method: 'POST',
+        path: '/api/v1/backups',
+        permission: Permission.backupRun,
+        idempotent: true,
+        handler: (ctx) async {
+          final dbPath = _requireDbPath(ctx);
+          final body = ctx.requireObjectBody();
+          final passphrase = body['passphrase'];
+          if (passphrase is! String || passphrase.length < 12) {
+            throw ApiError.badRequest(
+                'الحقل "passphrase" مطلوب ويجب ألا يقل عن 12 حرفاً');
+          }
+          if (passphrase.length > 1024) {
+            throw ApiError.badRequest('عبارة التشفير طويلة جداً');
+          }
+          final auth = ctx.requireAuth;
+          final identity = await ctx.services.auth.savedIdentity();
+          final service = DatabaseBackupService(
+            db: services.db,
+            passphrase: passphrase,
+            context: BackupContext(
+              agentId: identity?.portalAccountId ?? 'unknown',
+              deviceId: auth.deviceId,
+              appVersion: appVersion,
+            ),
+            now: services.clock,
+          );
+          final artifact = await service.create();
+          final dir = _backupDir(dbPath);
+          await dir.create(recursive: true);
+          final file = _artifactFile(dbPath, artifact.backupId);
+          await service.writeArtifact(artifact, file.path);
+          try {
+            await BackupQueueService(db: services.db).enqueue(
+              artifact,
+              encryptedPath: file.path,
+            );
+          } catch (_) {
+            // لا نترك نسخة يتيمة بلا صف طابور.
+            try {
+              await file.delete();
+            } catch (_) {}
+            rethrow;
+          }
+          await AuditLog(services.db, clock: services.clock).append(
+            action: 'backup.create',
+            outcome: 'success',
+            actor: auth.deviceId,
+            resource: 'backup:${artifact.backupId}',
+            detail: {
+              'backupId': artifact.backupId,
+              'sha256': artifact.envelopeSha256,
+              'ledgerEntries': artifact.manifest.ledgerEntries,
+            },
+            requestId: ctx.requestId,
+          );
+          return ApiResult(201, {
+            'backupId': artifact.backupId,
+            'sha256': artifact.envelopeSha256,
+            'manifest': artifact.manifest.toJson(),
+          });
+        },
+      ),
+      ApiRoute(
+        method: 'GET',
+        path: '/api/v1/backups',
+        permission: Permission.backupRun,
+        handler: (ctx) async {
+          final rows = await BackupQueueService(db: services.db).all();
+          return ApiResult(200, {
+            'items': [for (final row in rows) row.toRowJson()],
+            'total': rows.length,
+          });
+        },
+      ),
+      ApiRoute(
+        method: 'GET',
+        path: '/api/v1/backups/:id',
+        permission: Permission.backupRun,
+        handler: (ctx) async {
+          final id = (ctx.pathParams['id'] ?? '').trim();
+          if (!_backupIdPattern.hasMatch(id)) {
+            throw ApiError.badRequest('معرّف النسخة غير صالح');
+          }
+          final row = await _queueRow(ctx, id);
+          if (row == null) throw ApiError.notFound('النسخة غير موجودة');
+          final raw = await ReadSession.run(ctx.services.db, (session) async {
+            final data = await session
+                .first('backup_queue', where: 'backup_id = ?', whereArgs: [id]);
+            return data?['manifest_json']?.toString();
+          });
+          Object? manifest;
+          try {
+            manifest = raw == null ? null : jsonDecode(raw);
+          } on FormatException {
+            manifest = null;
+          }
+          return ApiResult(200, {...row, 'manifest': manifest});
+        },
+      ),
+      ApiRoute(
+        method: 'GET',
+        path: '/api/v1/backups/:id/envelope',
+        permission: Permission.backupRun,
+        handler: (ctx) async {
+          final id = (ctx.pathParams['id'] ?? '').trim();
+          if (!_backupIdPattern.hasMatch(id)) {
+            throw ApiError.badRequest('معرّف النسخة غير صالح');
+          }
+          final dbPath = _requireDbPath(ctx);
+          final row = await _queueRow(ctx, id);
+          if (row == null) throw ApiError.notFound('النسخة غير موجودة');
+          final file = _artifactFile(dbPath, id);
+          if (!await file.exists()) {
+            throw const ApiError(
+                409, 'backup_corrupt', 'ملف النسخة المشفرة مفقود من السيرفر');
+          }
+          final content = await file.readAsString();
+          final sha = await ApiTokens.hash(content);
+          if (sha != row['encryptedSha256']) {
+            throw const ApiError(409, 'backup_corrupt',
+                'ملف النسخة لا يطابق البصمة المسجلة؛ لا يُسلَّم');
+          }
+          return ApiResult(200, {
+            'backupId': id,
+            'sha256': sha,
+            'envelope': content,
+          });
+        },
+      ),
+      ApiRoute(
+        method: 'GET',
+        path: '/api/v1/backups/:id/verify',
+        permission: Permission.backupRun,
+        handler: (ctx) async {
+          final id = (ctx.pathParams['id'] ?? '').trim();
+          if (!_backupIdPattern.hasMatch(id)) {
+            throw ApiError.badRequest('معرّف النسخة غير صالح');
+          }
+          final dbPath = _requireDbPath(ctx);
+          final row = await _queueRow(ctx, id);
+          if (row == null) throw ApiError.notFound('النسخة غير موجودة');
+          final file = _artifactFile(dbPath, id);
+          String? actual;
+          if (await file.exists()) {
+            actual = await ApiTokens.hash(await file.readAsString());
+          }
+          return ApiResult(200, {
+            'backupId': id,
+            'valid': actual != null && actual == row['encryptedSha256'],
+            'expectedSha256': row['encryptedSha256'],
+            if (actual != null) 'actualSha256': actual,
+          });
+        },
+      ),
+    ];

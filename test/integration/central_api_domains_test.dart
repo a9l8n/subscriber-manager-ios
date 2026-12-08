@@ -157,15 +157,16 @@ void main() {
       await seed('local_ledger');
       final token = await login();
 
-      final page = await client.get('/api/v1/subscribers?limit=2', token: token);
+      final page =
+          await client.get('/api/v1/subscribers?limit=2', token: token);
       expect(page.status, 200, reason: page.text);
       expect(page.data!['total'], 3);
       expect(page.data!['limit'], 2);
       expect((page.data!['items'] as List).length, 2);
       expect(((page.data!['items'] as List).first as Map)['id'], 'C1');
 
-      final second =
-          await client.get('/api/v1/subscribers?limit=2&offset=2', token: token);
+      final second = await client.get('/api/v1/subscribers?limit=2&offset=2',
+          token: token);
       expect((second.data!['items'] as List).length, 1);
       expect(((second.data!['items'] as List).first as Map)['id'], 'C3');
 
@@ -206,10 +207,10 @@ void main() {
         'suspended_at': '2026-01-09T00:00:00.000Z',
         'source': 'test',
       });
-      await env.db.insert('debt_mirror',
-          {'subscription_id': 'S1', 'amount': 12000});
-      await env.db.insert('debt_mirror',
-          {'subscription_id': 'C1', 'amount': 3000});
+      await env.db
+          .insert('debt_mirror', {'subscription_id': 'S1', 'amount': 12000});
+      await env.db
+          .insert('debt_mirror', {'subscription_id': 'C1', 'amount': 3000});
       final token = await login();
 
       final res = await client.get('/api/v1/subscribers/C1', token: token);
@@ -277,8 +278,8 @@ void main() {
       await seed('local_ledger');
       final token = await login();
 
-      final res = await client
-          .get('/api/v1/subscribers/C1/operations?limit=2', token: token);
+      final res = await client.get('/api/v1/subscribers/C1/operations?limit=2',
+          token: token);
       expect(res.status, 200, reason: res.text);
       expect(res.data!['total'], 3);
       final items = (res.data!['items'] as List).cast<Map>();
@@ -295,8 +296,8 @@ void main() {
       await seed('local_ledger');
       final token = await login();
 
-      final res = await client
-          .get('/api/v1/finance/summary?month=2026-01', token: token);
+      final res = await client.get('/api/v1/finance/summary?month=2026-01',
+          token: token);
       expect(res.status, 200, reason: res.text);
       final engine = await FinancialDashboard(env.db).monthSummary('2026-01');
       expect(res.data!['month'], '2026-01');
@@ -308,8 +309,8 @@ void main() {
       expect(derived['netProfitAccrual'], engine.netProfitAccrual);
       expect(res.data!['fundingByAccount'], isA<Map>());
 
-      final bad = await client
-          .get('/api/v1/finance/summary?month=2026-13', token: token);
+      final bad = await client.get('/api/v1/finance/summary?month=2026-13',
+          token: token);
       expect(bad.status, 400);
       final badFormat =
           await client.get('/api/v1/finance/summary?month=x', token: token);
@@ -320,7 +321,8 @@ void main() {
       await seed('portal_only');
       final token = await login();
 
-      final res = await client.get('/api/v1/finance/debts?limit=1', token: token);
+      final res =
+          await client.get('/api/v1/finance/debts?limit=1', token: token);
       expect(res.status, 200, reason: res.text);
       expect(res.data!['total'], 2);
       final items = (res.data!['items'] as List).cast<Map>();
@@ -381,8 +383,8 @@ void main() {
       expect(replay.status, 200, reason: replay.text);
       expect(replay.data!['operationId'], opId);
       expect(
-          await countRows('SELECT COUNT(*) AS n FROM transactions WHERE op_id = ?',
-              [opId]),
+          await countRows(
+              'SELECT COUNT(*) AS n FROM transactions WHERE op_id = ?', [opId]),
           1);
 
       final conflict = await client.post('/api/v1/finance/payments',
@@ -441,7 +443,8 @@ void main() {
       expect((res.data!['result'] as Map)['balanceAfter'], 21000);
       final opId = res.data!['operationId'] as String;
       expect(
-          await countRows('SELECT COUNT(*) AS n FROM debt_operations WHERE op_key = ?',
+          await countRows(
+              'SELECT COUNT(*) AS n FROM debt_operations WHERE op_key = ?',
               [opId]),
           1);
     });
@@ -451,8 +454,7 @@ void main() {
       final ownerToken = await login();
       final viewerToken = await pairViewer(ownerToken);
 
-      final read =
-          await client.get('/api/v1/subscribers', token: viewerToken);
+      final read = await client.get('/api/v1/subscribers', token: viewerToken);
       expect(read.status, 200);
       final write = await client.post('/api/v1/finance/payments',
           token: viewerToken,
@@ -467,22 +469,22 @@ void main() {
       await seed('local_ledger');
       final token = await login();
 
-      final all = await client
-          .get('/api/v1/finance/operations?limit=2', token: token);
+      final all =
+          await client.get('/api/v1/finance/operations?limit=2', token: token);
       expect(all.status, 200, reason: all.text);
       expect(all.data!['total'], 5);
       expect((all.data!['items'] as List).length, 2);
 
-      final income = await client
-          .get('/api/v1/finance/operations?kind=payment', token: token);
+      final income = await client.get('/api/v1/finance/operations?kind=payment',
+          token: token);
       expect(income.data!['total'], 3);
       expect(
           (income.data!['items'] as List)
               .every((item) => (item as Map)['kind'] == 'payment'),
           isTrue);
 
-      final forSubscriber = await client.get(
-          '/api/v1/finance/operations?subscriberId=C1', token: token);
+      final forSubscriber = await client
+          .get('/api/v1/finance/operations?subscriberId=C1', token: token);
       expect(forSubscriber.data!['total'], 3);
 
       final badSource = await client
@@ -536,8 +538,7 @@ void main() {
           'SELECT op_id FROM transactions WHERE op_id LIKE ? ORDER BY op_id',
           ['$opId%']);
       expect(rows.length, 2);
-      expect(
-          rows.map((row) => '${row['op_id']}'),
+      expect(rows.map((row) => '${row['op_id']}'),
           containsAll(['$opId|charge', '$opId|pay']));
 
       final missingPaid = await client.post('/api/v1/finance/activations',
@@ -568,7 +569,8 @@ void main() {
       expect(bad.status, 400);
     });
 
-    test('دفتر المالك كتابةً: حركة ثم تسديد كامل، ولا تسديد بلا مستحق', () async {
+    test('دفتر المالك كتابةً: حركة ثم تسديد كامل، ولا تسديد بلا مستحق',
+        () async {
       await seed('owner_and_intents');
       final token = await login();
 
@@ -602,14 +604,11 @@ void main() {
       expect((settle.data!['result'] as Map)['remainingDue'], 0);
 
       final again = await client.post('/api/v1/finance/owner-settlements',
-          token: token,
-          idempotencyKey: 'owner-4',
-          body: {'full': true});
+          token: token, idempotencyKey: 'owner-4', body: {'full': true});
       expect(again.status, 409, reason: 'لا مستحق بعد التسوية الكاملة');
     });
 
-    test('تحصيل الدين المؤرشف يستخدم لقطة التخصيص ويحفظ مرجع الدورة',
-        () async {
+    test('تحصيل الدين المؤرشف يستخدم لقطة التخصيص ويحفظ مرجع الدورة', () async {
       await env.seed({
         'version': 1,
         'customers': [
@@ -685,11 +684,10 @@ void main() {
     test('العكس التدقيقي يضيف قيداً تعويضياً ولا يحذف الأصل', () async {
       await seed('local_ledger');
       final token = await login();
-      final target = await env.db.rawQuery(
-          "SELECT row_uid FROM transactions WHERE id = 'T2'");
+      final target = await env.db
+          .rawQuery("SELECT row_uid FROM transactions WHERE id = 'T2'");
       final rowUid = '${target.first['row_uid']}';
-      final before =
-          await countRows('SELECT COUNT(*) AS n FROM transactions');
+      final before = await countRows('SELECT COUNT(*) AS n FROM transactions');
 
       final res = await client.post('/api/v1/finance/reversals',
           token: token,
@@ -715,8 +713,8 @@ void main() {
     test('الموافقة: افتراضي unknown، تغيير صريح، وتكرار آمن', () async {
       final token = await login();
 
-      final initial = await client
-          .get('/api/v1/messaging/consent/C1', token: token);
+      final initial =
+          await client.get('/api/v1/messaging/consent/C1', token: token);
       expect(initial.status, 200);
       expect(initial.data!['status'], 'unknown');
 
@@ -750,9 +748,7 @@ void main() {
           2);
 
       final invalid = await client.put('/api/v1/messaging/consent/C1',
-          token: token,
-          idempotencyKey: 'consent-3',
-          body: {'status': 'maybe'});
+          token: token, idempotencyKey: 'consent-3', body: {'status': 'maybe'});
       expect(invalid.status, 400);
     });
 
@@ -770,11 +766,12 @@ void main() {
       await row('a2', 'held');
       await row('a3', 'sent');
 
-      final pending = await client.get('/api/v1/messaging/outbox', token: token);
+      final pending =
+          await client.get('/api/v1/messaging/outbox', token: token);
       expect(pending.data!['total'], 2);
       expect(pending.data!['pending'], true);
-      final all = await client
-          .get('/api/v1/messaging/outbox?pending=false', token: token);
+      final all = await client.get('/api/v1/messaging/outbox?pending=false',
+          token: token);
       expect(all.data!['total'], 3);
       final page = await client.get(
           '/api/v1/messaging/outbox?pending=false&limit=1&offset=1',
@@ -790,7 +787,8 @@ void main() {
       expect(missing.status, 404);
     });
 
-    test('الإيقاف الطارئ وساعات الهدوء: حالة دائمة وتكرار لا يكتب مرتين', () async {
+    test('الإيقاف الطارئ وساعات الهدوء: حالة دائمة وتكرار لا يكتب مرتين',
+        () async {
       final token = await login();
 
       final stop = await client.post('/api/v1/messaging/emergency-stop',
@@ -798,9 +796,8 @@ void main() {
           idempotencyKey: 'stop-1',
           body: {'active': true, 'reason': 'اختبار'});
       expect(stop.status, 200, reason: stop.text);
-      final stateAfterStop = (await client.get('/api/v1/messaging/state',
-              token: token))
-          .data!;
+      final stateAfterStop =
+          (await client.get('/api/v1/messaging/state', token: token)).data!;
       final at = (stateAfterStop['emergencyStop'] as Map)['at'];
 
       now = now.add(const Duration(minutes: 5));
@@ -825,13 +822,356 @@ void main() {
       expect((state['quietHours'] as Map)['end'], 540);
 
       final clear = await client.post('/api/v1/messaging/emergency-stop',
-          token: token,
-          idempotencyKey: 'stop-2',
-          body: {'active': false});
+          token: token, idempotencyKey: 'stop-2', body: {'active': false});
       expect(clear.status, 200);
       final cleared =
           (await client.get('/api/v1/messaging/state', token: token)).data!;
       expect((cleared['emergencyStop'] as Map)['active'], false);
+    });
+  });
+
+  group('الإعدادات عبر الـAPI', () {
+    Future<void> putSetting(String key, Object? value, {int revision = 1}) =>
+        env.db.insert('settings', {
+          'key': key,
+          'value_json': jsonEncode(value),
+          'updated_at': '2026-01-10T00:00:00.000Z',
+          'revision': revision,
+        });
+
+    Future<String> pairRole(String ownerToken, String role) async {
+      final code = await client.post('/api/v1/devices/pairing-code',
+          token: ownerToken, body: {'role': role});
+      expect(code.status, 200, reason: code.text);
+      final paired = await client.post('/api/v1/auth/pair', body: {
+        'code': code.data!['code'],
+        'deviceName': 'جهاز $role',
+        'platform': 'test',
+      });
+      expect(paired.status, 200, reason: paired.text);
+      return paired.data!['token'] as String;
+    }
+
+    test('التصنيف: الأسرار والداخلية لا تظهر، والحساسة محجوبة عن غير المالك',
+        () async {
+      await putSetting('themeMode', 'dark');
+      await putSetting('ftthPartnerId', '42');
+      await putSetting('ftthDeviceInfo', {'model': 'HG8245'});
+      await putSetting('ownerLedger', []);
+      await putSetting('portalPassword', 'super-secret-value');
+      await putSetting('brandNewSetting', 'should-not-leak');
+
+      final owner = await login();
+      final ownerList = await client.get('/api/v1/settings', token: owner);
+      expect(ownerList.status, 200, reason: ownerList.text);
+      final ownerKeys = ((ownerList.data!['items'] as List).cast<Map>())
+          .map((e) => '${e['key']}')
+          .toSet();
+      expect(ownerKeys,
+          containsAll(['themeMode', 'ftthPartnerId', 'ftthDeviceInfo']));
+      expect(ownerKeys, isNot(contains('ownerLedger')));
+      expect(ownerKeys, isNot(contains('portalPassword')));
+      expect(ownerKeys, isNot(contains('brandNewSetting')));
+      expect(ownerList.text.contains('super-secret-value'), false);
+
+      final viewer = await pairViewer(owner);
+      final viewerList = await client.get('/api/v1/settings', token: viewer);
+      expect(viewerList.status, 200, reason: viewerList.text);
+      final viewerItems = (viewerList.data!['items'] as List).cast<Map>();
+      final theme = viewerItems.firstWhere((e) => e['key'] == 'themeMode');
+      expect(theme['value'], 'dark');
+      final partner =
+          viewerItems.firstWhere((e) => e['key'] == 'ftthPartnerId');
+      expect(partner['redacted'], true);
+      expect(partner.containsKey('value'), false);
+      expect(viewerList.text.contains('42'), false,
+          reason: 'قيمة المفتاح الحساس لا تظهر للمشاهد');
+
+      final themeSingle =
+          await client.get('/api/v1/settings/themeMode', token: viewer);
+      expect(themeSingle.status, 200);
+      expect(themeSingle.data!['value'], 'dark');
+
+      final partnerSingle =
+          await client.get('/api/v1/settings/ftthPartnerId', token: viewer);
+      expect(partnerSingle.status, 403);
+      final secretSingle =
+          await client.get('/api/v1/settings/portalPassword', token: viewer);
+      expect(secretSingle.status, 404);
+      final internalSingle =
+          await client.get('/api/v1/settings/ownerLedger', token: viewer);
+      expect(internalSingle.status, 404);
+      final unknownSingle =
+          await client.get('/api/v1/settings/brandNewSetting', token: viewer);
+      expect(unknownSingle.status, 404);
+    });
+
+    test(
+        'الكتابة بقفل إصدار: تكرار آمن، رفض القديم، صلاحية المالك، وتدقيق بلا قيمة',
+        () async {
+      await putSetting('themeMode', 'dark', revision: 1);
+      await putSetting('ftthPartnerId', '42', revision: 1);
+      final owner = await login();
+      final manager = await pairRole(owner, 'manager');
+      final viewer = await pairViewer(owner);
+
+      final write = await client.put('/api/v1/settings/themeMode',
+          token: manager,
+          idempotencyKey: 'set-1',
+          body: {'value': 'light', 'expectedRevision': 1});
+      expect(write.status, 200, reason: write.text);
+      expect(write.data!['revision'], 2);
+
+      final replay = await client.put('/api/v1/settings/themeMode',
+          token: manager,
+          idempotencyKey: 'set-1',
+          body: {'value': 'light', 'expectedRevision': 1});
+      expect(replay.status, 200);
+      expect(replay.data!['revision'], 2);
+      final stored = await env.db.rawQuery(
+          "SELECT value_json, revision FROM settings WHERE key = 'themeMode'");
+      expect(stored.first['value_json'], '"light"');
+      expect(stored.first['revision'], 2);
+
+      final stale = await client.put('/api/v1/settings/themeMode',
+          token: manager,
+          idempotencyKey: 'set-2',
+          body: {'value': 'blue', 'expectedRevision': 1});
+      expect(stale.status, 409, reason: stale.text);
+
+      final sensitiveDenied = await client.put('/api/v1/settings/ftthPartnerId',
+          token: manager,
+          idempotencyKey: 'set-3',
+          body: {'value': '99', 'expectedRevision': 1});
+      expect(sensitiveDenied.status, 403);
+
+      final sensitiveOwner = await client.put('/api/v1/settings/ftthPartnerId',
+          token: owner,
+          idempotencyKey: 'set-4',
+          body: {'value': '99', 'expectedRevision': 1});
+      expect(sensitiveOwner.status, 200, reason: sensitiveOwner.text);
+
+      final secret = await client.put('/api/v1/settings/portalPassword',
+          token: owner,
+          idempotencyKey: 'set-5',
+          body: {'value': 'x', 'expectedRevision': 0});
+      expect(secret.status, 404);
+      final unknown = await client.put('/api/v1/settings/brandNewSetting',
+          token: owner,
+          idempotencyKey: 'set-6',
+          body: {'value': 'x', 'expectedRevision': 0});
+      expect(unknown.status, 404);
+
+      final viewerDenied = await client.put('/api/v1/settings/themeMode',
+          token: viewer,
+          idempotencyKey: 'set-7',
+          body: {'value': 'dark', 'expectedRevision': 2});
+      expect(viewerDenied.status, 403);
+
+      final secretValue = await client.put('/api/v1/settings/themeMode',
+          token: owner,
+          idempotencyKey: 'set-8',
+          body: {
+            'value': {
+              'nested': {'password': 'x'}
+            },
+            'expectedRevision': 2,
+          });
+      expect(secretValue.status, 400);
+      final unchanged = await env.db
+          .rawQuery("SELECT value_json FROM settings WHERE key = 'themeMode'");
+      expect(unchanged.first['value_json'], '"light"');
+
+      final audits = await env.db.rawQuery(
+          "SELECT resource, detail_json FROM api_audit_log WHERE action = 'settings.put' ORDER BY seq ASC");
+      expect(audits.length, 2);
+      for (final row in audits) {
+        expect('${row['detail_json']}', isNot(contains('light')));
+        expect('${row['detail_json']}', isNot(contains('99')));
+      }
+      expect('${audits.first['detail_json']}', contains('themeMode'));
+    });
+  });
+
+  group('تصحيح التدقيق عبر الـAPI', () {
+    Future<void> subscriber(
+            String id, String portal, int seq, double opening) =>
+        env.db.insert('subscribers', {
+          'id': id,
+          'portal_subscription_id': portal,
+          'username': 'u$portal',
+          'name': 'مشترك $portal',
+          'phone': '0770000$seq',
+          'opening_debt': opening,
+          'ledger_adjust': 0,
+          'ledger_version': 1,
+          'legacy_debt': 0,
+          'suspended': 0,
+          'legacy_seq': seq,
+          'raw_json': '{}',
+          'created_at': '',
+          'updated_at': '',
+        });
+
+    Future<void> tx(String rowUid, int seq, String id, String opId, String type,
+            double amount, String customerId) =>
+        env.db.insert('transactions', {
+          'row_uid': rowUid,
+          'legacy_seq': seq,
+          'origin': 'legacy',
+          'id': id,
+          'op_id': opId,
+          'kind': type == 'income' ? 'payment' : type,
+          'raw_type': type,
+          'amount': amount,
+          'subscriber_id': customerId,
+          'source': 'local',
+          'removed': 0,
+          'raw_json': '{}',
+        });
+
+    Future<void> seedCorrectionTargets() async {
+      await subscriber('C-1', '11516856', 1, 0);
+      await subscriber('C-2', '11517000', 2, 0);
+      await subscriber('C-3', '11865738', 3, 45000);
+      await tx('R-1', 1, 'TX-1', 'OP-1', 'income', 35000, 'C-1');
+      await tx('R-2', 2, 'TX-2', 'OP-2', 'income', 35000, 'C-2');
+      await tx('R-3', 3, 'TX-3', 'OP-3', 'waiver', 10000, 'C-3');
+    }
+
+    test('الخطة من القاعدة، التطبيق مرة واحدة، والصلاحية للمالك فقط', () async {
+      await seedCorrectionTargets();
+      final owner = await login();
+      final managerCode = await client.post('/api/v1/devices/pairing-code',
+          token: owner, body: {'role': 'manager'});
+      final managerPair = await client.post('/api/v1/auth/pair', body: {
+        'code': managerCode.data!['code'],
+        'deviceName': 'مدير',
+        'platform': 'test',
+      });
+      final manager = managerPair.data!['token'] as String;
+
+      final plan =
+          await client.get('/api/v1/finance/audit-corrections', token: owner);
+      expect(plan.status, 200, reason: plan.text);
+      expect(plan.data!['ok'], true);
+      expect(plan.data!['applied'], false);
+      expect((plan.data!['addCharges'] as List).length, 2);
+      expect((plan.data!['reclassify'] as List).length, 1);
+      expect((plan.data!['before'] as Map).length, 3);
+
+      final denied =
+          await client.get('/api/v1/finance/audit-corrections', token: manager);
+      expect(denied.status, 403);
+
+      final noKey = await client
+          .post('/api/v1/finance/audit-corrections', token: owner, body: {});
+      expect(noKey.status, 400);
+
+      final applied = await client.post('/api/v1/finance/audit-corrections',
+          token: owner, idempotencyKey: 'ac-1', body: {});
+      expect(applied.status, 200, reason: applied.text);
+      expect(applied.data!['operationId'], 'audit-2026-12-03-v1');
+
+      expect(await countRows('SELECT COUNT(*) AS n FROM audit_corrections'), 1);
+      expect(
+          await countRows(
+              "SELECT COUNT(*) AS n FROM transactions WHERE op_id LIKE 'audit-2026-12-03-v1:%'"),
+          2);
+      final reclassified = await env.db
+          .rawQuery("SELECT raw_type FROM transactions WHERE row_uid = 'R-3'");
+      expect(reclassified.first['raw_type'], 'income');
+
+      final replay = await client.post('/api/v1/finance/audit-corrections',
+          token: owner, idempotencyKey: 'ac-1', body: {});
+      expect(replay.status, 200);
+      expect(await countRows('SELECT COUNT(*) AS n FROM audit_corrections'), 1);
+
+      final afterPlan =
+          await client.get('/api/v1/finance/audit-corrections', token: owner);
+      expect(afterPlan.data!['applied'], true);
+
+      final second = await client.post('/api/v1/finance/audit-corrections',
+          token: owner, idempotencyKey: 'ac-2', body: {});
+      expect(second.status, 409, reason: second.text);
+    });
+  });
+
+  group('النسخ الاحتياطي عبر الـAPI', () {
+    test('إنشاء نسخة مشفرة موثقة، قائمة، تفاصيل، تنزيل محروس، وتحقق', () async {
+      await seed('local_ledger');
+      final owner = await login();
+      final viewer = await pairViewer(owner);
+
+      final denied = await client.post('/api/v1/backups',
+          token: viewer,
+          idempotencyKey: 'bk-denied',
+          body: {'passphrase': 'viewer cannot backup'});
+      expect(denied.status, 403);
+
+      final short = await client.post('/api/v1/backups',
+          token: owner,
+          idempotencyKey: 'bk-short',
+          body: {'passphrase': 'short'});
+      expect(short.status, 400);
+
+      const passphrase = 'correct horse battery staple';
+      final created = await client.post('/api/v1/backups',
+          token: owner,
+          idempotencyKey: 'bk-1',
+          body: {'passphrase': passphrase});
+      expect(created.status, 201, reason: created.text);
+      final id = created.data!['backupId'] as String;
+      final sha = created.data!['sha256'] as String;
+      expect((created.data!['manifest'] as Map)['backupId'], id);
+
+      final file = File(
+          '${env.dbPath}.backups${Platform.pathSeparator}$id.milano-backup.json');
+      expect(await file.exists(), true);
+      final envelope = await file.readAsString();
+      expect(envelope.contains('مشترك تجريبي 1'), false);
+      expect(envelope.contains(passphrase), false);
+
+      final replay = await client.post('/api/v1/backups',
+          token: owner,
+          idempotencyKey: 'bk-1',
+          body: {'passphrase': passphrase});
+      expect(replay.status, 201);
+      expect(replay.data!['backupId'], id);
+
+      final list = await client.get('/api/v1/backups', token: owner);
+      expect(list.status, 200, reason: list.text);
+      expect(list.data!['total'], 1);
+      expect(((list.data!['items'] as List).first as Map)['backupId'], id);
+
+      final detail = await client.get('/api/v1/backups/$id', token: owner);
+      expect(detail.status, 200, reason: detail.text);
+      expect(detail.data!['status'], 'queued');
+      expect((detail.data!['manifest'] as Map)['backupId'], id);
+
+      final download =
+          await client.get('/api/v1/backups/$id/envelope', token: owner);
+      expect(download.status, 200, reason: download.text);
+      expect(download.data!['sha256'], sha);
+      expect((download.data!['envelope'] as String).length, envelope.length);
+
+      final verify =
+          await client.get('/api/v1/backups/$id/verify', token: owner);
+      expect(verify.data!['valid'], true);
+
+      await file.writeAsString('$envelope ');
+      final tampered =
+          await client.get('/api/v1/backups/$id/envelope', token: owner);
+      expect(tampered.status, 409);
+      final verifyBad =
+          await client.get('/api/v1/backups/$id/verify', token: owner);
+      expect(verifyBad.data!['valid'], false);
+
+      final audits = await env.db.rawQuery(
+          "SELECT detail_json FROM api_audit_log WHERE action = 'backup.create'");
+      expect(audits.length, 1);
+      expect('${audits.first['detail_json']}', isNot(contains(passphrase)));
+      expect('${audits.first['detail_json']}', contains(id));
     });
   });
 }
