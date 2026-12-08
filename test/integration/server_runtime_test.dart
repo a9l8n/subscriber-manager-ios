@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/data/db/migration_catalog.dart';
 import 'package:wakeel_app/server/agent_identity.dart';
+import 'package:wakeel_app/server/app_server.dart';
 import 'package:wakeel_app/server/server_runtime.dart';
 
 class _FakePortal implements PortalAuthenticator {
@@ -29,6 +30,7 @@ void main() {
   late Directory dir;
   late String dbPath;
   final runtimes = <MilanoServerRuntime>[];
+  final bootstraps = <AppServerBootstrap>[];
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('milano_server_');
@@ -36,6 +38,12 @@ void main() {
   });
 
   tearDown(() async {
+    for (final bootstrap in bootstraps) {
+      try {
+        await bootstrap.stop();
+      } catch (_) {}
+    }
+    bootstraps.clear();
     for (final runtime in runtimes) {
       try {
         await runtime.stop();
@@ -160,6 +168,73 @@ void main() {
       await process.exitCode.timeout(const Duration(seconds: 30));
       final runtime = await start();
       expect(runtime.isRunning, isTrue);
+    });
+
+    test('انهيار العملية الحاملة يحرر القفل بعد إعادة التشغيل', () async {
+      final process = await startHolder('$dbPath.server.lock');
+      await expectLater(start(), throwsA(isA<ServerAlreadyRunningException>()));
+
+      process.kill(); // إنهاء قسري: لا تحرير يدوي
+      await process.exitCode.timeout(const Duration(seconds: 30));
+
+      MilanoServerRuntime? runtime;
+      for (var attempt = 0; attempt < 20 && runtime == null; attempt++) {
+        try {
+          runtime = await start();
+        } on ServerAlreadyRunningException {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      }
+      expect(runtime, isNotNull, reason: 'القفل لم يُحرر بعد الانهيار');
+      expect((await runtime!.health()).running, isTrue);
+    });
+  });
+
+  group('تشغيل السيرفر من التطبيق', () {
+    test('loopback فقط افتراضياً ويقدم الصحة', () async {
+      final bootstrap = await AppServerBootstrap.start(
+        databasePath: dbPath,
+        portalAuthenticator: _FakePortal(),
+        port: 0,
+        runStartupRecovery: false,
+      );
+      bootstraps.add(bootstrap);
+      expect(bootstrap.isRunning, isTrue);
+      expect(bootstrap.baseUri.host, '127.0.0.1');
+      expect((await bootstrap.runtime.health()).running, isTrue);
+    });
+
+    test('تعريض الشبكة مرفوض قبل TLS وهوية السيرفر', () async {
+      await expectLater(
+        AppServerBootstrap.start(
+          databasePath: dbPath,
+          portalAuthenticator: _FakePortal(),
+          bindAddress: InternetAddress.anyIPv4,
+          port: 0,
+          runStartupRecovery: false,
+        ),
+        throwsA(isA<NetworkExposureBlockedException>()),
+      );
+      await expectLater(
+        AppServerBootstrap.start(
+          databasePath: dbPath,
+          portalAuthenticator: _FakePortal(),
+          bindAddress: InternetAddress.anyIPv4,
+          allowLan: true,
+          port: 0,
+          runStartupRecovery: false,
+        ),
+        throwsA(isA<NetworkExposureBlockedException>()),
+      );
+      // لم يُفتح شيء: يمكن بدء سيرفر loopback بعد الرفض.
+      final bootstrap = await AppServerBootstrap.start(
+        databasePath: dbPath,
+        portalAuthenticator: _FakePortal(),
+        port: 0,
+        runStartupRecovery: false,
+      );
+      bootstraps.add(bootstrap);
+      expect(bootstrap.isRunning, isTrue);
     });
   });
 }

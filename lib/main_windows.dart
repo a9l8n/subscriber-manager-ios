@@ -4,6 +4,28 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'data/backup/startup_recovery.dart';
 import 'data/db/database.dart';
 import 'main.dart' as app;
+import 'server/agent_identity.dart';
+import 'server/app_server.dart';
+import 'server/ftth_portal_authenticator.dart';
+import 'services/app_state.dart';
+
+/// السيرفر المركزي المضمّن في هذه العملية (null إذا لم يُفعَّل أو فشل).
+///
+/// يبقى مرجعاً عاماً كي لا يُجمع أثناء عمر التطبيق. استمراره بعد إغلاق الواجهة
+/// يحتاج تشغيله كخدمة Windows منفصلة — لم يُنفَّذ بعد (CS8 المتبقي).
+AppServerBootstrap? centralServer;
+
+/// بوابة الوكيل تُهيَّأ عند أول طلب دخول (بعد تهيئة AppState)، وتستخدم نفس
+/// `FtthApi` الحقيقي في التطبيق بلا آلية مصادقة بديلة.
+class _DeferredPortalAuthenticator implements PortalAuthenticator {
+  @override
+  Future<AgentIdentity> authenticate({
+    required String username,
+    required String password,
+  }) =>
+      FtthApiPortalAuthenticator(session: FtthPortalSession(AppState.i.api))
+          .authenticate(username: username, password: password);
+}
 
 /// مدخل نسخة الويندوز: قاعدة البيانات عبر sqflite_common_ffi (يضيف سكربت البناء
 /// الحزمتين sqflite_common_ffi و sqlite3_flutter_libs وقت البناء فقط).
@@ -16,5 +38,20 @@ Future<void> main() async {
   // (journal غير محسوم/سجل تالف) تُوقف البدء بدل فتح قاعدة مختلطة.
   final relationalPath = await WakeelDatabase.defaultPath();
   await DatabaseStartupRecovery.runIfNeeded(targetPath: relationalPath);
+
+  // السيرفر المركزي معطّل افتراضياً: يُفعَّل صراحةً حتى لا تصبح أي حاسبة
+  // سيرفراً صامتاً (Split Brain). الاستماع loopback فقط حتى تأهيل TLS.
+  const centralServerEnabled = bool.fromEnvironment('MILANO_CENTRAL_SERVER');
+  if (centralServerEnabled) {
+    try {
+      centralServer = await AppServerBootstrap.start(
+        databasePath: relationalPath,
+        portalAuthenticator: _DeferredPortalAuthenticator(),
+      );
+    } catch (_) {
+      // لا يمنع فتح الواجهة؛ الحالة ستظهر في لوحة إدارة السيرفر عند اكتمالها.
+    }
+  }
+
   await app.main();
 }
