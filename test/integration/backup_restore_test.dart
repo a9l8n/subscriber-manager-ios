@@ -36,6 +36,11 @@ import '../support/financial_fixtures.dart';
 import '../support/relational_fixture_seeder.dart';
 import '../support/relational_env.dart';
 
+Future<String> _sha256Text(String text) async {
+  final digest = await Sha256().hash(utf8.encode(text));
+  return digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+}
+
 const String _passphrase = 'synthetic backup passphrase';
 const String _agent = 'agent-synthetic-1';
 const String _deviceA = 'device-A';
@@ -653,6 +658,56 @@ void main() {
     expect(mismatched, hasLength(1),
         reason: 'الملف غير المطابق يجب أن يُحفظ لا يُحذف');
     expect(await File(mismatched.single.path).readAsString(), 'OLD-DB');
+  });
+
+  test('مراجعة SHA: بلا بصمة، هدف غير مطابق بلا أصل، وjournal تالف', () async {
+    final target = path('sha-target.db');
+    final staging = path('sha-staging.db');
+    final before = '$target.before-restore-x';
+    final journal = '$target.restore-journal.json';
+    final service = RestoreService(
+        targetPath: target, stagingPath: staging, currentAgentId: _agent);
+
+    // journal قديم بلا SHA: السلوك القديم (اكتمال أمامي).
+    await File(target).writeAsString('NEW');
+    await File(journal).writeAsString(jsonEncode({
+      'phase': 'prepared',
+      'target': target,
+      'staging': staging,
+      'before': before,
+      'backupId': 'x',
+      'at': 'x',
+    }));
+    expect(await service.recover(), 'completed-forward');
+
+    // هدف غير مطابق والأصل مفقود: لا حذف، بل needs-manual.
+    await File(journal).writeAsString(jsonEncode({
+      'phase': 'prepared',
+      'target': target,
+      'staging': staging,
+      'before': before,
+      'stagingSha256': await _sha256Text('EXPECTED'),
+      'backupId': 'x',
+      'at': 'x',
+    }));
+    expect(await service.recover(), 'needs-manual');
+    expect(await File(target).exists(), isFalse);
+    final mismatched = env.dir
+        .listSync()
+        .where((e) => e.path.contains('$target.mismatched-'))
+        .toList();
+    expect(mismatched, hasLength(1));
+
+    // journal تالف: يُحفظ جانباً ولا يُحذف.
+    await File(journal).writeAsString('{not json');
+    expect(await service.recover(), 'journal-corrupt');
+    expect(await File(journal).exists(), isFalse);
+    expect(
+        env.dir
+            .listSync()
+            .where((e) => e.path.contains('restore-journal.json.corrupt-'))
+            .length,
+        1);
   });
 
   test('نسخة أثناء كتابة متزامنة: لقطة متماسكة بلا أزواج ناقصة', () async {

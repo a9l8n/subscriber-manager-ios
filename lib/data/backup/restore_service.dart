@@ -368,8 +368,15 @@ class RestoreService {
   Future<String> _recoverImpl() async {
     final journal = File('$targetPath.restore-journal.json');
     if (!await journal.exists()) return 'no-journal';
-    final data = Map<String, dynamic>.from(
-        jsonDecode(await journal.readAsString()) as Map);
+    Map<String, dynamic> data;
+    try {
+      data = Map<String, dynamic>.from(
+          jsonDecode(await journal.readAsString()) as Map);
+    } catch (_) {
+      // journal تالف: يُحفظ جانباً ولا يُحذف، ولا نخمّن أي استعادة.
+      await journal.rename('$targetPath.restore-journal.json.corrupt-$_stamp');
+      return 'journal-corrupt';
+    }
     final phase = '${data['phase']}';
     if (phase == 'done') return 'already-done';
     if (phase == 'rolled-back') return 'already-rolled-back';
