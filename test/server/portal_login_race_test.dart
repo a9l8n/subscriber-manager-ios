@@ -91,6 +91,83 @@ void main() {
     expect(await storage.read(key: 'ftth_pass'), 'saved');
   });
 
+  group('دخول واحد على FtthApi الحقيقي', () {
+    late RelationalEnv env;
+    late List<String> calls;
+    late FtthApi shared;
+    late AuthService auth;
+
+    /// بوابة وهمية: الرمز يحمل اسم صاحبه.
+    MockClient portal() => MockClient((request) async {
+          if (request.url.path.endsWith('/token')) {
+            final user = request.bodyFields['username'];
+            calls.add('token:$user');
+            return http.Response(
+                jsonEncode({'access_token': 't-$user', 'expires_in': 3600}),
+                200);
+          }
+          final token = request.headers['Authorization']!.split(' ').last;
+          calls.add('me:$token');
+          return http.Response.bytes(
+              utf8.encode(jsonEncode({
+                'model': {
+                  'self': {'id': 'P-${token.substring(2)}'},
+                  'name': 'وكيل ${token.substring(2)}',
+                }
+              })),
+              200);
+        });
+
+    setUp(() async {
+      FlutterSecureStorage.setMockInitialValues({});
+      env = RelationalEnv();
+      await env.setUp();
+      calls = [];
+      shared = FtthApi(client: portal());
+      auth = AuthService(env.db,
+          portal: FtthApiPortalAuthenticator(
+            newSession: () => FtthPortalSession(
+                FtthApi(client: portal(), persistCredentials: false)),
+            identityResolver: _resolve,
+            onAccepted: (verified, user, password) => shared.adoptSession(
+                (verified as FtthPortalSession).api, user, password),
+          ));
+    });
+
+    tearDown(() => env.tearDown());
+
+    Future<void> login(String user) => auth.loginWithPortal(
+        username: user, password: 'p-$user', deviceName: user, platform: 't');
+
+    test('المقبول يُعتمد رمزه نفسه بلا طلب دخول ثانٍ', () async {
+      await login('A');
+      expect((await shared.currentUser())['name'], 'وكيل A');
+      expect(calls, ['token:A', 'me:t-A', 'me:t-A']);
+      expect(await shared.savedUser(), 'A');
+    });
+
+    test('المرفوض لا يغيّر جلسة المزامنة ولا المحفوظ', () async {
+      await login('A');
+      await expectLater(login('X'), throwsA(isA<ApiAuthException>()));
+      calls.clear();
+      await shared.currentUser();
+      expect(calls, ['me:t-A']);
+      expect(await shared.savedUser(), 'A');
+      const storage = FlutterSecureStorage();
+      expect(await storage.read(key: 'ftth_pass'), 'p-A');
+    });
+
+    test('لا يُعتمد عميل دائم ولا جلسة بلا دخول', () async {
+      await expectLater(
+          shared.adoptSession(
+              FtthApi(client: portal(), persistCredentials: false), 'A', 'p'),
+          throwsStateError);
+      await expectLater(
+          shared.adoptSession(FtthApi(client: portal()), 'A', 'p'),
+          throwsStateError);
+    });
+  });
+
   group('على السيرفر', () {
     late RelationalEnv env;
     late List<String> adopted;
@@ -104,7 +181,7 @@ void main() {
           portal: FtthApiPortalAuthenticator(
               newSession: _Session.new,
               identityResolver: _resolve,
-              onAccepted: (user, password) async => adopted.add(user)));
+              onAccepted: (_, user, __) async => adopted.add(user)));
     });
 
     tearDown(() => env.tearDown());

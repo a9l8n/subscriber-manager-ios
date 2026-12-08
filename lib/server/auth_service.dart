@@ -134,8 +134,18 @@ class AuthService {
     }
 
     final AgentIdentity identity;
+    PortalHandoff? handoff;
     try {
-      identity = await _portal.authenticate(username: user, password: password);
+      final portal = _portal;
+      if (portal is HandoffPortalAuthenticator) {
+        final held = await portal.authenticateHeld(
+            username: user, password: password);
+        identity = held.identity;
+        handoff = held.handoff;
+      } else {
+        identity =
+            await portal.authenticate(username: user, password: password);
+      }
     } on PortalAuthException catch (error) {
       await _audit(
         action: 'auth.login',
@@ -155,6 +165,21 @@ class AuthService {
         status: 503,
       );
     }
+    try {
+      return await _acceptIdentity(identity, handoff,
+          deviceName: deviceName, platform: platform, deviceId: deviceId);
+    } finally {
+      handoff?.discard();
+    }
+  }
+
+  Future<IssuedSession> _acceptIdentity(
+    AgentIdentity identity,
+    PortalHandoff? handoff, {
+    required String deviceName,
+    required String platform,
+    String? deviceId,
+  }) async {
     if (!identity.isUsable) {
       await _audit(
         action: 'auth.login',
@@ -200,12 +225,10 @@ class AuthService {
       rethrow;
     }
 
-    // بعد القبول فقط تنتقل بيانات الدخول إلى جلسة المزامنة الدائمة.
-    final portal = _portal;
-    if (portal is PortalCredentialAdopter) {
+    // بعد القبول فقط تنتقل الجلسة المتحقَّقة إلى عميل المزامنة الدائم.
+    if (handoff != null) {
       try {
-        await (portal as PortalCredentialAdopter)
-            .adopt(username: user, password: password);
+        await handoff.accept();
       } catch (_) {
         await _audit(
           action: 'auth.portal_session',

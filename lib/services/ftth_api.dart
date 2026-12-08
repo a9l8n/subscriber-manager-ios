@@ -90,6 +90,24 @@ class FtthApi {
     await _storage.write(key: 'ftth_pass', value: password);
   }
 
+  /// يعتمد رمز جلسة تحقق **عابرة** نجحت للتو، بلا تسجيل دخول ثانٍ. بيانات
+  /// الدخول تُحفظ كما يحفظها [login] لإعادة الدخول عند انتهاء الجلسة.
+  Future<void> adoptSession(
+      FtthApi verified, String username, String password) async {
+    final token = verified._accessToken;
+    if (verified.persistCredentials || token == null) {
+      throw StateError('لا توجد جلسة تحقق عابرة لاعتمادها');
+    }
+    final revision = ++_sessionRevision;
+    _reloginFlight = null;
+    _accessToken = token;
+    _expiresAt = verified._expiresAt;
+    if (!persistCredentials) return;
+    await _storage.write(key: 'ftth_user', value: username);
+    if (revision != _sessionRevision) return;
+    await _storage.write(key: 'ftth_pass', value: password);
+  }
+
   Future<void> _authenticate(
       String username, String password, int revision) async {
     final res = await _http.post(

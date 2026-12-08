@@ -27,6 +27,9 @@ class FtthPortalSession implements DisposablePortalSession {
 
   final FtthApi _api;
 
+  /// العميل الذي تم به الدخول.
+  FtthApi get api => _api;
+
   @override
   Future<void> login(String username, String password) =>
       _api.login(username, password);
@@ -46,21 +49,47 @@ class FtthPortalSession implements DisposablePortalSession {
 typedef AgentIdentityResolver = AgentIdentity? Function(
     Map<String, dynamic> currentUser);
 
+/// تسليم يخص محاولة واحدة: لا مخزن مشترك يُبحث فيه باسم المستخدم.
+class _Handoff implements PortalHandoff {
+  _Handoff(this._session, this._accept);
+
+  PortalSessionApi? _session;
+  Future<void> Function()? _accept;
+
+  @override
+  Future<void> accept() async {
+    final run = _accept;
+    _accept = null;
+    await run?.call();
+  }
+
+  @override
+  void discard() {
+    final session = _session;
+    _session = null;
+    _accept = null;
+    if (session is DisposablePortalSession) session.dispose();
+  }
+}
+
 /// مصادقة بوابة FTTH لعقد الـAPI المركزي.
 ///
 /// - كلمة المرور تُمرَّر لـ`FtthApi` فقط ولا تُحفظ هنا ولا تظهر في أي رسالة.
 /// - عند غياب [AgentIdentityResolver] يفشل الدخول برسالة صريحة بدل عرض اسم
 ///   مخترع. هذا مانع موثّق لا نجاح مزعوم.
-class FtthApiPortalAuthenticator
-    implements PortalAuthenticator, PortalCredentialAdopter {
+class FtthApiPortalAuthenticator implements HandoffPortalAuthenticator {
   /// [newSession] (المعتمد في الإنتاج) جلسة مستقلة لكل محاولة. [session] جلسة
-  /// واحدة مشتركة، فتُنفَّذ المحاولات عليها بالتتابع.
+  /// واحدة مشتركة، فتُنفَّذ المحاولات عليها بالتتابع. [onAccepted] يستلم جلسة
+  /// المحاولة المقبولة نفسها، لذلك يتطلب [newSession].
   FtthApiPortalAuthenticator({
     PortalSessionApi? session,
     PortalSessionApi Function()? newSession,
     AgentIdentityResolver? identityResolver,
-    Future<void> Function(String username, String password)? onAccepted,
+    Future<void> Function(
+            PortalSessionApi verified, String username, String password)?
+        onAccepted,
   })  : assert((session == null) != (newSession == null)),
+        assert(onAccepted == null || newSession != null),
         _session = session,
         _newSession = newSession,
         _onAccepted = onAccepted,
@@ -68,15 +97,11 @@ class FtthApiPortalAuthenticator
 
   final PortalSessionApi? _session;
   final PortalSessionApi Function()? _newSession;
-  final Future<void> Function(String username, String password)? _onAccepted;
+  final Future<void> Function(
+      PortalSessionApi verified, String username, String password)? _onAccepted;
   final AgentIdentityResolver? _identityResolver;
 
   Future<void> _tail = Future.value();
-
-  @override
-  Future<void> adopt(
-          {required String username, required String password}) async =>
-      _onAccepted?.call(username.trim(), password);
 
   static const String identityBlockedMessage =
       'تم الدخول إلى البوابة، لكن تعذّر استخراج اسم الوكيل من استجابة الحساب '
@@ -87,13 +112,35 @@ class FtthApiPortalAuthenticator
     required String username,
     required String password,
   }) async {
+    final held =
+        await authenticateHeld(username: username, password: password);
+    held.handoff.discard();
+    return held.identity;
+  }
+
+  @override
+  Future<({AgentIdentity identity, PortalHandoff handoff})> authenticateHeld({
+    required String username,
+    required String password,
+  }) async {
     final factory = _newSession;
     if (factory != null) {
       final session = factory();
+      final accepted = _onAccepted;
+      final handoff = _Handoff(
+        session,
+        accepted == null
+            ? null
+            : () => accepted(session, username.trim(), password),
+      );
       try {
-        return await _identify(session, username, password);
-      } finally {
-        if (session is DisposablePortalSession) session.dispose();
+        return (
+          identity: await _identify(session, username, password),
+          handoff: handoff,
+        );
+      } catch (_) {
+        handoff.discard();
+        rethrow;
       }
     }
     // الدخول وقراءة الهوية خطوتان على نفس الرمز: لا يتداخل معهما دخول آخر.
@@ -102,7 +149,10 @@ class FtthApiPortalAuthenticator
     _tail = done.future;
     await previous;
     try {
-      return await _identify(_session!, username, password);
+      return (
+        identity: await _identify(_session!, username, password),
+        handoff: _Handoff(null, null),
+      );
     } finally {
       done.complete();
     }

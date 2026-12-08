@@ -229,7 +229,8 @@ Future<void> main(List<String> args) async {
           // كل محاولة دخول بجلسة معزولة؛ العميل المشترك (للمزامنة) لا
           // يستلم إلا بيانات وكيل قبله السيرفر.
           newSession: FtthPortalSession.isolated,
-          onAccepted: ftth.login,
+          onAccepted: (verified, username, password) => ftth.adoptSession(
+              (verified as FtthPortalSession).api, username, password),
         ),
         bindAddress: config.bindAddress,
         allowLan: config.allowLan,
