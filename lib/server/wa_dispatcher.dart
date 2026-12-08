@@ -7,6 +7,7 @@ import '../data/db/unit_of_work.dart';
 import '../data/whatsapp/reminder_obsolescence.dart';
 import '../data/whatsapp/whatsapp_service.dart';
 import '../services/messaging/gateway_models.dart';
+import '../services/reminder_flow.dart';
 import 'clock.dart';
 import 'wa_gateway.dart';
 
@@ -394,13 +395,20 @@ class WaDispatcher {
     );
   }
 
+  /// نفس الرقم بصيغتين (07.. و9647..) ليس تغيّر هاتف.
+  static bool samePhone(String stored, String sent) =>
+      stored.trim() == sent ||
+      (ReminderFlow.normalizePhone(stored) != null &&
+          ReminderFlow.normalizePhone(stored) ==
+              ReminderFlow.normalizePhone(sent));
+
   Future<bool> _subscriberPhoneMatches(OutgoingMessage message) async {
     final rows = await db.query('subscribers',
         where: 'id = ? OR portal_subscription_id = ?',
         whereArgs: [message.subscriberId, message.subscriberId],
         limit: 1);
     if (rows.isEmpty) return false;
-    return '${rows.first['phone'] ?? ''}'.trim() == message.phone;
+    return samePhone('${rows.first['phone'] ?? ''}', message.phone);
   }
 
   // ───────── تسوية حالة التسليم مع البوابة ─────────

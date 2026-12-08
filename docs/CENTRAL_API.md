@@ -325,6 +325,9 @@
 | GET | `/api/v1/inventory/units?q=` | `inventory.read` | بحث بالسيريال أو الماك أو باركود المنتج |
 | GET | `/api/v1/messaging/types` | `messaging.read` | أنواع الرسائل وحالة كل نوع |
 | PUT | `/api/v1/messaging/types/:eventType` | `settings.write` | تشغيل/إيقاف نوع |
+| GET/PUT | `/api/v1/messaging/reminders` | `messaging.read` / `settings.write` | مولّد التذكيرات على السيرفر: حالته وقواعده، وتشغيله (متوقف افتراضياً) |
+| PUT | `/api/v1/messaging/reminders/rules/:eventType` | `settings.write` | قاعدة نوع زمني (`expiry3d`, `expiry1d`, `expiryDay`, `debtReminder`, `promiseDue`) |
+| GET | `/api/v1/messaging/reminders/preview` | `messaging.read` | معاينة بلا كتابة ولا إرسال |
 | PUT/DELETE | `/api/v1/push/token` | جهاز مصادَق (لنفسه) | تسجيل/إزالة رمز الإشعارات |
 | GET | `/api/v1/push/categories` | `settings.read` | فئات الإشعارات |
 | PUT | `/api/v1/push/categories/:category` | `settings.write` | تشغيل/إيقاف فئة |

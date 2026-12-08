@@ -6,6 +6,7 @@ import '../data/operations/external_activation_service.dart';
 import 'clock.dart';
 import 'portal_sync.dart';
 import 'push/push_service.dart';
+import 'reminder_generator.dart';
 
 /// دورة خلفية على السيرفر الرئيسي: مزامنة البوابة (إن هُيئت)، ثم اكتشاف التفعيل
 /// الخارجي، ثم رفع أحداث الإشعارات وإرسالها. لا تكتب أي أثر مالي.
@@ -15,6 +16,7 @@ class BackgroundMonitor {
     required this.clock,
     required this.push,
     this.portal,
+    this.reminders,
     this.interval = const Duration(minutes: 1),
     this.primary = true,
     this.mayWrite,
@@ -24,6 +26,7 @@ class BackgroundMonitor {
   final Clock clock;
   final PushService push;
   final PortalSync? portal;
+  final ReminderGenerator? reminders;
 
   /// نتيجة آخر مزامنة فعلية (غير المتجاوزة بسبب الفاصل الزمني).
   PortalSyncResult? lastSync;
@@ -67,6 +70,7 @@ class BackgroundMonitor {
         return result;
       },
       () => ExternalActivationService(db: db, now: clock).detectFromPortal(),
+      () async => reminders?.run(),
       push.collect,
       push.deliver,
     ]) {

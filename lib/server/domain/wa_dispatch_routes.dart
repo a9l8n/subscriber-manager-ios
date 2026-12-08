@@ -8,6 +8,7 @@ import '../../data/whatsapp/whatsapp_service.dart';
 import '../../services/messaging/gateway_models.dart';
 import '../api_server.dart';
 import '../permissions.dart';
+import '../wa_dispatcher.dart';
 import '../wa_gateway.dart';
 import 'domain_support.dart';
 
@@ -375,7 +376,8 @@ List<ApiRoute> waDispatchRoutes(DomainServices services) {
 
         final subscriber = await _subscriber(services.db, message.subscriberId);
         if (subscriber == null ||
-            '${subscriber['phone'] ?? ''}'.trim() != message.phone) {
+            !WaDispatcher.samePhone(
+                '${subscriber['phone'] ?? ''}', message.phone)) {
           await wa.requeueForRetry(opId, reason: 'phone_mismatch');
           throw const ApiError(409, 'phone_mismatch',
               'رقم هاتف الرسالة لا يطابق المشترك الحالي');

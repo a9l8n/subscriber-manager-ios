@@ -18,6 +18,7 @@ import 'server/role_control.dart';
 import 'server/server_cli.dart';
 import 'server/tls.dart';
 import 'server/wa_dispatcher.dart';
+import 'server/reminder_generator.dart';
 import 'server/wa_gateway.dart';
 import 'services/ftth_api.dart';
 
@@ -214,6 +215,13 @@ Future<void> main(List<String> args) async {
             push: PushService(db: db, clock: clock),
             portal: PortalSync(
                 db: db, clock: clock, reader: FtthPortalReader(ftth)),
+            reminders: ReminderGenerator(
+              db: db,
+              clock: clock,
+              sync: gateway,
+              primary: config.isPrimary,
+              mayWrite: () async => (await role.read()).writable,
+            ),
             primary: config.isPrimary,
             mayWrite: () async => (await role.read()).writable,
           );

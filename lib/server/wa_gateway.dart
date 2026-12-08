@@ -76,8 +76,15 @@ abstract interface class WaGateway {
   Future<WaGatewayPage> queryMessages({String? since, int limit = 200});
 }
 
+/// مزامنة بيانات المشتركين للبوابة (`/api/v1/sync/subscribers`)، منفصلة عن
+/// [WaGateway] لأن الإرسال لا يحتاجها.
+abstract interface class WaSubscriberSync {
+  Future<SyncResult> syncSubscribers(
+      String batchId, List<SubscriberSnapshot> changes);
+}
+
 /// التنفيذ الحقيقي عبر `GatewayClient` المستخدم نفسه في التطبيق.
-class ConnectWaGateway implements WaGateway {
+class ConnectWaGateway implements WaGateway, WaSubscriberSync {
   ConnectWaGateway(this.config, {GatewayClient? client})
       : _client = client ??
             GatewayClient(MemoryCredentials(config.baseUrl, config.token));
@@ -102,6 +109,11 @@ class ConnectWaGateway implements WaGateway {
       gatewayId: outcome.id,
     );
   }
+
+  @override
+  Future<SyncResult> syncSubscribers(
+          String batchId, List<SubscriberSnapshot> changes) =>
+      _client.syncSubscribers(batchId, changes);
 
   @override
   Future<WaGatewayPage> queryMessages({String? since, int limit = 200}) async {

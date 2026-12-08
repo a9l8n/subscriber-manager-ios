@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart' hide TextDirection;
 
 import 'app_state.dart';
+import 'messaging/office_values.dart';
 import 'messaging/official_templates.dart';
 import 'messaging/payment_methods.dart';
 import 'messaging/template_engine.dart';
@@ -117,7 +118,7 @@ class MessageTemplates {
 
   /// متغيرات بيانات المكتب من الإعدادات (تُستبدل تلقائياً بكل الرسائل)
   static const defaultOfficeClosedInstructions =
-      'في حال كان المكتب مغلقاً، يرجى تسليم المبلغ حصراً إلى أسواق قاسم عند الدفع نقداً.';
+      OfficeValues.defaultClosedInstructions;
 
   /// قيم بيانات المكتب الفعلية (مع القيم الاحتياطية) + قيم طرق الدفع — للاستبدال ولإخفاء الفقرات الناقصة.
   static Map<String, String> officeValues() => _officeMap();
@@ -138,36 +139,8 @@ class MessageTemplates {
     return t;
   }
 
-  static Map<String, String> _officeMap() {
-    final st = AppState.i.settings;
-    String v(String k) => '${st[k] ?? ''}'.trim();
-    final open = v('officeOpen');
-    final close = v('officeClose');
-    final hours = open.isNotEmpty && close.isNotEmpty
-        ? 'من $open إلى $close'
-        : open.isEmpty && close.isEmpty
-            ? 'من الواحدة ظهراً إلى السابعة مساءً'
-            : (open.isNotEmpty ? open : close);
-    final map = <String, String>{
-      'officeName': v('officeName').isEmpty
-          ? 'سما بغداد للإنترنت'
-          : v('officeName'),
-      'officePhone': v('officePhone').isEmpty ? '07709797317' : v('officePhone'),
-      'officeOpen': open.isEmpty ? 'الواحدة ظهراً' : open,
-      'officeClose': close.isEmpty ? 'السابعة مساءً' : close,
-      'officeHours': hours,
-      'officeAddress': v('officeAddress').isEmpty
-          ? 'قطاع 23 مقابل جامع مسلم ابن عقيل'
-          : v('officeAddress'),
-      'officeLocation': v('officeLocation'),
-      // تعليمات التسديد خارج الدوام (البيانات المعتمدة من المستخدم كقيمة افتراضية)
-      'officeClosedInstructions': v('officeClosedInstructions').isEmpty
-          ? defaultOfficeClosedInstructions
-          : v('officeClosedInstructions'),
-      ...PaymentMethods.values(st),
-    };
-    return map;
-  }
+  static Map<String, String> _officeMap() =>
+      OfficeValues.from(AppState.i.settings);
 
   /// نص المساعدة (المتغيرات والشروط) الظاهر في نافذة التعديل
   static String help(String key) {
