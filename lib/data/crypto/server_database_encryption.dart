@@ -64,6 +64,9 @@ class ServerDatabaseEncryption {
       '$path.plaintext-before-encryption';
   static String journalPathFor(String path) => '$path.encryption-journal';
 
+  /// موجودة ما دامت استعادة نسخة لم تكتمل (انظر `ServerRestore`).
+  static String restoreMarkerPathFor(String path) => '$path.restore-pending';
+
   static const List<int> _sqliteHeader = [
     0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66,
     0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00,
@@ -125,7 +128,11 @@ class ServerDatabaseEncryption {
   }
 
   /// يفتح قاعدة السيرفر مشفّرة (ينشئها إن لم توجد). لا يرحّل ضمنياً.
-  Future<WakeelDatabase> open(String path) async {
+  Future<WakeelDatabase> open(String path,
+      {bool duringRestore = false}) async {
+    if (!duringRestore && await File(restoreMarkerPathFor(path)).exists()) {
+      throw const ServerEncryptionStateException('restore-incomplete');
+    }
     await recoverInterrupted(path);
     final state = await inspect(path);
     if (state == ServerDatabaseState.plaintext) {

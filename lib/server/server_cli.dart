@@ -28,6 +28,9 @@ class ServerCliConfig {
     this.stopFilePath,
     this.promoteAfterIsolation = false,
     this.reason,
+    this.restoreBackupPath,
+    this.restoreAgent,
+    this.allowOlderBackup = false,
   });
 
   /// منفذ الـAPI المركزي الافتراضي (يطابق `MilanoServerRuntime.defaultPort`).
@@ -55,6 +58,11 @@ class ServerCliConfig {
   /// أمر طوارئ لمرة واحدة على الاحتياطي بعد عزل الرئيسي، مع [reason].
   final bool promoteAfterIsolation;
   final String? reason;
+
+  /// أمر لمرة واحدة: استعادة نسخة إلى القاعدة المشفّرة والسيرفر متوقف.
+  final String? restoreBackupPath;
+  final String? restoreAgent;
+  final bool allowOlderBackup;
 
   bool get isPrimary => serverRole == 'primary';
 
@@ -88,6 +96,8 @@ const String serverCliUsage = '''
   milano_server --database <path> --encrypt-database [--discard-plaintext]
   milano_server --database <path> --promote-after-isolation
                 --confirm-primary-isolated --reason <text>
+  milano_server --database <path> --restore-backup <file> --confirm-restore
+                [--agent <id>] [--allow-older]
   milano_server --help
 
 الخيارات:
@@ -104,6 +114,10 @@ const String serverCliUsage = '''
   --promote-after-isolation  ترقية طارئة للاحتياطي عند تعذّر رمز التحويل
   --confirm-primary-isolated تأكيد صريح أن الرئيسي مفصول فعلياً
   --reason           سبب الترقية (يُسجَّل)
+  --restore-backup   استعادة نسخة إلى القاعدة المشفّرة والسيرفر متوقف؛
+                     العبارة من MILANO_BACKUP_PASSPHRASE فقط
+  --agent            معرّف حساب الوكيل (لقاعدة جديدة غير مرتبطة فقط)
+  --allow-older      قبول نسخة أقدم من القاعدة الحالية صراحةً
   --help, -h         هذه المساعدة
 
 ملاحظات:
@@ -134,6 +148,10 @@ ServerCliCommand parseServerCli(
   var promote = false;
   var isolationConfirmed = false;
   String? reason;
+  String? restoreBackup;
+  String? restoreAgent;
+  var restoreConfirmed = false;
+  var allowOlder = false;
 
   String valueAfter(int index, String option) {
     if (index + 1 >= args.length) {
@@ -192,6 +210,16 @@ ServerCliCommand parseServerCli(
       case '--reason':
         reason = valueAfter(i, arg);
         i++;
+      case '--restore-backup':
+        restoreBackup = valueAfter(i, arg);
+        i++;
+      case '--confirm-restore':
+        restoreConfirmed = true;
+      case '--agent':
+        restoreAgent = valueAfter(i, arg);
+        i++;
+      case '--allow-older':
+        allowOlder = true;
       case '--help' || '-h':
         help = true;
       default:
@@ -254,6 +282,16 @@ ServerCliCommand parseServerCli(
         '--confirm-primary-isolated و--reason مع --promote-after-isolation فقط');
   }
 
+  if (restoreBackup != null && !restoreConfirmed) {
+    throw const ServerCliUsageException(
+        'الاستعادة تستبدل القاعدة وتتطلب --confirm-restore');
+  }
+  if (restoreBackup == null &&
+      (restoreConfirmed || restoreAgent != null || allowOlder)) {
+    throw const ServerCliUsageException(
+        '--confirm-restore و--agent و--allow-older مع --restore-backup فقط');
+  }
+
   return ServerCliRun(ServerCliConfig(
     databasePath: path,
     port: port ?? envPort ?? ServerCliConfig.defaultPort,
@@ -267,6 +305,9 @@ ServerCliCommand parseServerCli(
     stopFilePath: stopFile,
     promoteAfterIsolation: promote,
     reason: reason?.trim(),
+    restoreBackupPath: restoreBackup,
+    restoreAgent: restoreAgent?.trim(),
+    allowOlderBackup: allowOlder,
   ));
 }
 

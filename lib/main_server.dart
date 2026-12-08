@@ -16,6 +16,7 @@ import 'server/portal_sync.dart';
 import 'server/push/push_service.dart';
 import 'server/role_control.dart';
 import 'server/server_cli.dart';
+import 'server/server_restore.dart';
 import 'server/tls.dart';
 import 'server/wa_dispatcher.dart';
 import 'server/reminder_generator.dart';
@@ -84,6 +85,43 @@ Future<int> _promoteAfterIsolation(
     }
   } catch (error) {
     stdout.writeln('فشلت الترقية: ${error.runtimeType}');
+    return 1;
+  }
+}
+
+/// استعادة لمرة واحدة والسيرفر متوقف؛ العبارة من البيئة ولا تُطبع.
+Future<int> _restoreBackup(
+    ServerCliConfig config, ServerDatabaseEncryption encryption) async {
+  try {
+    final passphrase = Platform.environment['MILANO_BACKUP_PASSPHRASE'] ?? '';
+    if (passphrase.isEmpty) {
+      stdout.writeln('عيّن MILANO_BACKUP_PASSPHRASE في بيئة التشغيل');
+      return 64;
+    }
+    final lock = await File('${config.databasePath}.server.lock')
+        .open(mode: FileMode.write);
+    try {
+      await lock.lock(FileLock.exclusive);
+      final result = await ServerRestore(encryption: encryption).run(
+        databasePath: config.databasePath,
+        envelopeJson: await File(config.restoreBackupPath!).readAsString(),
+        passphrase: passphrase,
+        agentId: config.restoreAgent,
+        allowOlder: config.allowOlderBackup,
+      );
+      stdout.writeln('تمت الاستعادة؛ رسائل للمراجعة: ${result.heldMessages}.');
+      if (result.standby) {
+        stdout.writeln('هذه الحاسبة الآن احتياطية ولا تكتب حتى ترقية صريحة.');
+      }
+      return 0;
+    } finally {
+      await lock.close();
+    }
+  } on ServerRestoreRefused catch (error) {
+    stdout.writeln('رُفضت الاستعادة: ${error.code}');
+    return 1;
+  } catch (error) {
+    stdout.writeln('فشلت الاستعادة: ${error.runtimeType}');
     return 1;
   }
 }
@@ -159,6 +197,9 @@ Future<void> main(List<String> args) async {
   final config = parsed is ServerCliRun ? parsed.config : null;
   if (config != null && config.promoteAfterIsolation) {
     exit(await _promoteAfterIsolation(config, encryption));
+  }
+  if (config?.restoreBackupPath != null) {
+    exit(await _restoreBackup(config!, encryption));
   }
   final stopFile = config?.stopFilePath;
 
