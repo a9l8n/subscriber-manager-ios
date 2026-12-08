@@ -316,6 +316,28 @@
 يُرفع للمستودع. بعد توثيق حقل الاسم الحقيقي يُكتب محلّل الهوية ويُحقن في
 `FtthApiPortalAuthenticator`؛ حتى ذلك الحين يفشل الدخول برسالة صريحة ولا يُخترع اسم.
 
+## إضافات V6
+
+| الطريقة | المسار | الصلاحية | الوظيفة |
+|---|---|---|---|
+| GET | `/api/v1/inventory/invoices/:id/charges` | `inventory.read` | رسوم فاتورة الشراء |
+| POST | `/api/v1/inventory/charges/:id/payments` | `inventory.write` + مفتاح تكرار | دفع أجرة آجلة (لا تُعيد تقييم المخزون) |
+| GET | `/api/v1/inventory/units?q=` | `inventory.read` | بحث بالسيريال أو الماك أو باركود المنتج |
+| GET | `/api/v1/messaging/types` | `messaging.read` | أنواع الرسائل وحالة كل نوع |
+| PUT | `/api/v1/messaging/types/:eventType` | `settings.write` | تشغيل/إيقاف نوع |
+| PUT/DELETE | `/api/v1/push/token` | جهاز مصادَق (لنفسه) | تسجيل/إزالة رمز الإشعارات |
+| GET | `/api/v1/push/categories` | `settings.read` | فئات الإشعارات |
+| PUT | `/api/v1/push/categories/:category` | `settings.write` | تشغيل/إيقاف فئة |
+| POST | `/api/v1/backups/retention` | `server.admin` + مفتاح تكرار | `daily/weekly/monthly/warnBytes`؛ الحذف فقط مع `apply: true` |
+| PUT | `/api/v1/backups/:id/protect` | `backup.run`؛ الرفع `server.admin` | حماية نسخة من الاحتفاظ |
+
+- `POST /api/v1/inventory/purchase-invoices` يقبل `transportMode` (`external|owner_car|included`)،
+  `charges[]`، `allocation` (`value|quantity|weight|manual`)، و`weight`/`chargeShare` لكل بند.
+- `PUT /api/v1/messaging/consent/:subscriberId` يقبل `types[]`؛ غيابها يعني كل الأنواع.
+- `POST /api/v1/inventory/counts` يتطلب `note` (سبب الجرد).
+- كل كتابة ناجحة تُسجَّل في `api_audit_log` بفعل `api.write` (الجهاز والمسار ومعرّف العملية، بلا الجسم).
+- حمولة الإشعار: `category`, `route`, `ref` فقط.
+
 ## غير المنفذ (موانع صريحة)
 
 - TLS وشهادة السيرفر: الآلية منفذة ومختبرة (شهادة مؤقتة في الاختبار)، لكن شهادة الإنتاج
@@ -338,9 +360,9 @@
   وتأكيداً صريحاً، وتبقى استخداماً محلياً عبر `RestoreService`.
 - رفع النسخ إلى Google Drive/iCloud الحقيقي: المزوّد الحقيقي يحتاج أسراراً وموافقة؛
   الموجود مزوّد وهمي للاختبار فقط.
-- الإرسال الجماعي للواتساب ونموذج الموافقة بالأنواع (`consent.types`): لم يُنفذا بعد.
+- مولّد تذكيرات الواتساب على السيرفر: لم يُنفذ (القواعد في التطبيق).
 - التشغيل المستقل للجدولة كخدمة Windows: الجدولة تعمل داخل عملية السيرفر فقط، وتستمر بعد
   إغلاق الواجهة فقط إذا بقي السيرفر في الخلفية/الخدمة (CS8 المتبقي).
 - ربط واجهات Windows/iOS/Android بالـAPI (CS3) وحل R15/R16.
 - حسابات موظفين بكلمات مرور: اعتمدنا الاقتران بالأجهزة بدل كلمة مرور إضافية؛ القرار قابل للمراجعة.
-- Push notifications، التحديثات اللحظية، والترقيم keyset بدل offset لبقية الموارد (عند الحاجة).
+- مرسل FCM/APNs الحقيقي، التحديثات اللحظية، والترقيم keyset بدل offset لبقية الموارد (عند الحاجة).
