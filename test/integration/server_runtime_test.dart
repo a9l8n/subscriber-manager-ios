@@ -9,7 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wakeel_app/data/db/migration_catalog.dart';
 import 'package:wakeel_app/server/agent_identity.dart';
+import 'package:wakeel_app/server/api_server.dart';
 import 'package:wakeel_app/server/app_server.dart';
+import 'package:wakeel_app/server/domain/domain_routes.dart';
 import 'package:wakeel_app/server/server_runtime.dart';
 
 class _FakePortal implements PortalAuthenticator {
@@ -55,12 +57,16 @@ void main() {
     } catch (_) {}
   });
 
-  Future<MilanoServerRuntime> start({int port = 0}) async {
+  Future<MilanoServerRuntime> start({
+    int port = 0,
+    ExtraRoutesFactory? domainRoutes,
+  }) async {
     final runtime = await MilanoServerRuntime.start(
       databasePath: dbPath,
       portalAuthenticator: _FakePortal(),
       port: port,
       runStartupRecovery: false,
+      domainRoutes: domainRoutes,
     );
     runtimes.add(runtime);
     return runtime;
@@ -83,6 +89,24 @@ void main() {
       final body = await utf8.decoder.bind(response).join();
       expect(response.statusCode, 200);
       expect(jsonDecode(body)['data']['status'], 'ok');
+      http.close(force: true);
+    });
+
+    test('مسارات النطاق تُركَّب على نفس القاعدة عبر المصنع', () async {
+      final runtime = await start(
+          domainRoutes: (db, clock) => centralDomainRoutes(db, clock: clock));
+      final http = HttpClient();
+      final request =
+          await http.getUrl(runtime.baseUri.resolve('/api/v1/subscribers'));
+      final response = await request.close();
+      await response.drain<void>();
+      // المسار موجود ويطلب مصادقة (401) وليس 404: المصنع رُكّب فعلاً.
+      expect(response.statusCode, 401);
+      final healthRequest =
+          await http.getUrl(runtime.baseUri.resolve('/api/v1/health'));
+      final healthResponse = await healthRequest.close();
+      await healthResponse.drain<void>();
+      expect(healthResponse.statusCode, 200);
       http.close(force: true);
     });
 

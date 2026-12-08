@@ -58,6 +58,10 @@ class ApiResult {
 
 typedef ApiHandler = Future<ApiResult> Function(ApiRequestContext ctx);
 
+/// مصنع مسارات إضافية يُركَّب على نفس اتصال القاعدة والساعة (مثل مسارات النطاق CS2).
+typedef ExtraRoutesFactory = List<ApiRoute> Function(
+    Database db, Clock clock);
+
 enum ApiRateLimit { none, login, api }
 
 class ApiRoute {

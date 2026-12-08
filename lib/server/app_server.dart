@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'agent_identity.dart';
+import 'api_server.dart';
 import 'server_runtime.dart';
 
 /// تعريض الـAPI للشبكة مرفوض قبل تأهيل TLS وهوية السيرفر.
@@ -36,6 +37,7 @@ class AppServerBootstrap {
     int port = MilanoServerRuntime.defaultPort,
     bool allowLan = false,
     bool runStartupRecovery = true,
+    ExtraRoutesFactory? domainRoutes,
   }) async {
     final address = bindAddress ?? InternetAddress.loopbackIPv4;
     if (!address.isLoopback) {
@@ -54,6 +56,7 @@ class AppServerBootstrap {
       bindAddress: address,
       port: port,
       runStartupRecovery: runStartupRecovery,
+      domainRoutes: domainRoutes,
     );
     return AppServerBootstrap._(runtime);
   }

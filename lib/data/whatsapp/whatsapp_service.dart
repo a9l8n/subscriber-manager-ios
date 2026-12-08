@@ -233,16 +233,47 @@ class WhatsappService {
     return outcome;
   }
 
+  /// الطابور كما يراه المرسل: غير مرفوض وبحالة قابلة للإرسال.
+  static const String pendingOutboxWhere =
+      "rejected = 0 AND status IN ('queued','held','sending')";
+
   Future<List<WaOutboxRow>> outbox({bool onlyPending = true}) =>
       ReadSession.run(db, (session) async {
         final rows = await session.query(
           'wa_outbox',
-          where: onlyPending
-              ? "rejected = 0 AND status IN ('queued','held','sending')"
-              : null,
+          where: onlyPending ? pendingOutboxWhere : null,
           orderBy: 'created_at ASC, op_id ASC',
         );
         return [for (final row in rows) WaOutboxRow(row)];
+      });
+
+  /// صفحة من الطابور بترقيم حتمي (نفس ترتيب [outbox]).
+  Future<({int total, List<WaOutboxRow> items})> outboxPage({
+    bool onlyPending = true,
+    int limit = 50,
+    int offset = 0,
+  }) =>
+      ReadSession.run(db, (session) async {
+        final where = onlyPending ? pendingOutboxWhere : null;
+        final total = await session.count('wa_outbox', where: where);
+        final rows = await session.query(
+          'wa_outbox',
+          where: where,
+          orderBy: 'created_at ASC, op_id ASC',
+          limit: limit,
+          offset: offset,
+        );
+        return (
+          total: total,
+          items: [for (final row in rows) WaOutboxRow(row)],
+        );
+      });
+
+  Future<WaOutboxRow?> outboxItem(String opId) =>
+      ReadSession.run(db, (session) async {
+        final row = await session.first('wa_outbox',
+            where: 'op_id = ?', whereArgs: [opId]);
+        return row == null ? null : WaOutboxRow(row);
       });
 
   /// إلغاء تذكيرات قديمة لمشترك: لا يمس رسائل العمليات ولا الرسائل المرسلة.

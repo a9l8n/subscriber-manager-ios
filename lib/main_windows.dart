@@ -6,6 +6,7 @@ import 'data/db/database.dart';
 import 'main.dart' as app;
 import 'server/agent_identity.dart';
 import 'server/app_server.dart';
+import 'server/domain/domain_routes.dart';
 import 'server/ftth_portal_authenticator.dart';
 import 'services/app_state.dart';
 
@@ -47,6 +48,7 @@ Future<void> main() async {
       centralServer = await AppServerBootstrap.start(
         databasePath: relationalPath,
         portalAuthenticator: _DeferredPortalAuthenticator(),
+        domainRoutes: (db, clock) => centralDomainRoutes(db, clock: clock),
       );
     } catch (_) {
       // لا يمنع فتح الواجهة؛ الحالة ستظهر في لوحة إدارة السيرفر عند اكتمالها.

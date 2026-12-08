@@ -1,0 +1,179 @@
+import 'dart:io';
+
+/// خطأ استخدام في أوامر تشغيل السيرفر: رسالة عربية آمنة بلا أي مسار أو سرّ.
+class ServerCliUsageException implements Exception {
+  const ServerCliUsageException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'ServerCliUsageException($message)';
+}
+
+/// إعداد تشغيل السيرفر بلا واجهة (وضع العملية الخلفية/الخدمة).
+///
+/// لا يحمل هذا الإعداد أي عنوان شبكة: الاستماع يبقى على loopback حتى تأهيل
+/// TLS وهوية السيرفر (انظر `AppServerBootstrap`).
+class ServerCliConfig {
+  const ServerCliConfig({required this.databasePath, this.port = defaultPort});
+
+  /// منفذ الـAPI المركزي الافتراضي (يطابق `MilanoServerRuntime.defaultPort`).
+  static const int defaultPort = 4848;
+
+  final String databasePath;
+  final int port;
+}
+
+/// أمر سطر الأوامر بعد التحليل: تشغيل أو مساعدة.
+sealed class ServerCliCommand {
+  const ServerCliCommand();
+}
+
+class ServerCliRun extends ServerCliCommand {
+  const ServerCliRun(this.config);
+
+  final ServerCliConfig config;
+}
+
+class ServerCliHelp extends ServerCliCommand {
+  const ServerCliHelp();
+}
+
+/// نص الاستخدام (لا يذكر أي مسار حقيقي).
+const String serverCliUsage = '''
+تشغيل السيرفر المركزي بلا واجهة:
+
+  milano_server --database <path> [--port <port>]
+  milano_server --help
+
+الخيارات:
+  --database, --db   مسار قاعدة البيانات التشغيلية (أو MILANO_SERVER_DB)
+  --port             منفذ الـAPI (افتراضي 4848)
+  --help, -h         هذه المساعدة
+
+ملاحظات:
+  - الاستماع على loopback فقط حتى تأهيل TLS وهوية السيرفر.
+  - سيرفر واحد فقط لكل قاعدة بيانات (قفل ملف حصري).
+''';
+
+/// يحلّل أوامر وضع السيرفر. لا يقرأ البيئة الحقيقية إلا عند عدم تمرير [environment].
+ServerCliCommand parseServerCli(
+  List<String> args, {
+  required String defaultDatabasePath,
+  Map<String, String>? environment,
+}) {
+  final env = environment ?? Platform.environment;
+  String? database;
+  int? port;
+  var help = false;
+
+  String valueAfter(int index, String option) {
+    if (index + 1 >= args.length) {
+      throw ServerCliUsageException('القيمة مفقودة بعد $option');
+    }
+    return args[index + 1];
+  }
+
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    switch (arg) {
+      case '--database' || '--db':
+        database = valueAfter(i, arg);
+        i++;
+      case '--port':
+        final raw = valueAfter(i, arg);
+        final parsed = int.tryParse(raw);
+        if (parsed == null || parsed < 0 || parsed > 65535) {
+          throw ServerCliUsageException('منفذ غير صالح: $raw');
+        }
+        port = parsed;
+        i++;
+      case '--help' || '-h':
+        help = true;
+      default:
+        throw ServerCliUsageException('وسيط غير معروف: $arg');
+    }
+  }
+
+  if (help) return const ServerCliHelp();
+
+  final path = (database ?? env['MILANO_SERVER_DB'] ?? defaultDatabasePath)
+      .trim();
+  if (path.isEmpty) {
+    throw const ServerCliUsageException(
+        'مسار قاعدة البيانات مطلوب (--database أو MILANO_SERVER_DB)');
+  }
+
+  final envPort = int.tryParse((env['MILANO_SERVER_PORT'] ?? '').trim());
+  return ServerCliRun(ServerCliConfig(
+    databasePath: path,
+    port: port ?? envPort ?? ServerCliConfig.defaultPort,
+  ));
+}
+
+/// مقبض السيرفر المشغّل: يكفي المنفذ والإيقاف النظيف.
+abstract interface class ServerCliHandle {
+  int get port;
+  Future<void> stop();
+}
+
+typedef ServerCliStarter = Future<ServerCliHandle> Function(
+    ServerCliConfig config);
+
+/// يشغّل السيرفر بلا واجهة وينتظر إشارة الإيقاف ثم يوقف بالترتيب المعاكس.
+///
+/// - يُرجع 0 عند إيقاف نظيف، 64 لخطأ استخدام، و1 لفشل بدء/إيقاف.
+/// - السجل لا يحوي مسار القاعدة ولا أي سرّ؛ نوع الاستثناء فقط عند الفشل.
+Future<int> runServerCli({
+  required List<String> args,
+  required ServerCliStarter start,
+  required Future<void> shutdown,
+  required String defaultDatabasePath,
+  void Function(String line)? log,
+  Map<String, String>? environment,
+}) async {
+  final out = log ?? stdout.writeln;
+
+  final ServerCliCommand command;
+  try {
+    command = parseServerCli(
+      args,
+      defaultDatabasePath: defaultDatabasePath,
+      environment: environment,
+    );
+  } on ServerCliUsageException catch (error) {
+    out(error.message);
+    out(serverCliUsage);
+    return 64;
+  }
+
+  if (command is ServerCliHelp) {
+    out(serverCliUsage);
+    return 0;
+  }
+
+  final config = (command as ServerCliRun).config;
+  final ServerCliHandle handle;
+  try {
+    handle = await start(config);
+  } catch (error) {
+    out('تعذّر بدء السيرفر: ${error.runtimeType}');
+    return 1;
+  }
+
+  out('السيرفر المركزي يعمل على 127.0.0.1:${handle.port} (api v1)');
+  try {
+    await shutdown;
+  } catch (_) {
+    // إشارة غير متاحة على المنصة ليست فشلاً.
+  }
+
+  try {
+    await handle.stop();
+  } catch (error) {
+    out('تعذّر إيقاف السيرفر نظيفاً: ${error.runtimeType}');
+    return 1;
+  }
+  out('توقف السيرفر المركزي');
+  return 0;
+}

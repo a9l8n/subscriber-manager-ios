@@ -96,7 +96,9 @@ class MilanoServerRuntime {
     Clock? clock,
     bool runStartupRecovery = true,
     void Function(ApiAccessLog entry)? accessLogger,
+    ExtraRoutesFactory? domainRoutes,
   }) async {
+    final effectiveClock = clock ?? systemClock;
     final canonical = _canonical(databasePath);
     // حارس داخل العملية: لا نعتمد على قفل الملف وحده في نفس العملية.
     if (_activePaths.contains(canonical)) {
@@ -127,8 +129,10 @@ class MilanoServerRuntime {
         portalAuthenticator: portalAuthenticator,
         bindAddress: bindAddress,
         port: port,
-        clock: clock,
+        clock: effectiveClock,
         accessLogger: accessLogger,
+        extraRoutes:
+            domainRoutes?.call(db.db, effectiveClock) ?? const <ApiRoute>[],
       );
       await api.start();
 
@@ -137,7 +141,7 @@ class MilanoServerRuntime {
         api: api,
         lock: lock,
         canonicalPath: canonical,
-        clock: clock ?? systemClock,
+        clock: effectiveClock,
       );
     } catch (_) {
       await api?.close();
