@@ -46,9 +46,13 @@ class ApiSessionAuth {
 
 /// جلسة صادرة حديثاً: الرمز يُعرض للعميل **مرة واحدة فقط** ولا يُخزَّن نصاً.
 class IssuedSession {
-  const IssuedSession({required this.token, required this.auth});
+  const IssuedSession(
+      {required this.token, required this.auth, this.deviceSecret});
 
   final String token;
+
+  /// سر الجهاز الدائم (أدوار الشريك فقط): يُعرض مرة واحدة عند الاقتران.
+  final String? deviceSecret;
   final ApiSessionAuth auth;
 }
 
@@ -105,6 +109,7 @@ class AuthService {
     Random? random,
     this.sessionTtl = const Duration(hours: 12),
     this.pairingTtl = const Duration(minutes: 10),
+    this.credentialIdleLimit = const Duration(days: 30),
   })  : _portal = portal,
         _clock = clock ?? systemClock,
         _random = random ?? Random.secure();
@@ -115,6 +120,9 @@ class AuthService {
   final Random _random;
   final Duration sessionTtl;
   final Duration pairingTtl;
+
+  /// سر لم يُستعمل طوال هذه المدة يسقط ويلزم اقتران جديد.
+  final Duration credentialIdleLimit;
 
   // ---------- الدخول ----------
 
@@ -300,8 +308,74 @@ class AuthService {
         sessionId: issued.auth.sessionId,
         detail: {'role': role.wireName},
       );
-      return issued;
+      if (role != ApiRole.partner) return issued;
+      final secret = ApiTokens.newToken(_random);
+      await txn.insert('api_device_credentials', {
+        'device_id': issued.auth.deviceId,
+        'secret_hash': await ApiTokens.hash(secret),
+        'created_at': isoStamp(now),
+        'last_used_at': isoStamp(now),
+      });
+      return IssuedSession(
+          token: issued.token, auth: issued.auth, deviceSecret: secret);
     });
+  }
+
+  /// جلسة جديدة لنفس الجهاز بسره الدائم. جلساته السابقة تُلغى.
+  Future<IssuedSession> renewSession({
+    required String deviceId,
+    required String deviceSecret,
+  }) async {
+    final id = deviceId.trim();
+    final secretHash = await ApiTokens.hash(deviceSecret.trim());
+    final identity = await savedIdentity();
+    final issued = await UnitOfWork(_db).run((txn) async {
+      final now = _clock();
+      final credential = await txn.query('api_device_credentials',
+          where: 'device_id = ? AND secret_hash = ?',
+          whereArgs: [id, secretHash],
+          limit: 1);
+      if (credential.isEmpty) return null;
+      final device = await txn.query('api_devices',
+          where: 'device_id = ? AND status = ?',
+          whereArgs: [id, 'active'],
+          limit: 1);
+      final lastUsed =
+          DateTime.tryParse('${credential.first['last_used_at']}');
+      if (device.isEmpty ||
+          device.first['role'] != ApiRole.partner.wireName ||
+          lastUsed == null ||
+          now.difference(lastUsed) > credentialIdleLimit) {
+        return null;
+      }
+      await txn.update('api_sessions', {'revoked_at': isoStamp(now)},
+          where: 'device_id = ? AND revoked_at IS NULL', whereArgs: [id]);
+      final next = await _insertSession(
+        txn: txn,
+        role: ApiRole.partner,
+        deviceName: '${device.first['name']}',
+        platform: '${device.first['platform']}',
+        now: now,
+        identity: identity,
+        reuseDeviceId: id,
+      );
+      await txn.update(
+          'api_device_credentials', {'last_used_at': isoStamp(now)},
+          where: 'device_id = ?', whereArgs: [id]);
+      await AuditLog(txn.raw, clock: _clock).append(
+        action: 'auth.renew',
+        outcome: 'success',
+        actor: id,
+        sessionId: next.auth.sessionId,
+      );
+      return next;
+    });
+    if (issued == null) {
+      await _audit(action: 'auth.renew', outcome: 'denied');
+      throw const ApiAuthException('invalid_device_credential',
+          'تعذّر تجديد الجلسة. اقرن الجهاز من جديد.');
+    }
+    return issued;
   }
 
   Future<IssuedSession> _issueSession({
@@ -370,7 +444,8 @@ class AuthService {
           where: 'device_id = ? AND status = ?',
           whereArgs: [reuseDeviceId.trim(), 'active'],
           limit: 1);
-      reused = existing.isNotEmpty;
+      // لا يتبنّى دخولٌ هويةَ جهاز بدور آخر: سجل التدقيق ينسب العمل للجهاز.
+      reused = existing.isNotEmpty && existing.first['role'] == role.wireName;
       deviceId = reused ? reuseDeviceId.trim() : ApiTokens.newId('dev', _random);
     } else {
       deviceId = ApiTokens.newId('dev', _random);
@@ -493,6 +568,9 @@ class AuthService {
       where: 'session_id = ? AND revoked_at IS NULL',
       whereArgs: [auth.sessionId],
     );
+    // الخروج ينهي اعتماد الجهاز أيضاً: العودة باقتران جديد.
+    await _db.delete('api_device_credentials',
+        where: 'device_id = ?', whereArgs: [auth.deviceId]);
     // لا إشعارات لجهاز خرج؛ يعيد تسجيل رمزه عند الدخول.
     await _db.delete('push_tokens',
         where: 'device_id = ?', whereArgs: [auth.deviceId]);
@@ -567,6 +645,8 @@ class AuthService {
         whereArgs: [deviceId],
       );
       await txn.delete('push_tokens',
+          where: 'device_id = ?', whereArgs: [deviceId]);
+      await txn.delete('api_device_credentials',
           where: 'device_id = ?', whereArgs: [deviceId]);
       await AuditLog(txn.raw, clock: _clock).append(
         action: 'device.revoke',

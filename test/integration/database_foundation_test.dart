@@ -27,6 +27,7 @@ const _expectedTables = {
   'api_idempotency',
   'api_identity',
   'api_pairing_codes',
+  'api_device_credentials',
   'api_sessions',
   'app_documents',
   'audit_corrections',

@@ -178,6 +178,10 @@ class ServerRestore {
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
         }
+        // النسخة قد تعيد جلسة أو سر جهاز أُلغي بعدها: كل الأجهزة تدخل من جديد.
+        await txn.update('api_sessions', {'revoked_at': stamp},
+            where: 'revoked_at IS NULL');
+        await txn.delete('api_device_credentials');
         await txn.insert('api_audit_log', {
           'at': stamp,
           'actor': 'console',

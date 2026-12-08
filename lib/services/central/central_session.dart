@@ -55,10 +55,28 @@ abstract interface class CentralSessionStore implements CentralTokenStore {
   Future<void> clear();
 }
 
-class MemorySessionStore implements CentralSessionStore {
+/// سر جهاز الشريك: يُحفظ في Secure Storage بجانب الرمز، ولا يُشارك بين جهازين.
+typedef CentralDeviceCredential = ({String deviceId, String secret});
+
+abstract interface class CentralDeviceCredentialStore {
+  Future<CentralDeviceCredential?> readCredential();
+  Future<void> saveCredential(CentralDeviceCredential? credential);
+}
+
+class MemorySessionStore
+    implements CentralSessionStore, CentralDeviceCredentialStore {
   MemorySessionStore([this.token]);
 
   String? token;
+  CentralDeviceCredential? credential;
+
+  @override
+  Future<CentralDeviceCredential?> readCredential() async => credential;
+
+  @override
+  Future<void> saveCredential(CentralDeviceCredential? value) async {
+    credential = value;
+  }
 
   @override
   Future<String?> read() async => token;
@@ -122,14 +140,57 @@ class CentralSessionService {
     if (token == null || token.isEmpty) {
       throw const CentralApiException(401, 'unauthenticated', 'لا توجد جلسة');
     }
-    final data = await client.get('/api/v1/auth/session');
+    try {
+      final data = await client.get('/api/v1/auth/session');
+      return CentralSessionInfo.fromJson(data, token: token);
+    } on CentralApiException catch (error) {
+      if (!error.isUnauthorized) rethrow;
+      final renewed = await renew();
+      if (renewed == null) rethrow;
+      return renewed;
+    }
+  }
+
+  /// جلسة جديدة لنفس الجهاز. null = لا سر محفوظاً لهذا الجهاز.
+  Future<CentralSessionInfo?> renew() async {
+    final credentials = _credentials;
+    final credential = await credentials?.readCredential();
+    if (credential == null) return null;
+    final Map<String, dynamic> data;
+    try {
+      data = await client.post('/api/v1/auth/renew', body: {
+        'deviceId': credential.deviceId,
+        'deviceSecret': credential.secret,
+      });
+    } on CentralApiException catch (error) {
+      if (error.code == 'invalid_device_credential') {
+        await credentials!.saveCredential(null);
+        await store.clear();
+        await onSessionChanged?.call();
+      }
+      rethrow;
+    }
+    final token = '${data['token'] ?? ''}';
+    if (token.isEmpty) {
+      throw const CentralApiException(
+          500, 'invalid_response', 'السيرفر لم يعد رمز جلسة');
+    }
+    await store.save(token);
     return CentralSessionInfo.fromJson(data, token: token);
+  }
+
+  CentralDeviceCredentialStore? get _credentials {
+    final value = store;
+    return value is CentralDeviceCredentialStore
+        ? value as CentralDeviceCredentialStore
+        : null;
   }
 
   Future<void> logout() async {
     try {
       await client.post('/api/v1/auth/logout');
     } finally {
+      await _credentials?.saveCredential(null);
       await store.clear();
       await onSessionChanged?.call();
     }
@@ -143,6 +204,11 @@ class CentralSessionService {
     }
     await onSessionChanged?.call();
     await store.save(token);
-    return CentralSessionInfo.fromJson(data, token: token);
+    final info = CentralSessionInfo.fromJson(data, token: token);
+    final secret = data['deviceSecret'];
+    await _credentials?.saveCredential(secret is String && secret.isNotEmpty
+        ? (deviceId: info.deviceId, secret: secret)
+        : null);
+    return info;
   }
 }

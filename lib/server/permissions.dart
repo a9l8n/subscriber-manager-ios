@@ -38,9 +38,11 @@ abstract final class Permission {
 }
 
 /// أدوار الأجهزة/الجلسات. `owner` تُمنح فقط بتسجيل دخول الوكيل عبر البوابة،
-/// ولا يمكن الحصول عليها برمز اقتران.
+/// ولا يمكن الحصول عليها برمز اقتران. `partner` جهاز مقترن لمن يدير الوكالة مع
+/// صاحبها: صلاحيات كاملة بهوية جهاز مستقلة، برمز ينشئه من يملك `server.admin`.
 enum ApiRole {
   owner('owner'),
+  partner('partner'),
   manager('manager'),
   employee('employee'),
   viewer('viewer');
@@ -57,7 +59,7 @@ enum ApiRole {
   }
 
   Set<String> get permissions => switch (this) {
-        ApiRole.owner => Permission.all,
+        ApiRole.owner || ApiRole.partner => Permission.all,
         ApiRole.manager => const {
             Permission.financeRead,
             Permission.financeWrite,

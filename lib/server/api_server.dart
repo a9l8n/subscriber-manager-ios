@@ -323,6 +323,13 @@ class MilanoApiServer {
         ),
         ApiRoute(
           method: 'POST',
+          path: '/api/v1/auth/renew',
+          auth: false,
+          rateLimit: ApiRateLimit.login,
+          handler: _renew,
+        ),
+        ApiRoute(
+          method: 'POST',
           path: '/api/v1/auth/logout',
           handler: (ctx) async {
             await ctx.services.auth.logout(ctx.requireAuth);
@@ -495,6 +502,19 @@ class MilanoApiServer {
     );
     return ApiResult(200, {
       'token': issued.token,
+      if (issued.deviceSecret != null) 'deviceSecret': issued.deviceSecret,
+      ..._sessionData(issued.auth),
+    });
+  }
+
+  Future<ApiResult> _renew(ApiRequestContext ctx) async {
+    final body = ctx.requireObjectBody();
+    final issued = await ctx.services.auth.renewSession(
+      deviceId: ctx.requireString(body, 'deviceId'),
+      deviceSecret: ctx.requireString(body, 'deviceSecret'),
+    );
+    return ApiResult(200, {
+      'token': issued.token,
       ..._sessionData(issued.auth),
     });
   }
@@ -574,8 +594,18 @@ class MilanoApiServer {
     final limit = (int.tryParse(ctx.query['limit'] ?? '') ?? 50).clamp(1, 100);
     final page = await ctx.services.audit
         .page(offset: offset < 0 ? 0 : offset, limit: limit);
+    final names = {
+      for (final d in await ctx.services.auth.listDevices())
+        d.deviceId: d.name
+    };
     return ApiResult(200, {
-      'items': [for (final e in page.items) e.toJson()],
+      'items': [
+        for (final e in page.items)
+          {
+            ...e.toJson(),
+            if (names[e.actor] != null) 'actorName': names[e.actor],
+          }
+      ],
       'total': page.total,
       'offset': offset,
       'limit': limit,

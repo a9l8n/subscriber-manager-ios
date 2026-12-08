@@ -92,6 +92,28 @@ void main() {
       'rejected': 0,
       'created_at': '2026-01-10T00:00:00Z',
     });
+    await db.insert('api_devices', {
+      'device_id': 'dev_p',
+      'name': 'جهاز شريك',
+      'platform': 'test',
+      'role': 'partner',
+      'status': 'active',
+      'created_at': '2026-01-10T00:00:00Z',
+    });
+    await db.insert('api_sessions', {
+      'session_id': 'ses_p',
+      'device_id': 'dev_p',
+      'token_hash': 'h1',
+      'role': 'partner',
+      'created_at': '2026-01-10T00:00:00Z',
+      'expires_at': '2099-01-01T00:00:00Z',
+    });
+    await db.insert('api_device_credentials', {
+      'device_id': 'dev_p',
+      'secret_hash': 'h2',
+      'created_at': '2026-01-10T00:00:00Z',
+      'last_used_at': '2026-01-10T00:00:00Z',
+    });
     await db.insert('wa_state', {
       'key': 'dispatch_enabled',
       'value_json': 'true',
@@ -148,6 +170,9 @@ void main() {
         .read();
     expect(role.role, 'backup');
     expect(role.writable, isFalse);
+    // النسخة لا تعيد دخول أي جهاز.
+    expect((await db.query('api_sessions')).single['revoked_at'], isNotNull);
+    expect(await db.query('api_device_credentials'), isEmpty);
     await database.close();
   });
 
