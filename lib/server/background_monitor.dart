@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../data/backup/backup_queue.dart';
 import '../data/operations/external_activation_service.dart';
 import 'clock.dart';
 import 'portal_sync.dart';
@@ -20,6 +21,8 @@ class BackgroundMonitor {
     this.portal,
     this.reminders,
     this.backups,
+    this.cloud,
+    this.cloudRetryAfter = const Duration(minutes: 15),
     this.interval = const Duration(minutes: 1),
     this.primary = true,
     this.mayWrite,
@@ -31,6 +34,11 @@ class BackgroundMonitor {
   final PortalSync? portal;
   final ReminderGenerator? reminders;
   final AutoBackup? backups;
+
+  /// رفع النسخ المشفّرة خارج الحاسبة؛ null = لا اعتماد، فلا رفع.
+  final CloudBackupProvider? cloud;
+  final Duration cloudRetryAfter;
+  DateTime? _cloudFailedAt;
 
   /// نتيجة آخر مزامنة فعلية (غير المتجاوزة بسبب الفاصل الزمني).
   PortalSyncResult? lastSync;
@@ -87,6 +95,23 @@ class BackgroundMonitor {
     }
   }
 
+  /// نسخة واحدة لكل دورة، ومهلة بعد الفشل حتى لا يُطرق المزوّد كل دقيقة.
+  Future<void> _upload() async {
+    final provider = cloud;
+    if (provider == null) return;
+    final failed = _cloudFailedAt;
+    if (failed != null && clock().difference(failed) < cloudRetryAfter) return;
+    try {
+      await BackupQueueService(db: db, now: clock).processNext(provider);
+      _cloudFailedAt = null;
+    } catch (_) {
+      _cloudFailedAt = clock();
+      final day = clock().toUtc().toIso8601String().substring(0, 10);
+      await push.raise(PushCategory.backupResult, 'backup:upload-failed:$day');
+      rethrow;
+    }
+  }
+
   Future<void> _tick() async {
     if (!primary) return;
     final gate = mayWrite;
@@ -105,6 +130,7 @@ class BackgroundMonitor {
       () => ExternalActivationService(db: db, now: clock).detectFromPortal(),
       () async => reminders?.run(),
       _autoBackup,
+      _upload,
       push.collect,
       push.deliver,
     ]) {

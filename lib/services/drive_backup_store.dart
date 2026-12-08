@@ -76,11 +76,19 @@ class DriveBackupStore {
 
   Future<void> upload(String envelope,
       {required String version, required DateTime now}) async {
-    final parent = await folder(create: true);
     final stamp = now.toUtc().toIso8601String().replaceAll(':', '-');
-    final boundary = 'milano_${now.microsecondsSinceEpoch}';
+    final id = await uploadFile('$prefix$stamp-v$version.json', envelope);
+    if (await download(id) != envelope) {
+      throw const FormatException('النسخة المرفوعة لا تطابق المحتوى الأصلي');
+    }
+  }
+
+  /// يضيف ملفاً جديداً داخل مجلد النسخ ويتحقق من حجمه؛ لا يستبدل شيئاً.
+  Future<String> uploadFile(String name, String envelope) async {
+    final parent = await folder(create: true);
+    final boundary = 'milano_${DateTime.now().microsecondsSinceEpoch}';
     final metadata = jsonEncode({
-      'name': '$prefix$stamp-v$version.json',
+      'name': name,
       'mimeType': 'application/json',
       'parents': [parent],
     });
@@ -106,9 +114,16 @@ class DriveBackupStore {
         int.tryParse(file['size'].toString()) != utf8.encode(envelope).length) {
       throw const FormatException('حجم النسخة المرفوعة لا يطابق المصدر');
     }
-    if (await download(id) != envelope) {
-      throw const FormatException('النسخة المرفوعة لا تطابق المحتوى الأصلي');
-    }
+    return id;
+  }
+
+  /// معرّف ملف بهذا الاسم داخل مجلد النسخ، أو null.
+  Future<String?> findByName(String name) async {
+    final parent = await folder();
+    if (parent == null) return null;
+    final files = await _list(
+        "name = '$name' and '$parent' in parents and trashed = false", 'drive');
+    return files.isEmpty ? null : files.first['id'] as String?;
   }
 
   Future<List<DriveSnapshot>> snapshots() async {

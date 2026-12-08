@@ -158,7 +158,8 @@ class BackupQueueService {
       (session) => session.first(
         'backup_queue',
         where: "status IN ('queued','interrupted')",
-        orderBy: 'id ASC',
+        // الأقدم أولاً، وما تكرر فشله يتأخر فلا يحجب ما بعده.
+        orderBy: 'attempts ASC, id ASC',
       ),
     );
     if (next == null) return null;

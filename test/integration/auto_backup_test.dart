@@ -8,6 +8,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:wakeel_app/data/backup/backup_queue.dart';
 import 'package:wakeel_app/data/crypto/key_manager.dart';
 import 'package:wakeel_app/data/crypto/server_database_encryption.dart';
 import 'package:wakeel_app/data/db/database.dart';
@@ -189,6 +190,31 @@ void main() {
             .where((row) => row.values.any((v) => '$v'.endsWith(':created')))
             .length,
         1);
+  });
+
+  test('الدورة ترفع النسخة المشفّرة وتتحقق منها، وتتمهل بعد الفشل', () async {
+    final cloud = MemoryCloudProvider()..offline = true;
+    final monitor = BackgroundMonitor(
+      db: database.db,
+      clock: () => now,
+      push: PushService(db: database.db, clock: () => now),
+      backups: auto(),
+      cloud: cloud,
+    );
+    Future<String> status() async =>
+        '${(await database.db.query('backup_queue')).single['status']}';
+    await monitor.tick();
+    expect(await status(), 'interrupted');
+    cloud.offline = false;
+    now = now.add(const Duration(minutes: 1));
+    await monitor.tick();
+    expect(cloud.uploads, 0);
+    now = now.add(const Duration(minutes: 15));
+    await monitor.tick();
+    expect(await status(), 'verified');
+    expect(cloud.uploads, 1);
+    final local = await (await files()).single.readAsString();
+    expect(cloud.objects.values.single, local);
   });
 
   test('أوامر سطر التشغيل', () {

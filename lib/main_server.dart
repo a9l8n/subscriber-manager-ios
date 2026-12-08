@@ -12,8 +12,10 @@ import 'data/db/database.dart';
 import 'server/app_server.dart';
 import 'server/background_monitor.dart';
 import 'server/domain/domain_routes.dart';
+import 'server/drive_backup_provider.dart';
 import 'server/ftth_portal_authenticator.dart';
 import 'server/portal_sync.dart';
+import 'server/push/fcm_sender.dart';
 import 'server/push/push_service.dart';
 import 'server/role_control.dart';
 import 'server/server_backups.dart';
@@ -254,6 +256,11 @@ Future<void> main(List<String> args) async {
                   (password == null || password.isEmpty) ? null : password,
             )
           : null;
+      // اعتماد اختياري من ملفات على السيرفر؛ بدونه لا إرسال ولا رفع. ملف
+      // معيّن وغير صالح يوقف البدء بدل أن يُتجاهل بصمت.
+      final fcm = await FcmSender.fromEnvironment(Platform.environment);
+      final drive =
+          await DriveBackupProvider.fromEnvironment(Platform.environment);
       final machineId =
           await ServerRoleController.machineIdFor(config.databasePath);
       final bootstrap = await AppServerBootstrap.start(
@@ -286,11 +293,12 @@ Future<void> main(List<String> args) async {
             mayWrite: () async => (await role.read()).writable,
           );
           dispatcherRef = dispatcher;
-          // بلا مزوّد FCM: الأحداث تُحفظ بالطابور ولا يُرسل شيء.
+          // بلا اعتماد FCM: الأحداث تُحفظ بالطابور ولا يُرسل شيء.
           monitorRef = BackgroundMonitor(
             db: db,
             clock: clock,
-            push: PushService(db: db, clock: clock),
+            push: PushService(db: db, clock: clock, sender: fcm),
+            cloud: drive,
             portal: PortalSync(
                 db: db, clock: clock, reader: FtthPortalReader(ftth)),
             reminders: ReminderGenerator(

@@ -51,8 +51,8 @@ class PushMessage {
 
 enum PushResult { sent, invalidToken, retry }
 
-/// مزوّد الإرسال (FCM على السيرفر فقط). لا يوجد مزوّد حقيقي بعد: بلا بيانات
-/// اعتماد Firebase يبقى الطابور محفوظاً ولا يُرسل شيء.
+/// مزوّد الإرسال (`FcmSender` على السيرفر فقط). بلا بيانات اعتماد Firebase يبقى
+/// الطابور محفوظاً ولا يُرسل شيء.
 abstract interface class PushSender {
   Future<PushResult> send(PushMessage message);
 }
