@@ -78,6 +78,33 @@ class _FaultyStorage implements StorageOperations {
   Future<void> delete(String path) => inner.delete(path);
 }
 
+class _ReadFailStorage implements StorageOperations {
+  _ReadFailStorage(this.inner);
+  final StorageOperations inner;
+  final List<String> deleted = [];
+
+  @override
+  Future<List<int>> readBytes(String path) async {
+    throw StorageFailure('read', path, 'io_error');
+  }
+
+  @override
+  Future<bool> exists(String path) => inner.exists(path);
+
+  @override
+  Future<void> writeBytes(String path, List<int> bytes, {bool flush = true}) =>
+      inner.writeBytes(path, bytes, flush: flush);
+
+  @override
+  Future<void> rename(String from, String to) => inner.rename(from, to);
+
+  @override
+  Future<void> delete(String path) async {
+    deleted.add(path);
+    await inner.delete(path);
+  }
+}
+
 Future<String> _sha256Text(String text) async {
   final digest = await Sha256().hash(utf8.encode(text));
   return digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
@@ -804,6 +831,24 @@ void main() {
     expect(await File(target).readAsBytes(), before);
     expect(await File(staging).exists(), isFalse,
         reason: 'بقي staging نصي بعد الفشل');
+  });
+
+  test('فشل قراءة لقطة النسخ: لا نسخة ولا ملف مؤقت دائم', () async {
+    final temp = Directory(path('backup-fail-temp'))..createSync();
+    final storage = _ReadFailStorage(const IoStorageOperations());
+    final service = DatabaseBackupService(
+      db: env.db,
+      passphrase: _passphrase,
+      context: const BackupContext(
+          agentId: _agent, deviceId: _deviceA, appVersion: 'test'),
+      tempDirectory: temp,
+      storage: storage,
+    );
+    await expectLater(service.create(), throwsA(isA<StorageFailure>()));
+    expect(storage.deleted, isNotEmpty, reason: 'لم يُنظَّف الملف المؤقت');
+    expect(temp.listSync(), isEmpty);
+    expect(await env.db.query('subscribers'), isNotEmpty,
+        reason: 'تأثرت قاعدة المصدر');
   });
 
   test('نسخة أثناء كتابة متزامنة: لقطة متماسكة بلا أزواج ناقصة', () async {

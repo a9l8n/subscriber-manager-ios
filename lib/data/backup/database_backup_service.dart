@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:sqflite/sqflite.dart';
@@ -11,6 +12,7 @@ import '../import/legacy_field_policy.dart';
 import 'backup_format.dart';
 import 'financial_integrity_fingerprint.dart';
 import 'operation_history_fingerprint.dart';
+import 'storage_operations.dart';
 
 /// قاعدة تحوي حقولاً سرية: النسخ يُرفض ولا تُنشأ أي نسخة.
 class BackupContainsSecretsException implements Exception {
@@ -45,6 +47,7 @@ class DatabaseBackupService {
     this.tempDirectory,
     this.cipher,
     this.databaseKey,
+    this.storage = const IoStorageOperations(),
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
@@ -57,6 +60,7 @@ class DatabaseBackupService {
   /// المفتاح لا يدخل النسخة أبداً.
   final DatabaseCipher? cipher;
   final List<int>? databaseKey;
+  final StorageOperations storage;
   final DateTime Function() _now;
 
   Future<BackupArtifact> create({void Function(String stage)? onStage}) async {
@@ -122,7 +126,7 @@ class DatabaseBackupService {
             await FinancialIntegrityFingerprint.snapshot(snapshot);
         final fingerprint = await FinancialIntegrityFingerprint.hash(financial);
         final history = await OperationHistoryFingerprint.of(snapshot);
-        final bytes = await File(snapshotPath).readAsBytes();
+        final bytes = Uint8List.fromList(await storage.readBytes(snapshotPath));
         final sha = await _sha256(bytes);
         final now = _now().toUtc();
         final manifest = BackupManifest(
@@ -159,12 +163,12 @@ class DatabaseBackupService {
         await snapshot.close();
       }
     } finally {
-      final temp = File(tempPath);
-      if (await temp.exists()) await temp.delete();
-      if (exportPath != null) {
-        final exported = File(exportPath);
-        if (await exported.exists()) await exported.delete();
-      }
+      // فشل التنظيف لا يُلغي النسخة الناتجة ولا يُخفي الخطأ الأصلي؛
+      // الملف يبقى قابلاً للحذف يدوياً (قابل للاسترجاع).
+      try {
+        await storage.delete(tempPath);
+        if (exportPath != null) await storage.delete(exportPath);
+      } catch (_) {}
       if (tempDirectory == null) {
         try {
           await tempDir.delete(recursive: true);
