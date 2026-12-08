@@ -33,6 +33,7 @@ dependencies:
   flutter_local_notifications: ^17.2.4
   timezone: ^0.9.4
   cryptography: ^2.7.0
+  googleapis_auth: ^2.3.4
   # أضف لاحقاً (المرحلة 2): firebase_core, firebase_auth, cloud_firestore, firebase_storage
 dev_dependencies:
   flutter_test:
