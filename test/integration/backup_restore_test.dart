@@ -18,6 +18,7 @@ import 'package:wakeel_app/data/adapters/legacy_state_projector.dart';
 import 'package:wakeel_app/data/backup/backup_format.dart';
 import 'package:wakeel_app/data/backup/backup_queue.dart';
 import 'package:wakeel_app/data/backup/database_backup_service.dart';
+import 'package:wakeel_app/data/backup/financial_integrity_fingerprint.dart';
 import 'package:wakeel_app/data/backup/restore_service.dart';
 import 'package:wakeel_app/data/backup/storage_operations.dart';
 import 'package:wakeel_app/data/db/database.dart';
@@ -40,7 +41,9 @@ import '../support/relational_env.dart';
 class _FaultPlan {
   String? failRenameToPrefix;
   String? failWritePath;
+  String? failWritePrefix;
   bool partialWrite = false;
+  List<int>? lastPartialBytes;
 }
 
 class _FaultyStorage implements StorageOperations {
@@ -56,9 +59,14 @@ class _FaultyStorage implements StorageOperations {
 
   @override
   Future<void> writeBytes(String path, List<int> bytes, {bool flush = true}) async {
-    if (plan.failWritePath == path) {
+    final matches = plan.failWritePath == path ||
+        (plan.failWritePrefix != null &&
+            path.startsWith(plan.failWritePrefix!));
+    if (matches) {
       if (plan.partialWrite) {
-        await inner.writeBytes(path, bytes.sublist(0, bytes.length ~/ 2));
+        final half = bytes.sublist(0, bytes.length ~/ 2);
+        plan.lastPartialBytes = half;
+        await inner.writeBytes(path, half);
       }
       throw StorageFailure('write', path, 'enospc');
     }
@@ -208,9 +216,9 @@ void main() {
       );
 
   Future<String> writeEnvelope(BackupArtifact artifact, String name) async {
-    final file = File(path(name));
-    await file.writeAsString(artifact.envelopeJson);
-    return file.path;
+    final output = path(name);
+    await backup().writeArtifact(artifact, output);
+    return output;
   }
 
   Future<String> copyTarget(String name) async {
@@ -849,6 +857,57 @@ void main() {
     expect(temp.listSync(), isEmpty);
     expect(await env.db.query('subscribers'), isNotEmpty,
         reason: 'تأثرت قاعدة المصدر');
+  });
+
+  test('ENOSPC أثناء كتابة مخرج النسخة: المصدر وآخر نسخة سليمة لا يتغيران',
+      () async {
+    final outputPath = path('backup-output.enc');
+    final first = await backup().create();
+    await backup().writeArtifact(first, outputPath);
+    final validBytes = await File(outputPath).readAsBytes();
+    final sourceBefore = await FinancialIntegrityFingerprint.compute(env.db);
+
+    final plan = _FaultPlan()
+      ..failWritePrefix = '$outputPath.writing-'
+      ..partialWrite = true;
+    final faulty = DatabaseBackupService(
+      db: env.db,
+      passphrase: _passphrase,
+      context: const BackupContext(
+          agentId: _agent, deviceId: _deviceA, appVersion: 'test'),
+      storage: _FaultyStorage(const IoStorageOperations(), plan),
+    );
+    final second = await faulty.create();
+
+    await expectLater(faulty.writeArtifact(second, outputPath),
+        throwsA(isA<StorageFailure>()));
+
+    // قاعدة المصدر لم تتغير.
+    expect(await FinancialIntegrityFingerprint.compute(env.db), sourceBefore);
+
+    // آخر نسخة سليمة بقيت بايتاً ببايت وتُقبل كنسخة صالحة.
+    expect(await File(outputPath).readAsBytes(), validBytes);
+    final verified = await RestoreService(
+      targetPath: path('unused-target.db'),
+      stagingPath: path('enospc-stage.db'),
+      currentAgentId: _agent,
+    ).verify(envelopeJson: utf8.decode(validBytes), passphrase: _passphrase);
+    expect(verified.manifest.backupId, first.backupId);
+
+    // المخرج الجزئي لا يُقبل أبداً كنسخة صالحة.
+    final partial = plan.lastPartialBytes;
+    expect(partial, isNotNull);
+    await expectLater(
+      BackupEnvelopeV2.open(
+          utf8.decode(partial!, allowMalformed: true), _passphrase),
+      throwsA(isA<BackupFormatException>()),
+    );
+
+    // لا ملف مؤقت متبقٍ.
+    expect(
+      env.dir.listSync().where((e) => e.path.startsWith('$outputPath.writing-')),
+      isEmpty,
+    );
   });
 
   test('نسخة أثناء كتابة متزامنة: لقطة متماسكة بلا أزواج ناقصة', () async {

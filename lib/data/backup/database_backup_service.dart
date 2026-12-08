@@ -177,6 +177,31 @@ class DatabaseBackupService {
     }
   }
 
+  /// يكتب مخرج النسخة إلى [path] عبر [storage] القابل للحقن.
+  ///
+  /// - الكتابة إلى مسار مؤقت مجاور، ثم قراءة تحقق (الطول + SHA-256) قبل
+  ///   إعادة التسمية الذرية: كتابة جزئية أو امتلاء قرص لا يستبدل آخر نسخة
+  ///   سليمة ولا يُنشر ملف مبتور أبداً.
+  /// - الملف المؤقت يُحذف دائماً، ويبقى الهدف السابق كما هو عند الفشل.
+  Future<void> writeArtifact(BackupArtifact artifact, String path) async {
+    final bytes = utf8.encode(artifact.envelopeJson);
+    final tempPath = '$path.writing-${_hex(8)}';
+    try {
+      await storage.writeBytes(tempPath, bytes, flush: true);
+      final written = await storage.readBytes(tempPath);
+      if (written.length != bytes.length ||
+          await _sha256(written) != artifact.envelopeSha256) {
+        throw StorageFailure('write', path, 'incomplete');
+      }
+      await storage.rename(tempPath, path);
+    } catch (_) {
+      try {
+        await storage.delete(tempPath);
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
   static Future<Map<String, int>> _tableCounts(DatabaseExecutor db) async {
     final tables = await db.rawQuery('''
       SELECT name FROM sqlite_master
