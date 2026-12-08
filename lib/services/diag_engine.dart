@@ -98,6 +98,27 @@ Uint8List _payload() {
   return _payloadCache = b;
 }
 
+/// طلب رفع يُسلَّم للسوكيت قطعاً صغيرة بنفس Content-Length. تسليم دفعة من
+/// ميغابايتات كقطعة واحدة يشغل حلقة الأحداث فتتوقف الاتصالات كلها معاً ويبقى
+/// الخط خاملاً (كان الرفع يُقاس ~650 على خط 1000).
+class _ChunkedUpload extends http.BaseRequest {
+  _ChunkedUpload(Uri url, this.body) : super('POST', url) {
+    contentLength = body.length;
+  }
+
+  static const int chunkBytes = 64 * 1024;
+  final Uint8List body;
+
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    return http.ByteStream(Stream.fromIterable([
+      for (var o = 0; o < body.length; o += chunkBytes)
+        Uint8List.sublistView(body, o, math.min(o + chunkBytes, body.length)),
+    ]));
+  }
+}
+
 // ───────────────────────── الخوادم ─────────────────────────
 
 class DiagServer {
@@ -583,10 +604,13 @@ class DiagEngine {
         final mySize = size;
         final w = Stopwatch()..start();
         try {
+          final request = _ChunkedUpload(
+              Uri.parse(_bust(url)), Uint8List.sublistView(data, 0, mySize))
+            ..headers.addAll(
+                {..._noCache, 'Content-Type': 'application/octet-stream'});
           final r = await client
-              .post(Uri.parse(_bust(url)),
-                  headers: {..._noCache, 'Content-Type': 'application/octet-stream'},
-                  body: Uint8List.sublistView(data, 0, mySize))
+              .send(request)
+              .then(http.Response.fromStream)
               .timeout(const Duration(seconds: 15));
           if (r.statusCode < 200 || r.statusCode >= 300) {
             throw const FormatException();
