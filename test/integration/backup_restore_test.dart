@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -618,6 +619,40 @@ void main() {
         throwsStateError);
     final intact = await cipher.openEncrypted(target, key: rightKey);
     await intact.close();
+  });
+
+  test('recovery لا يعلن الاكتمال على ملف ليس النسخة الجديدة', () async {
+    final target = path('recover-target.db');
+    final before = '$target.before-restore-test';
+    final staging = path('gone-staging.db');
+    await File(target).writeAsString('OLD-DB');
+    await File(before).writeAsString('BEFORE-DB');
+    final digest = await Sha256().hash(utf8.encode('NEW-DB'));
+    final expectedSha = digest.bytes
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    await File('$target.restore-journal.json').writeAsString(jsonEncode({
+      'phase': 'prepared',
+      'target': target,
+      'staging': staging,
+      'before': before,
+      'stagingSha256': expectedSha,
+      'backupId': 'test',
+      'at': 'test',
+    }));
+
+    final service = RestoreService(
+        targetPath: target, stagingPath: staging, currentAgentId: _agent);
+    expect(await service.recover(), 'rolled-back-after-mismatch');
+    expect(await File(target).readAsString(), 'BEFORE-DB');
+    expect(await File(before).exists(), isFalse);
+    final mismatched = env.dir
+        .listSync()
+        .where((e) => e.path.contains('$target.mismatched-'))
+        .toList();
+    expect(mismatched, hasLength(1),
+        reason: 'الملف غير المطابق يجب أن يُحفظ لا يُحذف');
+    expect(await File(mismatched.single.path).readAsString(), 'OLD-DB');
   });
 
   test('نسخة أثناء كتابة متزامنة: لقطة متماسكة بلا أزواج ناقصة', () async {

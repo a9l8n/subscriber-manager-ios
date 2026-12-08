@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../crypto/database_cipher.dart';
@@ -321,9 +322,12 @@ class RestoreService {
       }
       final journal = File('$targetPath.restore-journal.json');
       final beforePath = '$targetPath.before-restore-$_stamp';
+      // بصمة المحتوى: تمنع إعلان «اكتمل» على ملف ليس النسخة الجديدة فعلاً.
+      final swapSha = await _sha256File(swapSource);
       final base = {
         'target': targetPath,
         'staging': swapSource,
+        'stagingSha256': swapSha,
         'before': beforePath,
         'backupId': verification.manifest.backupId,
         'at': _stamp,
@@ -375,6 +379,25 @@ class RestoreService {
     final target = File('${data['target']}');
 
     if (await target.exists() && !await staging.exists()) {
+      final expected = '${data['stagingSha256'] ?? ''}';
+      if (expected.isNotEmpty &&
+          await _sha256File(target.path) != expected) {
+        // الهدف الحالي ليس النسخة الجديدة (استبدال لم يكتمل/ملف خارجي).
+        // نحفظه جانباً ثم نعيد الأصل إن وُجد.
+        final mismatched = '$targetPath.mismatched-$_stamp';
+        await target.rename(mismatched);
+        if (await before.exists()) {
+          await before.rename(target.path);
+          await journal.writeAsString(
+              jsonEncode({...data, 'phase': 'rolled-back'}),
+              flush: true);
+          return 'rolled-back-after-mismatch';
+        }
+        await journal.writeAsString(
+            jsonEncode({...data, 'phase': 'needs-manual'}),
+            flush: true);
+        return 'needs-manual';
+      }
       await journal.writeAsString(jsonEncode({...data, 'phase': 'done'}),
           flush: true);
       return 'completed-forward';
@@ -392,6 +415,11 @@ class RestoreService {
       return 'rolled-back';
     }
     return 'needs-manual';
+  }
+
+  static Future<String> _sha256File(String path) async {
+    final digest = await Sha256().hash(await File(path).readAsBytes());
+    return digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   }
 
   static Future<Map<String, int>> _tableCounts(DatabaseExecutor db) async {
