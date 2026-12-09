@@ -118,6 +118,11 @@
 | GET/PUT | `/api/v1/finance/promises` و`/promises/:id` | `finance.read`/`finance.write` | وعود التسديد؛ `date` فارغ يلغي، وتُلغى آلياً بسداد الدين |
 | POST | `/api/v1/finance/credit-settlements` | `finance.write` | تسوية رصيد دائن (`customerId`، `amount` لا يتجاوزه) |
 | POST | `/api/v1/finance/owner-entries/:id/void` | `server.admin` | إلغاء حركة مالك بسبب؛ تبقى بالسجل |
+| GET | `/api/v1/finance/reconciliation` | `server.admin` | الافتتاحي والجرود وسجل التصفير والمتوقع ومعرّف المعاينة |
+| POST | `/api/v1/finance/reconciliation/{opening,matches,reset,restore}` | `server.admin` | نفس خطوات مطابقة المالك في التطبيق |
+| POST | `/api/v1/finance/smart-work` | `finance.write` | حركة سير العمل الذكي بنفس تحقق التطبيق |
+| POST | `/api/v1/finance/debt-adjustments` | `finance.write` | تعديل الدين إلى `target` بقيد فرق واحد |
+| PUT | `/api/v1/finance/merge-policy/:id` | `finance.write` | `customer` يعتمد رصيد العميل وحده |
 | POST | `/api/v1/finance/cycles/close` | `finance.write` | إقفال الحساب: `expectedFrom` و`ownerDue` و`ownerPaid` و`note` مع مفتاح تكرار؛ يرفض `cycle_changed`/`cycle_empty`/`portal_not_synced` |
 | GET | `/api/v1/finance/owner` | `server.admin` | دفتر المالك + مستنداته |
 | GET | `/api/v1/finance/operations` | `finance.read` | صفحة السجل العام بمرشحات المشترك/النوع/المصدر |

@@ -245,6 +245,24 @@ class FinancialWriteSession {
         portal: portal, customer: customer, policy: policy);
   }
 
+  /// مجموع المخزنين بلا قصّ ولا سياسة دمج (نفس `AppState._rawDebt`).
+  Future<double> rawDebtFor(String subjectId, {String? username}) async {
+    final customerId =
+        await localCustomerIdFor(subjectId, username: username);
+    var portalKey = subjectId;
+    if (customerId != null && customerId == subjectId) {
+      final linked = await operation.rawQuery(
+          'SELECT portal_subscription_id FROM subscribers WHERE id = ?',
+          [customerId]);
+      final pid = linked.isEmpty
+          ? ''
+          : '${linked.first['portal_subscription_id'] ?? ''}'.trim();
+      if (pid.isNotEmpty) portalKey = pid;
+    }
+    return await portalBalance(portalKey) +
+        (customerId == null ? 0 : await customerBalance(customerId));
+  }
+
   Future<void> requireTotalDebt(
     String subjectId, {
     required double expected,

@@ -36,7 +36,10 @@ class FinancialDashboard {
 
   Future<FinanceEngine> engine() async => (await snapshot()).engine;
 
-  Future<FinanceEngine> _build(ReadSession session) async {
+  /// المحرك نفسه من جلسة قائمة (لقرار يُتخذ داخل معاملة الكتابة).
+  static Future<FinanceEngine> buildFrom(ReadSession session) => _build(session);
+
+  static Future<FinanceEngine> _build(ReadSession session) async {
     final state = await const LegacyStateProjector().project(session);
     final customers = (state['customers'] as List).cast<Map>();
     final transactions = (state['transactions'] as List).cast<Map>();

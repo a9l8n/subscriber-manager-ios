@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../finance/owner_workbench.dart';
 import '../../services/finance/audit_corrections.dart';
 import '../../services/finance/cycle_debt.dart';
 import '../../services/finance/finance_engine.dart';
@@ -632,6 +633,64 @@ class FinancialWorkflowService {
           'rowUid': rowUid,
           'balanceAfter': await session.customerBalance(customerId),
         };
+      },
+    );
+  }
+
+  /// عملية على مطابقة المالك أو سير العمل الذكي، بمعرّف دائم ومعاملة واحدة.
+  Future<OperationOutcome> ownerWorkbench({
+    required String opId,
+    required String kind,
+    required Map<String, Object?> payload,
+    required Future<void> Function(OwnerWorkbench bench) run,
+  }) =>
+      _operations.executeLocal(
+        _request(opId: opId, kind: kind, payload: payload),
+        (session) async {
+          await run(OwnerWorkbench(session, now: _now));
+          return {'id': opId};
+        },
+      );
+
+  /// تعديل الدين إلى قيمة محددة (نفس `AppState.setDebt`): قيد فرق واحد في
+  /// مخزن المشترك، ولا يُعدَّل أي قيد سابق.
+  Future<OperationOutcome> adjustDebt({
+    required String opId,
+    required String subscriberId,
+    required double target,
+    String note = '',
+    double? expectedDebt,
+  }) {
+    if (!target.isFinite) throw ArgumentError.value(target, 'target');
+    final wanted = target < 0 ? 0.0 : target;
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: 'debt_adjustment',
+        subjectId: subscriberId,
+        amount: wanted,
+      ),
+      (session) async {
+        if (expectedDebt != null) {
+          await session.requireTotalDebt(subscriberId, expected: expectedDebt);
+        }
+        final diff = wanted - await session.rawDebtFor(subscriberId);
+        if (diff.abs() > 0.0001) {
+          await session.insertDebtEntry(
+            subjectId: subscriberId,
+            rowUid: '$opId:tx',
+            opId: opId,
+            type: diff > 0 ? 'charge' : 'waiver',
+            amount: diff.abs(),
+            description: note.trim().isEmpty ? 'تعديل الدين' : note.trim(),
+            extras: {
+              'adjustmentSubject': subscriberId,
+              'targetDebt': wanted,
+            },
+          );
+        }
+        await session.clearPromiseIfPaid(subscriberId);
+        return {'balanceAfter': await session.totalDebtFor(subscriberId)};
       },
     );
   }

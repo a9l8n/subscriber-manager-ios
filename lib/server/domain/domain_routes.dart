@@ -18,6 +18,7 @@ import 'reminder_routes.dart';
 import 'settings_routes.dart';
 import 'subscriber_routes.dart';
 import 'wa_dispatch_routes.dart';
+import 'workbench_routes.dart';
 
 /// كل مسارات النطاق (CS2) على نفس اتصال القاعدة والساعة اللذين يملكهما السيرفر.
 ///
@@ -41,6 +42,7 @@ List<ApiRoute> centralDomainRoutes(
     ...subscriberRoutes(services),
     ...financeRoutes(services),
     ...cycleRoutes(services),
+    ...workbenchRoutes(services),
     ...externalActivationRoutes(services),
     ...auditCorrectionRoutes(services),
     ...messagingRoutes(services),

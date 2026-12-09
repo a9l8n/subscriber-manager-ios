@@ -26,6 +26,35 @@ class FinanceApi {
   Future<Map<String, dynamic>> debtors() =>
       client.get('/api/v1/finance/debtors');
 
+  /// مطابقة صناديق المالك: الافتتاحي والجرود والمتوقع ومعرّف معاينة التصفير.
+  Future<Map<String, dynamic>> reconciliation() =>
+      client.get('/api/v1/finance/reconciliation');
+
+  /// [step]: ‏`opening` أو `matches` أو `reset` أو `restore`.
+  Future<Map<String, dynamic>> reconcile(
+          String step, Map<String, Object?> body,
+          {required String idempotencyKey}) =>
+      _write('/api/v1/finance/reconciliation/$step', body, idempotencyKey);
+
+  Future<Map<String, dynamic>> smartWork(Map<String, Object?> body,
+          {required String idempotencyKey}) =>
+      _write('/api/v1/finance/smart-work', body, idempotencyKey);
+
+  Future<Map<String, dynamic>> adjustDebt(Map<String, Object?> body,
+          {required String idempotencyKey}) =>
+      _write('/api/v1/finance/debt-adjustments', body, idempotencyKey);
+
+  /// [policy] = `customer` يعتمد رصيد العميل وحده، وفارغ يلغي الاستثناء.
+  Future<Map<String, dynamic>> setMergePolicy(
+      String subscriptionId, String? policy,
+      {required String idempotencyKey}) {
+    reachability?.requireOnline();
+    return client.put(
+        '/api/v1/finance/merge-policy/${Uri.encodeComponent(subscriptionId)}',
+        body: {'policy': policy},
+        idempotencyKey: idempotencyKey);
+  }
+
   Future<Map<String, dynamic>> promises() =>
       client.get('/api/v1/finance/promises');
 
