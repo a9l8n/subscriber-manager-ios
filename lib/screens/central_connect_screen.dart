@@ -34,6 +34,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
   List<Map<String, dynamic>> _devices = const [];
   String? _newCode;
   Map<String, dynamic>? _status;
+  List<Map<String, dynamic>> _backups = const [];
 
   CentralBootstrap get _boot => widget.bootstrap ?? CentralBootstrap.instance;
 
@@ -80,8 +81,17 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
     final admin = AdminApi(client);
     final devices = await admin.devices();
     final status = await admin.serverStatus();
+    List<Map<String, dynamic>> backups = const [];
+    try {
+      final b = await admin.backups();
+      backups = [
+        for (final i in (b['items'] as List? ?? const []))
+          if (i is Map) Map<String, dynamic>.from(i)
+      ];
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
+      _backups = backups;
       _devices = [
         for (final d in (devices['items'] as List? ?? const []))
           if (d is Map) Map<String, dynamic>.from(d)
@@ -166,6 +176,56 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
       final data = await AdminApi(_boot.repos!.client)
           .pairingCode(role: 'partner');
       if (mounted) setState(() => _newCode = '${data['code']}');
+    } catch (e) {
+      if (mounted) setState(() => _error = _text(e));
+    }
+  }
+
+  Future<void> _backupNow() async {
+    final controller = TextEditingController();
+    final phrase = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('نسخة احتياطية مشفّرة'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          textDirection: TextDirection.ltr,
+          decoration: const InputDecoration(
+              labelText: 'عبارة التشفير (12 حرفاً فأكثر)',
+              helperText: 'لا تُحفظ في أي مكان؛ بدونها لا تُستعاد النسخة'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, controller.text),
+              child: const Text('إنشاء')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (phrase == null || phrase.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final key = 'backup-${DateTime.now().microsecondsSinceEpoch}';
+      await AdminApi(_boot.repos!.client)
+          .createBackup(phrase, idempotencyKey: key);
+      await _loadAdmin(_boot.repos!.client);
+    } catch (e) {
+      if (mounted) setState(() => _error = _text(e));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _verify(String id) async {
+    try {
+      final r = await AdminApi(_boot.repos!.client).verifyBackup(id);
+      final ok = r['valid'] == true;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(ok ? 'النسخة سليمة' : 'النسخة غير مطابقة للبصمة')));
+      }
     } catch (e) {
       if (mounted) setState(() => _error = _text(e));
     }
@@ -355,6 +415,32 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
                     fontWeight: FontWeight.w900,
                     letterSpacing: 3)),
           ),
+      ],
+      if (info.can('backup.run')) ...[
+        const SizedBox(height: 20),
+        const Text('النسخ الاحتياطي',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 6),
+        for (final b in _backups.take(8))
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.lock_outline_rounded),
+              title: Text('${b['backupId'] ?? b['id'] ?? ''}',
+                  textDirection: TextDirection.ltr,
+                  style: const TextStyle(fontSize: 12)),
+              subtitle: Text('${b['createdAt'] ?? b['at'] ?? ''}'),
+              trailing: IconButton(
+                icon: const Icon(Icons.verified_outlined),
+                tooltip: 'تحقق',
+                onPressed: () => _verify('${b['backupId'] ?? b['id']}'),
+              ),
+            ),
+          ),
+        OutlinedButton.icon(
+          onPressed: _busy ? null : _backupNow,
+          icon: const Icon(Icons.backup_outlined),
+          label: const Text('نسخة احتياطية الآن'),
+        ),
       ],
       const SizedBox(height: 20),
       OutlinedButton.icon(
