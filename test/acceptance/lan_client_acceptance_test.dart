@@ -112,4 +112,27 @@ void main() {
         throwsA(isA<CentralApiException>()
             .having((e) => e.status, 'status', 401)));
   }, skip: skip, timeout: const Timeout(Duration(minutes: 3)));
+
+  // الخدمة المثبّتة فعلاً (بوابة FTTH حقيقية: لا دخول هنا): الهوية والاتصال فقط.
+  test('الخدمة المثبّتة: بصمة TLS مطابقة والصحة عبر HTTPS مثبّت', () async {
+    HttpOverrides.global = null;
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final probeUrl = Platform.environment['MILANO_PROBE_URL'];
+    final probeFp = Platform.environment['MILANO_PROBE_FP'];
+    final url = Uri.parse(probeUrl!);
+    final boot = CentralBootstrap.forTest(const SecureCentralSessionStore());
+    final raw = await boot.buildForTest([url]);
+    await expectLater(raw.client.get('/api/v1/health'),
+        throwsA(isA<CentralApiIdentityException>()));
+    final pending = await boot.pendingTrust([url]);
+    expect(pending!.$2.fingerprint, probeFp);
+    await boot.trustServer(pending.$1, pending.$2);
+    final health = await (await boot.buildForTest([url])).client.get('/api/v1/health');
+    expect((health['data'] as Map?)?['status'] ?? health['status'], 'ok');
+    // بلا رمز لا بيانات: مسار محمي يرفض.
+    await expectLater(
+        SubscribersApi((await boot.buildForTest([url])).client).page(),
+        throwsA(isA<CentralApiException>().having((e) => e.status, 'status', 401)));
+  }, skip: Platform.environment['MILANO_PROBE_URL'] == null ? 'يتطلب MILANO_PROBE_URL' : false);
 }
