@@ -1,5 +1,6 @@
 /// قراءة ملصق جهاز (باركود/QR/نص): الرقم التسلسلي والماك. تُراجَع النتيجة
 /// يدوياً قبل أي حفظ؛ هذا الملف لا يحفظ شيئاً.
+import '../core/i18n.dart';
 class LabelReading {
   const LabelReading({this.serial, this.mac, required this.raw});
 
@@ -69,20 +70,20 @@ class LabelParser {
       final r = items[i];
       final serial = (r.serial ?? '').trim().toUpperCase();
       if (serial.isEmpty) {
-        out.add('السطر ${i + 1}: الرقم التسلسلي فارغ');
+        out.add('${Tr.t('السطر')} ${i + 1}: ${Tr.t('الرقم التسلسلي فارغ')}');
       } else if (!serials.add(serial)) {
-        out.add('السطر ${i + 1}: الرقم التسلسلي $serial مكرر');
+        out.add('${Tr.t('السطر')} ${i + 1}: ${Tr.t('الرقم التسلسلي')} $serial ${Tr.t('مكرر')}');
       }
       final mac = (r.mac ?? '').trim();
       if (mac.isNotEmpty) {
         final normal = normalizeMac(mac);
         if (normal == null) {
-          out.add('السطر ${i + 1}: الماك غير صالح');
+          out.add('${Tr.t('السطر')} ${i + 1}: ${Tr.t('الماك غير صالح')}');
         } else if (!macs.add(normal)) {
-          out.add('السطر ${i + 1}: الماك $normal مكرر');
+          out.add('${Tr.t('السطر')} ${i + 1}: ${Tr.t('الماك')} $normal ${Tr.t('مكرر')}');
         }
       } else if (requireMac) {
-        out.add('السطر ${i + 1}: الماك مطلوب');
+        out.add('${Tr.t('السطر')} ${i + 1}: ${Tr.t('الماك مطلوب')}');
       }
     }
     return out;

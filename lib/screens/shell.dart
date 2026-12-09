@@ -1,4 +1,5 @@
 import '../widgets/transition_dialog.dart';
+import '../core/i18n.dart';
 import '../core/app_version.dart';
 import '../services/smart/reminder_eligibility.dart';
 import 'debt_control_screen.dart';
@@ -45,6 +46,7 @@ import '../services/notification_service.dart';
 import 'notification_center_screen.dart';
 import 'central_connect_screen.dart';
 import 'inventory/inventory_screen.dart';
+import 'messaging/central_messaging_screen.dart';
 import 'link_panel_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/tab_fade.dart';
@@ -187,7 +189,7 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
     final blue = Theme.of(context).colorScheme.primary;
     return Scaffold(
       appBar: AppBar(
-          title: const Text('حسابي'),
+          title: Text(Tr.t('حسابي')),
           centerTitle: true),
       body: ListView(
         padding: const EdgeInsets.all(16),
@@ -207,8 +209,8 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
                       Row(children: [
                         Icon(Icons.info_outline, color: Theme.of(context).colorScheme.primary),
                         const SizedBox(width: 8),
-                        const Expanded(
-                            child: Text('شلون تستخدم هذه الصفحة؟',
+                        Expanded(
+                            child: Text(Tr.t('شلون تستخدم هذه الصفحة؟'),
                                 textAlign: TextAlign.right,
                                 style: TextStyle(fontWeight: FontWeight.bold))),
                         IconButton(
@@ -231,20 +233,20 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
                       selectedColor: blue))),
           const SizedBox(height: 12),
           _accountSummaryCard(
-              title: 'الإحصائيات المالية',
+              title: Tr.t('الإحصائيات المالية'),
               icon: Icons.account_balance_wallet_outlined,
               color: blue,
               rows: [
                 ...cycleDebtMetrics(context, state),
                 ('المقبوض خلال الفترة', _localMoney(paid), () => FinanceDetailScreen.open(
                     context,
-                    title: 'المقبوضات',
+                    title: Tr.t('المقبوضات'),
                     period: _finPeriodOf(_period),
                     kinds: finIncomeKinds)),
               ]),
           const SizedBox(height: 14),
           _accountSummaryCard(
-              title: 'إحصائيات التفعيل',
+              title: Tr.t('إحصائيات التفعيل'),
               icon: Icons.check_circle_outline,
               color: const Color(0xFF368E45),
               rows: [
@@ -431,7 +433,7 @@ class _NotesScreenState extends State<NotesScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ما نجح حفظ الملاحظة')),
+          SnackBar(content: Text(Tr.t('ما نجح حفظ الملاحظة'))),
         );
       }
     }
@@ -450,16 +452,16 @@ class _NotesScreenState extends State<NotesScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('حذف الملاحظة'),
-        content: const Text('تريد تحذف هذه الملاحظة؟'),
+        title: Text(Tr.t('حذف الملاحظة')),
+        content: Text(Tr.t('تريد تحذف هذه الملاحظة؟')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
+            child: Text(Tr.t('إلغاء')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('حذف'),
+            child: Text(Tr.t('حذف')),
           ),
         ],
       ),
@@ -477,7 +479,7 @@ class _NotesScreenState extends State<NotesScreen> {
         appBar: AppBar(
           centerTitle: true,
           foregroundColor: Colors.white,
-          title: const Text('الملاحظات',
+          title: Text(Tr.t('الملاحظات'),
               style: TextStyle(fontWeight: FontWeight.w900)),
           flexibleSpace: const DecoratedBox(
             decoration: BoxDecoration(
@@ -490,7 +492,7 @@ class _NotesScreenState extends State<NotesScreen> {
           ),
           actions: [
             IconButton(
-              tooltip: 'تحديث',
+              tooltip: Tr.t('تحديث'),
               onPressed: _refresh,
               icon: const Icon(Icons.refresh_rounded),
             ),
@@ -519,15 +521,15 @@ class _NotesScreenState extends State<NotesScreen> {
                     controller: _search,
                     textAlign: TextAlign.right,
                     textDirection: ui.TextDirection.rtl,
-                    decoration: const InputDecoration(
-                      hintText: 'ابحث في ملاحظاتك...',
+                    decoration: InputDecoration(
+                      hintText: Tr.t('ابحث في ملاحظاتك...'),
                       prefixIcon: Icon(Icons.search_rounded),
                       border: InputBorder.none,
                     ),
                   ),
                 ),
                 IconButton.filled(
-                  tooltip: 'بحث',
+                  tooltip: Tr.t('بحث'),
                   style: IconButton.styleFrom(
                     backgroundColor: _purple,
                     foregroundColor: Colors.white,
@@ -623,7 +625,7 @@ class _NotesScreenState extends State<NotesScreen> {
                   fontWeight: FontWeight.w900),
             ),
             const SizedBox(height: 12),
-            const Text('اضغط على + لإضافة ملاحظة جديدة',
+            Text(Tr.t('اضغط على + لإضافة ملاحظة جديدة'),
                 style: TextStyle(color: Color(0xFF9A9A9A), fontSize: 15)),
           ]),
         ),
@@ -647,15 +649,15 @@ class _NotesScreenState extends State<NotesScreen> {
         borderRadius: BorderRadius.circular(20),
         onTap: () => _editNote(note: note),
         child: Padding(
-          padding: const EdgeInsets.all(15),
+          padding: EdgeInsets.all(15),
           child: Row(children: [
             PopupMenuButton<String>(
-              tooltip: 'خيارات الملاحظة',
+              tooltip: Tr.t('خيارات الملاحظة'),
               onSelected: (value) =>
                   value == 'edit' ? _editNote(note: note) : _deleteNote(note),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('تعديل')),
-                PopupMenuItem(value: 'delete', child: Text('حذف')),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'edit', child: Text(Tr.t('تعديل'))),
+                PopupMenuItem(value: 'delete', child: Text(Tr.t('حذف'))),
               ],
               child: Padding(
                 padding: const EdgeInsets.all(6),
@@ -768,7 +770,7 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
               padding: const EdgeInsets.fromLTRB(12, 10, 16, 0),
               child: Row(children: [
                 IconButton(
-                  tooltip: 'إغلاق',
+                  tooltip: Tr.t('إغلاق'),
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.close_rounded),
                 ),
@@ -786,7 +788,7 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text('عنوان الملاحظة 📝',
+                    Text(Tr.t('عنوان الملاحظة 📝'),
                         textAlign: TextAlign.right,
                         style: TextStyle(fontWeight: FontWeight.w800)),
                     const SizedBox(height: 8),
@@ -796,7 +798,7 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                       textAlign: TextAlign.right,
                       textDirection: ui.TextDirection.rtl,
                       decoration: InputDecoration(
-                        hintText: 'أدخل عنوان الملاحظة...',
+                        hintText: Tr.t('أدخل عنوان الملاحظة...'),
                         filled: true,
                         fillColor: Theme.of(context).colorScheme.surface,
                         border: OutlineInputBorder(
@@ -805,7 +807,7 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text('محتوى الملاحظة ⚑',
+                    Text(Tr.t('محتوى الملاحظة ⚑'),
                         textAlign: TextAlign.right,
                         style: TextStyle(fontWeight: FontWeight.w800)),
                     const SizedBox(height: 8),
@@ -817,7 +819,7 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                       textAlign: TextAlign.right,
                       textDirection: ui.TextDirection.rtl,
                       decoration: InputDecoration(
-                        hintText: 'اكتب محتوى الملاحظة هنا...',
+                        hintText: Tr.t('اكتب محتوى الملاحظة هنا...'),
                         alignLabelWithHint: true,
                         filled: true,
                         fillColor: Theme.of(context).colorScheme.surface,
@@ -827,7 +829,7 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text('أولوية الملاحظة',
+                    Text(Tr.t('أولوية الملاحظة'),
                         textAlign: TextAlign.right,
                         style: TextStyle(fontWeight: FontWeight.w800)),
                     const SizedBox(height: 8),
@@ -883,8 +885,8 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                       if (_title.text.trim().isEmpty &&
                           _content.text.trim().isEmpty) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('أدخل عنوان الملاحظة أو محتواها')),
+                          SnackBar(
+                              content: Text(Tr.t('أدخل عنوان الملاحظة أو محتواها'))),
                         );
                         return;
                       }
@@ -908,7 +910,7 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                   ),
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.close_rounded, size: 17),
-                  label: const Text('إلغاء'),
+                  label: Text(Tr.t('إلغاء')),
                 ),
               ]),
             ),
@@ -1058,9 +1060,9 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
     final fundingOnly = _category == portalFundingCategory;
     return Scaffold(
       appBar:
-          AppBar(title: const Text('المصروفات'), centerTitle: true, actions: [
+          AppBar(title: Text(Tr.t('المصروفات')), centerTitle: true, actions: [
         IconButton(
-            tooltip: 'تحديث',
+            tooltip: Tr.t('تحديث'),
             onPressed: _refresh,
             icon: const Icon(Icons.refresh))
       ]),
@@ -1137,11 +1139,11 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                     child: Center(
                         child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
-                            children: const [
+                            children: [
                           Icon(Icons.storefront_outlined,
                               size: 58, color: Color(0xFFB6B7BA)),
                           SizedBox(height: 12),
-                          Text('ماكو مصروفات',
+                          Text(Tr.t('ماكو مصروفات'),
                               style:
                                   TextStyle(color: Colors.grey, fontSize: 15))
                         ]))),
@@ -1244,16 +1246,16 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
       await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('تأكيد الحذف'),
-          content: const Text('متأكد تريد تحذف هذا المصروف؟'),
+          title: Text(Tr.t('تأكيد الحذف')),
+          content: Text(Tr.t('متأكد تريد تحذف هذا المصروف؟')),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('إلغاء'),
+              child: Text(Tr.t('إلغاء')),
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('حذف'),
+              child: Text(Tr.t('حذف')),
             ),
           ],
         ),
@@ -1270,14 +1272,14 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
       if (deleted) unawaited(showSuccessCheck(context, 'تم حذف الحركة'));
       if (!deleted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ما نجح العثور على المصروف لحذفه')),
+          SnackBar(content: Text(Tr.t('ما نجح العثور على المصروف لحذفه'))),
         );
       }
     } catch (_) {
       if (!mounted) return;
       setState(() => _deletingExpenses.remove(key));
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ما نجح حذف المصروف، جرّب مرة ثانية')),
+        SnackBar(content: Text(Tr.t('ما نجح حذف المصروف، جرّب مرة ثانية'))),
       );
     }
   }
@@ -1349,7 +1351,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
               ])
             ])));
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: EdgeInsets.symmetric(vertical: 6),
       child: Dismissible(
         key: ValueKey('expense-${_expenseKey(item)}'),
         direction: DismissDirection.endToStart,
@@ -1357,12 +1359,12 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
         onDismissed: (_) => _deleteExpense(item),
         secondaryBackground: Container(
           alignment: Alignment.centerLeft,
-          padding: const EdgeInsetsDirectional.only(start: 22),
+          padding: EdgeInsetsDirectional.only(start: 22),
           decoration: BoxDecoration(
             color: SemanticColors.of(context).bad,
             borderRadius: BorderRadius.circular(18),
           ),
-          child: const Icon(Icons.delete_outline_rounded,
+          child: Icon(Icons.delete_outline_rounded,
               color: Colors.white, size: 27),
         ),
         child: card,
@@ -1370,11 +1372,11 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
     );
   }
 
-  Widget _periodBar() => SegmentedButton<String>(segments: const [
-        ButtonSegment(value: 'الكل', label: Text('الكل')),
-        ButtonSegment(value: 'يومي', label: Text('يومي')),
-        ButtonSegment(value: 'أسبوعي', label: Text('أسبوعي')),
-        ButtonSegment(value: 'شهري', label: Text('شهري'))
+  Widget _periodBar() => SegmentedButton<String>(segments: [
+        ButtonSegment(value: 'الكل', label: Text(Tr.t('الكل'))),
+        ButtonSegment(value: 'يومي', label: Text(Tr.t('يومي'))),
+        ButtonSegment(value: 'أسبوعي', label: Text(Tr.t('أسبوعي'))),
+        ButtonSegment(value: 'شهري', label: Text(Tr.t('شهري')))
       ], selected: {
         _period
       }, onSelectionChanged: (value) => setState(() => _period = value.first));
@@ -1419,7 +1421,7 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             DropdownButtonFormField<String>(
                 value: _category,
-                decoration: const InputDecoration(labelText: 'التصنيف'),
+                decoration: InputDecoration(labelText: Tr.t('التصنيف')),
                 items: const [
                   'نقل',
                   'كهرباء',
@@ -1440,7 +1442,7 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
             if (_category == portalFundingCategory)
               DropdownButtonFormField<FinanceAccount>(
                 initialValue: _fundingAccount,
-                decoration: InputDecoration(labelText: 'مصدر تعبئة الرصيد',
+                decoration: InputDecoration(labelText: Tr.t('مصدر تعبئة الرصيد'),
                   errorText: _missingFundingSource ? 'حدد الحساب المصدر' : null),
                 items: [
                   for (final account in FinanceAccount.values)
@@ -1456,17 +1458,17 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
             SmartAmountField(
                 controller: _amount,
                 textAlign: TextAlign.right,
-                decoration: const InputDecoration(
-                    labelText: 'المبلغ بالدينار', suffixText: 'د.ع')),
+                decoration: InputDecoration(
+                    labelText: Tr.t('المبلغ بالدينار'), suffixText: 'د.ع')),
             TextField(
                 controller: _note,
                 textAlign: TextAlign.right,
-                decoration: const InputDecoration(labelText: 'ملاحظة'))
+                decoration: InputDecoration(labelText: Tr.t('ملاحظة')))
           ]),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('إلغاء')),
+                child: Text(Tr.t('إلغاء'))),
             FilledButton(
                 onPressed: () {
                   final amount = _amount.amount;
@@ -1478,7 +1480,7 @@ class _ExpenseEntryDialogState extends State<_ExpenseEntryDialog> {
                   Navigator.pop(context, (_category, amount, _note.text.trim(),
                     _fundingAccount ?? FinanceAccount.cash));
                 },
-                child: const Text('حفظ'))
+                child: Text(Tr.t('حفظ')))
           ]);
 }
 
@@ -1629,18 +1631,18 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
     final ok = await showDialog<bool>(
           context: context,
           builder: (c) => AlertDialog(
-            title: const Text('حذف هذا التسديد؟'),
+            title: Text(Tr.t('حذف هذا التسديد؟')),
             content: Text(
                 '${who.isEmpty ? '' : '$who\n'}$amount · $when\n\nسيرجع دين المشترك بمقدار $amount ويُنقص من المقبوض. تُحفظ نسخة بأرشيف داخلي وتنتقل علامة الحذف بالمزامنة.'),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(c, false),
-                  child: const Text('إلغاء')),
+                  child: Text(Tr.t('إلغاء'))),
               FilledButton(
                   style: FilledButton.styleFrom(
                       backgroundColor: SemanticColors.of(context).bad),
                   onPressed: () => Navigator.pop(c, true),
-                  child: const Text('حذف')),
+                  child: Text(Tr.t('حذف'))),
             ],
           ),
         ) ??
@@ -1734,7 +1736,7 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('سجل العمليات'), centerTitle: true),
+      appBar: AppBar(title: Text(Tr.t('سجل العمليات')), centerTitle: true),
       body: Column(children: [
         Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -1742,7 +1744,7 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
                 controller: _search,
                 textAlign: TextAlign.right,
                 decoration: InputDecoration(
-                    hintText: 'ابحث في سجل العمليات...',
+                    hintText: Tr.t('ابحث في سجل العمليات...'),
                     prefixIcon: const Icon(Icons.search),
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(18))))),
@@ -1770,12 +1772,12 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
         const Divider(height: 1),
         Expanded(
             child: _entries.isEmpty
-                ? const Center(
+                ? Center(
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Icon(Icons.history_rounded,
                         size: 62, color: Colors.black26),
                     SizedBox(height: 10),
-                    Text('ماكو عمليات مسجلة',
+                    Text(Tr.t('ماكو عمليات مسجلة'),
                         style: TextStyle(color: Colors.grey, fontSize: 17))
                   ]))
                 : ListView(
@@ -1787,7 +1789,7 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
                           child: TextButton.icon(
                             onPressed: () => setState(() => _focus = null),
                             icon: const Icon(Icons.list_alt_rounded, size: 18),
-                            label: const Text('عرض كل العمليات'),
+                            label: Text(Tr.t('عرض كل العمليات')),
                           ),
                         ),
                       for (final group in _groupedEntries.entries)
@@ -1890,16 +1892,16 @@ class _MonthsComparison extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('مقارنة آخر 6 أشهر',
+          Text(Tr.t('مقارنة آخر 6 أشهر'),
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
           Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            const Text('التكاليف', style: TextStyle(fontSize: 11)),
+            Text(Tr.t('التكاليف'), style: TextStyle(fontSize: 11)),
             const SizedBox(width: 4),
             CircleAvatar(radius: 5, backgroundColor: SemanticColors.of(context).bad),
             const SizedBox(width: 12),
-            const Text('الإيرادات', style: TextStyle(fontSize: 11)),
+            Text(Tr.t('الإيرادات'), style: TextStyle(fontSize: 11)),
             const SizedBox(width: 4),
             CircleAvatar(radius: 5, backgroundColor: SemanticColors.of(context).ok),
           ]),
@@ -2003,24 +2005,24 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
     final planNames = {...plans.keys, ...priceMap.keys}.toList()..sort();
     return Scaffold(
       appBar: AppBar(
-          title: const Text('الأرباح'),
+          title: Text(Tr.t('الأرباح')),
           centerTitle: true,
           actions: [
             IconButton(
-                tooltip: 'الإعدادات',
+                tooltip: Tr.t('الإعدادات'),
                 onPressed: () => Navigator.push(
                     context,
                     MaterialPageRoute(
                         builder: (_) => Scaffold(
                             appBar: AppBar(
-                                title: const Text('الإعدادات'),
+                                title: Text(Tr.t('الإعدادات')),
                                 centerTitle: true),
                             body: SettingsScreen(
                                 onLocalLogout:
                                     LocalAuthService.instance.signOut)))),
                 icon: const Icon(Icons.settings)),
             IconButton(
-                tooltip: 'تحديث',
+                tooltip: Tr.t('تحديث'),
                 onPressed: _refresh,
                 icon: const Icon(Icons.refresh))
           ]),
@@ -2037,8 +2039,8 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                         Row(children: [
                           Icon(Icons.info_outline, color: SemanticColors.of(context).warn),
                           const SizedBox(width: 8),
-                          const Expanded(
-                              child: Text('شلون تستخدم هذه الصفحة؟',
+                          Expanded(
+                              child: Text(Tr.t('شلون تستخدم هذه الصفحة؟'),
                                   textAlign: TextAlign.right,
                                   style:
                                       TextStyle(fontWeight: FontWeight.bold))),
@@ -2067,7 +2069,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                   Row(children: [
                     Expanded(
                         child: FinanceTap(
-                            title: 'المصاريف وتكاليف استهلاك البوابة',
+                            title: Tr.t('المصاريف وتكاليف استهلاك البوابة'),
                             period: _finPeriodOf(_period),
                             kinds: const {FinKind.expense, FinKind.activationCost},
                             child: _profitMetric('التكاليف', costs,
@@ -2075,7 +2077,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                         child: FinanceTap(
-                            title: 'المقبوضات',
+                            title: Tr.t('المقبوضات'),
                             period: _finPeriodOf(_period),
                             kinds: finIncomeKinds,
                             child: _profitMetric('الإيرادات (المقبوض)', income,
@@ -2092,7 +2094,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                   _profitLine('صافي تدفق اشتراكات الدورة', fin.subscriptionNetFlow),
                   _profitLine('صافي حركة الصندوق الفعلية (يشمل تحصيل الديون السابقة)', fin.netCashFlow),
                   FinanceTap(
-                    title: 'تعبئة رصيد البوابة',
+                    title: Tr.t('تعبئة رصيد البوابة'),
                     period: _finPeriodOf(_period),
                     kinds: const {FinKind.portalFunding},
                     child: _profitLine('تعبئة رصيد البوابة', fin.portalFunding),
@@ -2118,14 +2120,14 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
         const SizedBox(height: 18),
         const _MonthsComparison(),
         const SizedBox(height: 24),
-        const Text('تفاصيل الأرباح حسب نوع الاشتراك',
+        Text(Tr.t('تفاصيل الأرباح حسب نوع الاشتراك'),
             textAlign: TextAlign.right,
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         const SizedBox(height: 10),
         if (planNames.isEmpty)
-          const Padding(
+          Padding(
               padding: EdgeInsets.all(24),
-              child: Text('ماكو اشتراكات أو أسعار محفوظة لعرضها',
+              child: Text(Tr.t('ماكو اشتراكات أو أسعار محفوظة لعرضها'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.grey)))
         else
@@ -2411,11 +2413,11 @@ class _WhatsAppSectionScreenState extends State<WhatsAppSectionScreen> {
     final settings = AppState.i.settings;
     return Scaffold(
         appBar: AppBar(
-            title: const Text('قسم الواتساب'),
+            title: Text(Tr.t('قسم الواتساب')),
             centerTitle: true,
             actions: [
               IconButton(
-                  tooltip: 'السجل',
+                  tooltip: Tr.t('السجل'),
                   onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(
@@ -2432,15 +2434,15 @@ class _WhatsAppSectionScreenState extends State<WhatsAppSectionScreen> {
                       const CircleAvatar(
                           child: Icon(Icons.desktop_windows_outlined)),
                       const SizedBox(width: 12),
-                      const Expanded(
+                      Expanded(
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                            Text('الحاسبة مطفأة',
+                            Text(Tr.t('الحاسبة مطفأة'),
                                 style: TextStyle(
                                     fontWeight: FontWeight.bold,
                                     color: Color(0xFF687C85))),
-                            Text('آخر ظهور للحاسبة: — — الرسائل تنتظر فتحها',
+                            Text(Tr.t('آخر ظهور للحاسبة: — — الرسائل تنتظر فتحها'),
                                 textAlign: TextAlign.right,
                                 style:
                                     TextStyle(fontSize: 12, color: Colors.grey))
@@ -2465,8 +2467,8 @@ class _WhatsAppSectionScreenState extends State<WhatsAppSectionScreen> {
                           label: Text('${_queue.length} بانتظار الحاسبة'),
                           backgroundColor: const Color(0xFFFFE8BC)),
                       const SizedBox(width: 8),
-                      const Chip(
-                          label: Text('0 فشل'),
+                      Chip(
+                          label: Text(Tr.t('0 فشل')),
                           backgroundColor: Color(0xFFFFE2E2))
                     ])
                   ]))),
@@ -2478,7 +2480,7 @@ class _WhatsAppSectionScreenState extends State<WhatsAppSectionScreen> {
                       MaterialPageRoute(
                           builder: (_) => const WhatsAppQueueScreen())),
                   leading: const CircleAvatar(child: Icon(Icons.access_time)),
-                  title: const Text('الرسائل المجدولة',
+                  title: Text(Tr.t('الرسائل المجدولة'),
                       textAlign: TextAlign.right),
                   subtitle: Text(
                       _queue.isEmpty
@@ -2498,7 +2500,7 @@ class _WhatsAppSectionScreenState extends State<WhatsAppSectionScreen> {
                       backgroundColor: Color(0xFFE3F0E5),
                       child: Icon(Icons.campaign_outlined,
                           color: Color(0xFF56A267))),
-                  title: const Text('إرسال إشعار جماعي',
+                  title: Text(Tr.t('إرسال إشعار جماعي'),
                       textAlign: TextAlign.right,
                       style: TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: const Text(
@@ -2768,7 +2770,7 @@ class ReminderSectionsScreen extends StatelessWidget {
         Icons.notifications_active_outlined, cs.primary),
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('تذكير واتساب'), centerTitle: true),
+      appBar: AppBar(title: Text(Tr.t('تذكير واتساب')), centerTitle: true),
       body: ListView(padding: const EdgeInsets.all(14), children: [
         for (final section in sections)
           Builder(builder: (context) {
@@ -2822,10 +2824,10 @@ class ReminderSectionsScreen extends StatelessWidget {
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             leading: const Icon(Icons.chevron_left_rounded),
-            title: const Text('رسالة يدوية أو كل المشتركين',
+            title: Text(Tr.t('رسالة يدوية أو كل المشتركين'),
                 textAlign: TextAlign.right,
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-            subtitle: const Text('اكتب رسالتك واختر من تريد',
+            subtitle: Text(Tr.t('اكتب رسالتك واختر من تريد'),
                 textAlign: TextAlign.right, style: TextStyle(fontSize: 12)),
             trailing: Icon(Icons.edit_note_rounded,
                 color: SemanticColors.of(context).ok, size: 28),
@@ -2965,7 +2967,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
     final manual = _segment == 'يدوي';
     if (manual && _message.text.trim().isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('اكتب نص الرسالة أولاً')));
+          .showSnackBar(SnackBar(content: Text(Tr.t('اكتب نص الرسالة أولاً'))));
       return;
     }
     if (manual) await AppState.i.setSetting(_templateKey, _message.text);
@@ -2976,7 +2978,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
         .toList();
     if (eligible.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('اختر مستلمين أولاً')));
+          .showSnackBar(SnackBar(content: Text(Tr.t('اختر مستلمين أولاً'))));
       return;
     }
     final remaining = _whatsAppRemainingToday();
@@ -3048,14 +3050,14 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
         }
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('ما نجح فتح واتساب على هذا الجهاز')));
+              SnackBar(content: Text(Tr.t('ما نجح فتح واتساب على هذا الجهاز'))));
         }
         _stopRun();
         return;
       }
       if (mounted && _run.isNotEmpty) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم تذكير الجميع')));
+            .showSnackBar(SnackBar(content: Text(Tr.t('تم تذكير الجميع'))));
       }
       _stopRun();
     } finally {
@@ -3071,10 +3073,10 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
       final person = _runPerson();
       if (person != null && mounted) {
         final sent = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
-          title: const Text('هل أرسلت الرسالة في واتساب؟'),
+          title: Text(Tr.t('هل أرسلت الرسالة في واتساب؟')),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('لا')),
-            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('نعم، أرسلتها')),
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(Tr.t('لا'))),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(Tr.t('نعم، أرسلتها'))),
           ],
         ));
         if (!mounted) return;
@@ -3142,7 +3144,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
       appBar: AppBar(
         centerTitle: true,
         title: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('إشعار جماعي — واتساب',
+          Text(Tr.t('إشعار جماعي — واتساب'),
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
           Text('متبقي اليوم: ${_whatsAppRemainingToday()}',
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
@@ -3154,7 +3156,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
                   MaterialPageRoute(
                       builder: (_) => const WhatsAppLogScreen())),
               icon: const Icon(Icons.history),
-              label: const Text('السجل')),
+              label: Text(Tr.t('السجل'))),
         ],
       ),
       body: Column(children: [
@@ -3249,7 +3251,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
                       Row(children: [
                         Icon(Icons.edit_note_rounded, color: cs.primary),
                         const SizedBox(width: 8),
-                        Text('رسالة يدوية',
+                        Text(Tr.t('رسالة يدوية'),
                             style: TextStyle(
                                 color: cs.primary,
                                 fontWeight: FontWeight.w800,
@@ -3262,7 +3264,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
                         maxLines: 6,
                         textAlign: TextAlign.right,
                         decoration: InputDecoration(
-                          hintText: 'مثال: تحية {name}، نود تذكيرك بـ...',
+                          hintText: Tr.t('مثال: تحية {name}، نود تذكيرك بـ...'),
                           filled: true,
                           fillColor: cs.surface,
                           border: OutlineInputBorder(
@@ -3354,7 +3356,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
               controller: _search,
               textAlign: TextAlign.right,
               decoration: InputDecoration(
-                hintText: 'بحث بالاسم أو الرقم...',
+                hintText: Tr.t('بحث بالاسم أو الرقم...'),
                 prefixIcon: const Icon(Icons.search),
                 filled: true,
                 border: OutlineInputBorder(
@@ -3402,7 +3404,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
                         style: const TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w700)),
                   ),
-                  TextButton(onPressed: _stopRun, child: const Text('إيقاف')),
+                  TextButton(onPressed: _stopRun, child: Text(Tr.t('إيقاف'))),
                 ]),
               ),
             const SizedBox(height: 8),
@@ -3511,12 +3513,12 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Column(
+        title: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('إشعار جماعي — واتساب',
+            Text(Tr.t('إشعار جماعي — واتساب'),
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-            Text('اختر المشتركين للإرسال',
+            Text(Tr.t('اختر المشتركين للإرسال'),
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400)),
           ],
         ),
@@ -3531,7 +3533,7 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
                 _selected.addAll(ids);
               }
             }),
-            child: const Text('تحديد الكل'),
+            child: Text(Tr.t('تحديد الكل')),
           ),
         ],
       ),
@@ -3560,8 +3562,8 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
             child: TextField(
               controller: _search,
               textAlign: TextAlign.right,
-              decoration: const InputDecoration(
-                hintText: 'بحث بالاسم أو الرقم...',
+              decoration: InputDecoration(
+                hintText: Tr.t('بحث بالاسم أو الرقم...'),
                 prefixIcon: Icon(Icons.search),
                 filled: true,
                 isDense: true,
@@ -3756,7 +3758,7 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
     if (person == null) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('ما نجح العثور على بيانات المستلم')));
+            SnackBar(content: Text(Tr.t('ما نجح العثور على بيانات المستلم'))));
       return;
     }
     final nextAt = DateTime.tryParse('${job['nextSendAt'] ?? ''}');
@@ -3779,7 +3781,7 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
     if (phone.isEmpty) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('رقم الهاتف غير محفوظ لهذا المشترك')));
+            SnackBar(content: Text(Tr.t('رقم الهاتف غير محفوظ لهذا المشترك'))));
       return;
     }
     final tk = '${job['templateKey'] ?? ''}';
@@ -3789,7 +3791,7 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
     if (!await canLaunchUrl(uri)) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('ما نجح فتح واتساب على هذا الجهاز')));
+            SnackBar(content: Text(Tr.t('ما نجح فتح واتساب على هذا الجهاز'))));
       return;
     }
     await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -3841,9 +3843,9 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('الرسائل المجدولة'), centerTitle: true),
+      appBar: AppBar(title: Text(Tr.t('الرسائل المجدولة')), centerTitle: true),
       body: _items.isEmpty
-          ? const Center(child: Text('ماكو رسائل بانتظار الإرسال'))
+          ? Center(child: Text(Tr.t('ماكو رسائل بانتظار الإرسال')))
           : ListView(
               padding: const EdgeInsets.all(12),
               children: _items.reversed
@@ -3857,16 +3859,16 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
                           trailing:
                               Row(mainAxisSize: MainAxisSize.min, children: [
                             IconButton(
-                                tooltip: 'فتح الرسالة التالية',
+                                tooltip: Tr.t('فتح الرسالة التالية'),
                                 onPressed: () => _openNext(item),
                                 icon: const Icon(Icons.open_in_new)),
                             IconButton(
-                                tooltip: 'تأكيد أن الرسالة أُرسلت',
+                                tooltip: Tr.t('تأكيد أن الرسالة أُرسلت'),
                                 onPressed: () => _markSent(item),
                                 icon: Icon(Icons.check_circle_outline,
                                     color: SemanticColors.of(context).ok)),
                             IconButton(
-                                tooltip: 'حذف المجموعة',
+                                tooltip: Tr.t('حذف المجموعة'),
                                 onPressed: () => _remove('${item['id']}'),
                                 icon: Icon(Icons.delete_outline,
                                     color: SemanticColors.of(context).bad)),
@@ -3888,10 +3890,10 @@ class WhatsAppLogScreen extends StatelessWidget {
             .toList()
         : <Map<String, dynamic>>[];
     return Scaffold(
-      appBar: AppBar(title: const Text('السجل'), centerTitle: true),
+      appBar: AppBar(title: Text(Tr.t('السجل')), centerTitle: true),
       body: rows.isEmpty
-          ? const Center(
-              child: Text('ماكو سجل محلي بعد.',
+          ? Center(
+              child: Text(Tr.t('ماكو سجل محلي بعد.'),
                   style: TextStyle(color: Colors.grey)))
           : ListView.separated(
               padding: const EdgeInsets.all(12),
@@ -4054,46 +4056,46 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             tiles: [
               HubTile(
                   icon: Icons.account_balance_outlined,
-                  title: 'دفتر المالك والصندوق',
-                  subtitle: 'الأرصدة والمطابقة ومستحقات المالك',
+                  title: Tr.t('دفتر المالك والصندوق'),
+                  subtitle: Tr.t('الأرصدة والمطابقة ومستحقات المالك'),
                   onTap: () => _open(const SmartFinanceScreen())),
               HubTile(
                   icon: Icons.south_rounded,
-                  title: 'تسجيل واصل',
-                  subtitle: 'دفعة من مشترك مدين',
+                  title: Tr.t('تسجيل واصل'),
+                  subtitle: Tr.t('دفعة من مشترك مدين'),
                   primary: true,
                   onTap: () => _open(
                       const DebtorsScreen(mode: DebtorsMode.payment))),
               HubTile(
                   icon: Icons.receipt_long_rounded,
-                  title: 'إدارة المديونين',
-                  subtitle: 'الديون والخدمة والاستثناءات',
+                  title: Tr.t('إدارة المديونين'),
+                  subtitle: Tr.t('الديون والخدمة والاستثناءات'),
                   badge: c.debtors,
                   onTap: () => _open(const DebtControlScreen())),
               HubTile(
                   icon: Icons.attach_money_rounded,
-                  title: 'الأرباح',
-                  subtitle: 'إحصائيات الدخل والأرباح',
+                  title: Tr.t('الأرباح'),
+                  subtitle: Tr.t('إحصائيات الدخل والأرباح'),
                   onTap: () => _open(const ProfitStatsScreen())),
               HubTile(
                   icon: Icons.account_balance_wallet_outlined,
-                  title: 'المصروفات',
-                  subtitle: 'سجل المصروفات والحركات',
+                  title: Tr.t('المصروفات'),
+                  subtitle: Tr.t('سجل المصروفات والحركات'),
                   onTap: () => _open(const ExpenseLedgerScreen())),
               HubTile(
                   icon: Icons.fact_check_outlined,
-                  title: 'مركز العمليات المالية',
-                  subtitle: 'مراجعة العمليات والمطابقة',
+                  title: Tr.t('مركز العمليات المالية'),
+                  subtitle: Tr.t('مراجعة العمليات والمطابقة'),
                   onTap: () => _open(const FinancialCenterScreen())),
               HubTile(
                   icon: Icons.history_rounded,
-                  title: 'سجل العمليات',
-                  subtitle: 'كل ما تم تسجيله محلياً',
+                  title: Tr.t('سجل العمليات'),
+                  subtitle: Tr.t('كل ما تم تسجيله محلياً'),
                   onTap: () => _open(const OpsLogScreen())),
               HubTile(
                   icon: Icons.person_outline_rounded,
-                  title: 'حسابي',
-                  subtitle: 'الدين الكلي وعدد التفعيلات',
+                  title: Tr.t('حسابي'),
+                  subtitle: Tr.t('الدين الكلي وعدد التفعيلات'),
                   onTap: () => _open(const AccountStatsScreen())),
             ],
           );
@@ -4118,31 +4120,31 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             tiles: [
               HubTile(
                   icon: Icons.speed_rounded,
-                  title: 'فحص السرعة',
-                  subtitle: 'قياس التحميل والرفع والاستجابة',
+                  title: Tr.t('فحص السرعة'),
+                  subtitle: Tr.t('قياس التحميل والرفع والاستجابة'),
                   primary: true,
                   onTap: () => _open(const SpeedTestScreen())),
               HubTile(
                   icon: Icons.wifi_off_rounded,
-                  title: 'غير المتصلين',
-                  subtitle: 'مشتركون بلا اتصال هسه',
+                  title: Tr.t('غير المتصلين'),
+                  subtitle: Tr.t('مشتركون بلا اتصال هسه'),
                   badge: c.offline,
                   onTap: () =>
                       _showSubscribersTab(filter: 'offline', sort: 'name')),
               HubTile(
                   icon: Icons.cell_tower_rounded,
-                  title: 'الفاتات',
-                  subtitle: 'خريطة الفاتات والأحمال',
+                  title: Tr.t('الفاتات'),
+                  subtitle: Tr.t('خريطة الفاتات والأحمال'),
                   onTap: () => _open(const FatMapScreen())),
               HubTile(
                   icon: Icons.link_rounded,
-                  title: 'ربط حساب المشروع الوطني',
-                  subtitle: 'ربط البوابة وتجديد الدخول',
+                  title: Tr.t('ربط حساب المشروع الوطني'),
+                  subtitle: Tr.t('ربط البوابة وتجديد الدخول'),
                   onTap: () => _open(const LinkPanelScreen())),
               HubTile(
                   icon: Icons.build_circle_outlined,
-                  title: 'الصيانة',
-                  subtitle: 'طلبات الصيانة والتذاكر',
+                  title: Tr.t('الصيانة'),
+                  subtitle: Tr.t('طلبات الصيانة والتذاكر'),
                   onTap: () => _open(const TicketsScreen())),
             ],
           );
@@ -4301,7 +4303,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           subtitle: const Text('MILANO FTTH Manager'),
           onTap: () => _editAgentName(context, name),
           trailing: IconButton(
-            tooltip: 'تبديل الوضع الليلي والنهاري',
+            tooltip: Tr.t('تبديل الوضع الليلي والنهاري'),
             icon: const Icon(Icons.brightness_6_outlined),
             onPressed: () => state.setSetting('themeMode',
               Theme.of(context).brightness == Brightness.dark ? 'light' : 'dark'),
@@ -4337,6 +4339,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         item('سجل المصروفات', Icons.account_balance_wallet_outlined, (_) => const ExpenseLedgerScreen()),
         item('سجل العمليات المحلية', Icons.receipt_long_outlined, (_) => const OperationsLogScreen()),
         item('المخزون والمبيعات', Icons.inventory_2_outlined, (_) => const InventoryScreen()),
+        item('واتساب والإشعارات', Icons.forum_outlined, (_) => const CentralMessagingScreen()),
         title('النظام'),
         item('ربط حساب المشروع الوطني', Icons.link, (_) => const LinkPanelScreen()),
         item('السيرفر المركزي', Icons.dns_outlined, (_) => const CentralConnectScreen()),
@@ -4356,59 +4359,59 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           BuildContext context) =>
       [
         (
-          title: 'تشخيص المزامنة',
+          title: Tr.t('تشخيص المزامنة'),
           icon: Icons.speed_rounded,
           onTap: () => showDialog<void>(
                 context: context,
                 builder: (ctx) => AlertDialog(
-                  title: const Text('تشخيص المزامنة'),
+                  title: Text(Tr.t('تشخيص المزامنة')),
                   content: SingleChildScrollView(
                       child: Text(SyncStats.report(),
                           style: const TextStyle(height: 1.7))),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(ctx),
-                        child: const Text('إغلاق')),
+                        child: Text(Tr.t('إغلاق'))),
                   ],
                 ),
               )
         ),
         (
-          title: 'استيراد من إكسل',
+          title: Tr.t('استيراد من إكسل'),
           icon: Icons.file_upload_outlined,
           onTap: () => _importExcel(context)
         ),
         (
-          title: 'تصدير إلى إكسل',
+          title: Tr.t('تصدير إلى إكسل'),
           icon: Icons.file_download_outlined,
           onTap: () => _exportExcel(context)
         ),
         (
-          title: 'سياسة الخصوصية',
+          title: Tr.t('سياسة الخصوصية'),
           icon: Icons.privacy_tip_outlined,
           onTap: () => _showInfo(context, 'سياسة الخصوصية',
               'تُحفظ بيانات المشتركين والحركات والإعدادات محلياً على جهازك. تُستخدم بيانات حساب المشروع الوطني للاتصال بالبوابة عند طلب التحديث، ولا تُضمّن كلمات المرور أو رموز الدخول في ملف النسخة الاحتياطية.')
         ),
         (
-          title: 'شروط الاستخدام',
+          title: Tr.t('شروط الاستخدام'),
           icon: Icons.gavel_rounded,
           onTap: () => _showInfo(context, 'شروط الاستخدام',
               'استخدم التطبيق لإدارة بيانات حسابك واشتراكاتك المصرح لك بإدارتها. راجع تفاصيل العمليات قبل اعتمادها، واحتفظ بنسخة احتياطية من بياناتك.')
         ),
         (
-          title: 'تواصل معنا',
+          title: Tr.t('تواصل معنا'),
           icon: Icons.support_agent_rounded,
           onTap: () => _showInfo(context, 'تواصل معنا',
               'للدعم، أضف رقم المكتب من إعدادات الطباعة حتى يظهر ضمن إيصالاتك.')
         ),
         (
-          title: 'الأسئلة الشائعة',
+          title: Tr.t('الأسئلة الشائعة'),
           icon: Icons.help_outline_rounded,
           onTap: () => _showInfo(context, 'الأسئلة الشائعة',
               '• ربط البوابة: من القائمة اختر ربط حساب المشروع الوطني.\n• الباك اب: من الإعدادات ثم النسخ والاستعادة.\n• بيانات الدخول: تُحفظ بأمان على الجهاز ولا تدخل في ملف النسخة الاحتياطية.\n• التحديث: اسحب قائمة المشتركين للأسفل.')
         ),
         (
-          title: 'حذف الحساب',
+          title: Tr.t('حذف الحساب'),
           icon: Icons.person_remove_alt_1_outlined,
           onTap: () => _confirmDeleteLocalAccount(context)
         ),
@@ -4419,24 +4422,24 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final result = await showDialogThroughTransition<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('تعديل اسم المستخدم'),
+        title: Text(Tr.t('تعديل اسم المستخدم')),
         content: TextField(
           controller: controller,
           autofocus: true,
           textAlign: TextAlign.right,
           textInputAction: TextInputAction.done,
           onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
-          decoration: const InputDecoration(labelText: 'اسم الوكيل'),
+          decoration: InputDecoration(labelText: Tr.t('اسم الوكيل')),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إلغاء'),
+            child: Text(Tr.t('إلغاء')),
           ),
           TextButton(
             onPressed: () =>
                 Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('حفظ'),
+            child: Text(Tr.t('حفظ')),
           ),
         ],
       ),
@@ -4447,7 +4450,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       await AppState.i.setSetting('agentDisplayName', name);
     } else if (result != null && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('اكتب اسم الوكيل قبل الحفظ')),
+        SnackBar(content: Text(Tr.t('اكتب اسم الوكيل قبل الحفظ'))),
       );
     }
   }
@@ -4456,7 +4459,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final approved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('حذف حساب الدخول المحلي؟'),
+        title: Text(Tr.t('حذف حساب الدخول المحلي؟')),
         content: const Text(
           'سيُحذف اسم المستخدم وكلمة المرور المحفوظان لهذا الجهاز، ثم تعود إلى شاشة إنشاء حساب محلي. بيانات المشتركين وسجل العمليات والباك اب تبقى محفوظة.',
           textAlign: TextAlign.right,
@@ -4464,11 +4467,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
+            child: Text(Tr.t('إلغاء')),
           ),
           FilledButton.tonal(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('حذف حساب الدخول'),
+            child: Text(Tr.t('حذف حساب الدخول')),
           ),
         ],
       ),
@@ -4683,7 +4686,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('إغلاق'),
+              child: Text(Tr.t('إغلاق')),
             ),
           ],
         ),
@@ -4807,7 +4810,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
       );
       if (!ok && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('ما نجح فتح واتساب على هذا الجهاز')));
+            SnackBar(content: Text(Tr.t('ما نجح فتح واتساب على هذا الجهاز'))));
       }
       if (mounted) setState(() {});
       return;
@@ -4848,18 +4851,18 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('تأكيد تسجيل الواصل'),
+        title: Text(Tr.t('تأكيد تسجيل الواصل')),
         content: Text(
             'سيُسجَّل كامل الدين لـ ${rows.length} مشترك بمجموع ${_fmt.format(_total)} د.ع.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(c, false),
-              child: const Text('إلغاء')),
+              child: Text(Tr.t('إلغاء'))),
           FilledButton(
               onPressed: () {
                 if (ModalRoute.of(c)?.isCurrent == true) Navigator.pop(c, true);
               },
-              child: const Text('تسجيل')),
+              child: Text(Tr.t('تسجيل'))),
         ],
       ),
     );
@@ -4903,7 +4906,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
     }
     Clipboard.setData(ClipboardData(text: b.toString()));
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('نُسخ CSV إلى الحافظة')));
+        .showSnackBar(SnackBar(content: Text(Tr.t('نُسخ CSV إلى الحافظة'))));
   }
 
   @override
@@ -4924,7 +4927,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
           child: TextField(
             controller: _search,
             decoration: InputDecoration(
-              hintText: 'ابحث بالاسم أو الهاتف أو الاشتراك',
+              hintText: Tr.t('ابحث بالاسم أو الهاتف أو الاشتراك'),
               prefixIcon: const Icon(Icons.search_rounded),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
             ),
@@ -4946,7 +4949,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
         ),
         Expanded(
           child: visible.isEmpty
-              ? const Center(child: Text('ماكو مشتركون مديونون'))
+              ? Center(child: Text(Tr.t('ماكو مشتركون مديونون')))
               : ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   itemCount: visible.length,
@@ -4973,7 +4976,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
                                   style: TextStyle(
                                       color: SemanticColors.of(context).bad,
                                       fontWeight: FontWeight.w900)),
-                              const Text('الدين المتبقي',
+                              Text(Tr.t('الدين المتبقي'),
                                   style: TextStyle(fontSize: 11)),
                             ],
                           ),
@@ -5018,7 +5021,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
                   contentPadding: EdgeInsets.zero,
                   value: _openMessageAfterPay,
                   onChanged: (v) => setState(() => _openMessageAfterPay = v),
-                  title: const Text('فتح رسالة تأكيد الاستلام لكل مشترك بعد التسجيل'),
+                  title: Text(Tr.t('فتح رسالة تأكيد الاستلام لكل مشترك بعد التسجيل')),
                 ),
               const SizedBox(height: 8),
               if (queueActive)
@@ -5034,7 +5037,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
                   const SizedBox(width: 8),
                   OutlinedButton(
                       onPressed: () => setState(() => _queue = []),
-                      child: const Text('إيقاف')),
+                      child: Text(Tr.t('إيقاف'))),
                 ])
               else
                 Row(children: [
@@ -5056,7 +5059,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
                   Expanded(
                     child: OutlinedButton(
                         onPressed: _selected.isEmpty ? null : _copyCsv,
-                        child: const Text('نسخ CSV')),
+                        child: Text(Tr.t('نسخ CSV'))),
                   ),
                 ]),
             ]),

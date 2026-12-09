@@ -98,7 +98,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ok = await showDialogThroughTransition<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('بيانات Google للويندوز'),
+        title: Text(Tr.t('بيانات Google للويندوز')),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Text(
@@ -123,10 +123,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('إلغاء')),
+              child: Text(Tr.t('إلغاء'))),
           FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('حفظ')),
+              child: Text(Tr.t('حفظ'))),
         ],
       ),
     );
@@ -269,7 +269,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final choice = await showDialog<_ImportAction>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('استعادة نسخة التطبيق السابق'),
+          title: Text(Tr.t('استعادة نسخة التطبيق السابق')),
           content: Text(
             'النسخة تحتوي على $customers مشترك و$transactions حركة. '
             'اختر دمجها مع البيانات الحالية أو استبدالها. عند الاستبدال تُحفظ نسخة رجوع محلية أولاً.',
@@ -277,17 +277,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('إلغاء'),
+              child: Text(Tr.t('إلغاء')),
             ),
             OutlinedButton(
               onPressed: () =>
                   Navigator.pop(dialogContext, _ImportAction.merge),
-              child: const Text('دمج'),
+              child: Text(Tr.t('دمج')),
             ),
             FilledButton(
               onPressed: () =>
                   Navigator.pop(dialogContext, _ImportAction.replace),
-              child: const Text('استبدال'),
+              child: Text(Tr.t('استبدال')),
             ),
           ],
         ),
@@ -337,9 +337,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text('النسخ اليومية (آخر 7)',
+              child: Text(Tr.t('النسخ اليومية (آخر 7)'),
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
             ),
             for (var i = 0; i < list.length; i++)
@@ -349,10 +349,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     DateFormat('yyyy/MM/dd · h:mm a', 'en').format(list[i].time)),
                 subtitle: Text('${(list[i].size / 1024).toStringAsFixed(0)} KB'),
                 trailing: i == 0
-                    ? const Chip(
-                        label: Text('الأحدث'),
+                    ? Chip(
+                        label: Text(Tr.t('الأحدث')),
                         visualDensity: VisualDensity.compact)
-                    : const Text('استعادة'),
+                    : Text(Tr.t('استعادة')),
                 onTap: () => Navigator.pop(sheet, list[i].id),
               ),
           ],
@@ -387,7 +387,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final choice = await showDialog<_ImportAction>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('استعادة من Google Drive'),
+          title: Text(Tr.t('استعادة من Google Drive')),
           content: Text(
             'النسخة تحتوي على ${(backup['customers'] as List).length} مشترك و'
             '${(backup['transactions'] as List).length} حركة. دمج أو استبدال؟ '
@@ -396,17 +396,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('إلغاء'),
+              child: Text(Tr.t('إلغاء')),
             ),
             OutlinedButton(
               onPressed: () =>
                   Navigator.pop(dialogContext, _ImportAction.merge),
-              child: const Text('دمج'),
+              child: Text(Tr.t('دمج')),
             ),
             FilledButton(
               onPressed: () =>
                   Navigator.pop(dialogContext, _ImportAction.replace),
-              child: const Text('استبدال'),
+              child: Text(Tr.t('استبدال')),
             ),
           ],
         ),
@@ -443,7 +443,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('الثيم',
+          Text(Tr.t('الثيم'),
               style: TextStyle(fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           Wrap(
@@ -494,7 +494,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          const Text('اللون الرئيسي (الأزرار والتمييز)',
+          Text(Tr.t('اللون الرئيسي (الأزرار والتمييز)'),
               style: TextStyle(fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           Wrap(
@@ -570,11 +570,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إلغاء'),
+            child: Text(Tr.t('إلغاء')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('حفظ'),
+            child: Text(Tr.t('حفظ')),
           ),
         ],
       ),
@@ -600,15 +600,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         content: SmartAmountField(
           controller: controller,
           textAlign: TextAlign.right,
-          decoration: const InputDecoration(
-            labelText: 'السعر بالدينار العراقي',
+          decoration: InputDecoration(
+            labelText: Tr.t('السعر بالدينار العراقي'),
             suffixText: 'د.ع',
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إلغاء'),
+            child: Text(Tr.t('إلغاء')),
           ),
           FilledButton(
             onPressed: () {
@@ -617,7 +617,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Navigator.pop(dialogContext, amount);
               }
             },
-            child: const Text('حفظ'),
+            child: Text(Tr.t('حفظ')),
           ),
         ],
       ),
@@ -719,13 +719,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   minLines: 5,
                   maxLines: 9,
                   textAlign: TextAlign.right,
-                  decoration: const InputDecoration(
-                    labelText: 'نص الرسالة',
+                  decoration: InputDecoration(
+                    labelText: Tr.t('نص الرسالة'),
                     border: OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 10),
-                const Text('المعاينة (مشترك تجريبي)',
+                Text(Tr.t('المعاينة (مشترك تجريبي)'),
                     textAlign: TextAlign.right,
                     style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                 const SizedBox(height: 4),
@@ -755,15 +755,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         actions: [
           TextButton(
             onPressed: () => controller.text = defaultText,
-            child: const Text('الافتراضي'),
+            child: Text(Tr.t('الافتراضي')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إلغاء'),
+            child: Text(Tr.t('إلغاء')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('حفظ'),
+            child: Text(Tr.t('حفظ')),
           ),
         ],
       ),
@@ -787,8 +787,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       [
               _sec('إعدادات الاشتراك', Icons.calendar_month_outlined, [
                 _choiceTile(
-                  title: 'نظام 30 يوم ثابت',
-                  subtitle: 'تُحسب المدة من تاريخ تفعيل الاشتراك',
+                  title: Tr.t('نظام 30 يوم ثابت'),
+                  subtitle: Tr.t('تُحسب المدة من تاريخ تفعيل الاشتراك'),
                   value: settings['subscriptionPeriod'] != 'calendarMonth',
                   onChanged: (value) => _toggle(
                     'subscriptionPeriod',
@@ -796,8 +796,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 _choiceTile(
-                  title: 'نظام الشهر',
-                  subtitle: 'تُحسب النهاية حسب أيام الشهر',
+                  title: Tr.t('نظام الشهر'),
+                  subtitle: Tr.t('تُحسب النهاية حسب أيام الشهر'),
                   value: settings['subscriptionPeriod'] == 'calendarMonth',
                   onChanged: (value) => _toggle(
                     'subscriptionPeriod',
@@ -809,17 +809,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _themePicker(settings),
                 ListTile(
                   leading: const Icon(Icons.savings_outlined),
-                  title: const Text('راجع الشركة عن كل مشترك مفعّل'),
+                  title: Text(Tr.t('راجع الشركة عن كل مشترك مفعّل')),
                   subtitle: Text('${NumberFormat('#,##0', 'en').format(AppState.i.rebatePerActivation)} د.ع'),
                   trailing: const Icon(Icons.edit_outlined),
                   onTap: () async {
                     final controller = SmartAmountController(dinars: AppState.i.rebatePerActivation);
                     final amount = await showSmartAmountDialog<double>(context: context, builder: (ctx) => AlertDialog(
-                      title: const Text('راجع الشركة عن كل مشترك مفعّل'),
+                      title: Text(Tr.t('راجع الشركة عن كل مشترك مفعّل')),
                       content: SmartAmountField(controller: controller),
                       actions: [FilledButton(onPressed: () {
                         if (controller.amount case final double amount) Navigator.pop(ctx, amount);
-                      }, child: const Text('حفظ'))],
+                      }, child: Text(Tr.t('حفظ')))],
                     ));
                     controller.dispose();
                     if (amount != null) await _toggle('rebatePerActivationIqd', amount);
@@ -841,8 +841,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             style:
                                 const TextStyle(fontWeight: FontWeight.w800))),
                     SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(value: 'ar', label: Text('العربية')),
+                      segments: [
+                        ButtonSegment(value: 'ar', label: Text(Tr.t('العربية'))),
                         ButtonSegment(value: 'en', label: Text('English')),
                       ],
                       selected: {settings['language'] == 'en' ? 'en' : 'ar'},
@@ -922,14 +922,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            tooltip: 'تحريك إلى اليمين',
+                            tooltip: Tr.t('تحريك إلى اليمين'),
                             onPressed: position > 2
                                 ? () => _moveNavItem(order, position, -1)
                                 : null,
                             icon: const Icon(Icons.arrow_upward_rounded),
                           ),
                           IconButton(
-                            tooltip: 'تحريك إلى اليسار',
+                            tooltip: Tr.t('تحريك إلى اليسار'),
                             onPressed: position < order.length - 1
                                 ? () => _moveNavItem(order, position, 1)
                                 : null,
@@ -943,7 +943,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('الأسعار', Icons.price_change_outlined, [
                 ListTile(
                   leading: const Icon(Icons.chevron_left),
-                  title: const Text('تعديل الأسعار',
+                  title: Text(Tr.t('تعديل الأسعار'),
                       textAlign: TextAlign.right),
                   subtitle: const Text(
                       'اللوحات والباقات: سعر البيع والتكلفة والربح',
@@ -956,7 +956,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.sell_outlined),
-                  title: const Text('السعر الافتراضي لكل الباقات',
+                  title: Text(Tr.t('السعر الافتراضي لكل الباقات'),
                       textAlign: TextAlign.right),
                   subtitle: Text(
                     '${NumberFormat('#,##0', 'en').format(AppState.i.planPrice(''))} د.ع — يُستخدم لأي باقة ما إلها سعر خاص',
@@ -970,42 +970,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Icons.business_outlined, [
                 _settingEditor(
                   context,
-                  title: 'اسم المكتب  {officeName}',
+                  title: Tr.t('اسم المكتب  {officeName}'),
                   keyName: 'officeName',
                   value: '${settings['officeName'] ?? ''}',
                   icon: Icons.business_outlined,
                 ),
                 _settingEditor(
                   context,
-                  title: 'رقم المكتب  {officePhone}',
+                  title: Tr.t('رقم المكتب  {officePhone}'),
                   keyName: 'officePhone',
                   value: '${settings['officePhone'] ?? ''}',
                   icon: Icons.phone_outlined,
                 ),
                 _settingEditor(
                   context,
-                  title: 'وقت فتح المكتب  {officeOpen}',
+                  title: Tr.t('وقت فتح المكتب  {officeOpen}'),
                   keyName: 'officeOpen',
                   value: '${settings['officeOpen'] ?? ''}',
                   icon: Icons.lock_open_outlined,
                 ),
                 _settingEditor(
                   context,
-                  title: 'وقت إغلاق المكتب  {officeClose}',
+                  title: Tr.t('وقت إغلاق المكتب  {officeClose}'),
                   keyName: 'officeClose',
                   value: '${settings['officeClose'] ?? ''}',
                   icon: Icons.lock_clock_outlined,
                 ),
                 _settingEditor(
                   context,
-                  title: 'الموقع / العنوان  {officeAddress}',
+                  title: Tr.t('الموقع / العنوان  {officeAddress}'),
                   keyName: 'officeAddress',
                   value: '${settings['officeAddress'] ?? ''}',
                   icon: Icons.location_on_outlined,
                 ),
                 _settingEditor(
                   context,
-                  title: 'رابط الموقع على الخريطة  {officeLocation}',
+                  title: Tr.t('رابط الموقع على الخريطة  {officeLocation}'),
                   keyName: 'officeLocation',
                   value: '${settings['officeLocation'] ?? ''}',
                   icon: Icons.map_outlined,
@@ -1026,8 +1026,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     await _toggle('mobileManualMessaging', null);
                     await _toggle('whatsappMode', value);
                   },
-                  title: const Text('يدوي — فتح واتساب للإرسال'),
-                  subtitle: const Text('تراجع الرسالة وتضغط إرسال بنفسك'),
+                  title: Text(Tr.t('يدوي — فتح واتساب للإرسال')),
+                  subtitle: Text(Tr.t('تراجع الرسالة وتضغط إرسال بنفسك')),
                 ),
                 RadioListTile<String>(
                   value: 'off',
@@ -1036,7 +1036,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     await _toggle('mobileManualMessaging', null);
                     await _toggle('whatsappMode', value);
                   },
-                  title: const Text('إيقاف إشعارات واتساب'),
+                  title: Text(Tr.t('إيقاف إشعارات واتساب')),
                 ),
                 _switchTile(
                   'الإرسال اليدوي من الموبايل',
@@ -1045,7 +1045,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   opensPhoneForOperation(settings),
                 ),
                 ListTile(
-                  title: const Text('طريقة إرسال رسائل العمليات'),
+                  title: Text(Tr.t('طريقة إرسال رسائل العمليات')),
                   subtitle: Text(switch (operationDelivery(settings)) {
                     OperationDelivery.gateway => 'إرسال عبر MILANO Connect',
                     OperationDelivery.off => 'متوقفة وفق الإعداد المحفوظ',
@@ -1065,15 +1065,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   'hideHoursInWhatsApp',
                   settings['hideHoursInWhatsApp'] == true,
                 ),
-                const Padding(
+                Padding(
                   padding: EdgeInsets.fromLTRB(16, 10, 16, 2),
-                  child: Text('الأحداث التي تفتح واتساب بالرسالة جاهزة',
+                  child: Text(Tr.t('الأحداث التي تفتح واتساب بالرسالة جاهزة'),
                       textAlign: TextAlign.right,
                       style: TextStyle(fontWeight: FontWeight.w800)),
                 ),
-                const Padding(
+                Padding(
                   padding: EdgeInsets.fromLTRB(16, 10, 16, 2),
-                  child: Text('إشعارات التطبيق',
+                  child: Text(Tr.t('إشعارات التطبيق'),
                       textAlign: TextAlign.right,
                       style: TextStyle(fontWeight: FontWeight.w800)),
                 ),
@@ -1113,7 +1113,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Divider(),
                 ListTile(
                   leading: const Icon(Icons.verified_outlined),
-                  title: const Text('اعتماد القوالب الرسمية', textAlign: TextAlign.right),
+                  title: Text(Tr.t('اعتماد القوالب الرسمية'), textAlign: TextAlign.right),
                   subtitle: const Text(
                       'يطبّق القوالب الرسمية على كل الرسائل بعد حفظ نسخة من قوالبك (تكدر ترجعها)',
                       textAlign: TextAlign.right,
@@ -1123,7 +1123,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (MessageTemplates.backups().isNotEmpty)
                   ListTile(
                     leading: const Icon(Icons.restore_rounded),
-                    title: const Text('استعادة القوالب السابقة', textAlign: TextAlign.right),
+                    title: Text(Tr.t('استعادة القوالب السابقة'), textAlign: TextAlign.right),
                     onTap: () => restorePreviousTemplates(context, MilanoConnect.i),
                   ),
                 for (final template in MessageTemplates.all)
@@ -1176,8 +1176,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                 ),
                 ListTile(
-                  title: const Text('عدد المنقطعين لإطلاق التنبيه'),
-                  subtitle: const Text('منقطعين مع بعض على نفس الفات'),
+                  title: Text(Tr.t('عدد المنقطعين لإطلاق التنبيه')),
+                  subtitle: Text(Tr.t('منقطعين مع بعض على نفس الفات')),
                   trailing: DropdownButton<int>(
                     value: ((settings['fatAlertThreshold'] is num
                                 ? (settings['fatAlertThreshold'] as num).toInt()
@@ -1203,14 +1203,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('إقفال الحساب والأرشيف', Icons.event_available_rounded, [
                 ListTile(
                   leading: const Icon(Icons.lock_clock_rounded),
-                  title: const Text('إقفال الحساب (نهاية الدورة)'),
+                  title: Text(Tr.t('إقفال الحساب (نهاية الدورة)')),
                   subtitle: const Text(
                       'يحفظ ملخص الشهر وحساب المالك، ويبقى المدينون بالأرشيف'),
                   onTap: () => showCloseMonthDialog(context),
                 ),
                 ListTile(
                   leading: const Icon(Icons.inventory_2_rounded),
-                  title: const Text('أرشيف الشهور'),
+                  title: Text(Tr.t('أرشيف الشهور')),
                   subtitle: Text(
                       'الشهور المقفولة: ${AppState.i.closedPeriods.length}'),
                   onTap: () => Navigator.push(
@@ -1221,7 +1221,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 ListTile(
                   leading: const Icon(Icons.fact_check_rounded),
-                  title: const Text('مركز العمليات المالية'),
+                  title: Text(Tr.t('مركز العمليات المالية')),
                   subtitle: Text(
                       'تحتاج مراجعة: ${AppState.i.reviewIntentCount} · معلّقة: ${AppState.i.pendingDebtIntentCount - AppState.i.reviewIntentCount}'),
                   onTap: () => Navigator.push(
@@ -1233,9 +1233,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ]),
               _sec('الأمان', Icons.lock_outline_rounded, [
                 SwitchListTile(
-                  secondary: const Icon(Icons.face_rounded),
-                  title: const Text('قفل التطبيق ببصمة الوجه'),
-                  subtitle: const Text(
+                  secondary: Icon(Icons.face_rounded),
+                  title: Text(Tr.t('قفل التطبيق ببصمة الوجه')),
+                  subtitle: Text(
                     'يطلب بصمة الوجه عند فتح التطبيق وبعد غيابه عن المدة المحددة. إن فشلت تستخدم رمز قفل الجوال.',
                   ),
                   value: AppState.i.settings['faceIdLock'] == true,
@@ -1244,13 +1244,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     if (v) {
                       final auth = LocalAuthService.instance;
                       if (!await auth.biometricAvailable()) {
-                        messenger.showSnackBar(const SnackBar(
-                            content: Text('الجهاز لا يدعم بصمة الوجه أو القفل')));
+                        messenger.showSnackBar(SnackBar(
+                            content: Text(Tr.t('الجهاز لا يدعم بصمة الوجه أو القفل'))));
                         return;
                       }
                       if (!await auth.verifyBiometric()) {
-                        messenger.showSnackBar(const SnackBar(
-                            content: Text('ما اشتغل القفل: فشلت المصادقة')));
+                        messenger.showSnackBar(SnackBar(
+                            content: Text(Tr.t('ما اشتغل القفل: فشلت المصادقة'))));
                         return;
                       }
                     }
@@ -1259,18 +1259,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 if (AppState.i.settings['faceIdLock'] == true)
                   ListTile(
-                    leading: const Icon(Icons.timer_outlined),
-                    title: const Text('اطلب البصمة بعد غياب'),
+                    leading: Icon(Icons.timer_outlined),
+                    title: Text(Tr.t('اطلب البصمة بعد غياب')),
                     trailing: DropdownButton<int>(
                       value: ((AppState.i.settings['faceIdLockMinutes']
                                   as num?)
                               ?.toInt()) ??
                           2,
-                      items: const [
-                        DropdownMenuItem(value: 1, child: Text('دقيقة')),
-                        DropdownMenuItem(value: 2, child: Text('دقيقتين')),
-                        DropdownMenuItem(value: 5, child: Text('5 دقائق')),
-                        DropdownMenuItem(value: 10, child: Text('10 دقائق')),
+                      items: [
+                        DropdownMenuItem(value: 1, child: Text(Tr.t('دقيقة'))),
+                        DropdownMenuItem(value: 2, child: Text(Tr.t('دقيقتين'))),
+                        DropdownMenuItem(value: 5, child: Text(Tr.t('5 دقائق'))),
+                        DropdownMenuItem(value: 10, child: Text(Tr.t('10 دقائق'))),
                       ],
                       onChanged: (m) => AppState.i
                           .setSetting('faceIdLockMinutes', m ?? 2),
@@ -1287,14 +1287,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (defaultTargetPlatform == TargetPlatform.windows)
                   ListTile(
                     leading: const Icon(Icons.vpn_key_outlined),
-                    title: const Text('بيانات Google للويندوز'),
+                    title: Text(Tr.t('بيانات Google للويندوز')),
                     subtitle: const Text(
                         'معرّف عميل Desktop app من Google Cloud (مرة واحدة)'),
                     onTap: _editDesktopClient,
                   ),
                 SwitchListTile(
                   secondary: const Icon(Icons.cloud_upload_outlined),
-                  title: const Text('نسخ تلقائي إلى Google Drive'),
+                  title: Text(Tr.t('نسخ تلقائي إلى Google Drive')),
                   subtitle: Text(
                     '${AppState.i.settings['cloudBackupGoogleEmail'] ?? 'اربط حساب Google أولاً'}',
                     textDirection: ui.TextDirection.ltr,
@@ -1338,14 +1338,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 }
                               },
                         icon: const Icon(Icons.link_off_rounded),
-                        label: const Text('فصل حساب Google'),
+                        label: Text(Tr.t('فصل حساب Google')),
                       ),
                     ),
                   ),
                 if (defaultTargetPlatform == TargetPlatform.iOS) ...[
                   SwitchListTile(
                     secondary: const Icon(Icons.cloud_circle_outlined),
-                    title: const Text('نسخ تلقائي إلى iCloud Drive'),
+                    title: Text(Tr.t('نسخ تلقائي إلى iCloud Drive')),
                     subtitle: Text(
                       _iCloudAvailable
                           ? 'يحفظ أحدث نسخة في حاوية التطبيق على iCloud'
@@ -1358,13 +1358,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         : _setICloudAutoBackup,
                   ),
                 ] else
-                  const ListTile(
+                  ListTile(
                     leading: Icon(Icons.info_outline_rounded),
-                    title: Text('iCloud Drive متاح على iPhone وiPad بس'),
+                    title: Text(Tr.t('iCloud Drive متاح على iPhone وiPad بس')),
                   ),
                 ListTile(
                   leading: const Icon(Icons.folder_open),
-                  title: const Text('فتح مجلد النسخ في Google Drive'),
+                  title: Text(Tr.t('فتح مجلد النسخ في Google Drive')),
                   onTap: _busy ? null : () async {
                     try {
                       final uri = await CloudBackupService.instance.driveFolderUri();
@@ -1405,7 +1405,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: FilledButton.icon(
                       onPressed: _busy ? null : _uploadCloudNow,
                       icon: const Icon(Icons.cloud_upload_rounded),
-                      label: const Text('رفع نسخة هسه'),
+                      label: Text(Tr.t('رفع نسخة هسه')),
                     ),
                   ),
                 ),
@@ -1417,7 +1417,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         child: OutlinedButton.icon(
                           onPressed: _busy ? null : _importBackup,
                           icon: const Icon(Icons.restore_rounded),
-                          label: const Text('استعادة نسخة'),
+                          label: Text(Tr.t('استعادة نسخة')),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1425,7 +1425,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         child: FilledButton.icon(
                           onPressed: _busy ? null : _exportBackup,
                           icon: const Icon(Icons.save_alt_rounded),
-                          label: const Text('حفظ نسخة'),
+                          label: Text(Tr.t('حفظ نسخة')),
                         ),
                       ),
                     ],
@@ -1438,7 +1438,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _busy ? null : _restoreFromDrive,
                       icon: const Icon(Icons.cloud_download_rounded),
-                      label: const Text('استعادة من Google Drive'),
+                      label: Text(Tr.t('استعادة من Google Drive')),
                     ),
                   ),
                 ),
@@ -1448,30 +1448,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       onPressed: _busy ? null : _pickSnapshot,
-                      icon: const Icon(Icons.history_rounded),
-                      label: const Text('النسخ السابقة في Drive'),
+                      icon: Icon(Icons.history_rounded),
+                      label: Text(Tr.t('النسخ السابقة في Drive')),
                     ),
                   ),
                 ),
                 if (_busy)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.all(12),
                     child: Center(child: CircularProgressIndicator()),
                   ),
               ]),
-              _sec('معلومات التطبيق', Icons.info_outline_rounded, const [
+              _sec('معلومات التطبيق', Icons.info_outline_rounded, [
                 ListTile(
-                  title: Text('إدارة المشتركين'),
+                  title: Text(Tr.t('إدارة المشتركين')),
                   subtitle: Text('الإصدار $appVersion'),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(
-                  title: Text('التطوير'),
-                  subtitle: Text('علوش ميلانو'),
+                  title: Text(Tr.t('التطوير')),
+                  subtitle: Text(Tr.t('علوش ميلانو')),
                   leading: Icon(Icons.code_rounded),
                 ),
                 ListTile(
-                  title: Text('التخزين'),
+                  title: Text(Tr.t('التخزين')),
                   subtitle: Text(
                     'محلي على الجهاز؛ لا تُرسل بيانات الدخول ضمن النسخة الاحتياطية',
                   ),
@@ -1611,7 +1611,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: TextField(
           onChanged: (v) => setState(() => _query = v.trim()),
           decoration: InputDecoration(
-            hintText: 'ابحث عن إعداد…',
+            hintText: Tr.t('ابحث عن إعداد…'),
             prefixIcon: const Icon(Icons.search_rounded),
             isDense: true,
             filled: true,
@@ -1635,7 +1635,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
-        child: Text('تبديل سريع',
+        child: Text(Tr.t('تبديل سريع'),
             style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
       ),
       Padding(
@@ -1669,9 +1669,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
             leading: Icon(Icons.handyman_outlined, color: cs.primary),
-            title: const Text('أدوات ومعلومات',
+            title: Text(Tr.t('أدوات ومعلومات'),
                 style: TextStyle(fontWeight: FontWeight.w800)),
-            subtitle: const Text('إكسل، الخصوصية، الشروط، حذف الحساب',
+            subtitle: Text(Tr.t('إكسل، الخصوصية، الشروط، حذف الحساب'),
                 style: TextStyle(fontSize: 12)),
             children: [
               for (final t in widget.tools)
@@ -1726,7 +1726,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
-        child: Text('الأقسام',
+        child: Text(Tr.t('الأقسام'),
             style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
       ),
       for (var i = 0; i < _groups.length; i += 2)
@@ -1793,7 +1793,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 40),
               children: [
                 if (matching.isEmpty)
-                  const ListTile(title: Text('هذا الإعداد غير متاح على هذا الجهاز')),
+                  ListTile(title: Text(Tr.t('هذا الإعداد غير متاح على هذا الجهاز'))),
                 for (final section in matching)
                   _sectionCard(section, expanded: true),
               ],
@@ -1827,9 +1827,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _groupGrid(all, settings),
                 if (widget.tools.isNotEmpty) _toolsCard(),
               ] else if (results.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(24),
-                  child: Center(child: Text('ماكو نتائج')),
+                  child: Center(child: Text(Tr.t('ماكو نتائج'))),
                 )
               else
                 for (final s in results) _sectionCard(s, expanded: false),
@@ -1837,7 +1837,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               OutlinedButton.icon(
                 onPressed: _disconnectPortal,
                 icon: const Icon(Icons.logout_rounded),
-                label: const Text('فصل حساب البوابة'),
+                label: Text(Tr.t('فصل حساب البوابة')),
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
@@ -1848,13 +1848,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 icon: const Icon(Icons.link_rounded),
-                label: const Text('ربط حساب المشروع الوطني'),
+                label: Text(Tr.t('ربط حساب المشروع الوطني')),
               ),
               const SizedBox(height: 8),
               TextButton.icon(
                 onPressed: widget.onLocalLogout,
                 icon: const Icon(Icons.person_off_outlined),
-                label: const Text('تسجيل الخروج المحلي'),
+                label: Text(Tr.t('تسجيل الخروج المحلي')),
               ),
             ],
           );

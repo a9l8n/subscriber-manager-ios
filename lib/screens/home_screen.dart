@@ -1,4 +1,5 @@
 import 'debt_control_screen.dart';
+import '../core/i18n.dart';
 import 'cycle_debt_rows.dart';
 import 'dart:async';
 import 'dart:io';
@@ -365,7 +366,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           TasksHeader(count: 0),
           const SizedBox(height: 4),
-          Text('ماكو شي ينتظرك، كل شي تمام',
+          Text(Tr.t('ماكو شي ينتظرك، كل شي تمام'),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
         ]),
@@ -478,11 +479,11 @@ class _HomeScreenState extends State<HomeScreen> {
             });
         return SafeArea(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: Text('ترتيب وإظهار أقسام الرئيسية',
+                child: Text(Tr.t('ترتيب وإظهار أقسام الرئيسية'),
                     style:
                         TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
               ),
@@ -523,7 +524,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.bolt_rounded),
-              title: const Text('تخصيص الإجراءات السريعة'),
+              title: Text(Tr.t('تخصيص الإجراءات السريعة')),
               onTap: () {
                 Navigator.pop(ctx);
                 _customizeActions();
@@ -539,7 +540,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 });
                 save();
               },
-              child: const Text('استعادة الترتيب الافتراضي'),
+              child: Text(Tr.t('استعادة الترتيب الافتراضي')),
             ),
           ]),
         );
@@ -570,11 +571,11 @@ class _HomeScreenState extends State<HomeScreen> {
             });
         return SafeArea(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: Text('الإجراءات السريعة',
+                child: Text(Tr.t('الإجراءات السريعة'),
                     style:
                         TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
               ),
@@ -642,7 +643,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(children: [
         Row(children: [
           IconButton(
-            tooltip: 'القائمة',
+            tooltip: Tr.t('القائمة'),
             onPressed: () => Scaffold.of(context).openDrawer(),
             icon: const Icon(Icons.menu_rounded),
           ),
@@ -662,7 +663,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       size: 20, color: cs.onSurfaceVariant),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text('ابحث عن أي شي بالتطبيق…',
+                    child: Text(Tr.t('ابحث عن أي شي بالتطبيق…'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -677,7 +678,7 @@ class _HomeScreenState extends State<HomeScreen> {
             builder: (_, __) {
               final n = state.notifications.unreadCount;
               return IconButton(
-                tooltip: 'الإشعارات',
+                tooltip: Tr.t('الإشعارات'),
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                     settings: const RouteSettings(
                         name: NotificationNavigator.centerRouteName),
@@ -692,12 +693,12 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           if (state.lastSyncFailed && !state.loading)
             IconButton(
-              tooltip: 'تحديث',
+              tooltip: Tr.t('تحديث'),
               onPressed: state.refresh,
               icon: const Icon(Icons.refresh_rounded),
             ),
           IconButton(
-            tooltip: 'تخصيص الرئيسية',
+            tooltip: Tr.t('تخصيص الرئيسية'),
             onPressed: _customize,
             icon: const Icon(Icons.tune_rounded),
           ),
@@ -813,7 +814,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Icon(Icons.account_balance_wallet_rounded,
               size: 16, color: cs.primary),
           const SizedBox(width: 6),
-          Text('الإدارة المالية',
+          Text(Tr.t('الإدارة المالية'),
               style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
           const Spacer(),
           InkWell(
@@ -830,11 +831,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ]),
         const SizedBox(height: 4),
-        Text('مقبوضات اليوم',
+        Text(Tr.t('مقبوضات اليوم'),
             style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
         InkWell(
           onTap: () => FinanceDetailScreen.open(context,
-              title: 'مقبوضات اليوم',
+              title: Tr.t('مقبوضات اليوم'),
               period: FinPeriod.today,
               kinds: finIncomeKinds),
           child: Row(
@@ -851,7 +852,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       style: const TextStyle(
                           fontSize: 28, fontWeight: FontWeight.w800)),
                 const SizedBox(width: 6),
-                Text('د.ع',
+                Text(Tr.t('د.ع'),
                     style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
                 if (pct != null) ...[
                   const Spacer(),
@@ -879,14 +880,14 @@ class _HomeScreenState extends State<HomeScreen> {
           mini('مقبوضات اليوم', v(todayFin.collected - todayFin.priorDebtCollected),
               cs.onSurface,
               () => FinanceDetailScreen.open(context,
-                  title: 'مقبوضات اليوم',
+                  title: Tr.t('مقبوضات اليوم'),
                   period: FinPeriod.today,
                   kinds: finIncomeKinds),
               icon: Icons.today_rounded),
           mini('مقبوضات اشتراكات الدورة', v(fin.cycleSubscriptionReceipts),
               cs.onSurface,
               () => FinanceDetailScreen.open(context,
-                  title: 'مقبوضات اشتراكات الدورة',
+                  title: Tr.t('مقبوضات اشتراكات الدورة'),
                   period: FinPeriod.cycle,
                   kinds: finIncomeKinds),
               icon: Icons.south_rounded),
@@ -911,7 +912,7 @@ class _HomeScreenState extends State<HomeScreen> {
           mini('مصاريف الدورة', hasExpenses ? v(expenses) : 'لا مصاريف مسجلة',
               cs.onSurface,
               () => FinanceDetailScreen.open(context,
-                  title: 'مصاريف الدورة',
+                  title: Tr.t('مصاريف الدورة'),
                   period: FinPeriod.cycle,
                   kinds: const {FinKind.expense}),
               icon: Icons.north_rounded),
@@ -1032,7 +1033,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Icon(Icons.groups_rounded, color: fg, size: 20),
             const SizedBox(width: 6),
             Flexible(
-              child: Text('إجمالي المشتركين',
+              child: Text(Tr.t('إجمالي المشتركين'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1075,7 +1076,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         fontWeight: FontWeight.w900,
                         color: cs.onSurface)),
                 const SizedBox(width: 8),
-                Text('مشترك', style: TextStyle(color: cs.onSurfaceVariant)),
+                Text(Tr.t('مشترك'), style: TextStyle(color: cs.onSurfaceVariant)),
                 const Spacer(),
                 Text('${(frac * 100).round()}% متصل هسه',
                     style: TextStyle(
@@ -1211,7 +1212,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Row(children: [
           Icon(Icons.public_rounded, size: 18, color: cs.primary),
           const SizedBox(width: 6),
-          const Text('المشروع الوطني',
+          Text(Tr.t('المشروع الوطني'),
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
           const Spacer(),
           Container(
@@ -1246,7 +1247,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: OutlinedButton.icon(
               onPressed: () => _push(const SyncProgressScreen()),
               icon: const Icon(Icons.sync_rounded, size: 18),
-              label: const Text('المزامنة'),
+              label: Text(Tr.t('المزامنة')),
             ),
           ),
           const SizedBox(width: 8),
@@ -1254,7 +1255,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: OutlinedButton.icon(
               onPressed: () => _push(const LinkPanelScreen()),
               icon: const Icon(Icons.manage_accounts_rounded, size: 18),
-              label: const Text('إدارة الحساب'),
+              label: Text(Tr.t('إدارة الحساب')),
             ),
           ),
         ]),
@@ -1336,8 +1337,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return _card(
       child: Column(children: [
         Row(children: [
-          const Flexible(
-            child: Text('آخر النشاطات',
+          Flexible(
+            child: Text(Tr.t('آخر النشاطات'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
@@ -1347,7 +1348,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onTap: () => _push(const OpsLogScreen()),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Text('السجل الكامل ›',
+              child: Text(Tr.t('السجل الكامل ›'),
                   maxLines: 1,
                   style: TextStyle(
                       fontSize: 12,
@@ -1359,7 +1360,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (top.isEmpty)
           Padding(
             padding: const EdgeInsets.all(14),
-            child: Text('ماكو حركات بعد',
+            child: Text(Tr.t('ماكو حركات بعد'),
                 style: TextStyle(color: cs.onSurfaceVariant)),
           ),
         for (final t in top)
