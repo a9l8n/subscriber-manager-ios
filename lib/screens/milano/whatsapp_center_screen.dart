@@ -1,4 +1,5 @@
 import '../settings_screen.dart';
+import '../../core/i18n.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -81,20 +82,20 @@ class _WhatsAppCenterScreenState extends State<WhatsAppCenterScreen> {
       initialIndex: widget.initialTab,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('مركز الواتساب الذكي'),
+          title: Text(Tr.t('مركز الواتساب الذكي')),
           actions: [
             IconButton(
-              tooltip: 'إعدادات الرسائل والتنبيهات',
+              tooltip: Tr.t('إعدادات الرسائل والتنبيهات'),
               icon: const Icon(Icons.settings_outlined),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => Scaffold(
-                  appBar: AppBar(title: const Text('إعدادات الرسائل والتنبيهات')),
+                  appBar: AppBar(title: Text(Tr.t('إعدادات الرسائل والتنبيهات'))),
                   body: SettingsScreen(messagingOnly: true, onLocalLogout: () {}),
                 ),
               )),
             ),
             IconButton(
-              tooltip: 'الموافقات',
+              tooltip: Tr.t('الموافقات'),
               icon: const Icon(Icons.how_to_reg_outlined),
               onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => ConsentBulkScreen(m: m))),
@@ -107,7 +108,7 @@ class _WhatsAppCenterScreenState extends State<WhatsAppCenterScreen> {
                       child: SizedBox(
                           width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
                   : IconButton(
-                      tooltip: 'تحديث',
+                      tooltip: Tr.t('تحديث'),
                       icon: const Icon(Icons.refresh_rounded),
                       onPressed: () => _syncCenter(m)),
             ),
@@ -173,7 +174,7 @@ class _EmergencyBar extends StatelessWidget {
                 'والإلغاء ومزامنة البيانات يستمرون.'
             : 'الإرسال يرجع حسب وضع الإرسال الحالي (${MilanoUi.mode(m.mode)}). تأكد إن سبب الإيقاف انحل.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Tr.t('لا'))),
           FilledButton(
               style: on
                   ? FilledButton.styleFrom(backgroundColor: SemanticColors.of(c).bad)
@@ -203,7 +204,7 @@ class _EmergencyBar extends StatelessWidget {
             child: Text('الإيقاف الطارئ مفعّل ${MilanoUi.ago(m.store.emergencyAt, m.now())} — ماكو أي إرسال',
                 style: TextStyle(color: bad, fontWeight: FontWeight.w800)),
           ),
-          FilledButton(onPressed: () => _toggle(context), child: const Text('رفع الإيقاف')),
+          FilledButton(onPressed: () => _toggle(context), child: Text(Tr.t('رفع الإيقاف'))),
         ]),
       );
     }
@@ -218,7 +219,7 @@ class _EmergencyBar extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 12)),
           onPressed: () => _toggle(context),
           icon: const Icon(Icons.front_hand_rounded),
-          label: const Text('إيقاف طارئ لكل الإرسال',
+          label: Text(Tr.t('إيقاف طارئ لكل الإرسال'),
               style: TextStyle(fontWeight: FontWeight.w800)),
         ),
       ),
@@ -237,15 +238,15 @@ class _StatusTab extends StatelessWidget {
       final ok = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: const Text('تفعيل الإرسال التلقائي؟'),
+          title: Text(Tr.t('تفعيل الإرسال التلقائي؟')),
           content: const Text(
               'ينرسل تلقائياً فقط:\n• القواعد المفعّلة بوضع «تلقائي»\n• للمشتركين الموافقين على نفس نوع الرسالة\n'
               '• بعد تحقق السيرفر من حداثة البيانات\n• خارج ساعات الهدوء\n\n'
               'الموافقة غير المحددة تبقى للمراجعة والإرسال اليدوي، والرافض ما ينرسل له شي.\n'
               'ربط واتساب ويب غير رسمي وممكن الحساب يتقيد أو ينحظر.'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('فعّل')),
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Tr.t('لا'))),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Tr.t('فعّل'))),
           ],
         ),
       );
@@ -302,7 +303,7 @@ class _StatusTab extends StatelessWidget {
       onRefresh: () => m.refresh(),
       child: ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 24), children: [
         MilanoCard(
-          title: 'برنامج MILANO Connect Gateway',
+          title: Tr.t('برنامج MILANO Connect Gateway'),
           icon: Icons.dns_outlined,
           tone: serverTone,
           onTap: () => _go(context, CenterTab.servers),
@@ -319,7 +320,7 @@ class _StatusTab extends StatelessWidget {
           ],
         ),
         MilanoCard(
-          title: 'حساب واتساب',
+          title: Tr.t('حساب واتساب'),
           icon: Icons.chat_outlined,
           tone: waText.$2,
           onTap: () => _go(context, CenterTab.servers),
@@ -333,7 +334,7 @@ class _StatusTab extends StatelessWidget {
           ],
         ),
         MilanoCard(
-          title: 'المزامنة والبيانات',
+          title: Tr.t('المزامنة والبيانات'),
           icon: Icons.sync_rounded,
           tone: m.needsSourceRefresh || m.rejectedOps.isNotEmpty ? sc.warn : sc.info,
           onTap: () => _syncSheet(context),
@@ -342,8 +343,8 @@ class _StatusTab extends StatelessWidget {
             MilanoRow('آخر مزامنة مؤكدة', MilanoUi.ago(m.store.lastConfirmedSyncAt ?? s?.lastSyncAt, now)),
             TextButton.icon(
               onPressed: m.synchronizing || m.busy ? null : () => _syncCenter(m),
-              icon: const Icon(Icons.sync), label: const Text('مزامنة الآن')),
-            if (m.synchronizing) const LinearProgressIndicator(),
+              icon: Icon(Icons.sync), label: Text(Tr.t('مزامنة الآن'))),
+            if (m.synchronizing) LinearProgressIndicator(),
             MilanoRow('المشتركون المقبولون في آخر دورة', '${m.syncedSubscribers}'),
             if (m.syncConflicts > 0) MilanoRow('تعارضات المزامنة', '${m.syncConflicts}'),
             if (m.sourceSyncError != null) Text(m.sourceSyncError!),
@@ -352,21 +353,21 @@ class _StatusTab extends StatelessWidget {
             if (m.rejectedOps.isNotEmpty)
               MilanoRow('عمليات مرفوضة تحتاج مراجعة', '${m.rejectedOps.length}', color: sc.warn),
             if (m.needsSourceRefresh)
-              Text('أكو تعارض: نسخة السيرفر أحدث أو مساوية. حدّث البيانات من البوابة قبل أي إرسال.',
+              Text(Tr.t('أكو تعارض: نسخة السيرفر أحدث أو مساوية. حدّث البيانات من البوابة قبل أي إرسال.'),
                   style: TextStyle(color: sc.warn, fontSize: 12.5)),
           ],
         ),
         MilanoCard(
-          title: 'وضع الإرسال',
+          title: Tr.t('وضع الإرسال'),
           icon: Icons.tune_rounded,
           children: [
             SegmentedButton<SendMode>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: SendMode.off, label: Text('متوقف')),
-                ButtonSegment(value: SendMode.manual, label: Text('يدوي')),
-                ButtonSegment(value: SendMode.auto, label: Text('تلقائي')),
-                ButtonSegment(value: SendMode.dryRun, label: Text('تجربة')),
+              segments: [
+                ButtonSegment(value: SendMode.off, label: Text(Tr.t('متوقف'))),
+                ButtonSegment(value: SendMode.manual, label: Text(Tr.t('يدوي'))),
+                ButtonSegment(value: SendMode.auto, label: Text(Tr.t('تلقائي'))),
+                ButtonSegment(value: SendMode.dryRun, label: Text(Tr.t('تجربة'))),
               ],
               selected: {m.mode},
               onSelectionChanged: (v) => _mode(context, v.first),
@@ -417,7 +418,7 @@ class _StatusTab extends StatelessWidget {
           ]),
         const SizedBox(height: 10),
         MilanoCard(
-          title: 'موافقات المشتركين',
+          title: Tr.t('موافقات المشتركين'),
           icon: Icons.how_to_reg_outlined,
           onTap: () => Navigator.of(context)
               .push(MaterialPageRoute(builder: (_) => ConsentBulkScreen(m: m))),
@@ -448,7 +449,7 @@ class _StatusTab extends StatelessWidget {
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             children: [
-              const Text('تفاصيل المزامنة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              Text(Tr.t('تفاصيل المزامنة'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
               MilanoRow('آخر مزامنة كاملة', MilanoUi.time(m.store.lastFullSyncAt)),
               MilanoRow('آخر إرسال للسيرفر', MilanoUi.time(m.store.lastFlushAt)),
               MilanoRow('مصدر بيانات السيرفر', MilanoUi.time(m.status?.dataSourceUpdatedAt)),
@@ -465,23 +466,23 @@ class _StatusTab extends StatelessWidget {
                   }),
                   subtitle: Text('${o['error'] ?? ''}'),
                   trailing: TextButton(
-                      onPressed: () => m.dropRejected('${o['id']}'), child: const Text('شيلها')),
+                      onPressed: () => m.dropRejected('${o['id']}'), child: Text(Tr.t('شيلها'))),
                 ),
               const SizedBox(height: 8),
               FilledButton.icon(
                 onPressed: m.synchronizing || m.busy ? null : () => _syncCenter(m),
                 icon: const Icon(Icons.cloud_download_outlined),
-                label: const Text('مزامنة الآن'),
+                label: Text(Tr.t('مزامنة الآن')),
               ),
               OutlinedButton(
                 onPressed: m.synchronizing || m.busy ? null : () => _syncCenter(m, full: true),
-                child: const Text('مزامنة كاملة'),
+                child: Text(Tr.t('مزامنة كاملة')),
               ),
               const SizedBox(height: 6),
               OutlinedButton.icon(
                 onPressed: () => m.reconnect(),
                 icon: const Icon(Icons.link_rounded),
-                label: const Text('إعادة الربط'),
+                label: Text(Tr.t('إعادة الربط')),
               ),
             ],
           ),
@@ -620,7 +621,7 @@ class _QueueTabState extends State<_QueueTab> with AutomaticKeepAliveClientMixin
           TextButton.icon(
             onPressed: m.busy || m.synchronizing ? null : () => _syncCenter(m),
             icon: const Icon(Icons.refresh),
-            label: const Text('فحص القواعد وتحديث الطابور'),
+            label: Text(Tr.t('فحص القواعد وتحديث الطابور')),
           ),
           Text('مؤهلون ${m.eligibleSubscribers} · مستبعدون ${m.excludedSubscribers} · للمراجعة ${m.review.where((c) => c.needsReview || c.manualOnly).length}'),
           if (next != null)
@@ -632,10 +633,10 @@ class _QueueTabState extends State<_QueueTab> with AutomaticKeepAliveClientMixin
         child: TextField(
           controller: _search,
           onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             isDense: true,
             prefixIcon: Icon(Icons.search_rounded),
-            hintText: 'ابحث باسم المشترك',
+            hintText: Tr.t('ابحث باسم المشترك'),
             border: OutlineInputBorder(),
           ),
         ),
@@ -653,27 +654,27 @@ class _QueueTabState extends State<_QueueTab> with AutomaticKeepAliveClientMixin
         ]),
       ),
       Padding(
-        padding: const EdgeInsets.fromLTRB(12, 2, 12, 0),
+        padding: EdgeInsets.fromLTRB(12, 2, 12, 0),
         child: Row(children: [
           Expanded(
             child: DropdownButton<String>(
               isExpanded: true,
               value: type,
               items: [
-                const DropdownMenuItem(value: '', child: Text('كل الأنواع')),
+                DropdownMenuItem(value: '', child: Text(Tr.t('كل الأنواع'))),
                 for (final k in MilanoCatalog.kinds)
                   DropdownMenuItem(value: k.type, child: Text(k.label)),
               ],
               onChanged: (v) => setState(() => type = v ?? ''),
             ),
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: 8),
           DropdownButton<int>(
             value: days,
-            items: const [
-              DropdownMenuItem(value: 0, child: Text('كل التواريخ')),
-              DropdownMenuItem(value: 1, child: Text('اليوم')),
-              DropdownMenuItem(value: 7, child: Text('أسبوع')),
+            items: [
+              DropdownMenuItem(value: 0, child: Text(Tr.t('كل التواريخ'))),
+              DropdownMenuItem(value: 1, child: Text(Tr.t('اليوم'))),
+              DropdownMenuItem(value: 7, child: Text(Tr.t('أسبوع'))),
             ],
             onChanged: (v) => setState(() => days = v ?? 0),
           ),
@@ -755,11 +756,11 @@ Future<void> askManualSent(BuildContext context, MilanoConnect m, String subId, 
   final yes = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
-      title: const Text('انرسلت الرسالة فعلاً؟'),
-      content: const Text('نسجّلها بسجل التواصل (و«آخر تذكير» إذا كانت تذكير) بس بعد تأكيدك.'),
+      title: Text(Tr.t('انرسلت الرسالة فعلاً؟')),
+      content: Text(Tr.t('نسجّلها بسجل التواصل (و«آخر تذكير» إذا كانت تذكير) بس بعد تأكيدك.')),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا، ما انرسلت')),
-        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('إي، انرسلت')),
+        TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Tr.t('لا، ما انرسلت'))),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Tr.t('إي، انرسلت'))),
       ],
     ),
   );
@@ -813,10 +814,10 @@ class QueueTile extends StatelessWidget {
           Text('${MilanoCatalog.label(q.eventType)} • ${MilanoUi.time(q.at)}',
               style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5)),
           if (srv != null && srv.status == MessageStatus.queued)
-            Text('السيرفر استلمها بس، هذا مو دليل إرسال.',
+            Text(Tr.t('السيرفر استلمها بس، هذا مو دليل إرسال.'),
                 style: TextStyle(color: cs.onSurfaceVariant, fontSize: 11.5)),
           if (srv != null && srv.status == MessageStatus.unknown)
-            Text('حالتها مجهولة (يمكن انقطع البرنامج أثناء الإرسال) — ما تنعاد تلقائياً.',
+            Text(Tr.t('حالتها مجهولة (يمكن انقطع البرنامج أثناء الإرسال) — ما تنعاد تلقائياً.'),
                 style: TextStyle(color: sc.warn, fontSize: 11.5)),
           if (hold != null) ...[
             const SizedBox(height: 6),
@@ -848,7 +849,7 @@ class QueueTile extends StatelessWidget {
               TextButton.icon(
                 onPressed: () => _preview(context, local.message.text),
                 icon: const Icon(Icons.visibility_outlined, size: 18),
-                label: const Text('النص'),
+                label: Text(Tr.t('النص')),
               ),
               TextButton.icon(
                 onPressed: () async {
@@ -861,7 +862,7 @@ class QueueTile extends StatelessWidget {
                   }
                 },
                 icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                label: const Text('افتح واتساب'),
+                label: Text(Tr.t('افتح واتساب')),
               ),
               if (!q.manualOnly && m.configured && !m.emergency)
                 TextButton.icon(
@@ -872,7 +873,7 @@ class QueueTile extends StatelessWidget {
                   icon: const Icon(Icons.send_rounded, size: 18),
                   label: Text(local.message.dryRun ? 'جرّبها' : 'أرسل عبر السيرفر'),
                 ),
-              TextButton(onPressed: () => m.dismiss(local), child: const Text('تجاهل')),
+              TextButton(onPressed: () => m.dismiss(local), child: Text(Tr.t('تجاهل'))),
             ],
             if (srv != null && srv.status.cancellable && m.supports('cancel'))
               TextButton.icon(
@@ -881,7 +882,7 @@ class QueueTile extends StatelessWidget {
                   if (e != null && context.mounted) _toast(context, e);
                 },
                 icon: const Icon(Icons.cancel_outlined, size: 18),
-                label: const Text('إلغاء'),
+                label: Text(Tr.t('إلغاء')),
               ),
             if (srv != null && srv.status.retryable)
               TextButton.icon(
@@ -968,17 +969,17 @@ class _LogTabState extends State<_LogTab> {
         child: TextField(
           controller: _search,
           onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             isDense: true,
             prefixIcon: Icon(Icons.search_rounded),
-            hintText: 'ابحث باسم المشترك',
+            hintText: Tr.t('ابحث باسم المشترك'),
             border: OutlineInputBorder(),
           ),
         ),
       ),
       Expanded(
         child: items.isEmpty
-            ? const Center(child: Text('ماكو مراسلات مسجّلة بعد'))
+            ? Center(child: Text(Tr.t('ماكو مراسلات مسجّلة بعد')))
             : ListView.builder(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                 itemCount: items.length,
@@ -1035,7 +1036,7 @@ class _RulesTab extends StatelessWidget {
       ),
       const SizedBox(height: 8),
       MilanoCard(
-        title: 'ساعات الهدوء',
+        title: Tr.t('ساعات الهدوء'),
         icon: Icons.bedtime_outlined,
         trailing: Switch(
             value: st.quietEnabled, onChanged: (v) => m.setQuietHours(enabled: v)),
@@ -1062,7 +1063,7 @@ class _RulesTab extends StatelessWidget {
             ),
           ]),
           const SizedBox(height: 4),
-          Text('أي رسالة وقتها داخل الفترة تتأجل لنهايتها.',
+          Text(Tr.t('أي رسالة وقتها داخل الفترة تتأجل لنهايتها.'),
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
         ],
       ),
@@ -1143,21 +1144,21 @@ class _RuleEditorState extends State<_RuleEditor> {
         padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
         child: SingleChildScrollView(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(k.label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            Text(k.label, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             Text(k.hint, style: TextStyle(color: cs.onSurfaceVariant)),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('القاعدة مفعّلة'),
+              title: Text(Tr.t('القاعدة مفعّلة')),
               value: r.enabled,
               onChanged: (v) => setState(() => r = r.copyWith(enabled: v)),
             ),
-            const Text('طريقة الإرسال', style: TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
+            Text(Tr.t('طريقة الإرسال'), style: TextStyle(fontWeight: FontWeight.w700)),
+            SizedBox(height: 6),
             SegmentedButton<RuleMode>(
-              segments: const [
-                ButtonSegment(value: RuleMode.review, label: Text('مراجعة')),
-                ButtonSegment(value: RuleMode.auto, label: Text('تلقائي')),
-                ButtonSegment(value: RuleMode.off, label: Text('متوقفة')),
+              segments: [
+                ButtonSegment(value: RuleMode.review, label: Text(Tr.t('مراجعة'))),
+                ButtonSegment(value: RuleMode.auto, label: Text(Tr.t('تلقائي'))),
+                ButtonSegment(value: RuleMode.off, label: Text(Tr.t('متوقفة'))),
               ],
               selected: {r.mode},
               onSelectionChanged: (v) => setState(() => r = r.copyWith(mode: v.first)),
@@ -1165,20 +1166,20 @@ class _RuleEditorState extends State<_RuleEditor> {
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               value: variant,
-              decoration: const InputDecoration(labelText: 'القالب المستخدم'),
+              decoration: InputDecoration(labelText: Tr.t('القالب المستخدم')),
               items: [
-                const DropdownMenuItem(value: 'default', child: Text('الافتراضي')),
+                DropdownMenuItem(value: 'default', child: Text(Tr.t('الافتراضي'))),
                 for (final v in m.variantsOf(k.type))
                   DropdownMenuItem(value: v.id, child: Text(v.name)),
               ],
               onChanged: (v) => setState(() => variant = v ?? 'default'),
             ),
             if (k.timed) ...[
-              const SizedBox(height: 12),
+              SizedBox(height: 12),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.schedule_rounded),
-                title: const Text('وقت الإرسال (بغداد)'),
+                leading: Icon(Icons.schedule_rounded),
+                title: Text(Tr.t('وقت الإرسال (بغداد)')),
                 trailing: Text(
                     '${(r.sendAtMinutes ~/ 60).toString().padLeft(2, '0')}:${(r.sendAtMinutes % 60).toString().padLeft(2, '0')}'),
                 onTap: () async {
@@ -1188,7 +1189,7 @@ class _RuleEditorState extends State<_RuleEditor> {
                   if (t != null) setState(() => r = r.copyWith(sendAtMinutes: t.hour * 60 + t.minute));
                 },
               ),
-              const Text('أيام الإرسال', style: TextStyle(fontWeight: FontWeight.w700)),
+              Text(Tr.t('أيام الإرسال'), style: TextStyle(fontWeight: FontWeight.w700)),
               Wrap(spacing: 6, children: [
                 for (final e in MilanoUi.weekdays.entries)
                   FilterChip(
@@ -1203,10 +1204,10 @@ class _RuleEditorState extends State<_RuleEditor> {
               ]),
             ],
             if (k.type == 'afterExpiry') ...[
-              const SizedBox(height: 12),
+              SizedBox(height: 12),
               DropdownButtonFormField<int>(
                 value: r.afterDays > 0 ? r.afterDays : 1,
-                decoration: const InputDecoration(labelText: 'الإرسال بعد الانتهاء بعدد أيام'),
+                decoration: InputDecoration(labelText: Tr.t('الإرسال بعد الانتهاء بعدد أيام')),
                 items: [
                   for (var d = 1; d <= RuleConfig.maxAfterDays; d++)
                     DropdownMenuItem(value: d, child: Text('$d')),
@@ -1215,24 +1216,24 @@ class _RuleEditorState extends State<_RuleEditor> {
               ),
             ],
             if (k.type == 'debtReminder') ...[
-              const SizedBox(height: 12),
+              SizedBox(height: 12),
               DropdownButtonFormField<int>(
                 value: [24, 48, 72, 168, 336].contains(r.dedupeHours) ? r.dedupeHours : 168,
-                decoration: const InputDecoration(labelText: 'ما يتكرر التذكير قبل'),
-                items: const [
-                  DropdownMenuItem(value: 24, child: Text('يوم')),
-                  DropdownMenuItem(value: 48, child: Text('يومين')),
-                  DropdownMenuItem(value: 72, child: Text('3 أيام')),
-                  DropdownMenuItem(value: 168, child: Text('أسبوع')),
-                  DropdownMenuItem(value: 336, child: Text('أسبوعين')),
+                decoration: InputDecoration(labelText: Tr.t('ما يتكرر التذكير قبل')),
+                items: [
+                  DropdownMenuItem(value: 24, child: Text(Tr.t('يوم'))),
+                  DropdownMenuItem(value: 48, child: Text(Tr.t('يومين'))),
+                  DropdownMenuItem(value: 72, child: Text(Tr.t('3 أيام'))),
+                  DropdownMenuItem(value: 168, child: Text(Tr.t('أسبوع'))),
+                  DropdownMenuItem(value: 336, child: Text(Tr.t('أسبوعين'))),
                 ],
                 onChanged: (v) => setState(() => r = r.copyWith(dedupeHours: v)),
               ),
-              const SizedBox(height: 8),
+              SizedBox(height: 8),
               SmartAmountField(
                 controller: _minDebt,
                 decoration: InputDecoration(
-                  labelText: 'أقل دين لإرسال التذكير',
+                  labelText: Tr.t('أقل دين لإرسال التذكير'),
                   errorText: _missingMinimum ? 'أدخل الحد الأدنى، أو صفر لإلغاء الحد' : null,
                 ),
                 onChanged: (_) {
@@ -1240,16 +1241,16 @@ class _RuleEditorState extends State<_RuleEditor> {
                 },
               ),
             ],
-            const SizedBox(height: 12),
+            SizedBox(height: 12),
             DropdownButtonFormField<int>(
               value: [60, 180, 360, 720, 1440].contains(r.maxDataAgeMinutes) ? r.maxDataAgeMinutes : 720,
-              decoration: const InputDecoration(labelText: 'أقصى عمر لبيانات المشترك قبل الإرسال'),
-              items: const [
-                DropdownMenuItem(value: 60, child: Text('ساعة')),
-                DropdownMenuItem(value: 180, child: Text('3 ساعات')),
-                DropdownMenuItem(value: 360, child: Text('6 ساعات')),
-                DropdownMenuItem(value: 720, child: Text('12 ساعة')),
-                DropdownMenuItem(value: 1440, child: Text('يوم')),
+              decoration: InputDecoration(labelText: Tr.t('أقصى عمر لبيانات المشترك قبل الإرسال')),
+              items: [
+                DropdownMenuItem(value: 60, child: Text(Tr.t('ساعة'))),
+                DropdownMenuItem(value: 180, child: Text(Tr.t('3 ساعات'))),
+                DropdownMenuItem(value: 360, child: Text(Tr.t('6 ساعات'))),
+                DropdownMenuItem(value: 720, child: Text(Tr.t('12 ساعة'))),
+                DropdownMenuItem(value: 1440, child: Text(Tr.t('يوم'))),
               ],
               onChanged: (v) => setState(() => r = r.copyWith(maxDataAgeMinutes: v)),
             ),
@@ -1275,7 +1276,7 @@ class _RuleEditorState extends State<_RuleEditor> {
                 if (variant != m.activeVariant(k.type)) m.activateVariant(k.type, variant);
                 Navigator.pop(context);
               },
-              child: const Text('حفظ القاعدة'),
+              child: Text(Tr.t('حفظ القاعدة')),
             ),
           ]),
         ),
@@ -1303,7 +1304,7 @@ class _TemplatesTab extends StatelessWidget {
           child: FilledButton.icon(
             onPressed: () => adoptOfficialTemplates(context, m),
             icon: const Icon(Icons.verified_outlined, size: 18),
-            label: const Text('اعتماد القوالب الرسمية'),
+            label: Text(Tr.t('اعتماد القوالب الرسمية')),
           ),
         ),
         const SizedBox(width: 8),
@@ -1312,7 +1313,7 @@ class _TemplatesTab extends StatelessWidget {
               ? null
               : () => restorePreviousTemplates(context, m),
           icon: const Icon(Icons.restore_rounded, size: 18),
-          label: const Text('استعادة السابقة'),
+          label: Text(Tr.t('استعادة السابقة')),
         ),
       ]),
       const SizedBox(height: 8),
@@ -1365,8 +1366,8 @@ class _OfficeFieldDialogState extends State<_OfficeFieldDialog> {
         title: Text(widget.label),
         content: TextField(controller: _controller, minLines: 1, maxLines: 4, autofocus: true),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, _controller.text.trim()), child: const Text('حفظ')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(Tr.t('إلغاء'))),
+          FilledButton(onPressed: () => Navigator.pop(context, _controller.text.trim()), child: Text(Tr.t('حفظ'))),
         ],
       );
 }
@@ -1409,7 +1410,7 @@ class _OfficeTab extends StatelessWidget {
           const SizedBox(height: 8),
           for (final (key, label, icon) in _fields)
             Card(
-              margin: const EdgeInsets.only(bottom: 6),
+              margin: EdgeInsets.only(bottom: 6),
               child: ListTile(
                 leading: Icon(icon),
                 title: Text('$label  {$key}'),
@@ -1419,21 +1420,21 @@ class _OfficeTab extends StatelessWidget {
                         : '${st[key]}',
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis),
-                trailing: const Icon(Icons.edit_outlined),
+                trailing: Icon(Icons.edit_outlined),
                 onTap: () => _edit(context, key, label, '${st[key] ?? ''}'),
               ),
             ),
-          const SizedBox(height: 14),
-          const Text('طرق الدفع',
+          SizedBox(height: 14),
+          Text(Tr.t('طرق الدفع'),
               key: ValueKey('payment-methods-title'),
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
-          const SizedBox(height: 4),
+          SizedBox(height: 4),
           Text(
             'تعليمات دفع تظهر بالرسائل اللي بيها مستحقات فقط (مو بتأكيد التسديد الكامل ولا بالأعطال). '
             'الطريقة المعطلة أو اللي بلا رقم ما تظهر. للعرض فقط: ما ينحفظ CVV ولا رقم سري ولا بيانات دخول مصرفية.',
             style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
           ),
-          const SizedBox(height: 6),
+          SizedBox(height: 6),
           _payCard(context, st, 'ماستر كارد Mastercard', Icons.credit_card_rounded,
               PaymentMethods.mcOn, PaymentMethods.mcNumber, PaymentMethods.mcName,
               'رقم أو معرّف استلام التحويل', 'اسم صاحب الحساب (اختياري)'),
@@ -1441,23 +1442,23 @@ class _OfficeTab extends StatelessWidget {
               PaymentMethods.zcOn, PaymentMethods.zcNumber, PaymentMethods.zcName,
               'رقم المحفظة', 'اسم صاحب المحفظة (اختياري)'),
           Card(
-            margin: const EdgeInsets.only(bottom: 6),
+            margin: EdgeInsets.only(bottom: 6),
             child: SwitchListTile(
-              secondary: const Icon(Icons.payments_outlined),
-              title: const Text('الدفع النقدي'),
-              subtitle: const Text('التسديد مباشرةً في المكتب خلال أوقات الدوام، '
-                  'ومع تعليمات خارج الدوام إذا المكتب مغلق.'),
+              secondary: Icon(Icons.payments_outlined),
+              title: Text(Tr.t('الدفع النقدي')),
+              subtitle: Text(Tr.t('التسديد مباشرةً في المكتب خلال أوقات الدوام، '
+                  'ومع تعليمات خارج الدوام إذا المكتب مغلق.')),
               value: st[PaymentMethods.cashOn] != false,
               onChanged: (v) => AppState.i.setSetting(PaymentMethods.cashOn, v),
             ),
           ),
           const SizedBox(height: 8),
-          const Text('معاينة قسم طرق الدفع', style: TextStyle(fontWeight: FontWeight.w700)),
+          Text(Tr.t('معاينة قسم طرق الدفع'), style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           Builder(builder: (_) {
             final block = PaymentMethods.block(shown, template: '');
             return block.isEmpty
-                ? Text('ماكو طريقة دفع مفعّلة ومكتملة، فالقسم ما يظهر بالرسائل.',
+                ? Text(Tr.t('ماكو طريقة دفع مفعّلة ومكتملة، فالقسم ما يظهر بالرسائل.'),
                     style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant))
                 : WhatsAppBubblePreview(block);
           }),
@@ -1511,14 +1512,14 @@ Future<void> adoptOfficialTemplates(BuildContext context, MilanoConnect m) async
   final ok = await showDialog<bool>(
     context: context,
     builder: (d) => AlertDialog(
-      title: const Text('اعتماد القوالب الرسمية؟'),
+      title: Text(Tr.t('اعتماد القوالب الرسمية؟')),
       content: const Text(
           'كل الرسائل (اليدوية والتلقائية) راح تستعمل القوالب الرسمية الجديدة. قوالبك المخصّصة تنحفظ '
           'نسخة احتياطية وتكدر ترجعها بأي وقت من «استعادة السابقة». نسخ MILANO المحفوظة ما تنحذف. '
           'الرسائل القديمة ما تنرسل من جديد.'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('اعتماد')),
+        TextButton(onPressed: () => Navigator.pop(d, false), child: Text(Tr.t('إلغاء'))),
+        FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(Tr.t('اعتماد'))),
       ],
     ),
   );
@@ -1527,7 +1528,7 @@ Future<void> adoptOfficialTemplates(BuildContext context, MilanoConnect m) async
   await MessageTemplates.adoptOfficial(extra: {'milanoActive': active});
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم اعتماد القوالب الرسمية (نسختك السابقة محفوظة)')));
+        SnackBar(content: Text(Tr.t('تم اعتماد القوالب الرسمية (نسختك السابقة محفوظة)'))));
   }
 }
 
@@ -1565,8 +1566,8 @@ class _ServersTab extends StatelessWidget {
             'سيرفر واحد بس يرسل. راح نوقف إرسال الرئيسي الحالي أولاً؛ الرسائل اللي وصلته تبقى عنده موقوفة '
             'وما تنعاد للجديد، والرسائل اللي بالصندوق تروح للجديد بس. ما يصير إرسال مزدوج.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('بدّل')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Tr.t('لا'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Tr.t('بدّل'))),
         ],
       ),
     );
@@ -1576,13 +1577,13 @@ class _ServersTab extends StatelessWidget {
       final off = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: const Text('الرئيسي الحالي ما يستجيب'),
+          title: Text(Tr.t('الرئيسي الحالي ما يستجيب')),
           content: const Text(
               'ما كدرنا نوقف إرساله. تأكد إن البرنامج على الحاسبة الثانية مسكّر أو مفصول عن واتساب قبل التبديل، '
               'حتى ما يرسل الحاسبتين.'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('رجوع')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('متأكد إنه طافي')),
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Tr.t('رجوع'))),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Tr.t('متأكد إنه طافي'))),
           ],
         ),
       );
@@ -1632,8 +1633,8 @@ class _ServersTab extends StatelessWidget {
                 MilanoRow('القدرات', st!.status!.capabilities.isEmpty ? '—' : st.status!.capabilities.join('، ')),
               Wrap(spacing: 4, alignment: WrapAlignment.end, children: [
                 if (s.role != 'primary')
-                  TextButton(onPressed: () => _makePrimary(context, s), child: const Text('خلّيه الرئيسي')),
-                TextButton(onPressed: () => _edit(context, s), child: const Text('تعديل واختبار')),
+                  TextButton(onPressed: () => _makePrimary(context, s), child: Text(Tr.t('خلّيه الرئيسي'))),
+                TextButton(onPressed: () => _edit(context, s), child: Text(Tr.t('تعديل واختبار'))),
               ]),
             ],
           );
@@ -1647,11 +1648,11 @@ class _ServersTab extends StatelessWidget {
       OutlinedButton.icon(
         onPressed: () => m.reconnect(),
         icon: const Icon(Icons.link_rounded),
-        label: const Text('إعادة الربط وفحص الكل'),
+        label: Text(Tr.t('إعادة الربط وفحص الكل')),
       ),
       const SizedBox(height: 12),
       MilanoCard(
-        title: 'حدود المرحلة الحالية',
+        title: Tr.t('حدود المرحلة الحالية'),
         icon: Icons.info_outline_rounded,
         tone: sc.warn,
         children: [
@@ -1667,7 +1668,7 @@ class _ServersTab extends StatelessWidget {
         ],
       ),
       MilanoCard(
-        title: 'ملاحظات الأمان',
+        title: Tr.t('ملاحظات الأمان'),
         icon: Icons.verified_user_outlined,
         children: [
           for (final t in const [
@@ -1774,8 +1775,8 @@ class _ServerEditorState extends State<_ServerEditor> {
             const SizedBox(height: 10),
             TextField(
               controller: _name,
-              decoration: const InputDecoration(
-                  labelText: 'اسم السيرفر', hintText: 'حاسبة البيت', border: OutlineInputBorder()),
+              decoration: InputDecoration(
+                  labelText: Tr.t('اسم السيرفر'), hintText: Tr.t('حاسبة البيت'), border: OutlineInputBorder()),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -1783,8 +1784,8 @@ class _ServerEditorState extends State<_ServerEditor> {
               keyboardType: TextInputType.url,
               textDirection: TextDirection.ltr,
               autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'عنوان الاتصال',
+              decoration: InputDecoration(
+                labelText: Tr.t('عنوان الاتصال'),
                 hintText: 'https://milano-pc.tail1234.ts.net:8443',
                 border: OutlineInputBorder(),
               ),
@@ -1795,9 +1796,9 @@ class _ServerEditorState extends State<_ServerEditor> {
               keyboardType: TextInputType.url,
               textDirection: TextDirection.ltr,
               autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'عنوان ثانٍ لنفس السيرفر (اختياري)',
-                hintText: 'http://192.168.1.10:8443 أو https://…ts.net',
+              decoration: InputDecoration(
+                labelText: Tr.t('عنوان ثانٍ لنفس السيرفر (اختياري)'),
+                hintText: Tr.t('http://192.168.1.10:8443 أو https://…ts.net'),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -1809,7 +1810,7 @@ class _ServerEditorState extends State<_ServerEditor> {
               enableSuggestions: false,
               textDirection: TextDirection.ltr,
               decoration: InputDecoration(
-                labelText: 'مفتاح المصادقة',
+                labelText: Tr.t('مفتاح المصادقة'),
                 hintText: s != null && m.hasTokenFor(s.id)
                     ? 'محفوظ — اتركه فارغ حتى يبقى نفسه'
                     : 'انسخه من برنامج الويندوز',
@@ -1824,14 +1825,14 @@ class _ServerEditorState extends State<_ServerEditor> {
             TextButton.icon(
               onPressed: _busy ? null : _paste,
               icon: const Icon(Icons.qr_code_2_rounded),
-              label: const Text('لصق رابط الربط (من QR)'),
+              label: Text(Tr.t('لصق رابط الربط (من QR)')),
             ),
             Row(children: [
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: _busy ? null : _test,
                   icon: const Icon(Icons.network_check_rounded),
-                  label: const Text('اختبار الاتصال'),
+                  label: Text(Tr.t('اختبار الاتصال')),
                 ),
               ),
               const SizedBox(width: 8),
@@ -1839,7 +1840,7 @@ class _ServerEditorState extends State<_ServerEditor> {
                 child: FilledButton.icon(
                   onPressed: _busy ? null : _save,
                   icon: const Icon(Icons.save_outlined),
-                  label: const Text('حفظ'),
+                  label: Text(Tr.t('حفظ')),
                 ),
               ),
             ]),
@@ -1861,8 +1862,8 @@ class _ServerEditorState extends State<_ServerEditor> {
                           ? 'هذا الرئيسي: الإرسال عبر السيرفر يتوقف لحد ما تختار رئيسي ثاني. ما ينحذف أي شي ثاني.'
                           : 'ينحذف السيرفر ومفتاحه من الآيفون بس.'),
                       actions: [
-                        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا')),
-                        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('احذف')),
+                        TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Tr.t('لا'))),
+                        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Tr.t('احذف'))),
                       ],
                     ),
                   );
@@ -1872,7 +1873,7 @@ class _ServerEditorState extends State<_ServerEditor> {
                   }
                 },
                 icon: Icon(Icons.delete_outline_rounded, color: sc.bad),
-                label: Text('حذف السيرفر', style: TextStyle(color: sc.bad)),
+                label: Text(Tr.t('حذف السيرفر'), style: TextStyle(color: sc.bad)),
               ),
             ],
           ]),

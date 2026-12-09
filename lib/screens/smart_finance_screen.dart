@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
@@ -34,7 +35,7 @@ class SmartFinanceScreen extends StatelessWidget {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('المالية'),
+          title: Text(Tr.t('المالية')),
           titleTextStyle: theme.textTheme.titleLarge?.copyWith(
             fontWeight: FontWeight.w700,
           ),
@@ -93,7 +94,7 @@ class SmartFinanceScreen extends StatelessWidget {
                           tilePadding: EdgeInsets.zero,
                           shape: const Border(),
                           collapsedShape: const Border(),
-                          title: const Text('أسباب محتملة للمراجعة'),
+                          title: Text(Tr.t('أسباب محتملة للمراجعة')),
                           children: [
                             for (final clue in review.clues)
                               ListTile(
@@ -109,7 +110,7 @@ class SmartFinanceScreen extends StatelessWidget {
                         TextButton.icon(
                           onPressed: () => history(after: lastCount),
                           icon: const Icon(Icons.history, size: 18),
-                          label: const Text('عرض الحركات بعد الجرد'),
+                          label: Text(Tr.t('عرض الحركات بعد الجرد')),
                         ),
                     ],
                   );
@@ -129,7 +130,7 @@ class SmartFinanceScreen extends StatelessWidget {
                           _FinanceIcon(Icons.account_balance_wallet_outlined),
                           const SizedBox(width: 10),
                           Expanded(
-                              child: Text('الفلوس المتوفرة عندي',
+                              child: Text(Tr.t('الفلوس المتوفرة عندي'),
                                   style: theme.textTheme.titleSmall)),
                           const Icon(Icons.arrow_forward_ios, size: 12),
                         ]),
@@ -241,7 +242,7 @@ class SmartFinanceScreen extends StatelessWidget {
                                     .push(MaterialPageRoute<void>(
                                   builder: (_) => OwnerLedgerScreen(state: app),
                                 )),
-                                child: const Text('فتح دفتر المالك والصندوق'),
+                                child: Text(Tr.t('فتح دفتر المالك والصندوق')),
                               ),
                             ]),
                       )),
@@ -256,7 +257,7 @@ class SmartFinanceScreen extends StatelessWidget {
                   FilledButton.icon(
                     onPressed: () => _add(context, app),
                     icon: const Icon(Icons.add, size: 20),
-                    label: const Text('إضافة حركة مالية'),
+                    label: Text(Tr.t('إضافة حركة مالية')),
                     style:
                         FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                   ),
@@ -270,14 +271,14 @@ class SmartFinanceScreen extends StatelessWidget {
                             OwnerLedgerScreen(state: app, countOnly: true),
                       )),
                       icon: const Icon(Icons.fact_check_outlined, size: 17),
-                      label: const Text('جرد الفلوس'),
+                      label: Text(Tr.t('جرد الفلوس')),
                     )),
                     const SizedBox(width: 8),
                     Expanded(
                         child: FilledButton.tonalIcon(
                       onPressed: history,
                       icon: const Icon(Icons.history, size: 17),
-                      label: const Text('سجل الحركات'),
+                      label: Text(Tr.t('سجل الحركات')),
                     )),
                   ]),
                 ],
@@ -286,7 +287,7 @@ class SmartFinanceScreen extends StatelessWidget {
               final breakdown = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('الحسابات',
+                  Text(Tr.t('الحسابات'),
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       )),
@@ -547,14 +548,14 @@ Widget _recentMovements(AppState app, {required VoidCallback onOpen}) {
       children: [
         ListTile(
           dense: true,
-          title: const Text('آخر الحركات'),
+          title: Text(Tr.t('آخر الحركات')),
           trailing: const Icon(Icons.arrow_forward_ios, size: 12),
           onTap: onOpen,
         ),
         if (latest.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.all(10),
-            child: Text('ماكو حركات مسجّلة'),
+            child: Text(Tr.t('ماكو حركات مسجّلة')),
           )
         else
           for (final tx in latest) _MovementTile(tx: tx, onTap: onOpen),
@@ -710,7 +711,7 @@ Future<void> _details(
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('تم'),
+              child: Text(Tr.t('تم')),
             ),
           ],
         ),
@@ -845,7 +846,7 @@ class _WorkEditorState extends State<_WorkEditor> {
                       initialValue: kind,
                       isExpanded: true,
                       decoration:
-                          const InputDecoration(labelText: 'نوع الحركة'),
+                          InputDecoration(labelText: Tr.t('نوع الحركة')),
                       items: [
                         for (final k in WorkKind.values)
                           if (k != WorkKind.reversal)
@@ -864,8 +865,8 @@ class _WorkEditorState extends State<_WorkEditor> {
                     DropdownButtonFormField<String>(
                       initialValue: ref,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                          labelText: 'عملية النواعم الأصلية'),
+                      decoration: InputDecoration(
+                          labelText: Tr.t('عملية النواعم الأصلية')),
                       items: [
                         for (final p in widget.app.smartWorkflow.items.values)
                           DropdownMenuItem(value: p.id, child: Text(p.name))
@@ -878,12 +879,12 @@ class _WorkEditorState extends State<_WorkEditor> {
                         controller: item,
                         enabled: !busy,
                         decoration:
-                            const InputDecoration(labelText: 'اسم المادة')),
+                            InputDecoration(labelText: Tr.t('اسم المادة'))),
                   if (kind == WorkKind.itemBuy || kind == WorkKind.itemSale)
                     TextField(
                       enabled: !busy,
-                      decoration: const InputDecoration(
-                          labelText: 'معرّف المشترك (اختياري)'),
+                      decoration: InputDecoration(
+                          labelText: Tr.t('معرّف المشترك (اختياري)')),
                       onChanged: (value) => subscriber = value.trim(),
                     ),
                   if (kind != WorkKind.reversal)
@@ -898,27 +899,27 @@ class _WorkEditorState extends State<_WorkEditor> {
                     SmartAmountField(
                         controller: price,
                         enabled: !busy,
-                        decoration: const InputDecoration(
-                            labelText: 'سعر البيع (اختياري)')),
+                        decoration: InputDecoration(
+                            labelText: Tr.t('سعر البيع (اختياري)'))),
                   if (kind == WorkKind.ownerSplit)
                     SmartAmountField(
                         controller: capital,
                         enabled: !busy,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                             labelText:
                                 'الجزء من رأس المال، والباقي من الراجع')),
                   if (monthly)
                     TextField(
                         controller: month,
                         enabled: !busy,
-                        decoration: const InputDecoration(
-                            labelText: 'شهر الراجع أو الاستقطاع (YYYY-MM)')),
+                        decoration: InputDecoration(
+                            labelText: Tr.t('شهر الراجع أو الاستقطاع (YYYY-MM)'))),
                   if (kind.acceptsExpenseCategory)
                     DropdownButtonFormField<WorkExpenseCategory>(
                       initialValue: expenseCategory,
                       isExpanded: true,
                       decoration:
-                          const InputDecoration(labelText: 'تصنيف الصرفية'),
+                          InputDecoration(labelText: Tr.t('تصنيف الصرفية')),
                       items: [
                         for (final entry in WorkExpenseCategory.values)
                           DropdownMenuItem(
@@ -934,12 +935,12 @@ class _WorkEditorState extends State<_WorkEditor> {
                   if (SmartWorkflow.needsAccount(kind))
                     DropdownButtonFormField<String>(
                       initialValue: account,
-                      decoration: const InputDecoration(
-                          labelText: 'طريقة الدفع أو القبض'),
-                      items: const [
-                        DropdownMenuItem(value: 'cash', child: Text('الكاش')),
+                      decoration: InputDecoration(
+                          labelText: Tr.t('طريقة الدفع أو القبض')),
+                      items: [
+                        DropdownMenuItem(value: 'cash', child: Text(Tr.t('الكاش'))),
                         DropdownMenuItem(
-                            value: 'electronic', child: Text('إلكتروني')),
+                            value: 'electronic', child: Text(Tr.t('إلكتروني'))),
                       ],
                       onChanged: busy
                           ? null
@@ -968,7 +969,7 @@ class _WorkEditorState extends State<_WorkEditor> {
                   if (error?.contains('تشبه حركة') == true)
                     CheckboxListTile(
                       value: confirmSimilar,
-                      title: const Text('راجعت الحركة وأريد تسجيل حركة منفصلة'),
+                      title: Text(Tr.t('راجعت الحركة وأريد تسجيل حركة منفصلة')),
                       onChanged: busy
                           ? null
                           : (value) =>
@@ -982,7 +983,7 @@ class _WorkEditorState extends State<_WorkEditor> {
           actions: [
             TextButton(
                 onPressed: busy ? null : () => Navigator.pop(context),
-                child: const Text('رجوع')),
+                child: Text(Tr.t('رجوع'))),
             FilledButton.icon(
               onPressed: busy ? null : _save,
               icon: const Icon(Icons.check, size: 16),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../widgets/smart_amount_field.dart';
@@ -120,24 +121,24 @@ Future<void> _showPlanDialog(BuildContext context, {_Plan? plan}) async {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(
                 controller: name,
-                decoration: const InputDecoration(labelText: 'الاسم'),
+                decoration: InputDecoration(labelText: Tr.t('الاسم')),
               ),
-              const SizedBox(height: 10),
+              SizedBox(height: 10),
               if (!editing) ...[
                 DropdownButtonFormField<String>(
                   value: panel,
-                  decoration: const InputDecoration(labelText: 'اللوحة'),
-                  items: const [
-                    DropdownMenuItem(value: 'manual', child: Text('يدوي (عام)')),
+                  decoration: InputDecoration(labelText: Tr.t('اللوحة')),
+                  items: [
+                    DropdownMenuItem(value: 'manual', child: Text(Tr.t('يدوي (عام)'))),
                     DropdownMenuItem(
-                        value: 'national', child: Text('المشروع الوطني')),
+                        value: 'national', child: Text(Tr.t('المشروع الوطني'))),
                   ],
                   onChanged: (v) => setS(() => panel = v ?? 'manual'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: desc,
-                  decoration: const InputDecoration(labelText: 'الوصف'),
+                  decoration: InputDecoration(labelText: Tr.t('الوصف')),
                 ),
                 const SizedBox(height: 10),
               ] else ...[
@@ -149,21 +150,21 @@ Future<void> _showPlanDialog(BuildContext context, {_Plan? plan}) async {
               ],
               SmartAmountField(
                 controller: price,
-                decoration: const InputDecoration(
-                    labelText: 'سعر البيع', suffixText: '.000'),
+                decoration: InputDecoration(
+                    labelText: Tr.t('سعر البيع'), suffixText: '.000'),
               ),
               const SizedBox(height: 10),
               SmartAmountField(
                 controller: cost,
-                decoration: const InputDecoration(
-                    labelText: 'التكلفة', suffixText: '.000'),
+                decoration: InputDecoration(
+                    labelText: Tr.t('التكلفة'), suffixText: '.000'),
               ),
             ]),
           ),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dctx, false),
-                child: const Text('إلغاء')),
+                child: Text(Tr.t('إلغاء'))),
             FilledButton(
                 onPressed: () {
                   if (price.error == null && cost.error == null) Navigator.pop(dctx, true);
@@ -200,15 +201,15 @@ Future<void> _deletePlan(BuildContext context, _Plan plan) async {
     builder: (dctx) => Directionality(
       textDirection: TextDirection.rtl,
       child: AlertDialog(
-        title: const Text('حذف الاشتراك'),
+        title: Text(Tr.t('حذف الاشتراك')),
         content: Text('حذف «${plan.name}» وأسعاره من هذه القائمة؟'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dctx, false),
-              child: const Text('إلغاء')),
+              child: Text(Tr.t('إلغاء'))),
           FilledButton(
               onPressed: () => Navigator.pop(dctx, true),
-              child: const Text('حذف')),
+              child: Text(Tr.t('حذف'))),
         ],
       ),
     ),
@@ -244,7 +245,7 @@ class PricesScreen extends StatelessWidget {
             ..sort();
           return Scaffold(
             appBar: AppBar(
-              title: const Text('الأسعار'),
+              title: Text(Tr.t('الأسعار')),
               centerTitle: true,
               backgroundColor: _kBlue,
               foregroundColor: Colors.white,
@@ -261,9 +262,9 @@ class PricesScreen extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 140),
               children: [
                 if (panels.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 60),
-                    child: Center(child: Text('ماكو اشتراكات بعد')),
+                    child: Center(child: Text(Tr.t('ماكو اشتراكات بعد'))),
                   ),
                 for (final panel in panels)
                   Padding(

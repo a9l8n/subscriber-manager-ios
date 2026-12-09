@@ -1,4 +1,5 @@
 import '../widgets/cloud_backup_passphrase.dart';
+import '../core/i18n.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -197,7 +198,7 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم تنزيل ودمج النسخة الاحتياطية')),
+          SnackBar(content: Text(Tr.t('تم تنزيل ودمج النسخة الاحتياطية'))),
         );
       }
     } catch (error) {
@@ -289,8 +290,8 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
                               controller: _username,
                               textDirection: TextDirection.ltr,
                               textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'الرقم أو اسم المستخدم المحلي',
+                              decoration: InputDecoration(
+                                labelText: Tr.t('الرقم أو اسم المستخدم المحلي'),
                                 prefixIcon: Icon(Icons.person_outline_rounded),
                               ),
                             ),
@@ -306,7 +307,7 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
                                 if (!widget.isSetup) _submit();
                               },
                               decoration: InputDecoration(
-                                labelText: 'كلمة المرور المحلية',
+                                labelText: Tr.t('كلمة المرور المحلية'),
                                 prefixIcon:
                                     const Icon(Icons.lock_outline_rounded),
                                 suffixIcon: IconButton(
@@ -326,8 +327,8 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
                                 textDirection: TextDirection.ltr,
                                 textInputAction: TextInputAction.done,
                                 onSubmitted: (_) => _submit(),
-                                decoration: const InputDecoration(
-                                  labelText: 'تأكيد كلمة المرور',
+                                decoration: InputDecoration(
+                                  labelText: Tr.t('تأكيد كلمة المرور'),
                                   prefixIcon:
                                       Icon(Icons.verified_user_outlined),
                                 ),
@@ -369,7 +370,7 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
                                 child: OutlinedButton.icon(
                                   onPressed: _busy ? null : _faceId,
                                   icon: const Icon(Icons.face_rounded),
-                                  label: const Text('الدخول ببصمة الوجه'),
+                                  label: Text(Tr.t('الدخول ببصمة الوجه')),
                                 ),
                               ),
                             ],
@@ -398,7 +399,7 @@ class _LocalAccessScreenState extends State<LocalAccessScreen> {
                                             fromICloud: true,
                                           ),
                                   icon: const Icon(Icons.cloud_circle_outlined),
-                                  label: const Text('استعادة نسخة من iCloud'),
+                                  label: Text(Tr.t('استعادة نسخة من iCloud')),
                                 ),
                               ),
                           ],

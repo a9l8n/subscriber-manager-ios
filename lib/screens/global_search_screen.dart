@@ -1,4 +1,5 @@
 import '../services/messaging/milano_catalog.dart';
+import '../core/i18n.dart';
 import 'external_activations_screen.dart';
 import 'finance_audit_screen.dart';
 import 'ops_log_screen.dart';
@@ -88,7 +89,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذّر حفظ سجل البحث المحلي')),
+          SnackBar(content: Text(Tr.t('تعذّر حفظ سجل البحث المحلي'))),
         );
       }
     }
@@ -106,43 +107,43 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   List<({String title, String path, String keywords, WidgetBuilder open})>
       _destinations() => [
             (
-              title: 'دفتر المالك والصندوق',
+              title: Tr.t('دفتر المالك والصندوق'),
               path: 'المالية',
               keywords: 'فلوس حساب نقد رصيد مطابقة',
               open: (_) => const OwnerLedgerScreen()
             ),
             (
-              title: 'إدارة المديونين',
+              title: Tr.t('إدارة المديونين'),
               path: 'المالية / الخدمة',
               keywords: 'دين قطع النت استئناف استثناء',
               open: (_) => const DebtControlScreen()
             ),
             (
-              title: 'تسجيل تسديد',
+              title: Tr.t('تسجيل تسديد'),
               path: 'المالية / الإجراءات',
               keywords: 'واصل قبض دين',
               open: (_) => const DebtorsScreen(mode: DebtorsMode.payment)
             ),
             (
-              title: 'مركز العمليات المالية',
+              title: Tr.t('مركز العمليات المالية'),
               path: 'المالية',
               keywords: 'فلوس دين تدقيق',
               open: (_) => const FinancialCenterScreen()
             ),
             (
-              title: 'الأرباح والراجع',
+              title: Tr.t('الأرباح والراجع'),
               path: 'المالية',
               keywords: 'فلوس راجع',
               open: (_) => const ProfitStatsScreen()
             ),
             (
-              title: 'المصروفات',
+              title: Tr.t('المصروفات'),
               path: 'المالية',
               keywords: 'فلوس ايجار رواتب',
               open: (_) => const ExpenseLedgerScreen()
             ),
             (
-              title: 'أرشيف الشهور',
+              title: Tr.t('أرشيف الشهور'),
               path: 'المالية / السجلات',
               keywords: 'قديم دين اغلاق',
               open: (_) => const MonthArchiveScreen()
@@ -163,47 +164,47 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                 open: (_) => WhatsAppCenterScreen(initialTab: tab)
               ),
             (
-              title: 'إعدادات الرسائل والتنبيهات',
+              title: Tr.t('إعدادات الرسائل والتنبيهات'),
               path: 'مركز الواتساب / الإعدادات',
               keywords: 'ارسال يدوي موبايل واتساب',
               open: (_) => Scaffold(
                   appBar:
-                      AppBar(title: const Text('إعدادات الرسائل والتنبيهات')),
+                      AppBar(title: Text(Tr.t('إعدادات الرسائل والتنبيهات'))),
                   body:
                       SettingsScreen(messagingOnly: true, onLocalLogout: () {}))
             ),
             (
-              title: 'ربط حساب المشروع الوطني',
+              title: Tr.t('ربط حساب المشروع الوطني'),
               path: 'الإعدادات',
               keywords: 'بوابة ftth',
               open: (_) => const LinkPanelScreen()
             ),
             (
-              title: 'فحص السرعة',
+              title: Tr.t('فحص السرعة'),
               path: 'الشبكة',
               keywords: 'نت تحميل رفع',
               open: (_) => const SpeedTestScreen()
             ),
             (
-              title: 'الفاتات FAT',
+              title: Tr.t('الفاتات FAT'),
               path: 'الشبكة',
               keywords: 'باور اشارة ضوئية',
               open: (_) => const FatMapScreen()
             ),
             (
-              title: 'الصيانة',
+              title: Tr.t('الصيانة'),
               path: 'الإجراءات',
               keywords: 'تذاكر عطل مشكلة',
               open: (_) => const TicketsScreen()
             ),
             (
-              title: 'الإشعارات',
+              title: Tr.t('الإشعارات'),
               path: 'السجلات',
               keywords: 'تنبيهات',
               open: (_) => const NotificationCenterScreen()
             ),
             (
-              title: 'الاشتراكات المنتهية',
+              title: Tr.t('الاشتراكات المنتهية'),
               path: 'المشتركون',
               keywords: 'مخلصين تجديد انتهى',
               open: (_) => const SubscribersScreen(initialFilter: 'expired')
@@ -236,17 +237,17 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                 path: 'الإعدادات / أدوات ومعلومات',
                 keywords: tool.title.contains('إكسل') ? 'excel ملف جدول' : '',
                 open: (_) => Scaffold(
-                  appBar: AppBar(title: const Text('أدوات ومعلومات')),
+                  appBar: AppBar(title: Text(Tr.t('أدوات ومعلومات'))),
                   body: SettingsScreen(initialTool: tool.title,
                     tools: widget.settingsTools, onLocalLogout: () {}),
                 ),
               ),
             (
-              title: 'الإعدادات',
+              title: Tr.t('الإعدادات'),
               path: 'النظام',
               keywords: 'مظهر ثيم لون نسخة نسخ استعادة',
               open: (_) => Scaffold(
-                  appBar: AppBar(title: const Text('الإعدادات')),
+                  appBar: AppBar(title: Text(Tr.t('الإعدادات'))),
                   body: SettingsScreen(tools: widget.settingsTools, onLocalLogout: () {}))
             ),
           ];
@@ -331,7 +332,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
             });
           },
           decoration: InputDecoration(
-            hintText: 'ابحث عن أي شي بالتطبيق…',
+            hintText: Tr.t('ابحث عن أي شي بالتطبيق…'),
             border: InputBorder.none,
             suffixIcon: _c.text.isEmpty
                 ? null
@@ -351,13 +352,13 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
           : null,
       body: q.isEmpty
           ? recentRoutes.isEmpty
-              ? const Center(child: Text('اكتب أي كلمة للبحث بكل التطبيق'))
+              ? Center(child: Text(Tr.t('اكتب أي كلمة للبحث بكل التطبيق')))
               : ListView(children: [
                   ListTile(
-                      title: const Text('الوجهات الأخيرة'),
+                      title: Text(Tr.t('الوجهات الأخيرة')),
                       trailing: TextButton(
                           onPressed: () => _saveHistory([]),
-                          child: const Text('مسح'))),
+                          child: Text(Tr.t('مسح')))),
                   for (final item in recentRoutes)
                     ListTile(
                         title: Text(item.title),
@@ -365,7 +366,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                         onTap: () => _openDestination(item.title, item.open)),
                 ])
           : subs.isEmpty && txs.isEmpty && destinations.isEmpty
-              ? const Center(child: Text('ما لقيت نتيجة'))
+              ? Center(child: Text(Tr.t('ما لقيت نتيجة')))
               : ListView(
                   padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
                   children: [

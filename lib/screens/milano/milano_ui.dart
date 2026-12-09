@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/i18n.dart';
 
 import '../../core/semantic_colors.dart';
 import '../../services/messaging/gateway_models.dart';
@@ -229,7 +230,7 @@ class WhatsAppBubblePreview extends StatelessWidget {
                   style: TextStyle(color: fg, fontSize: 14, height: 1.35)),
               const SizedBox(height: 4),
               Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                Text('10:00 ص', style: TextStyle(color: meta, fontSize: 11)),
+                Text(Tr.t('10:00 ص'), style: TextStyle(color: meta, fontSize: 11)),
                 const SizedBox(width: 4),
                 Icon(Icons.done_all_rounded, size: 15, color: meta),
               ]),

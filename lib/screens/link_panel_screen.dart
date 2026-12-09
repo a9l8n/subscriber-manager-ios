@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 
 import '../services/app_state.dart';
 import '../services/ftth_api.dart';
@@ -45,15 +46,15 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('فصل الحساب'),
-        content: const Text('سيُفصل الحساب المربوط ويُحذف من هذا الجهاز. المتابعة؟'),
+        title: Text(Tr.t('فصل الحساب')),
+        content: Text(Tr.t('سيُفصل الحساب المربوط ويُحذف من هذا الجهاز. المتابعة؟')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(c, false),
-              child: const Text('إلغاء')),
+              child: Text(Tr.t('إلغاء'))),
           FilledButton(
               onPressed: () => Navigator.pop(c, true),
-              child: const Text('فصل')),
+              child: Text(Tr.t('فصل'))),
         ],
       ),
     );
@@ -99,7 +100,7 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
     if (!_checked) {
       return Scaffold(
         appBar:
-            AppBar(title: const Text('ربط المشروع الوطني'), centerTitle: true),
+            AppBar(title: Text(Tr.t('ربط المشروع الوطني')), centerTitle: true),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
@@ -112,7 +113,7 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar:
-          AppBar(title: const Text('ربط المشروع الوطني'), centerTitle: true),
+          AppBar(title: Text(Tr.t('ربط المشروع الوطني')), centerTitle: true),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -120,7 +121,7 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
           Icon(Icons.check_circle_rounded,
               size: 72, color: SemanticColors.of(context).ok),
           const SizedBox(height: 10),
-          const Text('الحساب مربوط',
+          Text(Tr.t('الحساب مربوط'),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
           const SizedBox(height: 18),
@@ -128,12 +129,12 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
             child: Column(children: [
               ListTile(
                 leading: const Icon(Icons.person_outline_rounded),
-                title: const Text('الحساب'),
+                title: Text(Tr.t('الحساب')),
                 subtitle: Text(_linkedUser ?? ''),
               ),
               ListTile(
                 leading: const Icon(Icons.people_outline_rounded),
-                title: const Text('عدد المشتركين'),
+                title: Text(Tr.t('عدد المشتركين')),
                 subtitle: Text('${st.subs.length}'),
               ),
             ]),
@@ -147,19 +148,19 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
                     width: 18,
                     child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.sync_rounded),
-            label: const Text('تحديث البيانات هسه'),
+            label: Text(Tr.t('تحديث البيانات هسه')),
           ),
           const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: () => setState(() => _changing = true),
             icon: const Icon(Icons.swap_horiz_rounded),
-            label: const Text('تغيير الحساب'),
+            label: Text(Tr.t('تغيير الحساب')),
           ),
           const SizedBox(height: 10),
           TextButton.icon(
             onPressed: _unlink,
             icon: Icon(Icons.link_off_rounded, color: cs.error),
-            label: Text('فصل الحساب', style: TextStyle(color: cs.error)),
+            label: Text(Tr.t('فصل الحساب'), style: TextStyle(color: cs.error)),
           ),
         ],
       ),
@@ -168,7 +169,7 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
 
   Widget _formView(BuildContext context) => Scaffold(
         appBar:
-            AppBar(title: const Text('ربط المشروع الوطني'), centerTitle: true),
+            AppBar(title: Text(Tr.t('ربط المشروع الوطني')), centerTitle: true),
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [
@@ -181,8 +182,8 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
             const SizedBox(height: 24),
             TextField(
               controller: _user,
-              decoration: const InputDecoration(
-                labelText: 'اسم المستخدم',
+              decoration: InputDecoration(
+                labelText: Tr.t('اسم المستخدم'),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -191,7 +192,7 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
               controller: _pass,
               obscureText: _hide,
               decoration: InputDecoration(
-                labelText: 'كلمة المرور',
+                labelText: Tr.t('كلمة المرور'),
                 border: const OutlineInputBorder(),
                 suffixIcon: IconButton(
                   icon: Icon(_hide ? Icons.visibility : Icons.visibility_off),
@@ -213,7 +214,7 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
                       width: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('ربط'),
+                  : Text(Tr.t('ربط')),
             ),
             const SizedBox(height: 12),
             const Text(

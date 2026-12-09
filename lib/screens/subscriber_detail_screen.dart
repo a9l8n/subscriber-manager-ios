@@ -1,4 +1,5 @@
 import '../services/smart/debt_service_policy.dart';
+import '../core/i18n.dart';
 import '../services/messaging/operation_delivery.dart';
 import '../services/notification_center.dart' show NotifType, NotifLink, NotifKind;
 import '../services/debt_ops.dart';
@@ -237,24 +238,24 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (_actionLoading) return;
     if (sub.portalId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('لا تتوفر بيانات ربط هذا المشترك بالبوابة.')),
+        SnackBar(
+            content: Text(Tr.t('لا تتوفر بيانات ربط هذا المشترك بالبوابة.'))),
       );
       return;
     }
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('قطع اتصال المشترك؟'),
-        content: const Text('راح تنقطع جلسته الحالية ويرجع يتصل تلقائياً.'),
+        title: Text(Tr.t('قطع اتصال المشترك؟')),
+        content: Text(Tr.t('راح تنقطع جلسته الحالية ويرجع يتصل تلقائياً.')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
+            child: Text(Tr.t('إلغاء')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('قطع'),
+            child: Text(Tr.t('قطع')),
           ),
         ],
       ),
@@ -273,8 +274,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('ما نجح الاتصال ببوابة المشروع الوطني.')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(Tr.t('ما نجح الاتصال ببوابة المشروع الوطني.'))));
       }
     } finally {
       if (mounted) setState(() => _actionLoading = false);
@@ -285,9 +286,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (_actionLoading) return;
     if (sub.portalId.isEmpty || sub.customerId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content:
-              Text('لا تتوفر بيانات ربط هذا المشترك ببوابة المشروع الوطني.'),
+              Text(Tr.t('لا تتوفر بيانات ربط هذا المشترك ببوابة المشروع الوطني.')),
         ),
       );
       return;
@@ -304,7 +305,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
+            child: Text(Tr.t('إلغاء')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
@@ -437,15 +438,15 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             context: context,
             barrierDismissible: false,
             builder: (_) => AlertDialog(
-              title: const Text('الدفع عبر تبادل'),
-              content: const Text('أكمل الدفع في المتصفح ثم اضغط «تحقق».'),
+              title: Text(Tr.t('الدفع عبر تبادل')),
+              content: Text(Tr.t('أكمل الدفع في المتصفح ثم اضغط «تحقق».')),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(context, false),
-                    child: const Text('إلغاء')),
+                    child: Text(Tr.t('إلغاء'))),
                 FilledButton(
                     onPressed: () => Navigator.pop(context, true),
-                    child: const Text('تحقق')),
+                    child: Text(Tr.t('تحقق'))),
               ],
             ),
           ) ??
@@ -469,14 +470,14 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         await showDialog<void>(
           context: context,
           builder: (_) => AlertDialog(
-            title: const Text('بانتظار تفعيل الشركة'),
+            title: Text(Tr.t('بانتظار تفعيل الشركة')),
             content: const Text(
                 'تمّ الدفع، والتفعيل يتأخر عادةً 5–10 دقائق. لا تعيد الدفع. '
                 'أول ما يتفعل يوصلك إشعار «تفعيل خارجي» وتسجله دين أو مقبوض.'),
             actions: [
               FilledButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('تمام')),
+                  child: Text(Tr.t('تمام'))),
             ],
           ),
         );
@@ -681,17 +682,17 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final open = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('لم تكتمل العملية'),
+        title: Text(Tr.t('لم تكتمل العملية')),
         content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إغلاق'),
+            child: Text(Tr.t('إغلاق')),
           ),
           if (canOpenPanel)
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('فتح اللوحة'),
+              child: Text(Tr.t('فتح اللوحة')),
             ),
         ],
       ),
@@ -728,7 +729,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           if (cur != null)
             ListTile(
               leading: const Icon(Icons.event_busy_outlined),
-              title: const Text('إلغاء الوعد'),
+              title: Text(Tr.t('إلغاء الوعد')),
               onTap: () => Navigator.pop(ctx, 0),
             ),
         ]),
@@ -831,7 +832,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                       icon: const Icon(Icons.close, color: Colors.white),
                     ),
                     const Spacer(),
-                    const Text('تسديد دين',
+                    Text(Tr.t('تسديد دين'),
                         style: TextStyle(
                             color: Colors.white,
                             fontSize: 21,
@@ -845,7 +846,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                         color: Theme.of(context).colorScheme.surface,
                         borderRadius: BorderRadius.circular(17)),
                     child: Column(children: [
-                      Text('الدين المستحق',
+                      Text(Tr.t('الدين المستحق'),
                           style: TextStyle(
                               color: SemanticColors.of(context).ok,
                               fontSize: 18,
@@ -865,8 +866,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                       textAlign: TextAlign.right,
                       decoration: InputDecoration(
                         border: InputBorder.none,
-                        labelText: 'المبلغ المراد تسديده',
-                        hintText: 'مثال: 35',
+                        labelText: Tr.t('المبلغ المراد تسديده'),
+                        hintText: Tr.t('مثال: 35'),
                         prefixIcon: Icon(Icons.money_off_csred_outlined,
                             color: SemanticColors.of(context).ok),
 
@@ -874,9 +875,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                     ),
                   ),
                   DropdownButtonFormField<FinanceAccount>(
-                    decoration: const InputDecoration(labelText: 'طريقة الدفع (اختياري)'),
+                    decoration: InputDecoration(labelText: Tr.t('طريقة الدفع (اختياري)')),
                     items: [
-                      const DropdownMenuItem(child: Text('غير محددة')),
+                      DropdownMenuItem(child: Text(Tr.t('غير محددة'))),
                       for (final method in [FinanceAccount.cash, FinanceAccount.card, FinanceAccount.zainCash])
                         DropdownMenuItem(value: method, child: Text(method.label)),
                     ],
@@ -889,7 +890,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                       textAlign: TextAlign.right,
                       decoration: InputDecoration(
                         border: InputBorder.none,
-                        labelText: 'ملاحظات (اختياري)',
+                        labelText: Tr.t('ملاحظات (اختياري)'),
                         prefixIcon: Icon(Icons.note_add_outlined,
                             color: SemanticColors.of(context).ok),
                       ),
@@ -903,7 +904,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                       value: sendMessage,
                       onChanged: (value) =>
                           setDialogState(() => sendMessage = value),
-                      title: Text('إرسال الملاحظة مع رسالة واتساب',
+                      title: Text(Tr.t('إرسال الملاحظة مع رسالة واتساب'),
                           textAlign: TextAlign.right,
                           style: TextStyle(
                               color: SemanticColors.of(context).ok,
@@ -924,8 +925,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                         final parsed = controller.amount;
                         if (parsed == null || parsed <= 0) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content: Text('أدخل مبلغاً صحيحاً')));
+                              SnackBar(
+                                  content: Text(Tr.t('أدخل مبلغاً صحيحاً'))));
                           return;
                         }
                         Navigator.pop(dialogContext, (
@@ -934,7 +935,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                           sendMessage, account
                         ));
                       },
-                      child: const Text('تسديد',
+                      child: Text(Tr.t('تسديد'),
                           style: TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 17)),
                     ),
@@ -973,15 +974,15 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       final resume = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('تشغّله هسه؟'),
-          content: const Text('سُدّد دينه بالكامل وهو معلّق.'),
+          title: Text(Tr.t('تشغّله هسه؟')),
+          content: Text(Tr.t('سُدّد دينه بالكامل وهو معلّق.')),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('لاحقاً')),
+                child: Text(Tr.t('لاحقاً'))),
             FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('شغّله')),
+                child: Text(Tr.t('شغّله'))),
           ],
         ),
       );
@@ -1091,8 +1092,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (phone.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('حُفظت العملية، لكن ماكو رقم هاتف لفتح واتساب')),
+          SnackBar(
+              content: Text(Tr.t('حُفظت العملية، لكن ماكو رقم هاتف لفتح واتساب'))),
         );
       }
       return;
@@ -1102,7 +1103,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ما نجح فتح واتساب على هذا الجهاز')),
+        SnackBar(content: Text(Tr.t('ما نجح فتح واتساب على هذا الجهاز'))),
       );
     }
   }
@@ -1135,8 +1136,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final m = MilanoConnect.i;
     if (!m.ready || !types.any((t) => m.handlesAutomatically(_msgId, t))) return false;
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('رسالة التأكيد راح تنرسل تلقائياً عبر MILANO Connect')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(Tr.t('رسالة التأكيد راح تنرسل تلقائياً عبر MILANO Connect'))));
     }
     return true;
   }
@@ -1255,7 +1256,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('تفاصيل المشترك',
+        title: Text(Tr.t('تفاصيل المشترك'),
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
         actions: [
           if (_actionLoading)
@@ -1267,7 +1268,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                   child: CircularProgressIndicator(strokeWidth: 2)),
             ),
           PopupMenuButton<String>(
-            tooltip: 'خيارات أكثر',
+            tooltip: Tr.t('خيارات أكثر'),
             icon: const Icon(Icons.more_horiz_rounded),
             onSelected: (v) {
               switch (v) {
@@ -1327,13 +1328,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             // 4) دين | مبلغ التجديد | المدة
             Row(children: [
               BladeStat(
-                  label: 'الدين',
+                  label: Tr.t('الدين'),
                   value: _iqd(sub.debt > 0 ? sub.debt : 0),
                   // الدين بالبنفسجي (لا الأحمر): الأحمر محجوز للأعطال والتنبيهات
                   color: sub.debt > 0 ? SemanticColors.of(context).debt : null),
               const SizedBox(width: 8),
               BladeStat(
-                  label: 'مبلغ التجديد',
+                  label: Tr.t('مبلغ التجديد'),
                   value: _iqd(sub.price)),
               const SizedBox(width: 8),
               BladeStat(
@@ -1370,17 +1371,17 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             Row(children: [
               BladeIconAction(
                   icon: Icons.notifications_active_outlined,
-                  label: 'تذكير',
+                  label: Tr.t('تذكير'),
                   onTap: _actionLoading ? null : _remind),
               const SizedBox(width: 8),
               BladeIconAction(
                   icon: Icons.share_outlined,
-                  label: 'مشاركة',
+                  label: Tr.t('مشاركة'),
                   onTap: _actionLoading ? null : _shareDetails),
               const SizedBox(width: 8),
               BladeIconAction(
                   icon: Icons.chat_rounded,
-                  label: 'واتساب',
+                  label: Tr.t('واتساب'),
                   color: const Color(0xFF1D9E75),
                   onTap: _actionLoading
                       ? null
@@ -1391,7 +1392,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               const SizedBox(width: 8),
               BladeIconAction(
                   icon: Icons.call_rounded,
-                  label: 'اتصال',
+                  label: Tr.t('اتصال'),
                   onTap: _actionLoading ? null : _call),
             ]),
             if (ReminderLog.lastAt(sub.id) != null)
@@ -1450,7 +1451,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             _gap(),
             // 11) معلومات قابلة للتوسيع (بلا تكرار لما بالأعلى)
             BladeExpandable(
-              title: 'المعلومات الشخصية',
+              title: Tr.t('المعلومات الشخصية'),
               icon: Icons.person_outline_rounded,
               children: [
                 BladeInfoRow(
@@ -1474,7 +1475,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             ),
             _gap(8),
             BladeExpandable(
-              title: 'معلومات فنية إضافية',
+              title: Tr.t('معلومات فنية إضافية'),
               icon: Icons.settings_ethernet_rounded,
               children: [
                 BladeInfoRow('اسم الجهاز', _deviceName()),
@@ -1502,27 +1503,27 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                     BladeAdminGrid(tiles: [
                       BladeAdminTile(
                           icon: Icons.add_circle_outline,
-                          label: 'إضافة دين',
+                          label: Tr.t('إضافة دين'),
                           onTap: _actionLoading ? null : _addDebt),
                       BladeAdminTile(
                           icon: Icons.event_available_outlined,
-                          label: 'وعد تسديد',
+                          label: Tr.t('وعد تسديد'),
                           onTap: _actionLoading ? null : _debtPromise),
                       BladeAdminTile(
                           icon: Icons.history,
-                          label: 'السجل',
+                          label: Tr.t('السجل'),
                           onTap: _showHistory),
                       BladeAdminTile(
                           icon: Icons.manage_accounts_outlined,
-                          label: 'الإدارة',
+                          label: Tr.t('الإدارة'),
                           onTap: _actionLoading ? null : _manageDebt),
                       BladeAdminTile(
                           icon: Icons.print_outlined,
-                          label: 'الطباعة',
+                          label: Tr.t('الطباعة'),
                           onTap: _printDetails),
                       BladeAdminTile(
                           icon: Icons.edit_outlined,
-                          label: 'التعديل',
+                          label: Tr.t('التعديل'),
                           onTap: _actionLoading ? null : _editData),
                     ]),
                   ]),
@@ -1601,7 +1602,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('تعديل بيانات المشترك'),
+          title: Text(Tr.t('تعديل بيانات المشترك')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Align(
@@ -1613,15 +1614,15 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               TextField(
                 controller: phoneC,
                 keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                    labelText: 'رقم الهاتف', border: OutlineInputBorder()),
+                decoration: InputDecoration(
+                    labelText: Tr.t('رقم الهاتف'), border: OutlineInputBorder()),
               ),
               const SizedBox(height: 12),
               SmartAmountField(
                 controller: debtC,
-                decoration: const InputDecoration(
-                    labelText: 'الدين الحالي (د.ع)',
-                    helperText: 'يُسجَّل الفرق بالسجل',
+                decoration: InputDecoration(
+                    labelText: Tr.t('الدين الحالي (د.ع)'),
+                    helperText: Tr.t('يُسجَّل الفرق بالسجل'),
                     border: OutlineInputBorder()),
               ),
             ]),
@@ -1629,10 +1630,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('إلغاء')),
+                child: Text(Tr.t('إلغاء'))),
             FilledButton(
                 onPressed: () { if (debtC.amount != null) Navigator.pop(context, true); },
-                child: const Text('حفظ')),
+                child: Text(Tr.t('حفظ'))),
           ],
         ),
       ),
@@ -1684,16 +1685,16 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           builder: (context) => Directionality(
             textDirection: ui.TextDirection.rtl,
             child: AlertDialog(
-              title: const Text('نوع التخفيض'),
+              title: Text(Tr.t('نوع التخفيض')),
               content: Text(
                   'الدين ينقص ${diff.toStringAsFixed(0)} د.ع. هذا المبلغ استلمته من المشترك لو إسقاط بلا استلام؟'),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(context, false),
-                    child: const Text('إسقاط')),
+                    child: Text(Tr.t('إسقاط'))),
                 FilledButton(
                     onPressed: () => Navigator.pop(context, true),
-                    child: const Text('استلمته (قبض)')),
+                    child: Text(Tr.t('استلمته (قبض)'))),
               ],
             ),
           ),
@@ -1727,13 +1728,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           title: Row(children: [
             Icon(Icons.money_off_csred_outlined, color: SemanticColors.of(context).bad),
             SizedBox(width: 10),
-            Text('إدارة المديونية'),
+            Text(Tr.t('إدارة المديونية')),
           ]),
           content: SmartAmountField(
             controller: c,
             autofocus: true,
             decoration: InputDecoration(
-              labelText: 'مبلغ المديونية',
+              labelText: Tr.t('مبلغ المديونية'),
               prefixIcon: Icon(Icons.money_off_csred_outlined,
                   color: SemanticColors.of(context).bad),
               helperText:
@@ -1747,10 +1748,10 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             FilledButton.icon(
                 onPressed: () { if (c.amount != null) Navigator.pop(context, true); },
                 icon: const Icon(Icons.save_outlined),
-                label: const Text('حفظ')),
+                label: Text(Tr.t('حفظ'))),
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('إلغاء')),
+                child: Text(Tr.t('إلغاء'))),
           ],
         ),
       ),
@@ -1767,17 +1768,17 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('تأكيد الحذف'),
+          title: Text(Tr.t('تأكيد الحذف')),
           content: Text(
               'متأكد تريد تحذف المشترك ${sub.name}؟\n\nراح ينحذف جميع بيانات المشترك وسجل معاملاته.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: Text('حذف',
+                child: Text(Tr.t('حذف'),
                     style: TextStyle(color: SemanticColors.of(context).bad))),
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('إلغاء')),
+                child: Text(Tr.t('إلغاء'))),
           ],
         ),
       ),

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import '../core/i18n.dart';
 
 import 'package:flutter/material.dart';
 
@@ -130,7 +131,7 @@ class OpticalRadar extends StatelessWidget {
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
       if (failedRefresh)
-        const Text('ما گدرنا نحدّث القراءة، تبقى آخر قراءة محفوظة',
+        Text(Tr.t('ما گدرنا نحدّث القراءة، تبقى آخر قراءة محفوظة'),
             key: ValueKey('radar-failed'),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 11.5, color: Color(0xFFD64545))),
@@ -146,7 +147,7 @@ class OpticalRadar extends StatelessWidget {
                 key: const ValueKey('radar-refresh'),
                 onPressed: onRefresh,
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('حدّث'),
+                label: Text(Tr.t('حدّث')),
                 style:
                     TextButton.styleFrom(visualDensity: VisualDensity.compact),
               ),

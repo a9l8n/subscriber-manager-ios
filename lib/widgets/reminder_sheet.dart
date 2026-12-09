@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -27,12 +28,12 @@ Future<bool> showReminderSheet(
     await showDialog<void>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('ماكو رقم هاتف'),
+        title: Text(Tr.t('ماكو رقم هاتف')),
         content: const Text(
             'هذا المشترك ما عنده رقم هاتف محفوظ، ما نكدر نفتح واتساب. ضيف الرقم من تعديل بيانات المشترك.'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(c), child: const Text('تمام'))
+              onPressed: () => Navigator.pop(c), child: Text(Tr.t('تمام')))
         ],
       ),
     );
@@ -210,9 +211,9 @@ class _ReminderBodyState extends State<_ReminderBody> {
               minLines: 4,
               maxLines: 9,
               enabled: !_launched,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                   border: OutlineInputBorder(),
-                  labelText: 'نص الرسالة (تكدر تعدّله)'),
+                  labelText: Tr.t('نص الرسالة (تكدر تعدّله)')),
             ),
             if (today)
               Padding(
@@ -250,11 +251,11 @@ class _ReminderBodyState extends State<_ReminderBody> {
                   key: const ValueKey('reminder-milano'),
                   onPressed: blocked ? null : _viaServer,
                   icon: const Icon(Icons.send_rounded),
-                  label: const Text('أرسل عبر MILANO Connect'),
+                  label: Text(Tr.t('أرسل عبر MILANO Connect')),
                 ),
               ),
             if (_launched) ...[
-              const Text('انرسلت الرسالة فعلاً؟',
+              Text(Tr.t('انرسلت الرسالة فعلاً؟'),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontWeight: FontWeight.w800)),
               const SizedBox(height: 6),
@@ -263,13 +264,13 @@ class _ReminderBodyState extends State<_ReminderBody> {
                     child: FilledButton(
                         key: const ValueKey('reminder-sent'),
                         onPressed: _confirmSent,
-                        child: const Text('إي، انرسلت'))),
+                        child: Text(Tr.t('إي، انرسلت')))),
                 const SizedBox(width: 8),
                 Expanded(
                     child: OutlinedButton(
                         key: const ValueKey('reminder-notsent'),
                         onPressed: () => setState(() => _launched = false),
-                        child: const Text('لا، ما انرسلت'))),
+                        child: Text(Tr.t('لا، ما انرسلت')))),
               ]),
             ],
           ],

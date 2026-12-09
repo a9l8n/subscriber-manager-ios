@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
@@ -84,7 +85,7 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('تدقيق المقبوضات (دورة الحساب)')),
+      appBar: AppBar(title: Text(Tr.t('تدقيق المقبوضات (دورة الحساب)'))),
       body: ListenableBuilder(
         listenable: AppState.i,
         builder: (context, _) {
@@ -139,7 +140,7 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
                   icon: const Icon(Icons.chevron_left_rounded),
                   onPressed: () => _step(1)),
             ]),
-            const Text('الدورة تنتهي لحظة إقفال الحساب وتبدأ الجديدة منها (بتوقيت بغداد UTC+3).',
+            Text(Tr.t('الدورة تنتهي لحظة إقفال الحساب وتبدأ الجديدة منها (بتوقيت بغداد UTC+3).'),
                 style: TextStyle(fontSize: 12)),
             const SizedBox(height: 10),
             Card(
@@ -180,9 +181,9 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
                 ),
               ),
             const SizedBox(height: 8),
-            const Text('العمليات المستبعدة من هذا الشهر وسببها',
+            Text(Tr.t('العمليات المستبعدة من هذا الشهر وسببها'),
                 style: TextStyle(fontWeight: FontWeight.w900)),
-            if (excl.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('لا شيء مستبعد.')),
+            if (excl.isEmpty) Padding(padding: EdgeInsets.all(8), child: Text(Tr.t('لا شيء مستبعد.'))),
             for (final t in excl)
               ListTile(
                 dense: true,
@@ -194,7 +195,7 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
                     style: TextStyle(fontWeight: FontWeight.w800, color: cs.error)),
               ),
             const Divider(),
-            const Text('عمليات محتسبة بملاحظة',
+            Text(Tr.t('عمليات محتسبة بملاحظة'),
                 style: TextStyle(fontWeight: FontWeight.w900)),
             for (final i in e.issues.where((i) =>
                 i.code == 'conflict' || i.code == 'unattributed' || i.code == 'no_id'))

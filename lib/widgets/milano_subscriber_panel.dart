@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 
 import '../screens/milano/whatsapp_center_screen.dart' show askManualSent;
 import '../services/reminder_log.dart';
@@ -84,12 +85,12 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
               padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(c).viewInsets.bottom),
               child: SingleChildScrollView(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  const Text('رسالة جديدة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  Text(Tr.t('رسالة جديدة'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 8),
                   Wrap(spacing: 6, children: [
-                    ChoiceChip(label: const Text('رسالة حرة'), selected: type == 'notice', onSelected: (_) => pick('notice')),
-                    ChoiceChip(label: const Text('تذكير دين'), selected: type == debtType, onSelected: (_) => pick(debtType)),
-                    ChoiceChip(label: const Text('تذكير اشتراك'), selected: type == expType, onSelected: (_) => pick(expType)),
+                    ChoiceChip(label: Text(Tr.t('رسالة حرة')), selected: type == 'notice', onSelected: (_) => pick('notice')),
+                    ChoiceChip(label: Text(Tr.t('تذكير دين')), selected: type == debtType, onSelected: (_) => pick(debtType)),
+                    ChoiceChip(label: Text(Tr.t('تذكير اشتراك')), selected: type == expType, onSelected: (_) => pick(expType)),
                   ]),
                   const SizedBox(height: 8),
                   TextField(
@@ -97,7 +98,7 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
                     minLines: 4,
                     maxLines: 10,
                     onChanged: (_) => set(() {}),
-                    decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'النص'),
+                    decoration: InputDecoration(border: OutlineInputBorder(), labelText: Tr.t('النص')),
                   ),
                   const SizedBox(height: 8),
                   WhatsAppBubblePreview(ctrl.text),
@@ -117,7 +118,7 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
                             }
                           },
                     icon: const Icon(Icons.open_in_new_rounded),
-                    label: const Text('افتح واتساب (يدوي)'),
+                    label: Text(Tr.t('افتح واتساب (يدوي)')),
                   ),
                   const SizedBox(height: 6),
                   OutlinedButton.icon(
@@ -180,8 +181,8 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: source,
-                  decoration: const InputDecoration(
-                      labelText: 'المصدر (منين جت الموافقة)', border: OutlineInputBorder()),
+                  decoration: InputDecoration(
+                      labelText: Tr.t('المصدر (منين جت الموافقة)'), border: OutlineInputBorder()),
                 ),
                 const SizedBox(height: 6),
                 Wrap(spacing: 6, children: [
@@ -190,7 +191,7 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
                 ]),
                 if (status == 'granted') ...[
                   const SizedBox(height: 12),
-                  const Text('أنواع الرسائل الموافق عليها',
+                  Text(Tr.t('أنواع الرسائل الموافق عليها'),
                       style: TextStyle(fontWeight: FontWeight.w700)),
                   Wrap(spacing: 6, runSpacing: 2, children: [
                     for (final k in MilanoCatalog.kinds.where((k) => consentableEventTypes.contains(k.type)))
@@ -201,18 +202,18 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
                       ),
                   ]),
                   const SizedBox(height: 4),
-                  Text('الأنواع غير المحددة تبقى للمراجعة والإرسال اليدوي فقط.',
+                  Text(Tr.t('الأنواع غير المحددة تبقى للمراجعة والإرسال اليدوي فقط.'),
                       style: TextStyle(fontSize: 12, color: Theme.of(c).colorScheme.onSurfaceVariant)),
                 ] else if (status == 'denied') ...[
                   const SizedBox(height: 10),
-                  const Text('ما ينرسل له أي شي من النظام، والرسائل المعلّقة تنلغي فوراً.'),
+                  Text(Tr.t('ما ينرسل له أي شي من النظام، والرسائل المعلّقة تنلغي فوراً.')),
                 ],
                 const SizedBox(height: 14),
                 FilledButton(
                   onPressed: source.text.trim().isEmpty && status != 'unknown'
                       ? null
                       : () => Navigator.pop(c, true),
-                  child: const Text('حفظ'),
+                  child: Text(Tr.t('حفظ')),
                 ),
               ]),
             ),
@@ -252,17 +253,17 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
             const BladeLabel('WHATSAPP', note: 'المراسلات وسجل التواصل'),
             const SizedBox(height: 8),
             Row(children: [
-              const Text('موافقة المشترك: ', style: TextStyle(fontWeight: FontWeight.w700)),
+              Text(Tr.t('موافقة المشترك: '), style: TextStyle(fontWeight: FontWeight.w700)),
               MilanoPill(MilanoUi.consent(c.status), tone),
               const Spacer(),
               PopupMenuButton<String>(
-                tooltip: 'تعديل الموافقة',
+                tooltip: Tr.t('تعديل الموافقة'),
                 onSelected: _consentSheet,
                 itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'granted', child: Text('سجّل موافقة')),
-                  const PopupMenuItem(value: 'denied', child: Text('سجّل رفض / ألغِ الموافقة')),
+                  PopupMenuItem(value: 'granted', child: Text(Tr.t('سجّل موافقة'))),
+                  PopupMenuItem(value: 'denied', child: Text(Tr.t('سجّل رفض / ألغِ الموافقة'))),
                   if (c.status != 'unknown')
-                    const PopupMenuItem(value: 'unknown', child: Text('رجّعها غير محددة')),
+                    PopupMenuItem(value: 'unknown', child: Text(Tr.t('رجّعها غير محددة'))),
                 ],
                 child: const Padding(
                   padding: EdgeInsets.all(6),
@@ -289,19 +290,19 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              title: const Text('إيقاف المراسلات لهذا المشترك'),
-              subtitle: const Text('يلغي الرسائل المعلّقة وما ينرسل له شي لحد ما ترجعها'),
+              title: Text(Tr.t('إيقاف المراسلات لهذا المشترك')),
+              subtitle: Text(Tr.t('يلغي الرسائل المعلّقة وما ينرسل له شي لحد ما ترجعها')),
               value: stopped,
               onChanged: (v) => m.setStopped(id, v),
             ),
             const Divider(),
             Row(children: [
-              const Expanded(
-                  child: Text('سجل التواصل', style: TextStyle(fontWeight: FontWeight.w800))),
+              Expanded(
+                  child: Text(Tr.t('سجل التواصل'), style: TextStyle(fontWeight: FontWeight.w800))),
               TextButton.icon(
                 onPressed: stopped ? null : _compose,
                 icon: const Icon(Icons.edit_outlined, size: 18),
-                label: const Text('رسالة جديدة'),
+                label: Text(Tr.t('رسالة جديدة')),
               ),
               if (m.configured)
                 TextButton(
@@ -310,7 +311,7 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
                 ),
             ]),
             if (log.isEmpty && (_server == null || _server!.isEmpty))
-              Text('ماكو تواصل مسجّل بعد', style: TextStyle(color: cs.onSurfaceVariant)),
+              Text(Tr.t('ماكو تواصل مسجّل بعد'), style: TextStyle(color: cs.onSurfaceVariant)),
             for (final e in shown)
               ListTile(
                 dense: true,
@@ -336,7 +337,7 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
             if (history.length > 1)
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
-                title: const Text('تاريخ الموافقة', style: TextStyle(fontSize: 14)),
+                title: Text(Tr.t('تاريخ الموافقة'), style: TextStyle(fontSize: 14)),
                 children: [
                   for (final h in history)
                     ListTile(

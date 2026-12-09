@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/i18n.dart';
 
 import '../../core/semantic_colors.dart';
 import '../../services/messaging/gateway_models.dart';
@@ -58,8 +59,8 @@ class _ConsentBulkScreenState extends State<ConsentBulkScreen> {
                 'المصدر: ${_source.text.trim()}\nالتاريخ: ${MilanoUi.time(m.now())}'
             : 'الرسائل المعلّقة لهم تنلغي فوراً.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('سجّل')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Tr.t('لا'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Tr.t('سجّل'))),
         ],
       ),
     );
@@ -79,7 +80,7 @@ class _ConsentBulkScreenState extends State<ConsentBulkScreen> {
     final sc = SemanticColors.of(context);
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('موافقات المشتركين')),
+      appBar: AppBar(title: Text(Tr.t('موافقات المشتركين'))),
       body: ListenableBuilder(
         listenable: m,
         builder: (context, _) {
@@ -100,10 +101,10 @@ class _ConsentBulkScreenState extends State<ConsentBulkScreen> {
                 child: TextField(
                   controller: _search,
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     isDense: true,
                     prefixIcon: Icon(Icons.search_rounded),
-                    hintText: 'ابحث بالاسم أو الرقم',
+                    hintText: Tr.t('ابحث بالاسم أو الرقم'),
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -183,16 +184,16 @@ class _ConsentBulkScreenState extends State<ConsentBulkScreen> {
                     TextField(
                       controller: _source,
                       onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                          isDense: true, labelText: 'المصدر', border: OutlineInputBorder()),
+                      decoration: InputDecoration(
+                          isDense: true, labelText: Tr.t('المصدر'), border: OutlineInputBorder()),
                     ),
                     Wrap(spacing: 6, children: [
                       FilterChip(
-                          label: const Text('خدمية ومالية'),
+                          label: Text(Tr.t('خدمية ومالية')),
                           selected: _service,
                           onSelected: (v) => setState(() => _service = v)),
                       FilterChip(
-                          label: const Text('إعلانية'),
+                          label: Text(Tr.t('إعلانية')),
                           selected: _promo,
                           onSelected: (v) => setState(() => _promo = v)),
                     ]),
@@ -204,21 +205,21 @@ class _ConsentBulkScreenState extends State<ConsentBulkScreen> {
                                   (!_service && !_promo)
                               ? null
                               : () => _apply('granted'),
-                          child: const Text('سجّل موافقة'),
+                          child: Text(Tr.t('سجّل موافقة')),
                         ),
                       ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: OutlinedButton(
                           onPressed: _sel.isEmpty || _busy ? null : () => _apply('denied'),
-                          child: const Text('سجّل رفض'),
+                          child: Text(Tr.t('سجّل رفض')),
                         ),
                       ),
                       PopupMenuButton<String>(
                         enabled: _sel.isNotEmpty && !_busy,
                         onSelected: _apply,
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'unknown', child: Text('رجّعها غير محددة')),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(value: 'unknown', child: Text(Tr.t('رجّعها غير محددة'))),
                         ],
                       ),
                     ]),

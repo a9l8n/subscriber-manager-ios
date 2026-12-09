@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../core/i18n.dart';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -44,7 +45,7 @@ class _BackupWarningState extends State<BackupWarning> {
       await _check();
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم أخذ نسخة احتياطية')));
+            .showSnackBar(SnackBar(content: Text(Tr.t('تم أخذ نسخة احتياطية'))));
       }
     } catch (e) {
       if (mounted) {
@@ -67,16 +68,16 @@ class _BackupWarningState extends State<BackupWarning> {
         color: const Color(0xFFFFF3E0),
         child: ListTile(
           leading: const Icon(Icons.cloud_off_rounded, color: Color(0xFFF19A32)),
-          title: const Text('ماكو نسخة احتياطية حديثة',
+          title: Text(Tr.t('ماكو نسخة احتياطية حديثة'),
               style: TextStyle(fontWeight: FontWeight.w800, color: Colors.black87)),
-          subtitle: const Text('آخر نسخة قبل 3 أيام أو أكثر',
+          subtitle: Text(Tr.t('آخر نسخة قبل 3 أيام أو أكثر'),
               style: TextStyle(color: Colors.black54)),
           trailing: _busy
               ? const SizedBox(
                   width: 22,
                   height: 22,
                   child: CircularProgressIndicator(strokeWidth: 2))
-              : FilledButton(onPressed: _backup, child: const Text('نسخ هسه')),
+              : FilledButton(onPressed: _backup, child: Text(Tr.t('نسخ هسه'))),
         ),
       ),
     );
@@ -172,18 +173,18 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
     final ok = await showDialog<bool>(
           context: context,
           builder: (c) => AlertDialog(
-            title: const Text('حذف الحركة؟'),
+            title: Text(Tr.t('حذف الحركة؟')),
             content: Text(
                 '${_labels[t] ?? t} · ${money.format(e['amount'])}\n${'${e['who']}'.isEmpty ? '' : '${e['who']}\n'}\n${_effect(t, money.format(e['amount']))}\nتُحذف من السجل وكل الحسابات. تُحفظ نسخة بأرشيف داخلي.'),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(c, false),
-                  child: const Text('إلغاء')),
+                  child: Text(Tr.t('إلغاء'))),
               FilledButton(
                   style: FilledButton.styleFrom(
                       backgroundColor: SemanticColors.of(context).bad),
                   onPressed: () => Navigator.pop(c, true),
-                  child: const Text('حذف')),
+                  child: Text(Tr.t('حذف'))),
             ],
           ),
         ) ??
@@ -209,14 +210,14 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
       return true;
     }).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('سجل العمليات')),
+      appBar: AppBar(title: Text(Tr.t('سجل العمليات'))),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: TextField(
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
                 prefixIcon: Icon(Icons.search_rounded),
-                hintText: 'بحث بالاسم أو الملاحظة'),
+                hintText: Tr.t('بحث بالاسم أو الملاحظة')),
             onChanged: (v) => setState(() => _q = v.trim()),
           ),
         ),
@@ -240,7 +241,7 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
         ),
         Expanded(
           child: items.isEmpty
-              ? const Center(child: Text('ماكو عمليات'))
+              ? Center(child: Text(Tr.t('ماكو عمليات')))
               : ListView.builder(
                   padding: const EdgeInsets.all(12),
                   itemCount: items.length > 300 ? 300 : items.length,

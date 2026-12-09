@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../core/i18n.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -217,7 +218,7 @@ class _TicketsScreenState extends State<TicketsScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('الصيانة'),
+        title: Text(Tr.t('الصيانة')),
         bottom: TabBar(controller: _tabs, tabs: const [
           Tab(text: 'مشتركيني'),
           Tab(text: 'معيّنة لي'),
@@ -234,7 +235,7 @@ class _TicketsScreenState extends State<TicketsScreen>
           }
         },
         icon: const Icon(Icons.add),
-        label: const Text('تذكرة جديدة'),
+        label: Text(Tr.t('تذكرة جديدة')),
       ),
       body: Column(children: [
         Padding(
@@ -303,13 +304,13 @@ class _TicketsScreenState extends State<TicketsScreen>
             const SizedBox(height: 12),
             OutlinedButton(
                 onPressed: () => _load(tab, reset: true),
-                child: const Text('إعادة المحاولة')),
+                child: Text(Tr.t('إعادة المحاولة'))),
           ]),
         ),
       );
     }
     if (items.isEmpty && !hasMore) {
-      return const Center(child: Text('ماكو تذاكر'));
+      return Center(child: Text(Tr.t('ماكو تذاكر')));
     }
     return RefreshIndicator(
       onRefresh: () => _load(tab, reset: true),
@@ -561,7 +562,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('ما نجح فتح الكاميرا/الاستوديو')));
+            .showSnackBar(SnackBar(content: Text(Tr.t('ما نجح فتح الكاميرا/الاستوديو'))));
       }
     }
   }
@@ -573,12 +574,12 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             leading: const Icon(Icons.photo_library_outlined),
-            title: const Text('من الاستوديو'),
+            title: Text(Tr.t('من الاستوديو')),
             onTap: () { Navigator.pop(context); _pickReply(ImageSource.gallery); },
           ),
           ListTile(
             leading: const Icon(Icons.photo_camera_outlined),
-            title: const Text('تصوير بالكاميرا'),
+            title: Text(Tr.t('تصوير بالكاميرا')),
             onTap: () { Navigator.pop(context); _pickReply(ImageSource.camera); },
           ),
         ]),
@@ -669,7 +670,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
           ? SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(14),
-                child: Text('التذكرة مسكّرة — ما تكدر تضيف تعليق',
+                child: Text(Tr.t('التذكرة مسكّرة — ما تكدر تضيف تعليق'),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: cs.onSurfaceVariant)),
               ),
@@ -707,8 +708,8 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                 controller: _reply,
                 minLines: 1,
                 maxLines: 4,
-                decoration: const InputDecoration(
-                    hintText: 'اكتب رد...', border: OutlineInputBorder()),
+                decoration: InputDecoration(
+                    hintText: Tr.t('اكتب رد...'), border: OutlineInputBorder()),
               ),
             ),
             const SizedBox(width: 6),
@@ -747,7 +748,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
             style: const TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         if (_comments.isEmpty)
-          Text('ماكو تعليقات', style: TextStyle(color: cs.onSurfaceVariant)),
+          Text(Tr.t('ماكو تعليقات'), style: TextStyle(color: cs.onSurfaceVariant)),
         for (final c in _comments)
           Card(
             child: Padding(
@@ -824,7 +825,7 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('ما نجح فتح الكاميرا/الاستوديو')));
+            .showSnackBar(SnackBar(content: Text(Tr.t('ما نجح فتح الكاميرا/الاستوديو'))));
       }
     }
   }
@@ -836,12 +837,12 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             leading: const Icon(Icons.photo_library_outlined),
-            title: const Text('من الاستوديو'),
+            title: Text(Tr.t('من الاستوديو')),
             onTap: () { Navigator.pop(context); _pick(ImageSource.gallery); },
           ),
           ListTile(
             leading: const Icon(Icons.photo_camera_outlined),
-            title: const Text('تصوير بالكاميرا'),
+            title: Text(Tr.t('تصوير بالكاميرا')),
             onTap: () { Navigator.pop(context); _pick(ImageSource.camera); },
           ),
         ]),
@@ -877,14 +878,14 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('تذكرة جديدة')),
+      appBar: AppBar(title: Text(Tr.t('تذكرة جديدة'))),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.all(14), children: [
               DropdownButtonFormField<String>(
                 value: _cat,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'النوع', border: OutlineInputBorder()),
+                decoration: InputDecoration(labelText: Tr.t('النوع'), border: OutlineInputBorder()),
                 items: [
                   for (final c in _cats)
                     DropdownMenuItem(value: _optId(c), child: Text(_optName(c))),
@@ -895,7 +896,7 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
               DropdownButtonFormField<String>(
                 value: _zone,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'المنطقة', border: OutlineInputBorder()),
+                decoration: InputDecoration(labelText: Tr.t('المنطقة'), border: OutlineInputBorder()),
                 items: [
                   for (final z in _zones)
                     DropdownMenuItem(value: _optId(z), child: Text(_optName(z))),
@@ -905,14 +906,14 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
               const SizedBox(height: 12),
               TextField(
                 controller: _summary,
-                decoration: const InputDecoration(labelText: 'العنوان', border: OutlineInputBorder()),
+                decoration: InputDecoration(labelText: Tr.t('العنوان'), border: OutlineInputBorder()),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _details,
                 minLines: 4,
                 maxLines: 8,
-                decoration: const InputDecoration(labelText: 'التفاصيل', border: OutlineInputBorder()),
+                decoration: InputDecoration(labelText: Tr.t('التفاصيل'), border: OutlineInputBorder()),
               ),
               const SizedBox(height: 12),
               Wrap(spacing: 8, runSpacing: 8, children: [
@@ -939,7 +940,7 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
               OutlinedButton.icon(
                 onPressed: _busy ? null : _photoSheet,
                 icon: const Icon(Icons.add_a_photo_outlined),
-                label: const Text('إرفاق صورة'),
+                label: Text(Tr.t('إرفاق صورة')),
               ),
               if (_err != null)
                 Padding(
@@ -954,7 +955,7 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
                         width: 20,
                         height: 20,
                         child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('إنشاء التذكرة'),
+                    : Text(Tr.t('إنشاء التذكرة')),
               ),
             ]),
     );

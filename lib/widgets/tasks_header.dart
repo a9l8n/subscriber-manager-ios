@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import '../core/semantic_colors.dart';
 
 /// عنوان «شغلك اليوم»: الأيقونة يمين والعدد يسار بعمودين جانبيين متساويين،
@@ -26,8 +27,8 @@ class TasksHeader extends StatelessWidget {
                 color: count == 0 ? SemanticColors.of(context).ok : cs.primary),
           ),
         ),
-        const Expanded(
-          child: Text('شغلك اليوم',
+        Expanded(
+          child: Text(Tr.t('شغلك اليوم'),
               textAlign: TextAlign.center,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

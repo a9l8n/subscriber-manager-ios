@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/i18n.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -64,7 +65,7 @@ class _SyncProgressScreenState extends State<SyncProgressScreen> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('مزامنة البيانات'), centerTitle: true),
+      appBar: AppBar(title: Text(Tr.t('مزامنة البيانات')), centerTitle: true),
       body: Padding(
         padding: const EdgeInsets.all(22),
         child: Column(children: [
@@ -128,9 +129,9 @@ class _SyncProgressScreenState extends State<SyncProgressScreen> {
             const SizedBox(height: 12),
             FilledButton(
                 onPressed: () => Navigator.of(context).maybePop(),
-                child: const Text('إغلاق')),
+                child: Text(Tr.t('إغلاق'))),
           ] else if (_done)
-            Text('اكتملت المزامنة',
+            Text(Tr.t('اكتملت المزامنة'),
                 style: TextStyle(
                     color: SemanticColors.of(context).ok,
                     fontSize: 17,

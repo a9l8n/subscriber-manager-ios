@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/i18n.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -126,10 +127,10 @@ class _RenewWebViewScreenState extends State<RenewWebViewScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text('ما نجح تحميل اللوحة، تحقق من الإنترنت'),
+                          Text(Tr.t('ما نجح تحميل اللوحة، تحقق من الإنترنت')),
                           TextButton(
                             onPressed: () => _c.reload(),
-                            child: const Text('إعادة المحاولة'),
+                            child: Text(Tr.t('إعادة المحاولة')),
                           ),
                         ],
                       ),

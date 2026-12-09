@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 
 /// تحكم مصغّر بالخدمة: يعرض حالتها ويقطعها أو يرجّعها بضغطة (التأكيد والتحقق من
 /// البوابة يتمّان بدالة الإيقاف/الاستئناف نفسها بصفحة المشترك).
@@ -27,7 +28,7 @@ class ServiceControl extends StatelessWidget {
         border: Border.all(color: color.withOpacity(.45)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('التحكم بالخدمة',
+        Text(Tr.t('التحكم بالخدمة'),
             style: TextStyle(
                 fontSize: 10.5,
                 letterSpacing: 0,

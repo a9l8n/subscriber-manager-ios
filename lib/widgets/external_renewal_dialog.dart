@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import '../core/semantic_colors.dart';
 
 enum RenewalChoice { debt, paid, ignore }
@@ -13,7 +14,7 @@ Future<RenewalChoice> showExternalRenewalDialog(
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      title: const Text('تفعيل من تطبيق خارجي'),
+      title: Text(Tr.t('تفعيل من تطبيق خارجي')),
       content: Text(
         'تم تجديد اشتراك «$name» من خارج التطبيق.\nتضيف دين لو واصل؟',
       ),
@@ -24,18 +25,18 @@ Future<RenewalChoice> showExternalRenewalDialog(
             backgroundColor: const Color(0xFFF2A62C),
           ),
           onPressed: () => Navigator.pop(ctx, RenewalChoice.debt),
-          child: const Text('إضافة دين'),
+          child: Text(Tr.t('إضافة دين')),
         ),
         FilledButton(
           style: FilledButton.styleFrom(
             backgroundColor: SemanticColors.of(context).ok,
           ),
           onPressed: () => Navigator.pop(ctx, RenewalChoice.paid),
-          child: const Text('واصل'),
+          child: Text(Tr.t('واصل')),
         ),
         TextButton(
           onPressed: () => Navigator.pop(ctx, RenewalChoice.ignore),
-          child: const Text('تجاهل'),
+          child: Text(Tr.t('تجاهل')),
         ),
       ],
     ),

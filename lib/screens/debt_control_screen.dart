@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import 'package:intl/intl.dart';
 
 import '../models/subscriber.dart';
@@ -119,9 +120,9 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
     if (_running || rows.isEmpty) return;
     if (!_fresh()) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
             content:
-                Text('زامن المشروع الوطني لتأكيد حداثة البيانات قبل التنفيذ')),
+                Text(Tr.t('زامن المشروع الوطني لتأكيد حداثة البيانات قبل التنفيذ'))),
       );
       return;
     }
@@ -144,10 +145,10 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(dialog),
-                    child: const Text('إلغاء')),
+                    child: Text(Tr.t('إلغاء'))),
                 FilledButton(
                     onPressed: () => Navigator.pop(dialog, true),
-                    child: const Text('تأكيد التنفيذ')),
+                    child: Text(Tr.t('تأكيد التنفيذ'))),
               ],
             ));
     if (!mounted || confirmed != true || _running) return;
@@ -281,9 +282,9 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
         final selected =
             visible.where((s) => _selected.contains(s.id)).toList();
         return Scaffold(
-          appBar: AppBar(title: const Text('إدارة المديونين'), actions: [
+          appBar: AppBar(title: Text(Tr.t('إدارة المديونين')), actions: [
             IconButton(
-                tooltip: 'تسجيل تسديد',
+                tooltip: Tr.t('تسجيل تسديد'),
                 icon: const Icon(Icons.payments_outlined),
                 onPressed: () => Navigator.push(
                     context,
@@ -321,7 +322,7 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
                           : () => setState(() => _oldestFirst = !_oldestFirst),
                       child: Text(
                           _oldestFirst ? 'الأقدم أولاً' : 'أعلى مبلغ أولاً')),
-                  const Text('عمر الدين المطلوب للإيقاف'),
+                  Text(Tr.t('عمر الدين المطلوب للإيقاف')),
                   DropdownButton<int>(
                       value: _minimumAge,
                       items: [
@@ -338,27 +339,27 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
             if (_running)
               TextButton(
                   onPressed: () => _cancelled = true,
-                  child: const Text('إيقاف الطلبات المتبقية')),
+                  child: Text(Tr.t('إيقاف الطلبات المتبقية'))),
             if (!_running)
               Wrap(children: [
                 TextButton(
                     onPressed: () => setState(
                         () => _selected.addAll(visible.map((s) => s.id))),
-                    child: const Text('تحديد النتائج')),
+                    child: Text(Tr.t('تحديد النتائج'))),
                 TextButton(
                     onPressed: selected.isEmpty
                         ? null
                         : () => _run(selected, resume: false),
-                    child: const Text('إيقاف المحددين')),
+                    child: Text(Tr.t('إيقاف المحددين'))),
                 TextButton(
                     onPressed: selected.isEmpty
                         ? null
                         : () => _run(selected, resume: true),
-                    child: const Text('استئناف المحددين')),
+                    child: Text(Tr.t('استئناف المحددين'))),
               ]),
             Expanded(
                 child: visible.isEmpty
-                    ? const Center(child: Text('لا توجد نتائج'))
+                    ? Center(child: Text(Tr.t('لا توجد نتائج')))
                     : ListView.builder(
                         itemCount: visible.length,
                         itemBuilder: (context, i) {
@@ -380,7 +381,7 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
                                 '${money.format(sub.debt)} د.ع · ${sub.suspended ? 'خدمة موقوفة' : 'لا يوجد إيقاف مسجّل'}${_exempt(sub.portalId) ? ' · مستثنى' : ''}'
                                 '\nعمر الدين: ${age == null ? 'غير مؤكد' : '$age أيام'}${pending ? ' · نتيجة خدمة تحتاج مراجعة' : ''}'),
                             trailing: IconButton(
-                                tooltip: 'استثناء الإيقاف',
+                                tooltip: Tr.t('استثناء الإيقاف'),
                                 icon: const Icon(Icons.shield_outlined),
                                 onPressed: _running || sub.portalId.isEmpty
                                     ? null
@@ -429,13 +430,13 @@ class _ExceptionDialogState extends State<_ExceptionDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('استثناء من إيقاف الخدمة بسبب الدين'),
+        title: Text(Tr.t('استثناء من إيقاف الخدمة بسبب الدين')),
         scrollable: true,
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(
               controller: _reason,
               decoration: InputDecoration(
-                  labelText: 'السبب',
+                  labelText: Tr.t('السبب'),
                   errorText: _invalid ? 'أدخل السبب' : null)),
           TextButton(
               onPressed: () async {
@@ -456,13 +457,13 @@ class _ExceptionDialogState extends State<_ExceptionDialog> {
           if (_until != null)
             TextButton(
                 onPressed: () => setState(() => _until = null),
-                child: const Text('جعله دائماً')),
+                child: Text(Tr.t('جعله دائماً'))),
         ]),
         actions: [
           if (widget.current is Map)
             TextButton(
                 onPressed: () => Navigator.pop(context, <String, Object?>{}),
-                child: const Text('إلغاء الاستثناء')),
+                child: Text(Tr.t('إلغاء الاستثناء'))),
           FilledButton(
               onPressed: () {
                 if (_reason.text.trim().isEmpty) {
@@ -474,7 +475,7 @@ class _ExceptionDialogState extends State<_ExceptionDialog> {
                   'until': _until?.toUtc().toIso8601String(),
                 });
               },
-              child: const Text('حفظ')),
+              child: Text(Tr.t('حفظ'))),
         ],
       );
 }

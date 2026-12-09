@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/i18n.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -110,7 +111,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     return showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
-        title: const Text('الفحص الشامل'),
+        title: Text(Tr.t('الفحص الشامل')),
         content: Text(
             'سيستهلك الفحص الشامل حتى نحو $mb ميغابايت من باقة الإنترنت (تقدير مسبق أعلى حد، '
             'والاستهلاك الفعلي يظهر بعد انتهاء الفحص).\n\nلا تستخدم بيانات الموبايل لهذا الفحص.',
@@ -118,10 +119,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(d, false),
-              child: const Text('إلغاء')),
+              child: Text(Tr.t('إلغاء'))),
           FilledButton(
               onPressed: () => Navigator.pop(d, true),
-              child: const Text('ابدأ')),
+              child: Text(Tr.t('ابدأ'))),
         ],
       ),
     );
@@ -130,17 +131,17 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
   Future<bool?> _confirmMobile() => showDialog<bool>(
         context: context,
         builder: (d) => AlertDialog(
-          title: const Text('إنت على بيانات الموبايل'),
+          title: Text(Tr.t('إنت على بيانات الموبايل')),
           content: const Text(
               'الفحص ببيانات الموبايل ما يمثّل خط الألياف ويصرف من باقة الموبايل. الأحسن تتصل بواي فاي المشترك أو بالكيبل.',
               textAlign: TextAlign.right),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(d, false),
-                child: const Text('إلغاء')),
+                child: Text(Tr.t('إلغاء'))),
             FilledButton(
                 onPressed: () => Navigator.pop(d, true),
-                child: const Text('فحص سريع على أي حال')),
+                child: Text(Tr.t('فحص سريع على أي حال'))),
           ],
         ),
       );
@@ -474,8 +475,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: TextField(
-                      decoration: const InputDecoration(
-                          hintText: 'دوّر على مشترك حتى تقارن سرعته بباقته',
+                      decoration: InputDecoration(
+                          hintText: Tr.t('دوّر على مشترك حتى تقارن سرعته بباقته'),
                           prefixIcon: Icon(Icons.search_rounded)),
                       onChanged: (v) => setS(() => q = v.trim()),
                     ),
@@ -508,7 +509,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       final v = await showDialog<double?>(
         context: context,
         builder: (d) => AlertDialog(
-          title: const Text('سرعة الباقة ما جت من الـAPI'),
+          title: Text(Tr.t('سرعة الباقة ما جت من الـAPI')),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             Text(
                 'لا يعطي الـAPI سرعة صريحة لباقة «${sub.planType}»، ولن أخمّنها من الاسم. أدخلها يدوياً (Mbps) أو تجاوز المقارنة.'
@@ -520,16 +521,16 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               controller: ctl,
               keyboardType: TextInputType.number,
               textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(hintText: 'مثال: 50'),
+              decoration: InputDecoration(hintText: Tr.t('مثال: 50')),
             ),
           ]),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(d), child: const Text('تجاوز')),
+                onPressed: () => Navigator.pop(d), child: Text(Tr.t('تجاوز'))),
             FilledButton(
                 onPressed: () =>
                     Navigator.pop(d, double.tryParse(ctl.text.trim())),
-                child: const Text('حفظ')),
+                child: Text(Tr.t('حفظ'))),
           ],
         ),
       );
@@ -552,7 +553,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final v = await showDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
-        title: const Text('عنوان جهاز الألياف'),
+        title: Text(Tr.t('عنوان جهاز الألياف')),
         content: TextField(
           controller: ctl,
           keyboardType: TextInputType.number,
@@ -561,10 +562,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+              onPressed: () => Navigator.pop(d), child: Text(Tr.t('إلغاء'))),
           FilledButton(
               onPressed: () => Navigator.pop(d, ctl.text.trim()),
-              child: const Text('حفظ')),
+              child: Text(Tr.t('حفظ'))),
         ],
       ),
     );
@@ -625,7 +626,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
     final res = await showDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
-        title: const Text('بيانات دخول جهاز الألياف'),
+        title: Text(Tr.t('بيانات دخول جهاز الألياف')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(
               custom
@@ -637,23 +638,23 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           TextField(
               controller: u,
               textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(hintText: 'اسم المستخدم')),
+              decoration: InputDecoration(hintText: Tr.t('اسم المستخدم'))),
           TextField(
               controller: p,
               obscureText: true,
               textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(hintText: 'كلمة المرور')),
+              decoration: InputDecoration(hintText: Tr.t('كلمة المرور'))),
         ]),
         actions: [
           if (custom)
             TextButton(
                 onPressed: () => Navigator.pop(d, 'reset'),
-                child: const Text('استعادة الافتراضي')),
+                child: Text(Tr.t('استعادة الافتراضي'))),
           TextButton(
-              onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+              onPressed: () => Navigator.pop(d), child: Text(Tr.t('إلغاء'))),
           FilledButton(
               onPressed: () => Navigator.pop(d, 'save'),
-              child: const Text('حفظ')),
+              child: Text(Tr.t('حفظ'))),
         ],
       ),
     );
@@ -840,7 +841,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             if (canPop)
               Row(children: [
                 const BackButton(),
-                Text('فحص الإنترنت',
+                Text(Tr.t('فحص الإنترنت'),
                     style: TextStyle(
                         color: _ink, fontSize: 16, fontWeight: FontWeight.w800)),
               ]),
@@ -1325,7 +1326,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           child: OutlinedButton.icon(
             onPressed: _stop,
             icon: Icon(Icons.stop_rounded),
-            label: Text('إيقاف الفحص'),
+            label: Text(Tr.t('إيقاف الفحص')),
             style: OutlinedButton.styleFrom(
               foregroundColor: _red,
               backgroundColor: SemanticColors.soft(_red, _surf),
@@ -1580,7 +1581,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('نُسخ التقرير: الصقه حيث تريد'),
+                      content: Text(Tr.t('نُسخ التقرير: الصقه حيث تريد')),
                       backgroundColor: _ink,
                       behavior: SnackBarBehavior.floating,
                       shape: RoundedRectangleBorder(
@@ -1589,7 +1590,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               }
             },
             icon: Icon(Icons.copy_rounded, size: 18),
-            label: Text('نسخ'),
+            label: Text(Tr.t('نسخ')),
           ),
         ),
         SizedBox(width: 10),
@@ -1597,7 +1598,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           child: FilledButton.icon(
             onPressed: () => Share.share(_report()),
             icon: Icon(Icons.share_rounded, size: 18),
-            label: Text('مشاركة للمشترك'),
+            label: Text(Tr.t('مشاركة للمشترك')),
             style: FilledButton.styleFrom(backgroundColor: _green),
           ),
         ),
@@ -1824,7 +1825,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               child: TextButton.icon(
                 onPressed: _editOnuCreds,
                 icon: Icon(Icons.key_rounded, size: 14),
-                label: Text('بيانات الدخول', style: TextStyle(fontSize: 12)),
+                label: Text(Tr.t('بيانات الدخول'), style: TextStyle(fontSize: 12)),
               ),
             ),
             Align(
@@ -1892,7 +1893,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               alignment: Alignment.centerRight,
               child: TextButton(
                 onPressed: _cycleOnuClass,
-                child: Text('تغيير الفئة (B+ ← C+ ← تلقائي)',
+                child: Text(Tr.t('تغيير الفئة (B+ ← C+ ← تلقائي)'),
                     style: TextStyle(fontSize: 11.5)),
               ),
             ),

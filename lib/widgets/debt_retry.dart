@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 
 import '../services/debt_ops.dart';
 
@@ -16,16 +17,16 @@ Future<bool> saveConfirmedFinanceOperation(
       final retry = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('تعذّر الحفظ'),
-          content: const Text('يمكنك إعادة حفظ العملية نفسها.'),
+          title: Text(Tr.t('تعذّر الحفظ')),
+          content: Text(Tr.t('يمكنك إعادة حفظ العملية نفسها.')),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('إغلاق'),
+              child: Text(Tr.t('إغلاق')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('إعادة الحفظ'),
+              child: Text(Tr.t('إعادة الحفظ')),
             ),
           ],
         ),
@@ -58,17 +59,17 @@ Future<DebtOpResult?> runDebtWithRetry(
         context: context,
         barrierDismissible: false,
         builder: (d) => AlertDialog(
-          title: const Text('ما نجح حفظ الدين'),
+          title: Text(Tr.t('ما نجح حفظ الدين')),
           content: const Text(
               'انفعّل الاشتراك وما يتكرر ولا ينخصم مرة ثانية، بس الدين ما انحفظ على الجهاز. أعد المحاولة هسه، أو أجّلها وسجّل الدين يدوياً من صفحة المشترك.',
               textAlign: TextAlign.right),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(d, false),
-                child: const Text('تأجيل')),
+                child: Text(Tr.t('تأجيل'))),
             FilledButton(
                 onPressed: () => Navigator.pop(d, true),
-                child: const Text('إعادة محاولة حفظ الدين')),
+                child: Text(Tr.t('إعادة محاولة حفظ الدين'))),
           ],
         ),
       );

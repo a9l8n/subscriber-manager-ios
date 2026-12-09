@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../core/i18n.dart';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -109,19 +110,19 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: const Text('معاينة الطباعة'),
+          title: Text(Tr.t('معاينة الطباعة')),
           centerTitle: true,
           actions: [
             IconButton(
-                tooltip: 'مشاركة كصورة',
+                tooltip: Tr.t('مشاركة كصورة'),
                 onPressed: _busy ? null : _shareImage,
                 icon: const Icon(Icons.image_outlined)),
             IconButton(
-                tooltip: 'مشاركة PDF',
+                tooltip: Tr.t('مشاركة PDF'),
                 onPressed: _busy ? null : _share,
                 icon: const Icon(Icons.share_outlined)),
             IconButton(
-                tooltip: 'طباعة',
+                tooltip: Tr.t('طباعة'),
                 onPressed: _busy ? null : _print,
                 icon: const Icon(Icons.print_outlined)),
           ],
@@ -138,13 +139,13 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
               FilledButton.icon(
                 onPressed: _busy ? null : _shareImage,
                 icon: const Icon(Icons.image_outlined),
-                label: const Text('مشاركة كصورة'),
+                label: Text(Tr.t('مشاركة كصورة')),
               ),
               const SizedBox(height: 8),
               FilledButton.tonalIcon(
                 onPressed: _busy ? null : _print,
                 icon: const Icon(Icons.print_outlined),
-                label: const Text('طباعة'),
+                label: Text(Tr.t('طباعة')),
               ),
             ],
           ),
@@ -202,7 +203,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                   decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(8)),
-                  child: const Text('وصل استلام',
+                  child: Text(Tr.t('وصل استلام'),
                       style: TextStyle(
                           color: Color(0xFF16305E),
                           fontWeight: FontWeight.w800)),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
@@ -76,7 +77,7 @@ class _FatMapScreenState extends State<FatMapScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('خريطة الفاتات')),
+      appBar: AppBar(title: Text(Tr.t('خريطة الفاتات'))),
       body: ListenableBuilder(
         listenable: AppState.i,
         builder: (context, _) {
@@ -96,9 +97,9 @@ class _FatMapScreenState extends State<FatMapScreen> {
                 const SizedBox(height: 10),
               ],
               if (groups.isEmpty && !s.fatLoading)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(30),
-                  child: Text('ماكو بيانات فات بعد. اسحب للتحديث أو انتظر التحميل.',
+                  child: Text(Tr.t('ماكو بيانات فات بعد. اسحب للتحديث أو انتظر التحميل.'),
                       textAlign: TextAlign.center),
                 ),
               for (var i = 0; i < groups.length; i++) ...[
@@ -203,7 +204,7 @@ class _FatMapScreenState extends State<FatMapScreen> {
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                       color: color, borderRadius: BorderRadius.circular(10)),
-                  child: const Text('احتمال عطل',
+                  child: Text(Tr.t('احتمال عطل'),
                       style: TextStyle(
                           color: Colors.white,
                           fontSize: 11,
@@ -322,7 +323,7 @@ class _ReportScreenState extends State<ReportScreen> {
                     child: TextField(
                       onChanged: (v) => setS(() => query = v.trim()),
                       decoration: InputDecoration(
-                        hintText: 'ابحث بالاسم…',
+                        hintText: Tr.t('ابحث بالاسم…'),
                         prefixIcon: const Icon(Icons.search_rounded),
                         isDense: true,
                         border: OutlineInputBorder(
@@ -332,9 +333,9 @@ class _ReportScreenState extends State<ReportScreen> {
                   ),
                   Flexible(
                     child: list.isEmpty
-                        ? const Padding(
+                        ? Padding(
                             padding: EdgeInsets.all(24),
-                            child: Text('ماكو نتائج'))
+                            child: Text(Tr.t('ماكو نتائج')))
                         : ListView.separated(
                             shrinkWrap: true,
                             itemCount: list.length,
@@ -383,19 +384,19 @@ class _ReportScreenState extends State<ReportScreen> {
       context: context,
       builder: (dctx) => StatefulBuilder(
         builder: (dctx, setS) => AlertDialog(
-          title: const Text('تسجيل راجع الشركة'),
+          title: Text(Tr.t('تسجيل راجع الشركة')),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             SmartAmountField(
               controller: c,
               textAlign: TextAlign.right,
-              decoration: const InputDecoration(
-                  labelText: 'المبلغ المستلم', border: OutlineInputBorder()),
+              decoration: InputDecoration(
+                  labelText: Tr.t('المبلغ المستلم'), border: OutlineInputBorder()),
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               value: month,
-              decoration: const InputDecoration(
-                  labelText: 'عن شهر', border: OutlineInputBorder()),
+              decoration: InputDecoration(
+                  labelText: Tr.t('عن شهر'), border: OutlineInputBorder()),
               items: [
                 for (final m in months) DropdownMenuItem(value: m, child: Text(m))
               ],
@@ -405,12 +406,12 @@ class _ReportScreenState extends State<ReportScreen> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dctx, false),
-                child: const Text('إلغاء')),
+                child: Text(Tr.t('إلغاء'))),
             FilledButton(
                 onPressed: () {
                   if (c.amount != null) Navigator.pop(dctx, true);
                 },
-                child: const Text('حفظ')),
+                child: Text(Tr.t('حفظ'))),
           ],
         ),
       ),
@@ -512,7 +513,7 @@ class _ReportScreenState extends State<ReportScreen> {
         Row(children: [
           Icon(Icons.savings_rounded, color: Theme.of(context).colorScheme.onPrimary, size: 20),
           const SizedBox(width: 6),
-          Text('راجع الشركة (ربحك)',
+          Text(Tr.t('راجع الشركة (ربحك)'),
               style: TextStyle(
                   color: Theme.of(context).colorScheme.onPrimary,
                   fontSize: 15,
@@ -529,12 +530,12 @@ class _ReportScreenState extends State<ReportScreen> {
               color: SemanticColors.of(context).warn.withOpacity(.35),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Row(children: [
+            child: Row(children: [
               Icon(Icons.notifications_active_rounded,
                   color: Colors.white, size: 16),
               SizedBox(width: 6),
               Expanded(
-                child: Text('لم تسجّل راجع الشهر الماضي بعد',
+                child: Text(Tr.t('لم تسجّل راجع الشهر الماضي بعد'),
                     style: TextStyle(color: Colors.white, fontSize: 12.5)),
               ),
             ]),
@@ -550,7 +551,7 @@ class _ReportScreenState extends State<ReportScreen> {
                 foregroundColor: Theme.of(context).colorScheme.primary),
             onPressed: () => _recordRebate(old),
             icon: const Icon(Icons.add_rounded),
-            label: const Text('سجّل راجع الشركة'),
+            label: Text(Tr.t('سجّل راجع الشركة')),
           ),
         ),
         for (final e in entries.take(3))
@@ -597,7 +598,7 @@ class _ReportScreenState extends State<ReportScreen> {
                         fontWeight: FontWeight.w900,
                         color: color)),
               ),
-              const SizedBox(height: 4),
+              SizedBox(height: 4),
               Text(label,
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
@@ -607,17 +608,17 @@ class _ReportScreenState extends State<ReportScreen> {
     final monthFin = s.finance.summarize(FinRange.cycle());
     final debtors = s.debtorsCount;
     return Scaffold(
-      appBar: AppBar(title: const Text('التقرير')),
+      appBar: AppBar(title: Text(Tr.t('التقرير'))),
       body: ListenableBuilder(
         listenable: s,
         builder: (context, _) => ListView(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 30),
+          padding: EdgeInsets.fromLTRB(14, 10, 14, 30),
           children: [
             SegmentedButton<_Period>(
-              segments: const [
-                ButtonSegment(value: _Period.today, label: Text('اليوم')),
-                ButtonSegment(value: _Period.week, label: Text('7 أيام')),
-                ButtonSegment(value: _Period.cycle, label: Text('الدورة')),
+              segments: [
+                ButtonSegment(value: _Period.today, label: Text(Tr.t('اليوم'))),
+                ButtonSegment(value: _Period.week, label: Text(Tr.t('7 أيام'))),
+                ButtonSegment(value: _Period.cycle, label: Text(Tr.t('الدورة'))),
               ],
               selected: {_period},
               onSelectionChanged: (v) => setState(() => _period = v.first),
@@ -626,22 +627,22 @@ class _ReportScreenState extends State<ReportScreen> {
             Row(children: [
               box('المقبوض', _money(st.collected), SemanticColors.of(context).ok,
                   () => FinanceDetailScreen.open(context,
-                      title: 'المقبوض', period: _finPeriod, kinds: finIncomeKinds)),
+                      title: Tr.t('المقبوض'), period: _finPeriod, kinds: finIncomeKinds)),
               box('ديون جديدة', _money(st.newDebt), SemanticColors.of(context).bad,
                   () => FinanceDetailScreen.open(context,
-                      title: 'ديون جديدة',
+                      title: Tr.t('ديون جديدة'),
                       period: _finPeriod,
                       kinds: const {FinKind.charge})),
             ]),
             Row(children: [
               box('ديون مُسقطة', _money(st.waived), SemanticColors.of(context).warn,
                   () => FinanceDetailScreen.open(context,
-                      title: 'ديون مُسقطة',
+                      title: Tr.t('ديون مُسقطة'),
                       period: _finPeriod,
                       kinds: const {FinKind.waiver})),
               box('المصاريف', _money(st.expenses), const Color(0xFF6C6CF0),
                   () => FinanceDetailScreen.open(context,
-                      title: 'المصاريف',
+                      title: Tr.t('المصاريف'),
                       period: _finPeriod,
                       kinds: const {FinKind.expense})),
             ]),
@@ -663,7 +664,7 @@ class _ReportScreenState extends State<ReportScreen> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('الوضع الحالي',
+                      Text(Tr.t('الوضع الحالي'),
                           style: TextStyle(
                               fontSize: 17, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 8),
@@ -684,11 +685,11 @@ class _ReportScreenState extends State<ReportScreen> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('أعلى الديون',
+                      Text(Tr.t('أعلى الديون'),
                           style: TextStyle(
                               fontSize: 17, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 8),
-                      if (_topDebtors().isEmpty) const Text('ماكو ديون'),
+                      if (_topDebtors().isEmpty) Text(Tr.t('ماكو ديون')),
                       for (final e in _topDebtors())
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 3),

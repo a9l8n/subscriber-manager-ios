@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import '../services/app_state.dart';
 import '../services/finance/finance_engine.dart';
@@ -43,9 +44,9 @@ void openCycleDebtDetails(BuildContext context, AppState app, bool? carried) {
 void openPreviousCollections(BuildContext context, AppState app, FinSummary s) {
   Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => Scaffold(
-            appBar: AppBar(title: const Text('تحصيل الديون السابقة')),
+            appBar: AppBar(title: Text(Tr.t('تحصيل الديون السابقة'))),
             body: s.previousCollections.isEmpty
-                ? const Center(child: Text('لا تسديدات لديون سابقة'))
+                ? Center(child: Text(Tr.t('لا تسديدات لديون سابقة')))
                 : ListView(children: [
                     for (final c in s.previousCollections)
                       ListTile(
@@ -54,7 +55,7 @@ void openPreviousCollections(BuildContext context, AppState app, FinSummary s) {
                         trailing: Text(_money(c.amount)),
                       ),
                     ListTile(
-                        title: const Text('المجموع'),
+                        title: Text(Tr.t('المجموع')),
                         trailing: Text(_money(s.previousDebtCollected))),
                   ]),
           )));
@@ -77,7 +78,7 @@ class _DebtDetails extends StatelessWidget {
                 .where((row) => carried == null || row.carried == carried)
                 .toList();
             if (rows.isEmpty)
-              return const Center(child: Text('ماكو ديون متبقية'));
+              return Center(child: Text(Tr.t('ماكو ديون متبقية')));
             return ListView.builder(
               itemCount: rows.length,
               itemBuilder: (context, index) {

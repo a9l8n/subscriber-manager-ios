@@ -225,7 +225,7 @@ class _WorkHistoryState extends State<_WorkHistory> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, change) => AlertDialog(
-          title: const Text('أعمدة سجل الحركات'),
+          title: Text(Tr.t('أعمدة سجل الحركات')),
           scrollable: true,
           content: SizedBox(
             width: 490,
@@ -273,7 +273,7 @@ class _WorkHistoryState extends State<_WorkHistory> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('إلغاء')),
+                child: Text(Tr.t('إلغاء'))),
             TextButton(
                 onPressed: () => change(() {
                       order
@@ -281,10 +281,10 @@ class _WorkHistoryState extends State<_WorkHistory> {
                         ..addAll(_HistoryColumn.values);
                       draft.clear();
                     }),
-                child: const Text('استعادة الافتراضي')),
+                child: Text(Tr.t('استعادة الافتراضي'))),
             FilledButton(
                 onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('تطبيق')),
+                child: Text(Tr.t('تطبيق'))),
           ],
         ),
       ),
@@ -312,7 +312,7 @@ class _WorkHistoryState extends State<_WorkHistory> {
         TextButton.icon(
           onPressed: () => widget.onReverse(context, tx.rawId),
           icon: const Icon(Icons.undo, size: 17),
-          label: const Text('إلغاء موثق'),
+          label: Text(Tr.t('إلغاء موثق')),
         ),
     ];
   }
@@ -337,7 +337,7 @@ class _WorkHistoryState extends State<_WorkHistory> {
               searchFocus.requestFocus,
         },
         child: Scaffold(
-          appBar: AppBar(title: const Text('سجل الحركات')),
+          appBar: AppBar(title: Text(Tr.t('سجل الحركات'))),
           body: SafeArea(
             top: false,
             child: Center(
@@ -391,9 +391,9 @@ class _WorkHistoryState extends State<_WorkHistory> {
                                 focusNode: searchFocus,
                                 onChanged: (value) =>
                                     setState(() => query = value),
-                                decoration: const InputDecoration(
+                                decoration: InputDecoration(
                                   prefixIcon: Icon(Icons.search, size: 19),
-                                  hintText: 'اسم المشترك أو الحركة أو المبلغ',
+                                  hintText: Tr.t('اسم المشترك أو الحركة أو المبلغ'),
                                 ),
                               ),
                             ),
@@ -439,14 +439,14 @@ class _WorkHistoryState extends State<_WorkHistory> {
                                     onPressed: _configureColumns,
                                     icon: const Icon(Icons.view_column_outlined,
                                         size: 17),
-                                    label: const Text('الأعمدة'),
+                                    label: Text(Tr.t('الأعمدة')),
                                   ),
                               ],
                             ),
                             if (entries.isEmpty)
-                              const Expanded(
+                              Expanded(
                                   child:
-                                      Center(child: Text('ماكو حركات مطابقة')))
+                                      Center(child: Text(Tr.t('ماكو حركات مطابقة'))))
                             else if (table)
                               Expanded(
                                   child: Row(
@@ -465,7 +465,7 @@ class _WorkHistoryState extends State<_WorkHistory> {
                                                 CrossAxisAlignment.start,
                                             spacing: 8,
                                             children: [
-                                              Text('تفاصيل الحركة',
+                                              Text(Tr.t('تفاصيل الحركة'),
                                                   style: theme
                                                       .textTheme.titleMedium),
                                               if (current == null)
@@ -535,7 +535,7 @@ class _WorkHistoryState extends State<_WorkHistory> {
         onSelected: (index) =>
             change(index == 0 ? null : options.keys.elementAt(index - 1)),
         itemBuilder: (_) => [
-          const PopupMenuItem(value: 0, child: Text('الكل')),
+          PopupMenuItem(value: 0, child: Text(Tr.t('الكل'))),
           for (final (index, item) in options.values.indexed)
             PopupMenuItem(value: index + 1, child: Text(item)),
         ],
@@ -672,7 +672,7 @@ class _WorkHistoryState extends State<_WorkHistory> {
                                               color: flow.color(context),
                                             )),
                                         _HistoryColumn.details => IconButton(
-                                            tooltip: 'عرض التفاصيل',
+                                            tooltip: Tr.t('عرض التفاصيل'),
                                             onPressed: open,
                                             icon: const Icon(
                                                 Icons.arrow_forward_ios,

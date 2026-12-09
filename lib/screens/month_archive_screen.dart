@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../services/app_state.dart';
@@ -44,7 +45,7 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
     barrierDismissible: false,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setS) => AlertDialog(
-        title: const Text('إقفال الحساب'),
+        title: Text(Tr.t('إقفال الحساب')),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -76,19 +77,19 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
               const SizedBox(height: 10),
               SmartAmountField(
                 controller: due,
-                decoration: const InputDecoration(
-                    labelText: 'المستحق للمالك (عدّله إن اختلف)'),
+                decoration: InputDecoration(
+                    labelText: Tr.t('المستحق للمالك (عدّله إن اختلف)')),
               ),
               const SizedBox(height: 8),
               SmartAmountField(
                 controller: paid,
                 decoration:
-                    const InputDecoration(labelText: 'المدفوع للمالك فعلاً'),
+                    InputDecoration(labelText: Tr.t('المدفوع للمالك فعلاً')),
               ),
               const SizedBox(height: 8),
               TextField(
                 controller: note,
-                decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
+                decoration: InputDecoration(labelText: Tr.t('ملاحظة (اختياري)')),
               ),
             ],
           ),
@@ -96,7 +97,7 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
         actions: [
           TextButton(
               onPressed: busy ? null : () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء')),
+              child: Text(Tr.t('إلغاء'))),
           FilledButton(
               // يُعطَّل فور أول ضغطة حتى لا يتكرر الإقفال
               onPressed: busy
@@ -106,7 +107,7 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
                       setS(() => busy = true);
                       Navigator.pop(ctx, true);
                     },
-              child: const Text('تأكيد الإقفال')),
+              child: Text(Tr.t('تأكيد الإقفال'))),
         ],
       ),
     ),
@@ -126,7 +127,7 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
     );
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم إقفال الحساب وبدأت دورة جديدة')),
+        SnackBar(content: Text(Tr.t('تم إقفال الحساب وبدأت دورة جديدة'))),
       );
     }
   } on StateError catch (e) {
@@ -146,9 +147,9 @@ class MonthArchiveScreen extends StatelessWidget {
         builder: (context, _) {
           final periods = AppState.i.closedPeriods;
           return Scaffold(
-            appBar: AppBar(title: const Text('أرشيف الشهور')),
+            appBar: AppBar(title: Text(Tr.t('أرشيف الشهور'))),
             body: periods.isEmpty
-                ? const Center(child: Text('ماكو شهور مقفولة بعد'))
+                ? Center(child: Text(Tr.t('ماكو شهور مقفولة بعد')))
                 : ListView(
                     padding: const EdgeInsets.all(12),
                     children: [
@@ -217,7 +218,7 @@ class _MonthDetail extends StatelessWidget {
             subtitle: Text(
                 'وقت الإقفال ${_m(snap)}${viaArchive > 0 ? ' · سُدّد من الأرشيف ${_m(viaArchive)}' : ''}'),
             trailing: settled
-                ? const Text('مسدّد',
+                ? Text(Tr.t('مسدّد'),
                     style: TextStyle(
                         fontWeight: FontWeight.w800, color: Color(0xFF1F9D63)))
                 : p['legacy'] == true
@@ -230,7 +231,7 @@ class _MonthDetail extends StatelessWidget {
                     const SizedBox(width: 6),
                     TextButton(
                       onPressed: () => _payDialog(context, p, d, now),
-                      child: const Text('تسديد'),
+                      child: Text(Tr.t('تسديد')),
                     ),
                   ]),
           ));
@@ -280,9 +281,9 @@ class _MonthDetail extends StatelessWidget {
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.list_alt_rounded),
-                  label: const Text('عرض عمليات هذه الدورة'),
+                  label: Text(Tr.t('عرض عمليات هذه الدورة')),
                   onPressed: () => FinanceDetailScreen.open(context,
-                      title: 'عمليات الدورة',
+                      title: Tr.t('عمليات الدورة'),
                       cycleId: '${p['cycleFrom']}'),
                 ),
                 Builder(builder: (_) {
@@ -353,11 +354,11 @@ class _MonthDetail extends StatelessWidget {
             SmartAmountField(
               controller: ctrl,
               enabled: !busy,
-              decoration: const InputDecoration(labelText: 'المبلغ (جزئي أو كامل)'),
+              decoration: InputDecoration(labelText: Tr.t('المبلغ (جزئي أو كامل)')),
             ),
             DropdownButtonFormField<FinanceAccount>(
               initialValue: account,
-              decoration: const InputDecoration(labelText: 'طريقة القبض'),
+              decoration: InputDecoration(labelText: Tr.t('طريقة القبض')),
               items: [
                 for (final method in [FinanceAccount.cash, FinanceAccount.electronic])
                   DropdownMenuItem(value: method, child: Text(method.label)),
@@ -373,7 +374,7 @@ class _MonthDetail extends StatelessWidget {
           actions: [
             TextButton(
                 onPressed: busy ? null : () => Navigator.pop(ctx),
-                child: const Text('إلغاء')),
+                child: Text(Tr.t('إلغاء'))),
             FilledButton(
               onPressed: busy
                   ? null
@@ -405,7 +406,7 @@ class _MonthDetail extends StatelessWidget {
                         });
                       }
                     },
-              child: const Text('تأكيد التسديد'),
+              child: Text(Tr.t('تأكيد التسديد')),
             ),
           ],
         ),
@@ -434,12 +435,12 @@ class _MonthDetail extends StatelessWidget {
           'إجمالي دين الاشتراك المتبقي: ${_m(state.remainingFor(id))}.');
       if (!opened && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('حُفظ التسديد. تعذّر فتح رسالة واتساب.')));
+            SnackBar(content: Text(Tr.t('حُفظ التسديد. تعذّر فتح رسالة واتساب.'))));
       }
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('حُفظ التسديد. تعذّر فتح رسالة واتساب.')));
+            SnackBar(content: Text(Tr.t('حُفظ التسديد. تعذّر فتح رسالة واتساب.'))));
       }
     }
   }

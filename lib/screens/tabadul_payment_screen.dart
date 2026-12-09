@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/i18n.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -150,7 +151,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
     if (!opened) {
       _resumeWebPayment();
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ما نجح فتح Safari، كمّل هنا')));
+          SnackBar(content: Text(Tr.t('ما نجح فتح Safari، كمّل هنا'))));
       return;
     }
     var remember = _preferSafari;
@@ -159,7 +160,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
       barrierDismissible: false,
       builder: (d) => StatefulBuilder(
         builder: (d, setS) => AlertDialog(
-          title: const Text('الدفع عبر Safari'),
+          title: Text(Tr.t('الدفع عبر Safari')),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             const Text(
                 'كمّل الدفع بنافذة Safari. بطاقات الآيفون المحفوظة تطلع فوق الكيبورد (بـ Face ID). '
@@ -168,16 +169,16 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
               contentPadding: EdgeInsets.zero,
               value: remember,
               onChanged: (v) => setS(() => remember = v == true),
-              title: const Text('افتح صفحة الدفع بـ Safari كل مرة'),
+              title: Text(Tr.t('افتح صفحة الدفع بـ Safari كل مرة')),
             ),
           ]),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(d, false),
-                child: const Text('ما دفعت، رجّعني')),
+                child: Text(Tr.t('ما دفعت، رجّعني'))),
             FilledButton(
                 onPressed: () => Navigator.pop(d, true),
-                child: const Text('خلصت، تحقق')),
+                child: Text(Tr.t('خلصت، تحقق'))),
           ],
         ),
       ),
@@ -214,10 +215,10 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Text('البطاقات المحفوظة',
+              Text(Tr.t('البطاقات المحفوظة'),
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
               const SizedBox(height: 4),
-              const Text('تُحفظ في Keychain على جهازك فقط، ولا يُحفظ CVV أبداً.',
+              Text(Tr.t('تُحفظ في Keychain على جهازك فقط، ولا يُحفظ CVV أبداً.'),
                   style: TextStyle(fontSize: 12)),
               const SizedBox(height: 8),
               for (final c in _cards)
@@ -245,13 +246,13 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                   ),
                 ),
               if (_cards.isEmpty)
-                const Padding(
+                Padding(
                     padding: EdgeInsets.all(12),
-                    child: Text('ماكو بطاقة محفوظة')),
+                    child: Text(Tr.t('ماكو بطاقة محفوظة'))),
               const SizedBox(height: 4),
               FilledButton.icon(
                 icon: const Icon(Icons.add_card_rounded),
-                label: const Text('إضافة بطاقة'),
+                label: Text(Tr.t('إضافة بطاقة')),
                 onPressed: () async {
                   await _cardDialog();
                   await reload();
@@ -259,8 +260,8 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('افتح صفحة الدفع بـ Safari مباشرة'),
-                subtitle: const Text('يستعمل بطاقات الآيفون المحفوظة (AutoFill الرسمي بـ Face ID)'),
+                title: Text(Tr.t('افتح صفحة الدفع بـ Safari مباشرة')),
+                subtitle: Text(Tr.t('يستعمل بطاقات الآيفون المحفوظة (AutoFill الرسمي بـ Face ID)')),
                 value: _preferSafari,
                 onChanged: (v) async {
                   await AppState.i.setSetting(_prefKey, v);
@@ -286,7 +287,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
       context: context,
       builder: (d) => StatefulBuilder(
         builder: (d, setS) => AlertDialog(
-          title: const Text('البطاقة المحفوظة'),
+          title: Text(Tr.t('البطاقة المحفوظة')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               const Text(
@@ -297,7 +298,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 controller: numC,
                 keyboardType: TextInputType.number,
                 textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(labelText: 'رقم البطاقة'),
+                decoration: InputDecoration(labelText: Tr.t('رقم البطاقة')),
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 maxLength: 19,
               ),
@@ -306,14 +307,14 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 keyboardType: TextInputType.number,
                 textDirection: TextDirection.ltr,
                 decoration:
-                    const InputDecoration(labelText: 'الانتهاء (MM/YY)'),
+                    InputDecoration(labelText: Tr.t('الانتهاء (MM/YY)')),
                 maxLength: 5,
               ),
               TextField(
                 controller: name,
                 textDirection: TextDirection.ltr,
                 decoration:
-                    const InputDecoration(labelText: 'الاسم على البطاقة (اختياري)'),
+                    InputDecoration(labelText: Tr.t('الاسم على البطاقة (اختياري)')),
               ),
               if (err != null)
                 Text(err!, style: TextStyle(color: SemanticColors.of(context).bad)),
@@ -321,7 +322,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+                onPressed: () => Navigator.pop(d), child: Text(Tr.t('إلغاء'))),
             FilledButton(
               onPressed: () {
                 final n = numC.text.replaceAll(RegExp(r'\D'), '');
@@ -334,7 +335,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 }
                 Navigator.pop(d, 'ok');
               },
-              child: const Text('حفظ'),
+              child: Text(Tr.t('حفظ')),
             ),
           ],
         ),
@@ -435,16 +436,16 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('إغلاق صفحة الدفع؟'),
+        title: Text(Tr.t('إغلاق صفحة الدفع؟')),
         content: const Text(
             'إذا كنت دفعت وما اكتملت العملية، سيتحقق التطبيق من البوابة بعد الإغلاق.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('رجوع')),
+              child: Text(Tr.t('رجوع'))),
           FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('إغلاق')),
+              child: Text(Tr.t('إغلاق'))),
         ],
       ),
     );
@@ -464,7 +465,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
         },
         child: Scaffold(
           appBar: AppBar(
-            title: const Text('الدفع عبر تبادل'),
+            title: Text(Tr.t('الدفع عبر تبادل')),
             centerTitle: true,
             leading: IconButton(
                 icon: const Icon(Icons.close),
@@ -472,7 +473,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
             actions: [
               if (_card != null)
                 IconButton(
-                  tooltip: 'تعبئة البطاقة',
+                  tooltip: Tr.t('تعبئة البطاقة'),
                   icon: const Icon(Icons.auto_fix_high_rounded),
                   onPressed: _inSafari ? null : _fillNow,
                 ),
@@ -486,7 +487,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 onPressed: _inSafari ? null : _manageCards,
               ),
               IconButton(
-                tooltip: 'فتح بـ Safari (AutoFill الرسمي)',
+                tooltip: Tr.t('فتح بـ Safari (AutoFill الرسمي)'),
                 icon: const Icon(Icons.open_in_browser_rounded),
                 onPressed: _inSafari ? null : _openSafari,
               ),
@@ -499,7 +500,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 width: double.infinity,
                 color: SemanticColors.of(context).info.withOpacity(.12),
                 padding: const EdgeInsets.all(10),
-                child: const Text('الدفع مفتوح بـ Safari. الصفحة هنا متوقفة حتى ما ينكرر الدفع.',
+                child: Text(Tr.t('الدفع مفتوح بـ Safari. الصفحة هنا متوقفة حتى ما ينكرر الدفع.'),
                     style: TextStyle(fontSize: 12)),
               ),
             if (!_inSafari && _card != null && _fieldsFound && !_filled)
@@ -519,7 +520,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                       key: const ValueKey('tabadul-fill'),
                       onPressed: _fillNow,
                       icon: const Icon(Icons.face_rounded, size: 18),
-                      label: const Text('عبّي البطاقة'),
+                      label: Text(Tr.t('عبّي البطاقة')),
                     ),
                   ]),
                 ),
@@ -535,7 +536,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                         'ما لقيت حقول البطاقة بالصفحة حتى أعبّيها. تكدر تدفع بـ Safari وتستعمل بطاقات الآيفون المحفوظة.',
                         style: TextStyle(fontSize: 12)),
                   ),
-                  TextButton(onPressed: _openSafari, child: const Text('فتح بـ Safari')),
+                  TextButton(onPressed: _openSafari, child: Text(Tr.t('فتح بـ Safari'))),
                 ]),
               ),
             if (_blockedFrames && !_inSafari)
@@ -550,7 +551,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                         style: TextStyle(fontSize: 12)),
                   ),
                   TextButton(
-                      onPressed: _openSafari, child: const Text('فتح بـ Safari')),
+                      onPressed: _openSafari, child: Text(Tr.t('فتح بـ Safari'))),
                 ]),
               ),
             Expanded(
@@ -561,10 +562,10 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Text('ما نجح تحميل صفحة الدفع، تحقق من الإنترنت'),
+                            Text(Tr.t('ما نجح تحميل صفحة الدفع، تحقق من الإنترنت')),
                             TextButton(
                               onPressed: () => _c.reload(),
-                              child: const Text('إعادة المحاولة'),
+                              child: Text(Tr.t('إعادة المحاولة')),
                             ),
                           ],
                         ),

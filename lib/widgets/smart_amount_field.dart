@@ -1,4 +1,5 @@
 import 'transition_dialog.dart';
+import '../core/i18n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -144,7 +145,7 @@ class _SmartAmountFieldState extends State<SmartAmountField> {
       }
       if (candidates.isEmpty) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('المبلغ المنسوخ غير صالح')),
+          SnackBar(content: Text(Tr.t('المبلغ المنسوخ غير صالح'))),
         );
         return;
       }
@@ -153,7 +154,7 @@ class _SmartAmountFieldState extends State<SmartAmountField> {
           : await showDialog<AmountUnit>(
               context: context,
               builder: (context) => SimpleDialog(
-                    title: const Text('اختر وحدة المبلغ المنسوخ'),
+                    title: Text(Tr.t('اختر وحدة المبلغ المنسوخ')),
                     children: [
                       for (final entry in candidates.entries)
                         SimpleDialogOption(
@@ -239,9 +240,9 @@ class _SmartAmountFieldState extends State<SmartAmountField> {
                     child: Text(thousands ? 'دينار كامل' : 'بالآلاف'),
                   ),
                   if (_node.hasFocus && widget.enabled) ...[
-                    TextButton(onPressed: _paste, child: const Text('لصق')),
+                    TextButton(onPressed: _paste, child: Text(Tr.t('لصق'))),
                     TextButton(
-                        onPressed: _node.unfocus, child: const Text('تم')),
+                        onPressed: _node.unfocus, child: Text(Tr.t('تم'))),
                   ],
                 ],
               )),

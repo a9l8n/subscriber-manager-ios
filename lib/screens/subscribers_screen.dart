@@ -1,4 +1,5 @@
 import 'debt_control_screen.dart';
+import '../core/i18n.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -683,7 +684,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           child: ActionChip(
             visualDensity: VisualDensity.compact,
             avatar: Icon(Icons.add_rounded, size: 16, color: cs.primary),
-            label: const Text('حفظ كمجموعة', style: TextStyle(fontSize: 12)),
+            label: Text(Tr.t('حفظ كمجموعة'), style: TextStyle(fontSize: 12)),
             onPressed: _saveGroup,
           ),
         ),
@@ -767,7 +768,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                           fontSize: 13.5,
                           fontWeight: FontWeight.w800,
                           color: tone.fg)),
-                  Text('تجديد تمّ من موقع اللوحة — راجِعه وأضِف الدين',
+                  Text(Tr.t('تجديد تمّ من موقع اللوحة — راجِعه وأضِف الدين'),
                       style: TextStyle(
                           fontSize: 11.5,
                           color: tone.fg.withOpacity(.85))),
@@ -796,7 +797,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       },
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
-        hintText: 'ابحث بالاسم، الهاتف، FAT، IP، MAC… أو اكتب: المدينين غير المتصلين',
+        hintText: Tr.t('ابحث بالاسم، الهاتف، FAT، IP، MAC… أو اكتب: المدينين غير المتصلين'),
         hintStyle: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
         filled: true,
         fillColor: cs.surface,
@@ -1140,7 +1141,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       ),
       if (!_selecting)
         IconButton(
-          tooltip: 'إجراءات',
+          tooltip: Tr.t('إجراءات'),
           visualDensity: VisualDensity.compact,
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 34, minHeight: 40),
@@ -1425,9 +1426,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(20, 4, 20, 6),
-              child: Text('ترتيب المشتركين',
+              child: Text(Tr.t('ترتيب المشتركين'),
                   textAlign: TextAlign.right,
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             ),
@@ -1488,7 +1489,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text('فلاتر متقدمة',
+                    Text(Tr.t('فلاتر متقدمة'),
                         style:
                             TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                     _modeBar(_view(_state), change),
@@ -1502,17 +1503,17 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                       ])
                         ChoiceChip(label: Text(label), selected: _conn == value,
                           onSelected: (_) => change(() => _conn = value)),
-                      FilterChip(label: const Text('الاشتراكات السارية'),
+                      FilterChip(label: Text(Tr.t('الاشتراكات السارية')),
                         selected: _sub == _SubF.active,
                         onSelected: (on) => change(() => _sub = on ? _SubF.active : _SubF.all)),
                     ]),
-                    ListTile(title: const Text('إدارة المديونين'),
+                    ListTile(title: Text(Tr.t('إدارة المديونين')),
                       onTap: () {
                         Navigator.pop(sheetContext);
                         Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DebtControlScreen()));
                       }),
                     const SizedBox(height: 12),
-                    Text('مدة الاشتراك المتبقية',
+                    Text(Tr.t('مدة الاشتراك المتبقية'),
                         style: TextStyle(color: cs.onSurfaceVariant)),
                     const SizedBox(height: 6),
                     Wrap(spacing: 8, children: [
@@ -1529,16 +1530,16 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                           onSelected: (_) => change(() => _period = p.$1),
                         ),
                     ]),
-                    const SizedBox(height: 14),
+                    SizedBox(height: 14),
                     SegmentedButton<bool>(
-                      segments: const [
+                      segments: [
                         ButtonSegment(
                             value: false,
-                            label: Text('بطاقة مختصرة'),
+                            label: Text(Tr.t('بطاقة مختصرة')),
                             icon: Icon(Icons.view_agenda_outlined)),
                         ButtonSegment(
                             value: true,
-                            label: Text('بطاقة تفصيلية'),
+                            label: Text(Tr.t('بطاقة تفصيلية')),
                             icon: Icon(Icons.view_list_rounded)),
                       ],
                       selected: {_detailed},
@@ -1551,7 +1552,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.rule_rounded),
-                      title: const Text('قواعد الذكاء والأولوية'),
+                      title: Text(Tr.t('قواعد الذكاء والأولوية')),
                       subtitle: const Text(
                           'ما يدخل وضع الأولوية، ترتيب الألوان، فاصل التذكير'),
                       onTap: () {
@@ -1562,8 +1563,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.checklist_rtl_rounded),
-                      title: const Text('تحديد متعدد للتذكير'),
-                      subtitle: const Text('اختر عدة مشتركين وأرسل تذكيراتهم'),
+                      title: Text(Tr.t('تحديد متعدد للتذكير')),
+                      subtitle: Text(Tr.t('اختر عدة مشتركين وأرسل تذكيراتهم')),
                       onTap: () {
                         Navigator.pop(sheetContext);
                         setState(() {
@@ -1585,7 +1586,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                           });
                         },
                         icon: const Icon(Icons.filter_alt_off_rounded),
-                        label: const Text('مسح كل الفلاتر'),
+                        label: Text(Tr.t('مسح كل الفلاتر')),
                       ),
                   ]),
             ),
@@ -1627,11 +1628,11 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text('قواعد الذكاء والأولوية',
+                    Text(Tr.t('قواعد الذكاء والأولوية'),
                         style:
                             TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 6),
-                    const Text('من يدخل وضع «الأولوية»:'),
+                    Text(Tr.t('من يدخل وضع «الأولوية»:')),
                     for (final e in kindNames.entries)
                       CheckboxListTile(
                         dense: true,
@@ -1673,7 +1674,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                           apply(rules.copyWith(reminderGapDays: v.round())),
                     ),
                     const SizedBox(height: 4),
-                    const Text('أولوية لون الحالة عند تعدد الحالات (اسحب لإعادة الترتيب):'),
+                    Text(Tr.t('أولوية لون الحالة عند تعدد الحالات (اسحب لإعادة الترتيب):')),
                     SizedBox(
                       height: 6 * 48.0,
                       child: ReorderableListView(
@@ -1702,7 +1703,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                     ),
                     TextButton(
                       onPressed: () => apply(SmartRules.defaults),
-                      child: const Text('استعادة الافتراضي'),
+                      child: Text(Tr.t('استعادة الافتراضي')),
                     ),
                     Text(
                         'ملاحظة: التنبيه الفني يعتمد على آخر قراءة ضوئية جُلبت فعلياً من المشروع الوطني (تُحدَّث تدريجياً بالخلفية وعند فتح التفاصيل)، ولا تُخترع قراءات.',
@@ -1743,19 +1744,19 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final name = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('حفظ كمجموعة ذكية'),
+        title: Text(Tr.t('حفظ كمجموعة ذكية')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           Text('الشرط: $q', style: const TextStyle(fontSize: 12.5)),
           const SizedBox(height: 10),
           TextField(
               controller: ctl,
-              decoration: const InputDecoration(labelText: 'اسم المجموعة')),
+              decoration: InputDecoration(labelText: Tr.t('اسم المجموعة'))),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(c), child: Text(Tr.t('إلغاء'))),
           FilledButton(
               onPressed: () => Navigator.pop(c, ctl.text.trim()),
-              child: const Text('حفظ')),
+              child: Text(Tr.t('حفظ'))),
         ],
       ),
     );
@@ -1780,13 +1781,13 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       context: context,
       builder: (c) => AlertDialog(
         title: Text('حذف المجموعة «${g.name}»؟'),
-        content: const Text('تُحذف المجموعة فقط، ولا يتأثر أي مشترك.'),
+        content: Text(Tr.t('تُحذف المجموعة فقط، ولا يتأثر أي مشترك.')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(c, false),
-              child: const Text('إلغاء')),
+              child: Text(Tr.t('إلغاء'))),
           FilledButton(
-              onPressed: () => Navigator.pop(c, true), child: const Text('حذف')),
+              onPressed: () => Navigator.pop(c, true), child: Text(Tr.t('حذف'))),
         ],
       ),
     );
@@ -1836,7 +1837,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               ]),
             ),
             IconButton(
-              tooltip: 'إلغاء التحديد',
+              tooltip: Tr.t('إلغاء التحديد'),
               onPressed: () => setState(() {
                 _selecting = false;
                 _selected.clear();
@@ -1846,7 +1847,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
             FilledButton.icon(
               onPressed: _selected.isEmpty ? null : () => _bulkReminders(view),
               icon: const Icon(Icons.notifications_active_outlined, size: 18),
-              label: const Text('تذكير'),
+              label: Text(Tr.t('تذكير')),
             ),
           ]),
         ),
@@ -1861,7 +1862,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     ];
     var filter = 'all';
     if (candidates.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لا يوجد مؤهلون للتذكير ضمن المحددين')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Tr.t('لا يوجد مؤهلون للتذكير ضمن المحددين'))));
       return;
     }
     final done = <String>{};

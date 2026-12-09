@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 
 import '../services/app_state.dart';
 import '../services/notification_center.dart';
@@ -173,7 +174,7 @@ class _NotifTargetFrameState extends State<NotifTargetFrame> {
                         ]),
                   ),
                   IconButton(
-                    tooltip: 'إخفاء',
+                    tooltip: Tr.t('إخفاء'),
                     onPressed: () => setState(() => _shown = false),
                     icon: const Icon(Icons.close_rounded, size: 18),
                   ),
@@ -206,7 +207,7 @@ class _NotifTargetFrameState extends State<NotifTargetFrame> {
   /// BackButton يعكس اتجاهه حسب RTL (أول عنصر بالصف = اليمين) ويستدعي maybePop.
   Widget _backButton() => Semantics(
         button: true,
-        label: 'رجوع',
+        label: Tr.t('رجوع'),
         child: BackButton(
           key: const ValueKey('notif-target-back'),
           onPressed: () => Navigator.of(context).maybePop(),
@@ -431,7 +432,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
         record: NotifRecord(
             id: 'inbox',
             link: NotifLink(NotifKind.group, 'inbox', refs: ids.toList()),
-            title: 'من الصندوق الذكي',
+            title: Tr.t('من الصندوق الذكي'),
             body: '${ids.length} مشترك',
             at: DateTime.now()),
         state: TargetState.open,
@@ -450,9 +451,9 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
         listenable: _s,
         builder: (_, __) => SafeArea(
           child: ListView(shrinkWrap: true, children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(18, 0, 18, 6),
-              child: Text('شنو تريد تجيك إشعاراته؟',
+              child: Text(Tr.t('شنو تريد تجيك إشعاراته؟'),
                   style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
             ),
             for (final t in NotifType.values)
@@ -479,7 +480,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
     final center = _center;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('الإشعارات',
+        title: Text(Tr.t('الإشعارات'),
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
         centerTitle: true,
         toolbarHeight: 50,
@@ -487,14 +488,14 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
           ListenableBuilder(
             listenable: center,
             builder: (_, __) => IconButton(
-              tooltip: 'علّم الكل مقروء',
+              tooltip: Tr.t('علّم الكل مقروء'),
               iconSize: 21,
               onPressed: center.unreadCount == 0 ? null : center.markAllRead,
               icon: const Icon(Icons.done_all_rounded),
             ),
           ),
           IconButton(
-            tooltip: 'إعدادات الإشعارات',
+            tooltip: Tr.t('إعدادات الإشعارات'),
             iconSize: 21,
             onPressed: () => _settings(context),
             icon: const Icon(Icons.tune_rounded),
@@ -633,9 +634,9 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('تذكيرات واتساب',
+                Text(Tr.t('تذكيرات واتساب'),
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
-                Text('متابعة الاشتراكات والمستحقات',
+                Text(Tr.t('متابعة الاشتراكات والمستحقات'),
                     style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
               ]),
             ),
@@ -679,7 +680,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
         if (present.isNotEmpty)
           IconButton(
             key: const ValueKey('inbox-categories'),
-            tooltip: 'التصنيفات',
+            tooltip: Tr.t('التصنيفات'),
             visualDensity: VisualDensity.compact,
             iconSize: 20,
             color: _showTypes || type != null ? cs.primary : cs.onSurfaceVariant,

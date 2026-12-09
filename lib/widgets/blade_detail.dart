@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 
 import '../core/status_palette.dart';
 import '../services/smart/smart_engine.dart';
@@ -135,7 +136,7 @@ class BladeIdentityCard extends StatelessWidget {
                 ),
                 if (onCopyPhone != null && phone.isNotEmpty)
                   IconButton(
-                    tooltip: 'انسخ الرقم',
+                    tooltip: Tr.t('انسخ الرقم'),
                     visualDensity: VisualDensity.compact,
                     onPressed: onCopyPhone,
                     icon: const Icon(Icons.copy_rounded, size: 19),
@@ -266,7 +267,7 @@ class BladePlanCard extends StatelessWidget {
         Icon(Icons.speed_rounded, color: cs.primary, size: 22),
         const SizedBox(width: 10),
         Flexible(
-          child: Text('نوع الاشتراك',
+          child: Text(Tr.t('نوع الاشتراك'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),

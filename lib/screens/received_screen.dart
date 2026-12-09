@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
@@ -61,9 +62,9 @@ class ReceivedScreen extends StatelessWidget {
     final advance = list.where((e) => e.paidActivation && !e.paidDebt).length;
     final df = DateFormat('MM-dd HH:mm', 'en');
     return Scaffold(
-      appBar: AppBar(title: const Text('المقبوض هذه الدورة')),
+      appBar: AppBar(title: Text(Tr.t('المقبوض هذه الدورة'))),
       body: list.isEmpty
-          ? const Center(child: Text('ماكو مبالغ مستلمة هذه الدورة'))
+          ? Center(child: Text(Tr.t('ماكو مبالغ مستلمة هذه الدورة')))
           : ListView(padding: const EdgeInsets.all(14), children: [
               Container(
                 padding: const EdgeInsets.all(14),
@@ -81,7 +82,7 @@ class ReceivedScreen extends StatelessWidget {
                               fontSize: 18, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 4),
                       FinanceTap(
-                        title: 'مقبوضات الدورة',
+                        title: Tr.t('مقبوضات الدورة'),
                         kinds: finIncomeKinds,
                         child: Text('المجموع ${fmt.format(total)} د.ع',
                             style: TextStyle(color: cs.onSurfaceVariant)),

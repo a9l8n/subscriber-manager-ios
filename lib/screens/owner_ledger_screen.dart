@@ -1,4 +1,5 @@
 import '../services/finance/finance_values.dart';
+import '../core/i18n.dart';
 import '../services/local_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -124,7 +125,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
         context: context,
         builder: (context) => StatefulBuilder(
             builder: (ctx, update) => AlertDialog(
-                  title: const Text('إعداد الأرصدة الافتتاحية'),
+                  title: Text(Tr.t('إعداد الأرصدة الافتتاحية')),
                   scrollable: true,
                   content: Column(mainAxisSize: MainAxisSize.min, children: [
                     const Text(
@@ -171,7 +172,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                             if (mounted) _toast(e.message);
                           }
                         },
-                        child: const Text('تأكيد الافتتاحيات'))
+                        child: Text(Tr.t('تأكيد الافتتاحيات')))
                   ],
                 )));
     for (final value in values.values) {
@@ -221,13 +222,13 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
             builder: (ctx, update) => PopScope(
                 canPop: !saving,
                 child: AlertDialog(
-                  title: const Text('تسديد حساب المالك'),
+                  title: Text(Tr.t('تسديد حساب المالك')),
                   scrollable: true,
                   content: Column(mainAxisSize: MainAxisSize.min, children: [
                     Text('المستحق الحالي: ${_m(due)}'),
                     SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('تسديد كامل المبلغ'),
+                        title: Text(Tr.t('تسديد كامل المبلغ')),
                         value: full,
                         onChanged:
                             saving ? null : (v) => update(() => full = v)),
@@ -235,12 +236,12 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                       SmartAmountField(
                           controller: amount,
                           enabled: !saving,
-                          decoration: const InputDecoration(
-                              labelText: 'مبلغ التسديد الجزئي')),
+                          decoration: InputDecoration(
+                              labelText: Tr.t('مبلغ التسديد الجزئي'))),
                     SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('تسديد سابق خرج من الصندوق أصلاً'),
-                        subtitle: const Text('يُسجَّل دون خصمه من الصندوق مرة ثانية'),
+                        title: Text(Tr.t('تسديد سابق خرج من الصندوق أصلاً')),
+                        subtitle: Text(Tr.t('يُسجَّل دون خصمه من الصندوق مرة ثانية')),
                         value: past,
                         onChanged:
                             saving ? null : (v) => update(() => past = v)),
@@ -261,8 +262,8 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                     TextField(
                         controller: note,
                         enabled: !saving,
-                        decoration: const InputDecoration(
-                            labelText: 'ملاحظة (اختيارية)')),
+                        decoration: InputDecoration(
+                            labelText: Tr.t('ملاحظة (اختيارية)'))),
                     if (error != null)
                       Text(error!,
                           style:
@@ -271,7 +272,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                   actions: [
                     TextButton(
                         onPressed: saving ? null : () => Navigator.pop(ctx),
-                        child: const Text('إلغاء')),
+                        child: Text(Tr.t('إلغاء'))),
                     FilledButton(
                         onPressed: saving
                             ? null
@@ -315,7 +316,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                                   }
                                 }
                               },
-                        child: const Text('تسديد')),
+                        child: Text(Tr.t('تسديد'))),
                   ],
                 ))),
       );
@@ -363,7 +364,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
           return PopScope(
               canPop: !saving,
               child: AlertDialog(
-                title: const Text('إضافة حركة مالية'),
+                title: Text(Tr.t('إضافة حركة مالية')),
                 scrollable: true,
                 content: Form(
                     key: form,
@@ -445,7 +446,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                               update(() => amountError = null);
                           },
                           decoration: InputDecoration(
-                              labelText: 'المبلغ (إلزامي)',
+                              labelText: Tr.t('المبلغ (إلزامي)'),
                               errorText: amountError)),
                       TextFormField(
                           controller: note,
@@ -467,7 +468,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                 actions: [
                   TextButton(
                       onPressed: saving ? null : () => Navigator.pop(ctx),
-                      child: const Text('إلغاء')),
+                      child: Text(Tr.t('إلغاء'))),
                   FilledButton(
                       onPressed: saving
                           ? null
@@ -545,7 +546,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                           ? const SizedBox.square(
                               dimension: 18,
                               child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Text('حفظ')),
+                          : Text(Tr.t('حفظ'))),
                 ],
               ));
         }),
@@ -566,18 +567,18 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('إلغاء الحركة'),
+          title: Text(Tr.t('إلغاء الحركة')),
           content: TextField(
               controller: reason,
               decoration:
-                  const InputDecoration(labelText: 'سبب الإلغاء (إلزامي)')),
+                  InputDecoration(labelText: Tr.t('سبب الإلغاء (إلزامي)'))),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('رجوع')),
+                child: Text(Tr.t('رجوع'))),
             FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('تأكيد الإلغاء')),
+                child: Text(Tr.t('تأكيد الإلغاء'))),
           ],
         ),
       ),
@@ -594,17 +595,17 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('تأكيد التسوية'),
+          title: Text(Tr.t('تأكيد التسوية')),
           content: Text(
               'سيُضاف استحقاق ${_m(amount)} على «${c['name']}» لأن قبضه سُجّل بلا استحقاق، فيصير رصيده صفراً. '
               'لا تؤكد إلا إذا كان القبض حقيقياً لتجديد/تفعيل فعلي. لا يمكن التراجع إلا بإلغاء الحركة يدوياً.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('لا تعدّل')),
+                child: Text(Tr.t('لا تعدّل'))),
             FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('نعم، سجّل الاستحقاق')),
+                child: Text(Tr.t('نعم، سجّل الاستحقاق'))),
           ],
         ),
       ),
@@ -622,7 +623,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('تصحيح تدقيق (مرة واحدة)'),
+          title: Text(Tr.t('تصحيح تدقيق (مرة واحدة)')),
           content: Text(plan.ok
               ? 'سيُؤخذ نسخة احتياطية أولاً ثم: استحقاق 35,000 لحامد وفاضل عبد حسن (بلا قبض جديد)، وإعادة تصنيف إسقاط فليحة 10,000 إلى قبض فعلي (دينها 35,000 يبقى). لا خصم من المنظومة.\n\n'
                   '${[
@@ -633,11 +634,11 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('إلغاء')),
+                child: Text(Tr.t('إلغاء'))),
             if (plan.ok)
               FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('نفّذ مرة واحدة')),
+                  child: Text(Tr.t('نفّذ مرة واحدة'))),
           ],
         ),
       ),
@@ -647,7 +648,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
       await _state.applyAuditCorrections(confirmed: plan);
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم التصحيح')));
+            .showSnackBar(SnackBar(content: Text(Tr.t('تم التصحيح'))));
       }
     } catch (e) {
       if (mounted) {
@@ -682,14 +683,14 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
     final leave = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-              title: const Text('تعديلات غير محفوظة'),
+              title: Text(Tr.t('تعديلات غير محفوظة')),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(ctx, false),
-                    child: const Text('متابعة التحرير')),
+                    child: Text(Tr.t('متابعة التحرير'))),
                 TextButton(
                     onPressed: () => Navigator.pop(ctx, true),
-                    child: const Text('خروج دون حفظ')),
+                    child: Text(Tr.t('خروج دون حفظ'))),
               ],
             ));
     if (leave == true && mounted) {
@@ -757,7 +758,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
           money(last?['reset'] == true ? null : liquid),
         ),
         if (last?['reset'] == true)
-          const Text('هذه قيم ضبط محلية. احفظ قياساً فعلياً جديداً للمطابقة.'),
+          Text(Tr.t('هذه قيم ضبط محلية. احفظ قياساً فعلياً جديداً للمطابقة.')),
         _line(BoxAccount.portal.label, money(portal)),
         _line(
           'ديون المشتركين عند المطابقة',
@@ -841,22 +842,22 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                   children: [
                     FilledButton.tonal(
                       onPressed: _saving ? null : _manageFinance,
-                      child: const Text('إدارة البيانات المالية'),
+                      child: Text(Tr.t('إدارة البيانات المالية')),
                     ),
 
                     OutlinedButton(
                       onPressed: _opening,
-                      child: const Text('إعداد الأرصدة الافتتاحية'),
+                      child: Text(Tr.t('إعداد الأرصدة الافتتاحية')),
                     ),
                     FilledButton.icon(
                       onPressed: _payOwner,
                       icon: const Icon(Icons.payments_outlined),
-                      label: const Text('تسديد حساب المالك'),
+                      label: Text(Tr.t('تسديد حساب المالك')),
                     ),
                     OutlinedButton.icon(
                       onPressed: _add,
                       icon: const Icon(Icons.add),
-                      label: const Text('إضافة حركة'),
+                      label: Text(Tr.t('إضافة حركة')),
                     ),
                   ],
                 ),
@@ -904,7 +905,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                 ),
                 ExpansionTile(
                   key: const PageStorageKey('owner-entries-expansion'),
-                  title: const Text('سجل الحركات'),
+                  title: Text(Tr.t('سجل الحركات')),
                   children: [
                     for (final e in st.ownerEntries.reversed)
                       ListTile(
@@ -926,7 +927,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                 ),
                 ExpansionTile(
                   key: const PageStorageKey('owner-cycles-expansion'),
-                  title: const Text('الدورات المالية المؤرشفة'),
+                  title: Text(Tr.t('الدورات المالية المؤرشفة')),
                   children: [
                     for (final row in st.financeResetHistory.reversed)
                       ListTile(
@@ -950,19 +951,19 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                 ),
                 ExpansionTile(
                   key: const PageStorageKey('owner-credits-expansion'),
-                  title: const Text('مراجعة الأرصدة الدائنة'),
+                  title: Text(Tr.t('مراجعة الأرصدة الدائنة')),
                   children: [
                     if (st.auditCorrectionPlan().ok)
                       TextButton(
                         onPressed: _applyCorrection,
-                        child: const Text('مراجعة تصحيح التدقيق'),
+                        child: Text(Tr.t('مراجعة تصحيح التدقيق')),
                       ),
                     for (final c in st.creditCustomers())
                       ListTile(
                         title: Text('${c['name']}'),
                         trailing: TextButton(
                           onPressed: () => _settle(c),
-                          child: const Text('تسوية مقترحة'),
+                          child: Text(Tr.t('تسوية مقترحة')),
                         ),
                       ),
                   ],
@@ -1003,16 +1004,16 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
       final entered = await showSmartAmountDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('تأكيد كلمة مرور التطبيق'),
+          title: Text(Tr.t('تأكيد كلمة مرور التطبيق')),
           content: TextField(controller: password, obscureText: true),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
+              child: Text(Tr.t('إلغاء')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, password.text),
-              child: const Text('تحقق'),
+              child: Text(Tr.t('تحقق')),
             ),
           ],
         ),
@@ -1055,7 +1056,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
               onChanged: onChange,
             );
             return AlertDialog(
-              title: const Text('إدارة البيانات المالية'),
+              title: Text(Tr.t('إدارة البيانات المالية')),
               scrollable: true,
               content: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1120,8 +1121,8 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                     TextField(
                       controller: phrase,
                       onChanged: (_) => update(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'اكتب تصفير للتأكيد',
+                      decoration: InputDecoration(
+                        labelText: Tr.t('اكتب تصفير للتأكيد'),
                       ),
                     ),
                 ],
@@ -1129,12 +1130,12 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx),
-                  child: const Text('إلغاء'),
+                  child: Text(Tr.t('إلغاء')),
                 ),
                 if (latest != null && latest['restoreOf'] == null)
                   TextButton(
                     onPressed: () => Navigator.pop(ctx, 'restore'),
-                    child: const Text('استعادة آخر ضبط'),
+                    child: Text(Tr.t('استعادة آخر ضبط')),
                   ),
                 FilledButton(
                   onPressed:
@@ -1142,7 +1143,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                           (full && phrase.text.trim() != 'تصفير')
                       ? null
                       : () => Navigator.pop(ctx, 'reset'),
-                  child: const Text('تأكيد إعادة الضبط'),
+                  child: Text(Tr.t('تأكيد إعادة الضبط')),
                 ),
               ],
             );
@@ -1197,7 +1198,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
           if (MediaQuery.viewInsetsOf(context).bottom > 0)
             TextButton(
               onPressed: () => FocusManager.instance.primaryFocus?.unfocus(),
-              child: const Text('تم'),
+              child: Text(Tr.t('تم')),
             ),
           Expanded(
             child: FilledButton(
@@ -1230,7 +1231,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
           child: child!,
         ),
         child: Scaffold(
-          appBar: AppBar(title: const Text('جرد الفلوس')),
+          appBar: AppBar(title: Text(Tr.t('جرد الفلوس'))),
           body: LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 860;
@@ -1329,7 +1330,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                                 TextButton.icon(
                                   onPressed: _saving ? null : _opening,
                                   icon: const Icon(Icons.tune, size: 17),
-                                  label: const Text('إعداد الأرصدة الافتتاحية'),
+                                  label: Text(Tr.t('إعداد الأرصدة الافتتاحية')),
                                 ),
                                 TextButton.icon(
                                   onPressed: _saving
@@ -1342,7 +1343,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                                           ),
                                         ),
                                   icon: const Icon(Icons.history, size: 17),
-                                  label: const Text('دفتر المالك والمطابقات'),
+                                  label: Text(Tr.t('دفتر المالك والمطابقات')),
                                 ),
                               ],
                             ),
@@ -1392,8 +1393,8 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
       SmartAmountField(
         controller: field,
         enabled: !_saving,
-        decoration: const InputDecoration(
-          labelText: 'الرصيد الفعلي',
+        decoration: InputDecoration(
+          labelText: Tr.t('الرصيد الفعلي'),
           isDense: true,
         ),
         textInputAction: account == BoxAccount.portal
@@ -1411,7 +1412,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                     field.setDinars(0);
                     _markDirty();
                   },
-            child: const Text('لا يوجد رصيد إلكتروني متبقٍ'),
+            child: Text(Tr.t('لا يوجد رصيد إلكتروني متبقٍ')),
           ),
         ),
       ListenableBuilder(
@@ -1424,7 +1425,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
           )[account];
           final edited = field.amount;
           if (edited != measured) {
-            return const Text('احفظ القيمة لمطابقتها مع السجلات الحالية.');
+            return Text(Tr.t('احفظ القيمة لمطابقتها مع السجلات الحالية.'));
           }
           final comparable = widget.countOnly ? (last?['reset'] != true) : fresh;
           return _difference(

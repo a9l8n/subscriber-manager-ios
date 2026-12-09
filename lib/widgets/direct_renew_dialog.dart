@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import 'package:intl/intl.dart';
 
 import '../services/ftth_api.dart';
@@ -343,7 +344,7 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
             Row(children: [
               _payCard(
                 icon: Icons.account_balance_wallet_outlined,
-                title: 'محفظتي',
+                title: Tr.t('محفظتي'),
                 sub: balance == null
                     ? 'الرصيد غير معروف'
                     : walletOk
@@ -357,7 +358,7 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
               const SizedBox(width: 8),
               _payCard(
                 icon: Icons.credit_card,
-                title: 'تبادل',
+                title: Tr.t('تبادل'),
                 sub: 'بطاقة · بلا خصم من المحفظة',
                 selected: _tabadul,
                 enabled: true,
@@ -394,7 +395,7 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
               ]),
             ),
             const SizedBox(height: 6),
-            Text('تُنفَّذ العملية مرة واحدة بس بلا إعادة تلقائية.',
+            Text(Tr.t('تُنفَّذ العملية مرة واحدة بس بلا إعادة تلقائية.'),
                 style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
           ],
         ),
@@ -424,7 +425,7 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
           width: double.infinity,
           child: TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
+            child: Text(Tr.t('إلغاء')),
           ),
         ),
       ],

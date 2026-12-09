@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 
 import '../services/cloud_backup_envelope.dart';
 import '../services/cloud_backup_service.dart';
@@ -27,7 +28,7 @@ Future<String?> askBackupPassphrase(BuildContext context,
               enableSuggestions: false,
               autocorrect: false,
               onChanged: (_) => update(() {}),
-              decoration: const InputDecoration(labelText: 'عبارة التشفير'),
+              decoration: InputDecoration(labelText: Tr.t('عبارة التشفير')),
             ),
             if (create)
               TextField(
@@ -36,16 +37,16 @@ Future<String?> askBackupPassphrase(BuildContext context,
                 enableSuggestions: false,
                 autocorrect: false,
                 onChanged: (_) => update(() {}),
-                decoration: const InputDecoration(labelText: 'تأكيد العبارة'),
+                decoration: InputDecoration(labelText: Tr.t('تأكيد العبارة')),
               ),
           ]),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('إلغاء')),
+                child: Text(Tr.t('إلغاء'))),
             FilledButton(
                 onPressed: valid ? () => Navigator.pop(ctx, field.text) : null,
-                child: const Text('متابعة')),
+                child: Text(Tr.t('متابعة'))),
           ],
         );
       }),

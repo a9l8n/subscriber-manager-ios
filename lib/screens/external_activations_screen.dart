@@ -1,4 +1,5 @@
 import '../widgets/debt_retry.dart';
+import '../core/i18n.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -31,7 +32,7 @@ class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
           final items = AppState.i.pendingExternal;
           final on = AppState.i.settings['notifyOnRenewal'] != false;
           return Scaffold(
-            appBar: AppBar(title: const Text('تفعيلات خارجية — مراجعة')),
+            appBar: AppBar(title: Text(Tr.t('تفعيلات خارجية — مراجعة'))),
             body: ListView(
               padding: const EdgeInsets.all(14),
               children: [
@@ -47,7 +48,7 @@ class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
                         AppState.i.setSetting('notifyOnRenewal', v),
                     secondary: const Icon(Icons.chat_rounded,
                         color: Color(0xFF2FB36B)),
-                    title: const Text('إرسال رسالة التجديد عبر واتساب',
+                    title: Text(Tr.t('إرسال رسالة التجديد عبر واتساب'),
                         style: TextStyle(fontWeight: FontWeight.w800)),
                     subtitle: Text(on
                         ? 'مفعّل — يفتح واتساب برسالة جاهزة عند كل تأكيد'
@@ -56,9 +57,9 @@ class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
                 ),
                 const SizedBox(height: 10),
                 if (items.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 80),
-                    child: Center(child: Text('ماكو تفعيلات خارجية للمراجعة')),
+                    child: Center(child: Text(Tr.t('ماكو تفعيلات خارجية للمراجعة'))),
                   ),
                 for (final item in items) _card(context, item),
               ],
@@ -151,7 +152,7 @@ class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
                       onPressed: busy ? null :
                           () => _confirm(context, item, sub, debt: true),
                       icon: const Icon(Icons.add_card_rounded),
-                      label: const Text('تأكيد وإضافة دين'),
+                      label: Text(Tr.t('تأكيد وإضافة دين')),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -160,7 +161,7 @@ class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
                       onPressed: busy ? null : () =>
                           _confirm(context, item, sub, debt: false),
                       icon: const Icon(Icons.check_rounded),
-                      label: const Text('تأكيد بلا دين'),
+                      label: Text(Tr.t('تأكيد بلا دين')),
                     ),
                   ),
                 ]),
@@ -171,7 +172,7 @@ class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
                     onPressed: busy ? null : () => _confirm(context, item, sub,
                         debt: false, company: true),
                     icon: const Icon(Icons.business_rounded),
-                    label: const Text('مفعّل من الشركة (بلا حساب فلوس)'),
+                    label: Text(Tr.t('مفعّل من الشركة (بلا حساب فلوس)')),
                   ),
                 ),
                 Align(
@@ -179,7 +180,7 @@ class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
                   child: TextButton(
                     onPressed: busy ? null : () => AppState.i
                         .resolveExternal('${item['self']['id']}'),
-                    child: const Text('تجاهل'),
+                    child: Text(Tr.t('تجاهل')),
                   ),
                 ),
               ],

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../core/i18n.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -60,8 +61,8 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
         builder: (c) => AlertDialog(
           content: Text(msg),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('تأكيد')),
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Tr.t('إلغاء'))),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Tr.t('تأكيد'))),
           ],
         ),
       ) ??
@@ -88,7 +89,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
         return Directionality(
           textDirection: TextDirection.rtl,
           child: Scaffold(
-            appBar: AppBar(title: const Text('مركز العمليات المالية')),
+            appBar: AppBar(title: Text(Tr.t('مركز العمليات المالية'))),
             body: ListView(
               padding: const EdgeInsets.all(12),
               children: [
@@ -138,7 +139,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                     alignment: AlignmentDirectional.centerStart,
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.archive_outlined),
-                      label: const Text('نقلها للأرشيف'),
+                      label: Text(Tr.t('نقلها للأرشيف')),
                       onPressed: _busy
                           ? null
                           : () async {
@@ -183,7 +184,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   OutlinedButton.icon(
                     icon: const Icon(Icons.table_view_rounded),
-                    label: const Text('تصدير التقرير CSV'),
+                    label: Text(Tr.t('تصدير التقرير CSV')),
                     onPressed: rows.isEmpty
                         ? null
                         : () => _run(
@@ -193,7 +194,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                   ),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.save_alt_rounded),
-                    label: const Text('نسخة مالية احتياطية'),
+                    label: Text(Tr.t('نسخة مالية احتياطية')),
                     onPressed: () => _run(
                         () => _share(
                             'financial_backup.json',
@@ -204,14 +205,14 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                   ),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.rule_rounded),
-                    label: const Text('تدقيق المقبوضات (شهر)'),
+                    label: Text(Tr.t('تدقيق المقبوضات (شهر)')),
                     onPressed: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                             builder: (_) => const FinanceAuditScreen())),
                   ),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.fact_check_outlined),
-                    label: const Text('تقرير المطابقة المالي'),
+                    label: Text(Tr.t('تقرير المطابقة المالي')),
                     onPressed: () => _run(
                         () => _share(
                             'finance_reconciliation.json',
@@ -222,7 +223,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                   ),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.verified_outlined),
-                    label: const Text('نسخة مالية موثّقة'),
+                    label: Text(Tr.t('نسخة مالية موثّقة')),
                     onPressed: () => _run(
                         () => _share(
                             'finance_backup_verified.json',
@@ -232,12 +233,12 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                   ),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.settings_backup_restore_rounded),
-                    label: const Text('استرجاع نسخة مالية'),
+                    label: Text(Tr.t('استرجاع نسخة مالية')),
                     onPressed: _busy ? null : _restoreFromFile,
                   ),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.history_rounded),
-                    label: const Text('نسخة ما قبل الترحيل'),
+                    label: Text(Tr.t('نسخة ما قبل الترحيل')),
                     onPressed: () => _run(() async {
                       final j = await s.preMigrationBackupJson();
                       if (j == null) {
@@ -274,7 +275,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
     if (bytes == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('ما نجح قراءة الملف')));
+            SnackBar(content: Text(Tr.t('ما نجح قراءة الملف'))));
       }
       return;
     }
@@ -337,7 +338,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                             await s.confirmIntentRecord(opId);
                           }, 'سُجّل الدين');
                         },
-                  child: const Text('تمّ التفعيل — سجّل الدين'),
+                  child: Text(Tr.t('تمّ التفعيل — سجّل الدين')),
                 ),
                 OutlinedButton(
                   onPressed: _busy
@@ -346,7 +347,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                           if (!await _confirm('إغلاق العملية دون تسجيل دين؟')) return;
                           await _run(() => s.dismissIntent(opId), 'أُغلقت');
                         },
-                  child: const Text('لم تتم / سُجّلت'),
+                  child: Text(Tr.t('لم تتم / سُجّلت')),
                 ),
               ]),
             ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/i18n.dart';
 import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
@@ -133,7 +134,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(widget.title), actions: [
         IconButton(
-          tooltip: 'تدقيق ومطابقة',
+          tooltip: Tr.t('تدقيق ومطابقة'),
           icon: const Icon(Icons.fact_check_outlined),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => FinanceAuditScreen(
@@ -220,7 +221,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   IconButton(
-                      tooltip: 'الدورة السابقة',
+                      tooltip: Tr.t('الدورة السابقة'),
                       icon: const Icon(Icons.chevron_right_rounded),
                       onPressed: () => _stepCycle(-1)),
                   Text(
@@ -229,7 +230,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
                       style: const TextStyle(
                           fontSize: 15, fontWeight: FontWeight.w900)),
                   IconButton(
-                      tooltip: 'الدورة التالية',
+                      tooltip: Tr.t('الدورة التالية'),
                       icon: const Icon(Icons.chevron_left_rounded),
                       onPressed: () => _stepCycle(1)),
                 ]),
@@ -255,10 +256,10 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
               child: TextField(
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                     isDense: true,
                     prefixIcon: Icon(Icons.search, size: 20),
-                    hintText: 'بحث باسم المشترك أو الملاحظة',
+                    hintText: Tr.t('بحث باسم المشترك أو الملاحظة'),
                     border: OutlineInputBorder()),
                 onChanged: (v) => setState(() => _q = v),
               ),
@@ -287,7 +288,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
             const Divider(height: 1),
             Expanded(
               child: rows.isEmpty
-                  ? const Center(child: Text('ماكو حركات بهذه التصفية'))
+                  ? Center(child: Text(Tr.t('ماكو حركات بهذه التصفية')))
                   : ListView.separated(
                       itemCount: rows.length,
                       separatorBuilder: (_, __) => const Divider(height: 1),

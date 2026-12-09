@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/i18n.dart';
 
 import '../../core/semantic_colors.dart';
 import '../../services/messaging/milano_catalog.dart';
@@ -104,11 +105,11 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     final r = await showDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
-        title: const Text('اسم النسخة'),
+        title: Text(Tr.t('اسم النسخة')),
         content: TextField(controller: c, autofocus: true),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('تمام')),
+          TextButton(onPressed: () => Navigator.pop(d), child: Text(Tr.t('إلغاء'))),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: Text(Tr.t('تمام'))),
         ],
       ),
     );
@@ -120,7 +121,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     final chk = TemplateEngine.check(_text.text);
     if (chk.issues.isNotEmpty || chk.unknownVars.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('صلّح الأخطاء أولاً حتى ينحفظ القالب')));
+          SnackBar(content: Text(Tr.t('صلّح الأخطاء أولاً حتى ينحفظ القالب'))));
       return;
     }
     if (_selected == 'default') {
@@ -139,7 +140,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     }
     if (mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('انحفظ القالب وصار هو الفعّال')));
+          .showSnackBar(SnackBar(content: Text(Tr.t('انحفظ القالب وصار هو الفعّال'))));
     }
   }
 
@@ -170,20 +171,20 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
       appBar: AppBar(
         title: Text('قالب: ${k.label}'),
         actions: [
-          IconButton(tooltip: 'نسخ', icon: const Icon(Icons.copy_rounded), onPressed: _clone),
+          IconButton(tooltip: Tr.t('نسخ'), icon: const Icon(Icons.copy_rounded), onPressed: _clone),
           if (_selected != 'default')
             IconButton(
-              tooltip: 'حذف النسخة',
+              tooltip: Tr.t('حذف النسخة'),
               icon: const Icon(Icons.delete_outline_rounded),
               onPressed: () async {
                 final ok = await showDialog<bool>(
                   context: context,
                   builder: (d) => AlertDialog(
                     title: Text('حذف «${_nameOf(_selected)}»؟'),
-                    content: const Text('تنحذف هذي النسخة بس. القالب الافتراضي وقوالبك القديمة تبقى.'),
+                    content: Text(Tr.t('تنحذف هذي النسخة بس. القالب الافتراضي وقوالبك القديمة تبقى.')),
                     actions: [
-                      TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('لا')),
-                      FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('احذف')),
+                      TextButton(onPressed: () => Navigator.pop(d, false), child: Text(Tr.t('لا'))),
+                      FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(Tr.t('احذف'))),
                     ],
                   ),
                 );
@@ -218,7 +219,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                 m.activateVariant(widget.type, _selected);
                 setState(() {});
               },
-              child: const Text('خلّيها الفعّالة'),
+              child: Text(Tr.t('خلّيها الفعّالة')),
             ),
           if (active != 'default')
             TextButton(
@@ -226,7 +227,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                 m.activateVariant(widget.type, 'default');
                 _select('default');
               },
-              child: const Text('استعادة الافتراضي'),
+              child: Text(Tr.t('استعادة الافتراضي')),
             ),
         ]),
         const SizedBox(height: 6),
@@ -235,17 +236,17 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
           minLines: 6,
           maxLines: 14,
           onChanged: (_) => setState(() => _dirty = true),
-          decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'نص الرسالة'),
+          decoration: InputDecoration(border: OutlineInputBorder(), labelText: Tr.t('نص الرسالة')),
         ),
         const SizedBox(height: 4),
         Wrap(spacing: 2, children: [
-          IconButton(tooltip: 'عريض *', icon: const Icon(Icons.format_bold_rounded), onPressed: () => _wrap('*')),
-          IconButton(tooltip: 'مائل _', icon: const Icon(Icons.format_italic_rounded), onPressed: () => _wrap('_')),
+          IconButton(tooltip: Tr.t('عريض *'), icon: const Icon(Icons.format_bold_rounded), onPressed: () => _wrap('*')),
+          IconButton(tooltip: Tr.t('مائل _'), icon: const Icon(Icons.format_italic_rounded), onPressed: () => _wrap('_')),
           IconButton(
-              tooltip: 'مشطوب ~',
+              tooltip: Tr.t('مشطوب ~'),
               icon: const Icon(Icons.format_strikethrough_rounded),
               onPressed: () => _wrap('~')),
-          IconButton(tooltip: 'ثابت ```', icon: const Icon(Icons.code_rounded), onPressed: () => _wrap('```')),
+          IconButton(tooltip: Tr.t('ثابت ```'), icon: const Icon(Icons.code_rounded), onPressed: () => _wrap('```')),
           for (final e in _emojis)
             InkWell(
               borderRadius: BorderRadius.circular(8),
@@ -260,7 +261,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
         for (final i in chk.issues)
           Text(i, style: TextStyle(color: sc.bad, fontSize: 12.5)),
         const SizedBox(height: 6),
-        const Text('إدراج متغير', style: TextStyle(fontWeight: FontWeight.w700)),
+        Text(Tr.t('إدراج متغير'), style: TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         Wrap(spacing: 6, runSpacing: 4, children: [
           for (final (v, label) in _vars)
@@ -277,7 +278,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
           style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
         ),
         const SizedBox(height: 8),
-        const Text('مقاطع شرطية', style: TextStyle(fontWeight: FontWeight.w700)),
+        Text(Tr.t('مقاطع شرطية'), style: TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         Wrap(spacing: 6, runSpacing: 4, children: [
           for (final (label, s) in _snippets)
@@ -290,7 +291,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
           style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
         ),
         const SizedBox(height: 14),
-        const Text('المعاينة (مشترك تجريبي)', style: TextStyle(fontWeight: FontWeight.w700)),
+        Text(Tr.t('المعاينة (مشترك تجريبي)'), style: TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
         WhatsAppBubblePreview(m.preview(widget.type, _text.text)),
         const SizedBox(height: 16),
