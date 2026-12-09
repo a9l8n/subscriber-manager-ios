@@ -195,6 +195,8 @@ List<ApiRoute> subscriberRoutes(DomainServices services) => [
               username: ctx.optionalString(body, 'username'),
               name: ctx.optionalString(body, 'name'),
               phone: ctx.optionalString(body, 'phone'),
+              // مشترك جديد لا شيء له ليُرحَّل (كما يعلّمه التطبيق).
+              ledgerVersion: 1,
             );
             return ApiResult(201, {'id': id, 'revision': 0});
           });

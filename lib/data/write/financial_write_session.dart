@@ -39,15 +39,17 @@ class FinancialWriteSession {
       ? value.toDouble()
       : double.tryParse('${value ?? ''}') ?? 0;
 
-  Future<List<LedgerEntry>> _entries(String column, String value) async {
+  /// مخزنا الدين منفصلان كما في التطبيق: حركات العميل `local` وسجل البوابة `portal`.
+  Future<List<LedgerEntry>> _entries(
+      String column, String value, String source) async {
     final rows = await operation.rawQuery(
       '''
       SELECT id, raw_type, amount
       FROM transactions
-      WHERE $column = ? AND raw_type IN (?, ?, ?)
+      WHERE $column = ? AND source = ? AND raw_type IN (?, ?, ?)
       ORDER BY legacy_seq ASC, row_uid ASC
       ''',
-      [value, ..._ledgerTypes],
+      [value, source, ..._ledgerTypes],
     );
     return [
       for (final row in rows)
@@ -62,7 +64,7 @@ class FinancialWriteSession {
     if (rows.isEmpty) throw StateError('مشترك غير موجود: $subscriberId');
     final row = rows.first;
     final opening = (row['opening_debt'] as num?)?.toDouble() ?? 0;
-    final entries = await _entries('subscriber_id', subscriberId);
+    final entries = await _entries('subscriber_id', subscriberId, 'local');
     final adjust = (row['ledger_version'] as num?)?.toInt() == 1
         ? ((row['ledger_adjust'] as num?)?.toDouble() ?? 0)
         : DebtLedger.migrationAdjust(
@@ -95,7 +97,7 @@ class FinancialWriteSession {
     final base = rows.isEmpty ? 0.0 : (rows.first['base_amount'] as num).toDouble();
     final cutoff = rows.isEmpty ? 0 : (rows.first['cutoff_id'] as num).toInt();
     final entries = (await _entries(
-            'portal_subscription_id', subscriptionId))
+            'portal_subscription_id', subscriptionId, 'portal'))
         .where((e) => (int.tryParse(e.id) ?? 0) > cutoff)
         .toList();
     return DebtLedger.portalBalance(base: base, cutoff: cutoff, entries: entries);
@@ -113,9 +115,16 @@ class FinancialWriteSession {
     }
   }
 
-  /// عميل محلي واحد مطابق لاشتراك البوابة أو للمعرّف المحلي (بلا مطابقة اسم).
-  /// عند أكثر من مطابقة يرفض بدل تخمين عميل قد يكون خاطئاً.
-  Future<String?> localCustomerIdFor(String subjectId) async {
+  /// عميل محلي واحد مطابق: بصيغة `local:<id>`، أو باشتراك البوابة أو المعرّف،
+  /// ثم باسم المستخدم (نفس `_matchConfirmed` في التطبيق؛ الاسم وحده لا يكفي).
+  /// تعدد المطابقة بالمعرّف يُرفض، وتعدد اسم المستخدم لا يربط أحداً.
+  Future<String?> localCustomerIdFor(String subjectId,
+      {String? username}) async {
+    if (subjectId.startsWith('local:')) {
+      final local = await operation.rawQuery(
+          'SELECT id FROM subscribers WHERE id = ?', [subjectId.substring(6)]);
+      return local.isEmpty ? null : '${local.first['id']}';
+    }
     final rows = await operation.rawQuery(
       'SELECT DISTINCT id FROM subscribers '
       'WHERE portal_subscription_id = ? OR id = ? ORDER BY id ASC',
@@ -125,12 +134,87 @@ class FinancialWriteSession {
       throw AmbiguousSubscriberException(
           subjectId, [for (final row in rows) '${row['id']}']);
     }
-    return rows.isEmpty ? null : '${rows.first['id']}';
+    if (rows.isNotEmpty) return '${rows.first['id']}';
+
+    var user = (username ?? '').trim();
+    if (user.isEmpty) {
+      final portal = await operation.rawQuery(
+          'SELECT username FROM portal_subscriptions WHERE subscription_id = ?',
+          [subjectId]);
+      user = portal.isEmpty ? '' : '${portal.first['username'] ?? ''}'.trim();
+    }
+    user = user.toLowerCase();
+    if (user.isEmpty || user == 'null') return null;
+    final byUser = await operation.rawQuery(
+        'SELECT id FROM subscribers WHERE lower(trim(username)) = ? LIMIT 2',
+        [user]);
+    return byUser.length == 1 ? '${byUser.first['id']}' : null;
+  }
+
+  /// حركة دين أو قبض بنفس اختيار المخزن في التطبيق: على العميل المطابق، وإلا في
+  /// سجل البوابة بمعرّف رقمي أحدث من حد قصّ القاعدة (وإلا لا تدخل الرصيد).
+  Future<String> insertDebtEntry({
+    required String subjectId,
+    required String rowUid,
+    required String opId,
+    required String type,
+    required double amount,
+    String? username,
+    String? description,
+    String? fundingAccount,
+    String? archiveCycleId,
+    String? archiveSubject,
+    bool? priorDebtPayment,
+    Map<String, Object?> extras = const {},
+    DateTime? occurredAt,
+  }) async {
+    final customerId =
+        await localCustomerIdFor(subjectId, username: username);
+    if (customerId == null && subjectId.startsWith('local:')) {
+      throw StateError('العميل المحلي غير موجود');
+    }
+    final portal = customerId == null;
+    return ledger.insertEntry(
+      rowUid: rowUid,
+      opId: opId,
+      type: type,
+      amount: amount,
+      id: portal ? await nextPortalEntryId(subjectId) : '',
+      source: portal ? 'portal' : 'local',
+      subscriberId: customerId,
+      portalSubscriptionId: portal ? subjectId : null,
+      description: description,
+      fundingAccount: fundingAccount,
+      archiveCycleId: archiveCycleId,
+      archiveSubject: archiveSubject,
+      priorDebtPayment: priorDebtPayment,
+      extras: {if (portal) 'subId': subjectId, ...extras},
+      occurredAt: occurredAt,
+    );
+  }
+
+  Future<String> nextPortalEntryId(String subscriptionId) async {
+    final basis = await operation.rawQuery(
+        'SELECT cutoff_id FROM debt_basis WHERE subscription_id = ?',
+        [subscriptionId]);
+    final latest = await operation.rawQuery(
+        'SELECT MAX(CAST(id AS INTEGER)) AS n FROM transactions '
+        "WHERE source = 'portal' AND portal_subscription_id = ?",
+        [subscriptionId]);
+    var next = DateTime.now().microsecondsSinceEpoch;
+    for (final floor in [
+      basis.isEmpty ? 0 : (basis.first['cutoff_id'] as num).toInt(),
+      (latest.first['n'] as num?)?.toInt() ?? 0,
+    ]) {
+      if (next <= floor) next = floor + 1;
+    }
+    return '$next';
   }
 
   /// إجمالي الدين المعروض (مخزن البوابة + العميل المحلي بسياسة الدمج).
-  Future<double> totalDebtFor(String subjectId) async {
-    final customerId = await localCustomerIdFor(subjectId);
+  Future<double> totalDebtFor(String subjectId, {String? username}) async {
+    final customerId =
+        await localCustomerIdFor(subjectId, username: username);
     var customer = 0.0;
     if (customerId != null) {
       try {
@@ -139,10 +223,21 @@ class FinancialWriteSession {
         customer = 0;
       }
     }
-    final portal = await portalBalance(subjectId);
+    // مخزن البوابة مفتاحه الاشتراك، حتى لو طُلب الرصيد بمعرّف العميل المحلي.
+    var portalKey = subjectId;
+    if (customerId != null && customerId == subjectId) {
+      final linked = await operation.rawQuery(
+          'SELECT portal_subscription_id FROM subscribers WHERE id = ?',
+          [customerId]);
+      final pid = linked.isEmpty
+          ? ''
+          : '${linked.first['portal_subscription_id'] ?? ''}'.trim();
+      if (pid.isNotEmpty) portalKey = pid;
+    }
+    final portal = await portalBalance(portalKey);
     final policyRows = await operation.rawQuery(
       'SELECT policy FROM debt_merge_policy WHERE subscription_id = ? LIMIT 1',
-      [subjectId],
+      [portalKey],
     );
     final policy = policyRows.isEmpty ? null : '${policyRows.first['policy']}';
     return DebtLedger.totalWithPolicy(

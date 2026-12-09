@@ -104,14 +104,12 @@ class FinancialWorkflowService {
         if (expectedDebt != null) {
           await session.requireTotalDebt(subscriberId, expected: expectedDebt);
         }
-        final localId =
-            await session.localCustomerIdFor(subscriberId) ?? subscriberId;
-        final rowUid = await session.ledger.insertEntry(
+        final rowUid = await session.insertDebtEntry(
+          subjectId: subscriberId,
           rowUid: '$opId:tx',
           opId: opId,
           type: 'income',
           amount: amount,
-          subscriberId: localId,
           fundingAccount: fundingAccount,
           description: note,
           priorDebtPayment: priorDebt ? true : null,
@@ -235,14 +233,12 @@ class FinancialWorkflowService {
           throw StateError('المبلغ أكبر من المتبقي المسموح (${allowed.round()})');
         }
 
-        final localId =
-            await session.localCustomerIdFor(subscriberId) ?? subscriberId;
-        final rowUid = await session.ledger.insertEntry(
+        final rowUid = await session.insertDebtEntry(
+          subjectId: subscriberId,
           rowUid: '$opId:tx',
           opId: opId,
           type: 'income',
           amount: amount,
-          subscriberId: localId,
           archiveCycleId: archiveCycleId,
           archiveSubject: subscriberId,
           fundingAccount: fundingAccount,
@@ -282,15 +278,13 @@ class FinancialWorkflowService {
         if (expectedDebt != null) {
           await session.requireTotalDebt(subscriberId, expected: expectedDebt);
         }
-        final localId =
-            await session.localCustomerIdFor(subscriberId) ?? subscriberId;
         final previous = await session.totalDebtFor(subscriberId);
-        final rowUid = await session.ledger.insertEntry(
+        final rowUid = await session.insertDebtEntry(
+          subjectId: subscriberId,
           rowUid: '$opId:tx',
           opId: opId,
           type: 'charge',
           amount: amount,
-          subscriberId: localId,
           description: note,
           extras: {'debtSubject': subscriberId, 'previousDebt': previous},
           occurredAt: occurredAt,
@@ -336,19 +330,22 @@ class FinancialWorkflowService {
       ),
       (session) async {
         final at = occurredAt;
-        final localId =
-            await session.localCustomerIdFor(subscriptionId) ?? subscriptionId;
-        final previous = await session.totalDebtFor(subscriptionId);
+        final localId = await session.localCustomerIdFor(subscriptionId,
+                username: username) ??
+            subscriptionId;
+        final previous = await session.totalDebtFor(subscriptionId,
+            username: username);
         final chargeId = '$opId|charge';
         final payId = '$opId|pay';
         final costId = '$opId|portal-cost';
 
-        await session.ledger.insertEntry(
+        await session.insertDebtEntry(
+          subjectId: subscriptionId,
+          username: username,
           rowUid: '$chargeId:tx',
           opId: chargeId,
           type: 'charge',
           amount: amount,
-          subscriberId: localId,
           description: chargeNote,
           extras: {
             'activationSubject': subscriptionId,
@@ -358,12 +355,13 @@ class FinancialWorkflowService {
           occurredAt: at,
         );
         if (paid) {
-          await session.ledger.insertEntry(
+          await session.insertDebtEntry(
+            subjectId: subscriptionId,
+            username: username,
             rowUid: '$payId:tx',
             opId: payId,
             type: 'income',
             amount: amount,
-            subscriberId: localId,
             description: payNote ?? chargeNote,
             occurredAt: at,
           );
@@ -383,7 +381,8 @@ class FinancialWorkflowService {
         await afterEffects?.call(session);
         return {
           'previousDebt': previous,
-          'balanceAfter': await session.totalDebtFor(subscriptionId),
+          'balanceAfter': await session.totalDebtFor(subscriptionId,
+              username: username),
         };
       },
     );
@@ -598,11 +597,18 @@ class FinancialWorkflowService {
               'لا يمكن عكس نوع الحركة $targetKind آلياً؛ استخدم تصحيحاً صريحاً'),
         };
         final reference = targetOp.isNotEmpty ? targetOp : targetId;
+        final portalRow = '${target['source']}' == 'portal';
         await session.ledger.insertEntry(
           rowUid: '$opId:tx',
           opId: opId,
           type: compensation,
           amount: amount,
+          // التعويض في مخزن الأصل نفسه، وإلا لا يغيّر رصيده.
+          source: portalRow ? 'portal' : 'local',
+          id: portalRow
+              ? await session
+                  .nextPortalEntryId('${target['portal_subscription_id']}')
+              : '',
           subscriberId: '${target['subscriber_id'] ?? ''}'.isEmpty
               ? null
               : '${target['subscriber_id']}',

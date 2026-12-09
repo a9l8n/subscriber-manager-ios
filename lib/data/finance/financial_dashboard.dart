@@ -71,27 +71,113 @@ class FinancialDashboard {
       );
     }
 
+    // نفس تجميع `AppState.finance`: افتتاحي العملاء يُجمع لكل اشتراك، ثم تُضاف
+    // قاعدة دين البوابة بحدّ قصّها.
+    double number(Object? value) {
+      final amount =
+          value is num ? value.toDouble() : double.tryParse('${value ?? ''}');
+      return amount != null && amount.isFinite ? amount : 0;
+    }
+
+    String trimmed(Object? value) {
+      final text = '${value ?? ''}'.trim();
+      return text == 'null' ? '' : text;
+    }
+
+    final customerToSubject = <String, String>{};
+    final names = <String, String>{};
+    final opening = <String, FinOpening>{};
+    final byPortal = <String, List<Map>>{};
+    final byId = <String, List<Map>>{};
+    for (final c in customers) {
+      final id = '${c['id'] ?? ''}';
+      final portalId = '${c['portalSubscriptionId'] ?? ''}'.trim();
+      final subject = portalId.isNotEmpty ? portalId : id;
+      customerToSubject[id] = subject;
+      final name = '${c['name'] ?? ''}'.trim();
+      if (name.isNotEmpty) names[subject] = name;
+      final previous = opening[subject];
+      opening[subject] = FinOpening(
+          (previous?.base ?? 0) + number(c['openingDebt']) + adjustOf(c),
+          previous?.cutoff ?? 0);
+      final portalKey = trimmed(c['portalSubscriptionId']);
+      if (portalKey.isNotEmpty) (byPortal[portalKey] ??= []).add(c);
+      if (trimmed(c['id']).isNotEmpty) (byId[trimmed(c['id'])] ??= []).add(c);
+    }
+
+    final basis = <String, Map>{
+      for (final entry in (settings['ftthDebtBase'] is Map
+              ? settings['ftthDebtBase'] as Map
+              : const {})
+          .entries)
+        if (entry.value is Map) '${entry.key}': entry.value as Map,
+    };
+    basis.forEach((id, b) {
+      final previous = opening[id];
+      opening[id] = FinOpening((previous?.base ?? 0) + number(b['b']),
+          (b['c'] as num?)?.toInt() ?? 0);
+    });
+
+    // نفس `AppState.debtOverlaps`: رصيد موجب بالمخزنين معاً لا يُصنَّف تسديده.
+    final historyBySubject = <String, List<LedgerEntry>>{};
+    for (final t in history) {
+      final type = '${t['type'] ?? ''}';
+      if (type != 'charge' && type != 'income' && type != 'waiver') continue;
+      (historyBySubject['${t['subId'] ?? ''}'] ??= [])
+          .add(LedgerEntry('${t['id'] ?? ''}', type, number(t['amount'])));
+    }
+    final policies = settings['debtMergePolicy'] is Map
+        ? settings['debtMergePolicy'] as Map
+        : const {};
+    final mirrored = settings['ftthDebts'] is Map
+        ? settings['ftthDebts'] as Map
+        : const {};
+
+    Map? linkedCustomer(String subject) {
+      if (subject.startsWith('local:')) {
+        final hits = byId[trimmed(subject.substring(6))] ?? const <Map>[];
+        if (hits.length == 1) return hits.first;
+      }
+      final hits = byPortal[trimmed(subject)] ?? const <Map>[];
+      return hits.length == 1 ? hits.first : null;
+    }
+
+    final ambiguous = <String>{};
+    for (final subject in <String>{
+      for (final key in mirrored.keys) '$key',
+      ...historyBySubject.keys,
+    }) {
+      final customer = linkedCustomer(subject);
+      if (customer == null) continue;
+      final base = basis[subject];
+      final overlap = DebtLedger.overlaps(
+        portal: DebtLedger.portalBalance(
+          base: base == null ? 0 : number(base['b']),
+          cutoff: base == null ? 0 : (base['c'] as num?)?.toInt() ?? 0,
+          entries: historyBySubject[subject] ?? const <LedgerEntry>[],
+        ),
+        customer: DebtLedger.customerBalance(
+          opening: number(customer['openingDebt']),
+          adjust: adjustOf(customer),
+          entries: entriesByCustomer['${customer['id']}'] ??
+              const <LedgerEntry>[],
+        ),
+        policy: '${policies[subject]}' == 'customer' ? 'customer' : null,
+      );
+      if (overlap) ambiguous.add(subject);
+    }
+
     return FinanceEngine.build(
       transactions: transactions,
       history: history,
-      customerToSubject: {
-        for (final c in customers)
-          '${c['id']}': '${c['portalSubscriptionId'] ?? c['id']}'
-      },
-      names: {
-        for (final c in customers)
-          '${c['portalSubscriptionId'] ?? c['id']}': '${c['name'] ?? ''}'
-      },
-      opening: {
-        for (final c in customers)
-          '${c['portalSubscriptionId'] ?? c['id']}': FinOpening(
-              ((c['openingDebt'] as num?) ?? 0).toDouble() + adjustOf(c))
-      },
+      customerToSubject: customerToSubject,
+      names: names,
+      opening: opening,
+      ambiguous: ambiguous,
       tombstones: FinanceMerge.tombstones(
         (settings['deletedOps'] as List? ?? const []).whereType<Map>(),
         (settings['deletedOpIds'] as List? ?? const []),
       ),
-      // حالات التداخل الغامضة لا تُربط تلقائياً؛ تبقى للمراجعة كما في التطبيق.
     );
   }
 
