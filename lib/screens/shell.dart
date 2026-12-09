@@ -44,6 +44,7 @@ import '../services/notification_center.dart';
 import '../services/notification_service.dart';
 import 'notification_center_screen.dart';
 import 'central_connect_screen.dart';
+import 'inventory/inventory_screen.dart';
 import 'link_panel_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/tab_fade.dart';
@@ -4335,6 +4336,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         item('الأرباح والراجع', Icons.attach_money, (_) => const ProfitStatsScreen()),
         item('سجل المصروفات', Icons.account_balance_wallet_outlined, (_) => const ExpenseLedgerScreen()),
         item('سجل العمليات المحلية', Icons.receipt_long_outlined, (_) => const OperationsLogScreen()),
+        item('المخزون والمبيعات', Icons.inventory_2_outlined, (_) => const InventoryScreen()),
         title('النظام'),
         item('ربط حساب المشروع الوطني', Icons.link, (_) => const LinkPanelScreen()),
         item('السيرفر المركزي', Icons.dns_outlined, (_) => const CentralConnectScreen()),
