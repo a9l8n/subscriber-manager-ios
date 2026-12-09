@@ -43,6 +43,7 @@ import '../services/sync_coordinator.dart';
 import '../services/notification_center.dart';
 import '../services/notification_service.dart';
 import 'notification_center_screen.dart';
+import 'central_connect_screen.dart';
 import 'link_panel_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/tab_fade.dart';
@@ -3971,6 +3972,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   Future<void> _restorePortal() async {
+    if (AppState.i.centralMode) {
+      // البوابة يزامنها السيرفر؛ هذا الجهاز يقرأ لقطته فقط.
+      await AppState.i.refresh(silent: AppState.i.subs.isNotEmpty);
+      return;
+    }
     if (await AppState.i.restore()) {
       // البيانات المحلية المحفوظة تظهر فوراً؛ التحديث صامت إذا كانت موجودة.
       SyncCoordinator.i.start();
@@ -4331,6 +4337,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         item('سجل العمليات المحلية', Icons.receipt_long_outlined, (_) => const OperationsLogScreen()),
         title('النظام'),
         item('ربط حساب المشروع الوطني', Icons.link, (_) => const LinkPanelScreen()),
+        item('السيرفر المركزي', Icons.dns_outlined, (_) => const CentralConnectScreen()),
         _drawerTile('الإعدادات', Icons.settings_outlined, colors.primary, () {
           Navigator.pop(context);
           _selectTab(4);

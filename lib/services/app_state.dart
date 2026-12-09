@@ -641,10 +641,40 @@ class AppState extends ChangeNotifier {
 
   /// يربط التطبيق بالسيرفر ويجلب أول لقطة. [devicePrefs] تفضيلات الجهاز المحفوظة.
   Future<void> attachCentral(CentralAppOps ops,
-      {Map<String, dynamic> devicePrefs = const {}}) async {
+      {Map<String, dynamic> devicePrefs = const {},
+      bool tolerateOffline = false}) async {
     _central = ops;
     _devicePrefs = Map<String, dynamic>.from(devicePrefs);
-    await refreshCentral(force: true);
+    try {
+      await refreshCentral(force: true);
+    } catch (e) {
+      if (!tolerateOffline) rethrow;
+      // يبدأ فارغاً بحالة خطأ ظاهرة؛ لا رجوع لقاعدة محلية.
+      localState = _normalize({..._emptyState(), 'settings': {..._devicePrefs}});
+      _ready = true;
+      error = '$e';
+      notifyListeners();
+    }
+    _centralTimer?.cancel();
+    if (deferredChecksEnabled) {
+      _centralTimer = Timer.periodic(const Duration(seconds: 20), (_) async {
+        try {
+          if (await refreshCentral()) error = null;
+        } catch (_) {}
+      });
+    }
+  }
+
+  Timer? _centralTimer;
+
+  /// فك الارتباط (خروج): يوقف التحديث ويصفّر العرض.
+  void detachCentral() {
+    _centralTimer?.cancel();
+    _central = null;
+    _centralRevision = null;
+    localState = _emptyState();
+    subs = [];
+    notifyListeners();
   }
 
   /// يجلب لقطة جديدة إن تغيّرت حالة السيرفر. يرجع true إن تغيّر العرض.

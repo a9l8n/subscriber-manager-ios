@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../services/app_state.dart';
+import '../services/central/central_bootstrap.dart';
 import '../services/cloud_backup_service.dart';
 import '../services/local_auth.dart';
 import 'shell.dart';
@@ -53,7 +54,10 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   }
 
   Future<void> _initialize() async {
-    await AppState.i.loadLocal();
+    // مع إعداد اتصال محفوظ: السيرفر المركزي هو المصدر ولا قاعدة تشغيل محلية.
+    if (!await CentralBootstrap.instance.tryAttach(AppState.i)) {
+      await AppState.i.loadLocal();
+    }
     await LocalAuthService.instance.initialize();
   }
 
