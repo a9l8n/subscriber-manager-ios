@@ -5,7 +5,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/i18n.dart';
 import '../../services/label_parser.dart';
-import '../../widgets/finance_surface.dart';
+import '../../widgets/zeus_kit.dart';
 
 /// التقاط الأرقام التسلسلية والماك بالكاميرا (باركود/QR) أو يدوياً، ثم **مراجعة
 /// كاملة قبل الحفظ**: لا شيء يُرسل للسيرفر من هذه الشاشة، تعيد القائمة فقط.
@@ -125,97 +125,199 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
     return list;
   }
 
+  /// رسالة مشكلة لسطر معيّن (تبدأ بـ «السطر n:»)، أو null إن كان سليماً.
+  bool _rowBad(int i, List<String> problems) {
+    final tag = '${Tr.t('السطر')} ${i + 1}:';
+    return problems.any((p) => p.startsWith(tag));
+  }
+
+  Widget _viewfinder(ZTone t) {
+    final frame = SizedBox(
+      height: 210,
+      child: Stack(fit: StackFit.expand, children: [
+        if (_camera != null)
+          MobileScanner(controller: _camera!, onDetect: _onDetect)
+        else
+          DecoratedBox(
+            decoration: BoxDecoration(gradient: t.hero),
+            child: Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                ZIconChip(Icons.keyboard_alt_outlined, size: 56, color: t.accent),
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Text(Tr.t('الكاميرا غير متاحة على هذا الجهاز: أدخل الأرقام يدوياً.'),
+                      textAlign: TextAlign.center, style: TextStyle(color: t.muted, fontWeight: FontWeight.w600, fontSize: 13)),
+                ),
+              ]),
+            ),
+          ),
+        // إطار التصويب: أربع زوايا فقط (بلا ظلال).
+        IgnorePointer(child: CustomPaint(painter: _Corners(t.accent))),
+      ]),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(22),
+      child: DecoratedBox(
+        decoration: BoxDecoration(border: Border.all(color: t.line), borderRadius: BorderRadius.circular(22)),
+        child: frame,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final t = ZTone(context);
     final problems = _problems;
+    final want = widget.expected;
+    final canConfirm = _rows.isNotEmpty && problems.isEmpty;
+    final progress = want == null || want == 0 ? (_rows.isEmpty ? 0.0 : 1.0) : _rows.length / want;
     return Scaffold(
-      appBar: AppBar(
-          title: Text(Tr.t('الأرقام التسلسلية والماك')), centerTitle: true),
-      body: Theme(
-        data: financeFormTheme(context),
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (_camera != null)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: SizedBox(
-                  height: 220,
-                  child: MobileScanner(controller: _camera!, onDetect: _onDetect),
+      body: ZBackdrop(
+        child: SafeArea(
+          child: ZPage(
+            maxWidth: 760,
+            child: Theme(
+              data: zForm(context),
+              child: Column(children: [
+                ZHeader(
+                  title: Tr.t('الأرقام التسلسلية والماك'),
+                  subtitle: Tr.t('راجع كل سطر قبل الاعتماد — لا يُحفظ شيء من هنا'),
+                  leading: IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.maybePop(context)),
                 ),
-              )
-            else
-              FinanceSurface(
-                child: Text(Tr.t('الكاميرا غير متاحة على هذا الجهاز: أدخل الأرقام يدوياً.')),
-              ),
-            const SizedBox(height: 12),
-            for (var i = 0; i < _rows.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: FinanceSurface(
-                  child: Row(children: [
-                    Expanded(
-                      flex: 5,
-                      child: TextField(
-                        controller: _rows[i].serial,
-                        textDirection: TextDirection.ltr,
-                        textCapitalization: TextCapitalization.characters,
-                        decoration:
-                            InputDecoration(labelText: Tr.t('الرقم التسلسلي')),
-                        onChanged: (_) => setState(() {}),
+                Expanded(
+                  child: ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 16), children: [
+                    _viewfinder(t),
+                    const SizedBox(height: 14),
+                    ZCard(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(children: [
+                        Expanded(
+                          child: ZStat(
+                            label: want == null ? Tr.t('المقروء') : Tr.t('المقروء / المطلوب'),
+                            value: want == null ? '${_rows.length}' : '${_rows.length} / $want',
+                            color: problems.isEmpty && _rows.isNotEmpty ? t.ok : t.text,
+                            icon: Icons.qr_code_2_rounded,
+                          ),
+                        ),
+                        SizedBox(width: 110, child: ZBar(value: progress, color: problems.isEmpty ? t.ok : t.warn, height: 8)),
+                      ]),
+                    ),
+                    ZSection(Tr.t('الأرقام المقروءة'), trailing: ZButton(Tr.t('إضافة يدوية'), compact: true, primary: false, icon: Icons.add_rounded, onPressed: () => setState(() => _rows.add(_Row(const LabelReading(raw: '')))))),
+                    for (var i = 0; i < _rows.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: ZCard(
+                          padding: const EdgeInsets.fromLTRB(12, 12, 6, 12),
+                          accentEdge: _rowBad(i, problems) ? t.warn : t.ok,
+                          child: LayoutBuilder(builder: (c, box) {
+                            final narrow = box.maxWidth < 520;
+                            final serial = TextField(
+                              controller: _rows[i].serial,
+                              textDirection: TextDirection.ltr,
+                              textCapitalization: TextCapitalization.characters,
+                              decoration: InputDecoration(labelText: Tr.t('الرقم التسلسلي')),
+                              onChanged: (_) => setState(() {}),
+                            );
+                            final mac = TextField(
+                              controller: _rows[i].mac,
+                              textDirection: TextDirection.ltr,
+                              decoration: InputDecoration(labelText: Tr.t('الماك')),
+                              onChanged: (_) => setState(() {}),
+                            );
+                            final badge = Container(
+                              width: 28,
+                              height: 28,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(color: t.accent.withValues(alpha: .14), shape: BoxShape.circle),
+                              child: Text('${i + 1}', style: TextStyle(color: t.accent, fontWeight: FontWeight.w800, fontSize: 12.5, fontFeatures: Z.tabular)),
+                            );
+                            final del = IconButton(
+                              tooltip: Tr.t('حذف'),
+                              icon: Icon(Icons.delete_outline_rounded, color: t.bad),
+                              onPressed: () => setState(() => _rows.removeAt(i)),
+                            );
+                            if (narrow) {
+                              return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Padding(padding: const EdgeInsets.only(top: 10), child: badge),
+                                const SizedBox(width: 10),
+                                Expanded(child: Column(children: [serial, const SizedBox(height: 8), mac])),
+                                del,
+                              ]);
+                            }
+                            return Row(children: [
+                              badge,
+                              const SizedBox(width: 10),
+                              Expanded(flex: 5, child: serial),
+                              const SizedBox(width: 8),
+                              Expanded(flex: 5, child: mac),
+                              del,
+                            ]);
+                          }),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 5,
-                      child: TextField(
-                        controller: _rows[i].mac,
-                        textDirection: TextDirection.ltr,
-                        decoration: InputDecoration(labelText: Tr.t('الماك')),
-                        onChanged: (_) => setState(() {}),
+                    if (problems.isNotEmpty && _rows.isNotEmpty)
+                      ZCard(
+                        padding: const EdgeInsets.all(14),
+                        accentEdge: t.warn,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [
+                            Icon(Icons.rule_rounded, size: 18, color: t.warn),
+                            const SizedBox(width: 8),
+                            Text(Tr.t('يلزم التصحيح قبل الاعتماد'), style: TextStyle(color: t.warn, fontWeight: FontWeight.w800)),
+                          ]),
+                          const SizedBox(height: 8),
+                          for (final p in problems) Padding(padding: const EdgeInsets.only(bottom: 3), child: Text('• $p', style: const TextStyle(fontSize: 13))),
+                        ]),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: Tr.t('حذف'),
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () => setState(() => _rows.removeAt(i)),
-                    ),
                   ]),
                 ),
-              ),
-            OutlinedButton.icon(
-              onPressed: () => setState(() => _rows.add(_Row(const LabelReading(raw: '')))),
-              icon: const Icon(Icons.add_rounded),
-              label: Text(Tr.t('إضافة يدوية')),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                  decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, border: Border(top: BorderSide(color: t.line))),
+                  child: Row(children: [Expanded(child: ZButton('${Tr.t('اعتماد')} (${_rows.length})',
+                      icon: Icons.check_rounded,
+                      onPressed: !canConfirm
+                          ? null
+                          : () => Navigator.pop(context, [
+                                for (final r in _rows)
+                                  LabelReading(serial: r.reading.serial!.toUpperCase(), mac: LabelParser.normalizeMac(r.mac.text), raw: r.raw)
+                              ])))]),
+                ),
+              ]),
             ),
-            if (problems.isNotEmpty && _rows.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              FinanceSurface(
-                color: Theme.of(context).colorScheme.errorContainer,
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [for (final p in problems) Text(p)]),
-              ),
-            ],
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _rows.isEmpty || problems.isNotEmpty
-                  ? null
-                  : () => Navigator.pop(context, [
-                        for (final r in _rows)
-                          LabelReading(
-                              serial: r.reading.serial!.toUpperCase(),
-                              mac: LabelParser.normalizeMac(r.mac.text),
-                              raw: r.raw)
-                      ]),
-              icon: const Icon(Icons.check_rounded),
-              label: Text('${Tr.t('اعتماد')} (${_rows.length})'),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// زوايا إطار الماسح.
+class _Corners extends CustomPainter {
+  _Corners(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    final r = Rect.fromLTWH(size.width * .12, size.height * .16, size.width * .76, size.height * .68);
+    const l = 26.0;
+    void corner(Offset o, double dx, double dy) {
+      canvas.drawLine(o, o.translate(dx * l, 0), p);
+      canvas.drawLine(o, o.translate(0, dy * l), p);
+    }
+    corner(r.topLeft, 1, 1);
+    corner(r.topRight, -1, 1);
+    corner(r.bottomLeft, 1, -1);
+    corner(r.bottomRight, -1, -1);
+  }
+
+  @override
+  bool shouldRepaint(_Corners old) => old.color != color;
 }
 
 /// قراءة باركود واحد (باركود صنف) بالكاميرا؛ null عند الإلغاء أو عدم دعم الكاميرا.

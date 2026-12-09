@@ -45,20 +45,19 @@ class _Fixture extends CentralWorkspace {
   Future<Map<String, dynamic>> read(String path,
       {Map<String, String>? query}) async {
     if (path.endsWith('/products')) {
+      const names = ['راوتر ZTE F670L', 'كيبل فايبر 50م', 'موصل SC/APC', 'محوّل طاقة 12V', 'ONU Huawei HG8145', 'علبة توزيع FAT 8', 'أداة تعرية فايبر'];
       return {
         'items': [
-          {'id': 'p1', 'name': 'راوتر ZTE F670L', 'salePrice': 45000, 'minStock': 3, 'barcode': '6921234567890', 'trackSerials': true},
-          {'id': 'p2', 'name': 'كيبل فايبر 50م', 'salePrice': 12000, 'minStock': 10, 'barcode': '', 'trackSerials': false},
-          {'id': 'p3', 'name': 'موصل SC/APC', 'salePrice': 1500, 'minStock': 50, 'barcode': '', 'trackSerials': false},
+          for (var i = 0; i < names.length; i++)
+            {'id': 'p$i', 'name': names[i], 'salePrice': [45000, 12000, 1500, 7000, 38000, 15000, 22000][i], 'minStock': [3, 10, 50, 5, 4, 6, 2][i], 'barcode': i % 2 == 0 ? '69212345678$i' : '', 'trackSerials': i == 0 || i == 4},
         ]
       };
     }
     if (path.endsWith('/stock')) {
       return {
         'items': [
-          {'productId': 'p1', 'quantity': 2},
-          {'productId': 'p2', 'quantity': 40},
-          {'productId': 'p3', 'quantity': 120},
+          for (var i = 0; i < 7; i++)
+            {'productId': 'p$i', 'quantity': [2, 40, 120, 0, 9, 3, 11][i], 'avgCost': [31000, 8500, 900, 4500, 27000, 10000, 15000][i]},
         ]
       };
     }
@@ -112,9 +111,9 @@ void main() {
   setUpAll(_loadFonts);
 
   Future<void> shot(WidgetTester tester, String name, Widget screen,
-      {required ThemeData theme, bool english = false}) async {
+      {required ThemeData theme, bool english = false, Size size = const Size(390, 844)}) async {
     Tr.lang = english ? 'en' : 'ar';
-    tester.view.physicalSize = const Size(900, 1700);
+    tester.view.physicalSize = size * 2;
     tester.view.devicePixelRatio = 2;
     final key = GlobalKey();
     await tester.pumpWidget(RepaintBoundary(
@@ -140,7 +139,7 @@ void main() {
     await tester.runAsync(() async {
       final boundary =
           key.currentContext!.findRenderObject() as RenderRepaintBoundary;
-      final image = await boundary.toImage(pixelRatio: 1);
+      final image = await boundary.toImage(pixelRatio: 1.5);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       final dir = Directory(outDir.isEmpty ? 'build/preview' : outDir)
         ..createSync(recursive: true);
@@ -152,36 +151,35 @@ void main() {
   final dark = AppTheme.darkFor('midnight', null, schemeOnly: true);
   final light = AppTheme.lightFor(null, id: 'midnight', schemeOnly: true);
 
+  const phone = Size(390, 844);
+  const desk = Size(1440, 900);
+
   testWidgets('معاينات المخزون والمبيعات', (tester) async {
     final inv = CentralInventory(_Fixture());
     for (final (label, theme) in [('dark', dark), ('light', light)]) {
-      await shot(tester, 'inventory_products_$label',
-          InventoryScreen(workspace: _Fixture()),
-          theme: theme);
-      await shot(tester, 'invoice_editor_$label',
-          InvoiceEditorScreen(inv: inv, kind: 'sale'),
-          theme: theme);
-      await shot(tester, 'invoice_detail_$label',
-          InvoiceDetailScreen(inv: inv, id: 'i1'),
-          theme: theme);
-      await shot(
-          tester,
-          'serial_review_$label',
-          const ScanCaptureScreen(initial: [
-            LabelReading(serial: 'ZTEGC1234567', mac: '00:1A:2B:3C:4D:5E', raw: ''),
-            LabelReading(serial: 'ZTEGC1234568', mac: '00:1A:2B:3C:4D:5F', raw: ''),
-            LabelReading(serial: 'ZTEGC1234568', mac: '', raw: ''),
-          ]),
-          theme: theme);
+      for (final (dev, size) in [('phone', phone), ('desktop', desk)]) {
+        final k = '${dev}_$label';
+        await shot(tester, 'products_$k', InventoryScreen(workspace: _Fixture()), theme: theme, size: size);
+        await shot(tester, 'sales_$k', InventoryScreen(workspace: _Fixture(), initialTab: 1), theme: theme, size: size);
+        await shot(tester, 'warranty_$k', InventoryScreen(workspace: _Fixture(), initialTab: 3), theme: theme, size: size);
+        await shot(tester, 'invoice_editor_$k', InvoiceEditorScreen(inv: inv, kind: 'sale'), theme: theme, size: size);
+        await shot(tester, 'invoice_detail_$k', InvoiceDetailScreen(inv: inv, id: 'i1'), theme: theme, size: size);
+        await shot(
+            tester,
+            'serial_review_$k',
+            const ScanCaptureScreen(expected: 3, initial: [
+              LabelReading(serial: 'ZTEGC1234567', mac: '00:1A:2B:3C:4D:5E', raw: ''),
+              LabelReading(serial: 'ZTEGC1234568', mac: '00:1A:2B:3C:4D:5F', raw: ''),
+              LabelReading(serial: 'ZTEGC1234568', mac: '', raw: ''),
+            ]),
+            theme: theme,
+            size: size);
+      }
     }
-    // الثيمات الفاتحة الستة على شاشة الأصناف.
+    await shot(tester, 'products_phone_en', InventoryScreen(workspace: _Fixture()), theme: dark, size: phone, english: true);
     for (final id in AppTheme.lightPalettes.keys) {
-      await shot(tester, 'light_theme_$id',
-          InventoryScreen(workspace: _Fixture()),
-          theme: AppTheme.lightFor(null, id: id, schemeOnly: true));
-      await shot(tester, 'dark_theme_$id',
-          InventoryScreen(workspace: _Fixture()),
-          theme: AppTheme.darkFor(id, null, schemeOnly: true));
+      await shot(tester, 'theme_light_$id', InventoryScreen(workspace: _Fixture()), theme: AppTheme.lightFor(null, id: id, schemeOnly: true), size: phone);
+      await shot(tester, 'theme_dark_$id', InventoryScreen(workspace: _Fixture()), theme: AppTheme.darkFor(id, null, schemeOnly: true), size: phone);
     }
   });
 }
