@@ -695,6 +695,68 @@ class FinancialWorkflowService {
     );
   }
 
+  /// إلغاء مصروف أو تمويل بوابة أو راجع (نظير `deleteExpense`/`deleteRebate`):
+  /// يُسجَّل شاهد حذف يستبعده المحرك، والصف الأصلي يبقى في السجل.
+  Future<OperationOutcome> removeEntry({
+    required String opId,
+    required String targetRowUid,
+    required String reason,
+  }) {
+    if (reason.trim().isEmpty) throw ArgumentError('سبب الإلغاء مطلوب');
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: 'removal',
+        subjectId: targetRowUid,
+        payload: {'reason': reason.trim()},
+      ),
+      (session) async {
+        final rows = await session.operation.query('transactions',
+            where: 'row_uid = ?', whereArgs: [targetRowUid], limit: 1);
+        if (rows.isEmpty) throw StateError('الحركة الأصلية غير موجودة');
+        final target = rows.first;
+        if (!const {'expense', 'portalFunding', 'rebate'}
+                .contains('${target['kind']}') ||
+            '${target['work_kind'] ?? ''}'.isNotEmpty) {
+          throw StateError(
+              'هذا المسار للمصروف وتمويل البوابة والراجع المسجّل خارج سير العمل');
+        }
+        final ids = [
+          for (final value in [target['id'], target['op_id']])
+            if ('${value ?? ''}'.trim().isNotEmpty) '$value'.trim()
+        ];
+        if (ids.isEmpty) throw StateError('حركة بلا معرّف لا تُلغى آلياً');
+        for (final id in ids) {
+          final seen = await session.operation.query('deleted_operation_ids',
+              where: 'value = ?', whereArgs: [id], limit: 1);
+          if (seen.isNotEmpty) throw StateError('الحركة ملغاة مسبقاً');
+        }
+        final at = _now().toUtc().toIso8601String();
+        await session.operation.insert('deleted_operations', {
+          'row_uid': '$opId:del',
+          'deleted_id': target['id'],
+          'op_id': target['op_id'],
+          'source': 'local',
+          'at': at,
+          'raw_json': jsonEncode({
+            'id': target['id'],
+            'opId': target['op_id'],
+            'type': target['raw_type'],
+            'amount': target['amount'],
+            'source': 'local',
+            'deletedAt': at,
+            'reason': reason.trim(),
+          }),
+        });
+        for (final id in ids.toSet()) {
+          await session.operation
+              .insert('deleted_operation_ids', {'value': id});
+        }
+        return {'targetRowUid': targetRowUid};
+      },
+    );
+  }
+
   /// عكس عملية سابقة بشكل تدقيقي: لا يُحذف ولا يُعدَّل أي صف تاريخي.
   ///
   /// يُضاف قيد تعويضي من نوع معاكس بملاحظة «تعديل الدين» (يستثنيه المحرك من

@@ -178,6 +178,19 @@ List<ApiRoute> workbenchRoutes(DomainServices services) {
       }),
     ),
     ApiRoute(
+      method: 'POST',
+      path: '/api/v1/finance/removals',
+      permission: Permission.financeWrite,
+      idempotent: true,
+      handler: (ctx) => write(
+          ctx,
+          (workflow, opId, body) => workflow.removeEntry(
+                opId: opId,
+                targetRowUid: ctx.requireString(body, 'targetRowUid'),
+                reason: ctx.requireString(body, 'reason'),
+              )),
+    ),
+    ApiRoute(
       method: 'PUT',
       path: '/api/v1/finance/merge-policy/:id',
       permission: Permission.financeWrite,

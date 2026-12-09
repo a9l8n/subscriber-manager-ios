@@ -123,6 +123,7 @@
 | POST | `/api/v1/finance/smart-work` | `finance.write` | حركة سير العمل الذكي بنفس تحقق التطبيق |
 | POST | `/api/v1/finance/debt-adjustments` | `finance.write` | تعديل الدين إلى `target` بقيد فرق واحد |
 | PUT | `/api/v1/finance/merge-policy/:id` | `finance.write` | `customer` يعتمد رصيد العميل وحده |
+| POST | `/api/v1/finance/removals` | `finance.write` | إلغاء مصروف/تمويل بوابة/راجع بشاهد حذف؛ الصف يبقى |
 | POST | `/api/v1/finance/cycles/close` | `finance.write` | إقفال الحساب: `expectedFrom` و`ownerDue` و`ownerPaid` و`note` مع مفتاح تكرار؛ يرفض `cycle_changed`/`cycle_empty`/`portal_not_synced` |
 | GET | `/api/v1/finance/owner` | `server.admin` | دفتر المالك + مستنداته |
 | GET | `/api/v1/finance/operations` | `finance.read` | صفحة السجل العام بمرشحات المشترك/النوع/المصدر |

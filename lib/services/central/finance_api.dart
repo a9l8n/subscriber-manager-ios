@@ -36,6 +36,12 @@ class FinanceApi {
           {required String idempotencyKey}) =>
       _write('/api/v1/finance/reconciliation/$step', body, idempotencyKey);
 
+  /// إلغاء مصروف أو راجع بسبب موثّق.
+  Future<Map<String, dynamic>> removeEntry(String targetRowUid, String reason,
+          {required String idempotencyKey}) =>
+      _write('/api/v1/finance/removals',
+          {'targetRowUid': targetRowUid, 'reason': reason}, idempotencyKey);
+
   Future<Map<String, dynamic>> smartWork(Map<String, Object?> body,
           {required String idempotencyKey}) =>
       _write('/api/v1/finance/smart-work', body, idempotencyKey);

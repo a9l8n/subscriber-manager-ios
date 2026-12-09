@@ -19,6 +19,7 @@ import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/central/central_api_client.dart';
 import 'package:wakeel_app/services/central/central_session.dart';
 import 'package:wakeel_app/services/central/finance_api.dart';
+import 'package:wakeel_app/services/finance/finance_time.dart';
 import 'package:wakeel_app/services/finance/owner_reconciliation.dart';
 import 'package:wakeel_app/services/finance/smart_workflow.dart';
 import 'package:wakeel_app/services/ftth_api.dart';
@@ -191,6 +192,29 @@ void main() {
     await sameBalances();
     expect((await api.owner())['summary']['totalDue'],
         app.ownerSummary.totalDue);
+  });
+
+  test('إلغاء مصروف يخرجه من الملخص كحذف التطبيق، والصف يبقى', () async {
+    await api.expense({'amount': 7000, 'category': 'نقل'},
+        idempotencyKey: key());
+    await app.addExpense(category: 'نقل', amount: 7000);
+    Future<num> spent() async =>
+        (await api.summary(month: month))['expenses'] as num;
+    expect(await spent(), 7000);
+    final row = (await env.db.query('transactions')).single;
+
+    await api.removeEntry('${row['row_uid']}', 'مكرر',
+        idempotencyKey: 'rm');
+    await api.removeEntry('${row['row_uid']}', 'مكرر',
+        idempotencyKey: 'rm');
+    await app.deleteExpense(app.transactions.single);
+
+    expect(await spent(), app.finance.summarize(FinRange.monthOf(month)).expenses);
+    expect(await spent(), 0);
+    expect(await env.db.query('transactions'), hasLength(1));
+    await expectLater(
+        api.removeEntry('${row['row_uid']}', 'ثانية', idempotencyKey: key()),
+        throwsA(isA<CentralApiException>()));
   });
 
   test('تعديل الدين إلى قيمة محددة', () async {
