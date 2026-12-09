@@ -14,7 +14,6 @@ import 'package:wakeel_app/services/central/central_api_client.dart';
 import 'package:wakeel_app/services/central/central_bootstrap.dart';
 import 'package:wakeel_app/services/central/central_session.dart';
 import 'package:wakeel_app/services/central/secure_session_store.dart';
-import 'package:wakeel_app/services/central/server_identity.dart';
 import 'package:wakeel_app/services/central/subscribers_api.dart';
 
 void main() {
