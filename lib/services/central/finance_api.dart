@@ -22,6 +22,24 @@ class FinanceApi {
 
   Future<Map<String, dynamic>> owner() => client.get('/api/v1/finance/owner');
 
+  /// المدينون الحاليون من مخزني الدين معاً (`debts` أعلاه صفوف الترحيل فقط).
+  Future<Map<String, dynamic>> debtors() =>
+      client.get('/api/v1/finance/debtors');
+
+  /// الدورة المفتوحة، أو دورة مقفولة ببدايتها [from].
+  Future<Map<String, dynamic>> cycle({String? from}) => client
+      .get('/api/v1/finance/cycle', query: {if (from != null) 'from': from});
+
+  Future<Map<String, dynamic>> cycles() => client.get('/api/v1/finance/cycles');
+
+  Future<Map<String, dynamic>> closedCycle(String id) =>
+      client.get('/api/v1/finance/cycles/${Uri.encodeComponent(id)}');
+
+  /// [body]: ‏`expectedFrom` من المعاينة، `ownerDue`، `ownerPaid`، `note`.
+  Future<Map<String, dynamic>> closeCycle(Map<String, Object?> body,
+          {required String idempotencyKey}) =>
+      _write('/api/v1/finance/cycles/close', body, idempotencyKey);
+
   Future<Map<String, dynamic>> operations(
           {String? subscriberId,
           String? kind,

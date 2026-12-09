@@ -4,12 +4,15 @@ library;
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wakeel_app/server/agent_identity.dart';
 import 'package:wakeel_app/server/api_server.dart';
 import 'package:wakeel_app/server/permissions.dart';
+import 'package:wakeel_app/services/central/admin_api.dart';
 import 'package:wakeel_app/services/central/central_api_client.dart';
 import 'package:wakeel_app/services/central/central_session.dart';
+import 'package:wakeel_app/services/central/secure_session_store.dart';
 
 import '../support/relational_env.dart';
 
@@ -204,5 +207,45 @@ void main() {
         deviceName: 'متصفح آخر',
         deviceId: a.deviceId);
     expect(login.deviceId, isNot(a.deviceId));
+  });
+
+  test('التخزين المحمي: الهوية تبقى بعد إعادة تشغيل التطبيق، والإلغاء يقطعها',
+      () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    ({CentralApiClient client, CentralSessionService session}) launch() {
+      const store = SecureCentralSessionStore();
+      final client = CentralApiClient(
+          config: CentralApiConfig([server.baseUri]), tokens: store);
+      return (
+        client: client,
+        session: CentralSessionService(client: client, store: store),
+      );
+    }
+
+    final owner = await ownerClient();
+    final paired = await launch().session.pair(
+        code: await pairingCode(owner, 'partner'), deviceName: 'هاتف محفوظ');
+
+    now = now.add(const Duration(days: 2));
+    final renewed = await launch().session.current();
+    expect(renewed.deviceId, paired.deviceId);
+
+    final admin = AdminApi(await ownerClient());
+    final listed = await admin.devices();
+    expect([for (final d in listed['items'] as List) (d as Map)['name']],
+        contains('هاتف محفوظ'));
+    await admin.revokeDevice(paired.deviceId, idempotencyKey: 'revoke-1');
+
+    await expectLater(
+        launch().session.current(), throwsA(isA<CentralApiException>()));
+    const store = SecureCentralSessionStore();
+    expect(await store.read(), isNull);
+    expect(await store.readCredential(), isNull);
+  });
+
+  test('سر محفوظ تالف يُعامل كغياب', () async {
+    FlutterSecureStorage.setMockInitialValues(
+        {SecureCentralSessionStore.credentialKey: '{'});
+    expect(await const SecureCentralSessionStore().readCredential(), isNull);
   });
 }
