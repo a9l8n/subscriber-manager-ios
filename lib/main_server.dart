@@ -20,6 +20,7 @@ import 'server/push/push_service.dart';
 import 'server/role_control.dart';
 import 'server/server_backups.dart';
 import 'server/server_cli.dart';
+import 'server/server_import.dart';
 import 'server/server_restore.dart';
 import 'server/tls.dart';
 import 'server/wa_dispatcher.dart';
@@ -158,6 +159,44 @@ Future<int> _restoreBackup(
   }
 }
 
+/// نقل بيانات التطبيق القديم والسيرفر متوقف؛ الناتج أعداد فقط.
+Future<int> _importLegacy(
+    ServerCliConfig config, ServerDatabaseEncryption encryption) async {
+  try {
+    final lock = await File('${config.databasePath}.server.lock')
+        .open(mode: FileMode.write);
+    try {
+      await lock.lock(FileLock.exclusive);
+      final result = await ServerImport(encryption: encryption).run(
+        sourcePath: config.importLegacyPath!,
+        databasePath: config.databasePath,
+        milanoJsonPath: config.milanoJsonPath,
+        apply: config.confirmImport,
+      );
+      for (final entry in result.counts.entries) {
+        stdout.writeln('${entry.key}: ${entry.value}');
+      }
+      stdout.writeln('تحذيرات: ${result.warnings}');
+      if (!result.applied) {
+        stdout.writeln('فحص فقط، لم يُكتب شيء. للتنفيذ أضف --confirm-import.');
+      } else if (result.alreadyImported) {
+        stdout.writeln('هذا المصدر منقول مسبقاً؛ لم تتكرر أي حركة.');
+      } else {
+        stdout.writeln('تم النقل؛ رسائل للمراجعة: ${result.heldMessages}.');
+      }
+      return 0;
+    } finally {
+      await lock.close();
+    }
+  } on ServerImportRefused catch (error) {
+    stdout.writeln('رُفض النقل: ${error.code}');
+    return 1;
+  } catch (error) {
+    stdout.writeln('فشل النقل: ${error.runtimeType}');
+    return 1;
+  }
+}
+
 /// ترحيل لمرة واحدة والسيرفر متوقف؛ يمسك قفل السيرفر نفسه طوال العملية.
 Future<int> _encryptDatabase(List<String> args, String defaultDatabasePath,
     ServerDatabaseEncryption encryption) async {
@@ -232,6 +271,9 @@ Future<void> main(List<String> args) async {
   }
   if (config?.restoreBackupPath != null) {
     exit(await _restoreBackup(config!, encryption));
+  }
+  if (config?.importLegacyPath != null) {
+    exit(await _importLegacy(config!, encryption));
   }
   if (config != null &&
       (config.setBackupPassphrase || config.clearBackupPassphrase)) {

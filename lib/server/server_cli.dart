@@ -35,6 +35,9 @@ class ServerCliConfig {
     this.setBackupPassphrase = false,
     this.clearBackupPassphrase = false,
     this.applyBackupRetention = false,
+    this.importLegacyPath,
+    this.milanoJsonPath,
+    this.confirmImport = false,
   });
 
   /// منفذ الـAPI المركزي الافتراضي (يطابق `MilanoServerRuntime.defaultPort`).
@@ -76,6 +79,11 @@ class ServerCliConfig {
   /// تطبيق سياسة الاحتفاظ (حذف الأقدم) بعد كل نسخة تلقائية.
   final bool applyBackupRetention;
 
+  /// أمر لمرة واحدة: نقل بيانات التطبيق القديم؛ بلا [confirmImport] فحص فقط.
+  final String? importLegacyPath;
+  final String? milanoJsonPath;
+  final bool confirmImport;
+
   bool get isPrimary => serverRole == 'primary';
 
   bool get tlsConfigured =>
@@ -111,6 +119,8 @@ const String serverCliUsage = '''
   milano_server --database <path> --restore-backup <file> --confirm-restore
                 [--agent <id>] [--allow-older] [--allow-legacy-payload]
   milano_server --set-backup-passphrase | --clear-backup-passphrase
+  milano_server --database <path> --import-legacy <app db>
+                [--milano-json <file>] [--confirm-import]
   milano_server --help
 
 الخيارات:
@@ -137,6 +147,9 @@ const String serverCliUsage = '''
   --apply-backup-retention  حذف النسخ الزائدة (14 يومية/8 أسبوعية/12 شهرية)
                      بعد كل نسخة تلقائية؛ الافتراضي بلا حذف
   --allow-legacy-payload  قبول نسخة قديمة قاعدتها نصية داخل المغلف
+  --import-legacy    فحص بيانات التطبيق القديم (قراءة فقط) والسيرفر متوقف
+  --milano-json      ملف milano_connect.json القديم (اختياري مع النقل)
+  --confirm-import   تنفيذ النقل فعلاً إلى القاعدة المشفّرة
   --help, -h         هذه المساعدة
 
 ملاحظات:
@@ -175,6 +188,9 @@ ServerCliCommand parseServerCli(
   var setPassphrase = false;
   var clearPassphrase = false;
   var applyRetention = false;
+  String? importLegacy;
+  String? milanoJson;
+  var importConfirmed = false;
 
   String valueAfter(int index, String option) {
     if (index + 1 >= args.length) {
@@ -251,6 +267,14 @@ ServerCliCommand parseServerCli(
         clearPassphrase = true;
       case '--apply-backup-retention':
         applyRetention = true;
+      case '--import-legacy':
+        importLegacy = valueAfter(i, arg);
+        i++;
+      case '--milano-json':
+        milanoJson = valueAfter(i, arg);
+        i++;
+      case '--confirm-import':
+        importConfirmed = true;
       case '--help' || '-h':
         help = true;
       default:
@@ -331,6 +355,17 @@ ServerCliCommand parseServerCli(
         'اختر --set-backup-passphrase أو --clear-backup-passphrase');
   }
 
+  if (importLegacy == null && (importConfirmed || milanoJson != null)) {
+    throw const ServerCliUsageException(
+        'خيارات النقل تستعمل مع --import-legacy فقط');
+  }
+  // لا نقل إلى قاعدة افتراضية بالسهو: الهدف يسمّى صراحةً.
+  if (importLegacy != null &&
+      database == null &&
+      (env['MILANO_SERVER_DB'] ?? '').trim().isEmpty) {
+    throw const ServerCliUsageException('النقل يتطلب --database صراحةً');
+  }
+
   return ServerCliRun(ServerCliConfig(
     databasePath: path,
     port: port ?? envPort ?? ServerCliConfig.defaultPort,
@@ -351,6 +386,9 @@ ServerCliCommand parseServerCli(
     setBackupPassphrase: setPassphrase,
     clearBackupPassphrase: clearPassphrase,
     applyBackupRetention: applyRetention,
+    importLegacyPath: importLegacy,
+    milanoJsonPath: milanoJson,
+    confirmImport: importConfirmed,
   ));
 }
 
