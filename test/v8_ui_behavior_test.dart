@@ -135,6 +135,14 @@ void main() {
     await tester.enterText(find.byType(TextField).first, 'SN2');
     await tester.pumpAndSettle();
   });
+
+  test('ترقيم لا ينتهي (سيرفر يتجاهل offset) يُرفض بخطأ بدل حلقة لا نهائية وتضخّم ذاكرة', () async {
+    final ws = _StuckWorkspace();
+    final inv = CentralInventory(ws);
+    await expectLater(inv.products().timeout(const Duration(seconds: 20)), throwsA(isA<StateError>()));
+    await expectLater(inv.stock().timeout(const Duration(seconds: 20)), throwsA(isA<StateError>()));
+    expect(ws.calls, lessThan(10), reason: 'يجب أن يتوقف عند أول صفحة مكررة');
+  });
 }
 
 class _PagedWorkspace extends DemoWorkspace {
@@ -156,3 +164,19 @@ class _PagedWorkspace extends DemoWorkspace {
     return super.read(path, query: query);
   }
 }
+
+/// سيرفر معيب: يعيد دائماً نفس الصفحة بلا total ويتجاهل offset.
+class _StuckWorkspace extends DemoWorkspace {
+  _StuckWorkspace() : super(DemoMode.big);
+  int calls = 0;
+  @override
+  Future<Map<String, dynamic>> read(String path, {Map<String, String>? query}) async {
+    calls++;
+    final lim = int.parse(query?['limit'] ?? '200');
+    if (path.endsWith('/products')) {
+      return {'items': [for (var i = 0; i < lim; i++) {'id': 'p$i', 'name': 'x'}]};
+    }
+    return {'items': [for (var i = 0; i < lim; i++) {'productId': 'p$i', 'quantity': 1}]};
+  }
+}
+

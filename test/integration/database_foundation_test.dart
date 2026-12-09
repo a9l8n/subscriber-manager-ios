@@ -59,6 +59,7 @@ const _expectedTables = {
   'inv_invoice_returns',
   'inv_invoice_charges',
   'inv_charge_payments',
+  'inv_count_proposals',
   'inv_invoices',
   'inv_movements',
   'inv_products',

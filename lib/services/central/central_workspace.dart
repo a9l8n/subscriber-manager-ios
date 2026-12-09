@@ -1,3 +1,4 @@
+import '../../core/i18n.dart';
 import 'package:flutter/foundation.dart';
 
 import 'central_api_client.dart';
@@ -72,14 +73,17 @@ class CentralInventory {
   /// أو تنتهي الصفحات؛ لا اقتطاع صامت عند المخزون الكبير.
   Future<List<Map<String, dynamic>>> products({String query = ''}) async {
     final all = <Map<String, dynamic>>[];
+    final seen = <String>{};
     var offset = 0;
-    while (true) {
+    for (var pages = 0;; pages++) {
+      if (pages >= _maxPages) throw StateError(Tr.t('استجابة ترقيم غير صالحة من السيرفر'));
       final page = await space.read('/api/v1/inventory/products', query: {
         if (query.trim().isNotEmpty) 'q': query.trim(),
         'limit': '200',
         'offset': '$offset',
       });
       final items = _items(page);
+      _requireFresh(items, seen, 'id');
       all.addAll(items);
       final total = (page['total'] as num?)?.toInt();
       offset += items.length;
@@ -88,13 +92,29 @@ class CentralInventory {
     return all;
   }
 
+  /// حدّ أمان: 500 صفحة (100 ألف صنف). أي ترقيم لا ينتهي قبله خلل في السيرفر لا يُحتمل.
+  static const int _maxPages = 500;
+
+  /// صفحة تعيد عناصر سبق جلبها = السيرفر يتجاهل `offset`؛ نرفض بدل الدوران بلا نهاية وتضخّم الذاكرة.
+  void _requireFresh(List<Map<String, dynamic>> items, Set<String> seen, String key) {
+    for (final m in items) {
+      final id = m[key] ?? m['id'];
+      if (id != null && !seen.add('$id')) {
+        throw StateError(Tr.t('استجابة ترقيم غير صالحة من السيرفر'));
+      }
+    }
+  }
+
   /// أرصدة المخزون كاملة بصفحات من 500.
   Future<List<Map<String, dynamic>>> stock() async {
     final all = <Map<String, dynamic>>[];
+    final seen = <String>{};
     var offset = 0;
-    while (true) {
+    for (var pages = 0;; pages++) {
+      if (pages >= _maxPages) throw StateError(Tr.t('استجابة ترقيم غير صالحة من السيرفر'));
       final items = _items(await space.read('/api/v1/inventory/stock',
           query: {'limit': '500', 'offset': '$offset'}));
+      _requireFresh(items, seen, 'productId');
       all.addAll(items);
       offset += items.length;
       if (items.length < 500) break;

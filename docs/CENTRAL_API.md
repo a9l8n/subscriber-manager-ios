@@ -156,7 +156,7 @@
 | GET | `/api/v1/messaging/outbox` | `messaging.monitor` | الطابور بترقيم وتصفية المعلّق |
 | GET | `/api/v1/messaging/outbox/:opId` | `messaging.monitor` | رسالة واحدة |
 | GET | `/api/v1/messaging/state` | `messaging.monitor` | الإيقاف الطارئ وساعات الهدوء ووضع الإرسال |
-| POST | `/api/v1/messaging/emergency-stop` | `messaging.control`؛ الرفع `settings.write` | تفعيل/رفع الإيقاف الطارئ |
+| POST | `/api/v1/messaging/emergency-stop` | `messaging.write`؛ الرفع `settings.write` | تفعيل/رفع الإيقاف الطارئ |
 | PUT | `/api/v1/messaging/quiet-hours` | `settings.write` | ضبط ساعات الهدوء |
 | POST | `/api/v1/messaging/messages` | `messaging.write` | تجهيز رسالة `OutgoingMessage` في الطابور الدائم (الهاتف من المشترك) |
 | POST | `/api/v1/messaging/outbox/:opId/send` | `messaging.control` | إرسال رسالة مؤهلة عبر بوابة MILANO Connect |

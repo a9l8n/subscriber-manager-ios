@@ -1911,6 +1911,10 @@ void main() {
           expect(r.status, 403, reason: path);
         }
       }
+      // الإيقاف الطارئ يبقى متاحاً لمن يملك messaging.write (أمان)، ورفعه يتطلب settings.write.
+      final viewerStop = await client.post('/api/v1/messaging/emergency-stop',
+          token: viewer, idempotencyKey: 'wa-stop-v', body: {'enabled': true});
+      expect(viewerStop.status, 403);
       expect((await client.get('/api/v1/messaging/state', token: manager)).status, 200);
       expect((await client.get('/api/v1/messaging/state', token: owner)).status, 200);
     });

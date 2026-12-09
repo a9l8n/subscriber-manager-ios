@@ -189,7 +189,7 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
     ApiRoute(
       method: 'POST',
       path: '/api/v1/messaging/emergency-stop',
-      permission: Permission.messagingControl,
+      permission: Permission.messagingWrite,
       idempotent: true,
       handler: (ctx) async {
         final body = ctx.requireObjectBody();

@@ -37,10 +37,15 @@ class DemoWorkspace extends CentralWorkspace {
     final names = Tr.isEnglish ? _namesEn : _namesAr;
     final count = mode == DemoMode.big ? 3000 : mode == DemoMode.dense ? 60 : (mode == DemoMode.empty ? 0 : names.length);
     String nameOf(int i) => mode == DemoMode.longText && i % 2 == 0 ? _longName : '${names[i % names.length]}${i >= names.length ? ' ${i + 1}' : ''}';
+    // يحترم عقد الترقيم كالسيرفر الحقيقي: limit/offset وtotal.
+    final limit = int.tryParse(query?['limit'] ?? '') ?? count;
+    final offset = int.tryParse(query?['offset'] ?? '') ?? 0;
+    final end = (offset + limit) > count ? count : offset + limit;
     if (path.endsWith('/products')) {
       return {
+        'total': count,
         'items': [
-          for (var i = 0; i < count; i++)
+          for (var i = offset; i < end; i++)
             {'id': 'p$i', 'name': nameOf(i), 'salePrice': [45000, 12000, 1500, 7000, 38000, 15000, 22000][i % 7], 'minStock': [3, 10, 50, 5, 4, 6, 2][i % 7], 'barcode': i % 2 == 0 ? '69212345678${i % 10}' : '', 'trackSerials': i % 7 == 0 || i % 7 == 4},
         ]
       };
@@ -48,7 +53,7 @@ class DemoWorkspace extends CentralWorkspace {
     if (path.endsWith('/stock')) {
       return {
         'items': [
-          for (var i = 0; i < count; i++)
+          for (var i = offset; i < end; i++)
             {'productId': 'p$i', 'quantity': [2, 40, 120, 0, 9, 3, 11][i % 7], 'avgCost': [31000, 8500, 900, 4500, 27000, 10000, 15000][i % 7]},
         ]
       };

@@ -148,14 +148,42 @@ ScrollableState? _findScrollable() {
   return best;
 }
 
+/// جاهزية محدودة بزمن: تنتظر ظهور قائمة قابلة للتمرير بامتداد كافٍ (أكثر من 1000px) ثم ثبات
+/// الامتداد لثلاث قراءات متتالية (انتهاء التحميل والتخطيط). لا نوم ثابتاً ولا إعادة محاولة عمياء:
+/// عند انتهاء المهلة يُرجع null مع سبب مقروء.
+Future<({ScrollableState? scroll, int ms, String why})> _awaitReady({Duration timeout = const Duration(seconds: 90)}) async {
+  final sw = Stopwatch()..start();
+  double? last;
+  var stable = 0;
+  ScrollableState? found;
+  while (sw.elapsed < timeout) {
+    final s = _findScrollable();
+    if (s != null) {
+      final ext = s.position.maxScrollExtent;
+      if (last != null && (ext - last).abs() < 1) {
+        stable++;
+      } else {
+        stable = 0;
+      }
+      last = ext;
+      found = s;
+      if (stable >= 3) return (scroll: s, ms: sw.elapsedMilliseconds, why: 'ready');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+  return (scroll: null, ms: sw.elapsedMilliseconds, why: found == null ? 'no scrollable list appeared within ${timeout.inSeconds}s' : 'list extent never stabilised within ${timeout.inSeconds}s');
+}
+
 Future<void> _runBench() async {
-  await Future<void>.delayed(const Duration(seconds: 6)); // تحميل + إحماء
-  final scroll = _findScrollable();
+  final ready = await _awaitReady();
+  final scroll = ready.scroll;
   if (scroll == null) {
     // ignore: avoid_print
-    print('BENCH_RESULT ${jsonEncode({'error': 'no scrollable'})}');
+    print('BENCH_RESULT ${jsonEncode({'error': 'readiness_timeout', 'why': ready.why, 'waited_ms': ready.ms})}');
     return;
   }
+  // ignore: avoid_print
+  print('BENCH_READY ${ready.ms}ms');
   final timings = <FrameTiming>[];
   void cb(List<FrameTiming> t) => timings.addAll(t);
   SchedulerBinding.instance.addTimingsCallback(cb);
@@ -186,12 +214,20 @@ Future<void> _runBench() async {
   final total = ms((t) => t.totalSpan);
   final janky = total.where((x) => x > 16.7).length;
   // ignore: avoid_print
-  print('BENCH_RESULT ${jsonEncode({'screen': _screen, 'mode': _modeName, 'frames': timings.length, 'ui_build_ms': stats(build), 'raster_ms': stats(raster), 'total_ms': stats(total), 'janky_pct': timings.isEmpty ? 0 : janky * 100 / timings.length})}');
+  print('BENCH_RESULT ${jsonEncode({'ready_ms': ready.ms, 'screen': _screen, 'mode': _modeName, 'frames': timings.length, 'ui_build_ms': stats(build), 'raster_ms': stats(raster), 'total_ms': stats(total), 'janky_pct': timings.isEmpty ? 0 : janky * 100 / timings.length})}');
 }
 
 /// فتح/إغلاق متكرر للشاشات الثقيلة (3000 صنف) لقياس تسرب الذاكرة (RSS).
 Future<void> _runChurn() async {
-  await Future<void>.delayed(const Duration(seconds: 6));
+  final sw = Stopwatch()..start();
+  while (_nav.currentState == null && sw.elapsed < const Duration(seconds: 60)) {
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+  if (_nav.currentState == null) {
+    // ignore: avoid_print
+    print('CHURN_RESULT ${jsonEncode({'error': 'readiness_timeout', 'why': 'navigator unavailable', 'waited_ms': sw.elapsedMilliseconds})}');
+    return;
+  }
   final samples = <int>[];
   final ws = DemoWorkspace(DemoMode.big);
   Widget screen(int i) => switch (i % 4) {

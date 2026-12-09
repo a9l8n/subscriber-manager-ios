@@ -48,7 +48,6 @@ void main() {
     'statement': PrintDocs.statement(number: 'ST-1', date: DateTime(2026, 12, 9), party: 'مورد', columns: ['التاريخ', 'البيان', 'مدين', 'دائن'], rows: [['2026-12-01', 'فاتورة 5', '100,000', '0']], totals: [('الرصيد', '100,000')]),
     'return': PrintDocs.returnDoc(number: 'RT-1', date: DateTime(2026, 12, 9), invoiceNumber: '1042', lines: const [PrintLine(name: 'راوتر', qty: 1, unitPrice: 45000, total: 45000)]),
   };
-  final docs = mkDocs();
 
   test('هوية المكتب تُقرأ من مفاتيح الإعدادات القديمة', () {
     expect(office.name, 'مكتب ميلانو للإنترنت');

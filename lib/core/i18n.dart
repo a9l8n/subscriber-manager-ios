@@ -26,6 +26,7 @@ class Tr {
   static bool hasEnglish(String ar) => _en.containsKey(ar);
 
   static const Map<String, String> _en = {
+    'استجابة ترقيم غير صالحة من السيرفر': 'Invalid pagination response from the server',
     'المحددون {0} · المرشحون {1} · المستثنون {2}': 'Selected {0} · candidates {1} · exempted {2}',
     '{0} د.ع · {1}{2}': '{0} IQD · {1}{2}',
     'تفعيلات {0} · مدينون {1}': 'Activations {0} · debtors {1}',
