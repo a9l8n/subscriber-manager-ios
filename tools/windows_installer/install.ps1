@@ -41,11 +41,7 @@ $tlsOk = $false
 try {
   if (-not ((Test-Path $certPem) -and (Test-Path $keyPem))) {
     New-Item -ItemType Directory -Force -Path $tlsDir | Out-Null
-    $kp = New-Object System.Security.Cryptography.CngKeyCreationParameters
-    $kp.ExportPolicy = [System.Security.Cryptography.CngExportPolicies]::AllowPlaintextExport
-    $kp.Parameters.Add((New-Object System.Security.Cryptography.CngProperty('Length', [BitConverter]::GetBytes(2048), [System.Security.Cryptography.CngPropertyOptions]::None)))
-    $cng = [System.Security.Cryptography.CngKey]::Create([System.Security.Cryptography.CngAlgorithm]::Rsa, $null, $kp)
-    $rsa = New-Object System.Security.Cryptography.RSACng($cng)
+    $rsa = New-Object System.Security.Cryptography.RSACng(2048)   # ephemeral key: nothing is written to any key store
     $req = New-Object System.Security.Cryptography.X509Certificates.CertificateRequest('CN=MILANO ZEUS ELITE Server', $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
     $san = New-Object System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder
     $san.AddDnsName('localhost'); $san.AddDnsName($env:COMPUTERNAME); $san.AddIpAddress([Net.IPAddress]::Loopback)
@@ -53,9 +49,17 @@ try {
     $req.CertificateExtensions.Add($san.Build())
     $req.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension($false,$false,0,$true)))
     $cert = $req.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddYears(10))
-    # PKCS#8 private key blob -> PEM (PKCS#8 DER is what the CNG Pkcs8PrivateBlob export returns)
-    $key8 = $cng.Export([System.Security.Cryptography.CngKeyBlobFormat]::Pkcs8PrivateBlob)
-    [IO.File]::WriteAllText($keyPem,  (ToPem 'PRIVATE KEY' $key8), (New-Object System.Text.UTF8Encoding($false)))
+    # private key -> PKCS#1 DER (RSAPrivateKey) -> PEM; assembled by hand from the in-memory RSA parameters
+    $rp = $rsa.ExportParameters($true)
+    $der = New-Object 'System.Collections.Generic.List[byte]'
+    function DerLen([int]$n) { if ($n -lt 128) { [byte[]]@($n) } elseif ($n -lt 256) { [byte[]]@(0x81,$n) } else { [byte[]]@(0x82, ($n -shr 8), ($n -band 255)) } }
+    function DerInt([byte[]]$b) { $i = 0; while ($i -lt $b.Length - 1 -and $b[$i] -eq 0) { $i++ }; $v = New-Object 'System.Collections.Generic.List[byte]'
+      if ($b[$i] -band 0x80) { $v.Add(0) }; for ($j = $i; $j -lt $b.Length; $j++) { $v.Add($b[$j]) }
+      $o = New-Object 'System.Collections.Generic.List[byte]'; $o.Add(2); $o.AddRange([byte[]](DerLen $v.Count)); $o.AddRange($v); ,$o.ToArray() }
+    foreach ($f in @([byte[]]@(0), $rp.Modulus, $rp.Exponent, $rp.D, $rp.P, $rp.Q, $rp.DP, $rp.DQ, $rp.InverseQ)) { $der.AddRange([byte[]](DerInt $f)) }
+    $seq = New-Object 'System.Collections.Generic.List[byte]'; $seq.Add(0x30); $seq.AddRange([byte[]](DerLen $der.Count)); $seq.AddRange($der)
+    $key1 = $seq.ToArray()
+    [IO.File]::WriteAllText($keyPem,  (ToPem 'RSA PRIVATE KEY' $key1), (New-Object System.Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText($certPem, (ToPem 'CERTIFICATE' $cert.RawData), (New-Object System.Text.UTF8Encoding($false)))
     Log 'server TLS identity created'
   }

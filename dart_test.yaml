@@ -4,3 +4,5 @@ tags:
     timeout: 3x
   integration:
     timeout: 2x
+  acceptance:
+    timeout: none

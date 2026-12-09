@@ -424,12 +424,12 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
               title: Text('${d['name'] ?? ''}'),
               subtitle: Text('${d['role'] ?? ''}'
                   '${d['revokedAt'] != null ? ' · ${Tr.t('ملغى')}' : ''}'),
-              trailing: d['revokedAt'] != null || d['id'] == info.deviceId
+              trailing: d['revokedAt'] != null || d['deviceId'] == info.deviceId
                   ? null
                   : IconButton(
                       icon: const Icon(Icons.block_rounded),
                       tooltip: Tr.t('إلغاء الجهاز'),
-                      onPressed: () => _revoke('${d['id']}'),
+                      onPressed: () => _revoke('${d['deviceId']}'),
                     ),
             ),
           ),
