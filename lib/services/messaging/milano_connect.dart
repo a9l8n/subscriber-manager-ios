@@ -452,6 +452,8 @@ class MilanoConnect extends ChangeNotifier {
   Future<void> refresh({bool fetch = true, bool evaluate = true, bool auto = false, bool full = false}) async {
     await init();
     if (_disposed) return;
+    // الوضع المركزي: الإرسال التلقائي من السيرفر وحده؛ لا طابور مرسِل على الجهاز.
+    if (auto && AppState.i.centralMode) return;
     if (auto && (FtthApi.changesActive > 0 || synchronizing)) return;
     while (_inflight != null) {
       if (auto) return;
@@ -1153,6 +1155,7 @@ class MilanoConnect extends ChangeNotifier {
   }
 
   String? _serverBlock() {
+    if (AppState.i.centralMode) return 'الإرسال يتم من السيرفر المركزي';
     if (store.emergencyStop) return 'الإيقاف الطارئ مفعّل';
     if (store.sendMode == SendMode.off) return 'الإرسال متوقف';
     if (!configured) return 'السيرفر غير مربوط';

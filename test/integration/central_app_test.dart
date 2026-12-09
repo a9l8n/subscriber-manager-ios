@@ -21,6 +21,7 @@ import 'package:wakeel_app/services/central/central_api_client.dart';
 import 'package:wakeel_app/services/central/central_app_ops.dart';
 import 'package:wakeel_app/services/central/central_read_cache.dart';
 import 'package:wakeel_app/services/central/central_repositories.dart';
+import 'package:wakeel_app/services/central/central_workspace.dart';
 import 'package:wakeel_app/services/central/central_session.dart';
 import 'package:wakeel_app/services/finance/finance_time.dart';
 import 'package:wakeel_app/services/ftth_api.dart';
@@ -301,5 +302,42 @@ void main() {
     expect(view.centralStale, isTrue);
     expect((await env.db.query('transactions')).length, 1);
     expect(uri, isNotNull);
+  });
+
+  test('المخزون عبر مساحة العمل: كتابة بمعرّف، قراءة من المخبأ، منع عند الانقطاع',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('ws_cache_');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = MemorySessionStore();
+    final client = CentralApiClient(
+        config: CentralApiConfig([server.baseUri]), tokens: store);
+    final r = CentralRepositories(
+        client: client,
+        store: store,
+        cache: CentralReadCache(directory: dir, keys: MemoryKeyManager()));
+    await r.session.login(username: 'a', password: 'b', deviceName: 'م');
+    final space = CentralWorkspace(r);
+    final inv = CentralInventory(space);
+
+    final made = await inv.createProduct(
+        {'name': 'راوتر', 'salePrice': 50000}, opId: 'prod1');
+    await inv.createProduct({'name': 'راوتر', 'salePrice': 50000}, opId: 'prod1');
+    expect(await inv.products(), hasLength(1));
+    final id = '${(made['product'] ?? made)['id']}';
+    await inv.receive({'productId': id, 'quantity': 10, 'unitCost': 30000},
+        opId: 'rec1');
+    await inv.count({'productId': id, 'countedQuantity': 9, 'note': 'جرد'},
+        opId: 'cnt1');
+    final stock = await inv.stock();
+    expect(stock.single['quantity'], 9);
+    expect(space.stale, isFalse);
+
+    await server.close();
+    final offline = await inv.stock();
+    expect(offline.single['quantity'], 9);
+    expect(space.stale, isTrue);
+    await expectLater(
+        inv.receive({'productId': id, 'quantity': 1, 'unitCost': 1}, opId: 'rec2'),
+        throwsA(isA<StateError>()));
   });
 }
