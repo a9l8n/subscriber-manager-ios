@@ -1,0 +1,8 @@
+ 5082 u0_a209      20   0  23G 265M 122M S  0.0   8.8   0:00.01 binder:5005_1   com.subscribermanager.app
+ 5081 u0_a209      18  -2  23G 265M 122M S  0.0   8.8   0:00.00 hwuiTask1       com.subscribermanager.app
+ 5080 u0_a209      18  -2  23G 265M 122M S  0.0   8.8   0:00.00 hwuiTask0       com.subscribermanager.app
+ 5079 u0_a209      20   0  23G 265M 122M S  0.0   8.8   0:00.00 SurfaceSyncGrou com.subscribermanager.app
+ 5077 u0_a209      20   0  23G 265M 122M S  0.0   8.8   0:00.00 estorage.worker com.subscribermanager.app
+ 5076 u0_a209      20   0  23G 265M 122M S  0.0   8.8   0:00.04 2.io            com.subscribermanager.app
+ 5075 u0_a209      15  -5  23G 265M 122M S  0.0   8.8   0:00.03 2.raster        com.subscribermanager.app
+ 5071 u0_a209      20   0  23G 265M 122M S  0.0   8.8   0:00.00 Thread-5        com.subscribermanager.app

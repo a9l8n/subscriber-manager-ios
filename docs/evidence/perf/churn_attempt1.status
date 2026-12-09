@@ -1,0 +1,3 @@
+name=churn attempt=1 outcome=valid elapsed_s=134
+reason=ok
+device=device_ready boot=1 avail_mb=1942

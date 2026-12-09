@@ -1,0 +1,8 @@
+ 6152 u0_a209      20   0  23G 282M 123M S  0.0   9.4   0:00.01 flutter-worker- com.subscribermanager.app
+ 6144 u0_a209      20   0  23G 282M 123M S  0.0   9.4   0:00.00 SurfaceSyncGrou com.subscribermanager.app
+ 6146 u0_a209      18  -2  23G 282M 123M S  0.0   9.4   0:00.00 hwuiTask1       com.subscribermanager.app
+ 6145 u0_a209      18  -2  23G 282M 123M S  0.0   9.4   0:00.00 hwuiTask0       com.subscribermanager.app
+ 6143 u0_a209      20   0  23G 282M 123M S  0.0   9.4   0:00.04 binder:6063_1   com.subscribermanager.app
+ 6138 u0_a209      20   0  23G 282M 123M S  0.0   9.4   0:00.04 flutter-worker- com.subscribermanager.app
+ 6137 u0_a209      20   0  23G 282M 123M S  0.0   9.4   0:00.00 estorage.worker com.subscribermanager.app
+ 6134 u0_a209      10 -10  23G 282M 123M S  0.0   9.4   0:00.78 DartWorker      com.subscribermanager.app

@@ -1,0 +1,32 @@
+time=12:41:17
+host_free_gb=17.4
+host_cpu_pct=7
+proc=4720 atieclxx.exe 
+proc=18716 crashpad_handler.exe "C:\Program Files\Google\Drive File Stream\134.0.1.0\crashpad_handler.exe" --database=C:\Users\MIALNO\AppData\
+proc=11144 claude.exe "C:\Program Files\WindowsApps\Claude_18.35363.2.0_x64__pzs8sxrjxfjjc\app\Claude.exe" --startup
+proc=23596 claude.exe "C:\Program Files\WindowsApps\Claude_18.35363.2.0_x64__pzs8sxrjxfjjc\app\Claude.exe" --type=crashpad-handler -
+proc=23716 claude.exe "C:\Program Files\WindowsApps\Claude_18.35363.2.0_x64__pzs8sxrjxfjjc\app\Claude.exe" --type=gpu-process --gpu-
+proc=23724 claude.exe "C:\Program Files\WindowsApps\Claude_18.35363.2.0_x64__pzs8sxrjxfjjc\app\Claude.exe" --type=utility --utility-
+proc=24208 claude.exe "C:\Program Files\WindowsApps\Claude_18.35363.2.0_x64__pzs8sxrjxfjjc\app\Claude.exe" --type=renderer --user-da
+proc=27236 node.exe "C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1205-35-0_26.1205.35.0_x64__3k8sg7r9htsxt\depende
+proc=27720 claude.exe "C:\Program Files\WindowsApps\Claude_18.35363.2.0_x64__pzs8sxrjxfjjc\app\Claude.exe" --type=utility --utility-
+proc=20160 claude.exe "C:\Program Files\WindowsApps\Claude_18.35363.2.0_x64__pzs8sxrjxfjjc\app\Claude.exe" --type=utility --utility-
+proc=5204 opencode-cli.exe C:\Users\MIALNO\AppData\Roaming\ai.opencode.desktop\cli\2.4.6-x64\opencode-cli.exe serve --service
+proc=13668 claude.exe C:\Users\MIALNO\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\claude-code\2.1.335\b4d854cb6e07\claude.exe --o
+proc=11460 java.exe "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot\bin\java.exe" --add-opens=java.base/java.lang=ALL-UNN
+proc=14612 node_repl.exe "C:\Program Files\WindowsApps\OpenAI.Codex_26.1201.5006.0_x64__2p2nqsd0c76g0\app\resources\cua_node\bin\node_r
+proc=15248 node_repl.exe "C:\Program Files\WindowsApps\OpenAI.Codex_26.1201.5006.0_x64__2p2nqsd0c76g0\app\resources\cua_node\bin\node_r
+proc=6808 node_repl.exe "C:\Program Files\WindowsApps\OpenAI.Codex_26.1201.5006.0_x64__2p2nqsd0c76g0\app\resources\cua_node\bin\node_r
+proc=33624 node.exe "C:\Program Files\WindowsApps\OpenAI.Codex_26.1201.5006.0_x64__2p2nqsd0c76g0\app\resources\cua_node\bin\node.e
+proc=27744 java.exe "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot\bin\java" -cp C:\Users\MIALNO\.gradle\caches\modules-
+proc=30564 dart.exe "C:\Dev\flutter\bin\cache\dart-sdk\bin\dart.exe" --packages="C:\Dev\flutter\packages\flutter_tools\.dart_tool\
+proc=21620 dartvm.exe C:\Dev\flutter\bin\cache\dart-sdk\bin\dartvm.exe --resolved_executable_name=C:\Dev\flutter\bin\cache\dart-sdk\
+proc=35476 dart.exe C:\Dev\flutter\bin\cache\dart-sdk\bin\dart.exe development-service --vm-service-uri=http://127.0.0.1:61454/gd1
+proc=35428 claude.exe "C:\Program Files\WindowsApps\Claude_18.35363.2.0_x64__pzs8sxrjxfjjc\app\Claude.exe" --type=utility --utility-
+proc=35520 dart.exe "C:\Dev\flutter\bin\cache\dart-sdk\bin\dart.exe" --packages="C:\Dev\flutter\packages\flutter_tools\.dart_tool\
+proc=16760 dartvm.exe C:\Dev\flutter\bin\cache\dart-sdk\bin\dartvm.exe --resolved_executable_name=C:\Dev\flutter\bin\cache\dart-sdk\
+proc=15708 dart.exe C:\Dev\flutter\bin\cache\dart-sdk\bin\dart.EXE language-server --dart-sdk C:\Dev\flutter\bin\cache\dart-sdk --
+proc=30548 powershell.exe C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -Command "$o=Get-CimInstance Win32_Operat
+MemTotal:        3048052 kB
+MemAvailable:    1821440 kB
+SwapFree:        1930704 kB

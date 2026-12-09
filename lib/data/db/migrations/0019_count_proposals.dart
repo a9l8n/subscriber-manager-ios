@@ -24,6 +24,6 @@ final Migration migration0019CountProposals = Migration(
       decision_note TEXT
     )
     ''',
-    'CREATE INDEX idx_inv_count_proposals_status ON inv_count_proposals(status, proposed_at)',
+    'CREATE INDEX ix_inv_count_proposals_status ON inv_count_proposals(status, proposed_at)',
   ],
 );

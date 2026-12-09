@@ -1,0 +1,3 @@
+name=new attempt=1 outcome=timeout elapsed_s=901
+reason=no result within 900s
+device=device_ready boot=1 avail_mb=1987

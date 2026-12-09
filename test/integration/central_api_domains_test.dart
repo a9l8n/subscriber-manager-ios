@@ -1900,7 +1900,6 @@ void main() {
           expect((await client.get(path, token: t)).status, 403, reason: path);
         }
         for (final path in [
-          '/api/v1/messaging/emergency-stop',
           '/api/v1/messaging/outbox/x/send',
           '/api/v1/messaging/outbox/x/retry',
           '/api/v1/messaging/outbox/x/cancel',

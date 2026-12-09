@@ -1,0 +1,2 @@
+new attempt1: timeout (901s) no result within 900s
+churn attempt1: valid (134s) ok

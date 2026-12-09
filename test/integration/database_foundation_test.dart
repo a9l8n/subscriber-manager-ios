@@ -120,6 +120,7 @@ const _expectedIndexes = {
   'ix_import_runs_status',
   'ix_intents_status',
   'ix_inv_cost_product',
+  'ix_inv_count_proposals_status',
   'ix_inv_invoice_items_invoice',
   'ix_inv_invoice_items_product',
   'ix_inv_invoice_payments_invoice',
