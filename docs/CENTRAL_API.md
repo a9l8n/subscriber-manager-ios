@@ -111,7 +111,11 @@
 | الطريقة | المسار | الصلاحية | الغرض |
 |---|---|---|---|
 | GET | `/api/v1/finance/summary?month=yyyy-MM` | `finance.read` | ملخص المحرك: الحقول الأصلية + القيم المشتقة |
-| GET | `/api/v1/finance/debts` | `finance.read` | صفوف `debt_mirror` كما هي مع ربط المشترك وعقدة الدمج |
+| GET | `/api/v1/finance/debts` | `finance.read` | صفوف `debt_mirror` كما هي مع ربط المشترك وعقدة الدمج (صفوف ترحيل لا تتحدث بعد الكتابة) |
+| GET | `/api/v1/finance/debtors` | `finance.read` | المدينون الحاليون من المخزنين بقواعد التطبيق، ومجموعهم |
+| GET | `/api/v1/finance/cycle?from=` | `finance.read` | ملخص الدورة المفتوحة أو دورة ببدايتها، وأرقام الإقفال |
+| GET | `/api/v1/finance/cycles` و`/cycles/:id` | `finance.read` | أرشيف الدورات ومدينو كل دورة والمحصّل منهم |
+| POST | `/api/v1/finance/cycles/close` | `finance.write` | إقفال الحساب: `expectedFrom` و`ownerDue` و`ownerPaid` و`note` مع مفتاح تكرار؛ يرفض `cycle_changed`/`cycle_empty`/`portal_not_synced` |
 | GET | `/api/v1/finance/owner` | `server.admin` | دفتر المالك + مستنداته |
 | GET | `/api/v1/finance/operations` | `finance.read` | صفحة السجل العام بمرشحات المشترك/النوع/المصدر |
 | POST | `/api/v1/finance/payments` | `finance.write` | تسديد (كامل/جزئي) مع تحقق دين اختياري |
