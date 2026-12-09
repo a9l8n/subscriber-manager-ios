@@ -430,12 +430,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<void> _disconnectPortal() async {
-    await AppState.i.logout();
-    if (!mounted) return;
-    _message('تم فصل حساب البوابة، وبقي دخول التطبيق وبياناته المحلية محفوظة');
-  }
-
   Widget _themePicker(Map<String, dynamic> settings) {
     final cur = AppTheme.paletteById(settings['themeName']);
     final accent = settings['themeAccent'];
@@ -1872,12 +1866,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 for (final s in results) _sectionCard(s, expanded: false),
               const SizedBox(height: 10),
               OutlinedButton.icon(
-                onPressed: _disconnectPortal,
-                icon: const Icon(Icons.logout_rounded),
-                label: Text(Tr.t('فصل حساب البوابة')),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -1885,7 +1873,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 icon: const Icon(Icons.link_rounded),
-                label: Text(Tr.t('ربط حساب المشروع الوطني')),
+                label: Text(Tr.t('حساب البوابة')),
               ),
               const SizedBox(height: 8),
               TextButton.icon(

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../core/trusted_clock.dart';
+
 /// عنوان السيرفر المركزي غير آمن أو غير صالح.
 class CentralApiConfigException implements Exception {
   const CentralApiConfigException(this.message);
@@ -153,7 +155,55 @@ class CentralApiClient {
           {Object? body, String? idempotencyKey}) =>
       _request('PATCH', path, body: body, idempotencyKey: idempotencyKey);
 
+  /// تجديد جلسة الجهاز بسرّه المحفوظ (يُضبط من [CentralRepositories]). يعيد true
+  /// إن صدر رمز جديد. يستدعيه العميل وحده عند 401 فتستمر الشاشات بلا مطالبة.
+  Future<bool> Function()? sessionRenewer;
+  Future<bool>? _renewFlight;
+  int renewAttempts = 0;
+
+  Future<bool> _renewOnce() {
+    final running = _renewFlight;
+    if (running != null) return running;
+    renewAttempts++;
+    late final Future<bool> flight;
+    flight = (sessionRenewer!)().whenComplete(() {
+      if (identical(_renewFlight, flight)) _renewFlight = null;
+    });
+    return _renewFlight = flight;
+  }
+
+  /// 401 على مسار غير مصادقة: تجديد واحد مشترك ثم إعادة الطلب مرة واحدة. فشل
+  /// الشبكة أثناء التجديد لا يمسح شيئاً (الجهاز يبقى مقترناً)؛ والرفض النهائي من
+  /// السيرفر وحده يترك الـ401 يصل للواجهة (يلزم اقتران جديد).
   Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Object? body,
+    String? idempotencyKey,
+  }) async {
+    try {
+      return await _requestOnce(method, path,
+          query: query, body: body, idempotencyKey: idempotencyKey);
+    } on CentralApiException catch (error) {
+      if (error.status != 401 ||
+          sessionRenewer == null ||
+          path.startsWith('/api/v1/auth/')) {
+        rethrow;
+      }
+      bool renewed;
+      try {
+        renewed = await _renewOnce();
+      } on CentralApiException {
+        throw error; // رفض نهائي: يصل الـ401 الأصلي للواجهة
+      }
+      if (!renewed) throw error;
+      return _requestOnce(method, path,
+          query: query, body: body, idempotencyKey: idempotencyKey);
+    }
+  }
+
+  Future<Map<String, dynamic>> _requestOnce(
     String method,
     String path, {
     Map<String, String>? query,
@@ -260,6 +310,7 @@ class CentralApiClient {
       }
     }
     final requestId = json['requestId']?.toString();
+    TrustedClock.observeServer(json['serverTime']);
     if (status < 200 || status >= 300) {
       final error = json['error'] is Map
           ? Map<String, dynamic>.from(json['error'] as Map)

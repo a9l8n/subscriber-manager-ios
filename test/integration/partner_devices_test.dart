@@ -180,19 +180,21 @@ void main() {
         one.session.renew(), throwsA(isA<CentralApiException>()));
   });
 
-  test('الخروج ينهي سر الجهاز، والأدوار الأخرى لا تُمنح سراً', () async {
+  test('الخروج ينهي سر الجهاز؛ وكل جهاز مقترن (موظف أيضاً) له سرّه لتجديد صامت', () async {
     final owner = await ownerClient();
     final one = device(), clerk = device();
     await one.session.pair(
         code: await pairingCode(owner, 'partner'), deviceName: 'هاتف');
     await clerk.session.pair(
         code: await pairingCode(owner, 'employee'), deviceName: 'موظف');
-    expect(clerk.store.credential, isNull);
-    expect(await credentials(), 1);
+    // الموظف يتجدد بصمت كالشريك (لا اقتران كل 12 ساعة)، وبدوره هو لا بدور الشريك
+    expect(clerk.store.credential, isNotNull);
+    expect(await credentials(), 2);
+    expect((await clerk.session.renew())!.role, 'employee');
 
     await one.session.logout();
     expect(one.store.credential, isNull);
-    expect(await credentials(), 0);
+    expect(await credentials(), 1);
   });
 
   test('دخول البوابة لا يتبنّى هوية جهاز شريك', () async {

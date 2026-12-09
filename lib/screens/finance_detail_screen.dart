@@ -19,10 +19,10 @@ String finPeriodLabel(FinPeriod p) => switch (p) {
     };
 
 FinRange finRangeOf(FinPeriod p) => switch (p) {
-      FinPeriod.today => FinRange.today(),
-      FinPeriod.week => FinRange.week(),
+      FinPeriod.today => FinRange.inOpenCycle(FinRange.today()),
+      FinPeriod.week => FinRange.inOpenCycle(FinRange.week()),
       FinPeriod.cycle => FinRange.cycle(),
-      FinPeriod.month => FinRange.month(),
+      FinPeriod.month => FinRange.inOpenCycle(FinRange.month()),
       FinPeriod.pick => FinRange.cycle(), // يُستبدل بالدورة المختارة داخل الشاشة
       FinPeriod.all => FinRange.all,
     };
@@ -39,17 +39,23 @@ class FinanceTap extends StatelessWidget {
     this.period = FinPeriod.month,
     this.kinds,
     this.subject,
+    this.cycleId,
   });
   final Widget child;
   final String title;
   final FinPeriod period;
   final Set<FinKind>? kinds;
   final String? subject;
+  final String? cycleId;
 
   @override
   Widget build(BuildContext context) => InkWell(
         onTap: () => FinanceDetailScreen.open(context,
-            title: title, period: period, kinds: kinds, subject: subject),
+            title: title,
+            period: period,
+            kinds: kinds,
+            subject: subject,
+            cycleId: cycleId),
         child: child,
       );
 }

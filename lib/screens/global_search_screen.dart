@@ -14,7 +14,6 @@ import 'package:intl/intl.dart' hide TextDirection;
 import '../services/smart/arabic_text.dart';
 import 'financial_center_screen.dart';
 import 'insights_screens.dart';
-import 'link_panel_screen.dart';
 import 'milano/whatsapp_center_screen.dart';
 import 'month_archive_screen.dart';
 import 'notification_center_screen.dart';
@@ -172,12 +171,6 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                       AppBar(title: Text(Tr.t('إعدادات الرسائل والتنبيهات'))),
                   body:
                       SettingsScreen(messagingOnly: true, onLocalLogout: () {}))
-            ),
-            (
-              title: Tr.t('ربط حساب المشروع الوطني'),
-              path: 'الإعدادات',
-              keywords: 'بوابة ftth',
-              open: (_) => const LinkPanelScreen()
             ),
             (
               title: Tr.t('فحص السرعة'),

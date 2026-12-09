@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/trusted_clock.dart';
+
 /// نوع الحدث (للإعدادات والفلترة والتجميع). غير نوع الهدف [NotifKind].
 enum NotifType {
   ticket('تذاكر الصيانة', true),
@@ -86,6 +88,7 @@ class NotifRecord {
     required this.title,
     required this.body,
     required this.at,
+    this.occurredAt,
     this.read = false,
     this.type = NotifType.finance,
   });
@@ -95,8 +98,16 @@ class NotifRecord {
   NotifLink link;
   String title;
   String body;
+
+  /// لحظة اكتشاف التطبيق/السيرفر للحدث أول مرة (UTC، بساعة السيرفر). لا تتغير عند المزامنة.
   DateTime at;
+
+  /// لحظة وقوع الحدث نفسه إن عُرفت من مصدره (إنشاء التذكرة مثلاً)، وإلا null.
+  DateTime? occurredAt;
   bool read;
+
+  /// الوقت المعروض: وقوع الحدث إن عُرف، وإلا لحظة اكتشافه.
+  DateTime get eventTime => occurredAt ?? at;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -104,6 +115,7 @@ class NotifRecord {
         't': title,
         'b': body,
         'at': at.toUtc().toIso8601String(),
+        if (occurredAt != null) 'oc': occurredAt!.toUtc().toIso8601String(),
         'rd': read,
         'ty': type.name,
       };
@@ -112,6 +124,7 @@ class NotifRecord {
     if (v is! Map) return null;
     final link = NotifLink.fromJson(v['l']);
     final at = DateTime.tryParse('${v['at'] ?? ''}');
+    final occurred = DateTime.tryParse('${v['oc'] ?? ''}');
     final id = '${v['id'] ?? ''}';
     if (link == null || at == null || id.isEmpty) return null;
     return NotifRecord(
@@ -119,7 +132,8 @@ class NotifRecord {
       link: link,
       title: '${v['t'] ?? ''}',
       body: '${v['b'] ?? ''}',
-      at: at.toLocal(),
+      at: at.toUtc(),
+      occurredAt: occurred?.toUtc(),
       read: v['rd'] == true,
       type: NotifType.byName(v['ty']) ?? NotifType.finance,
     );
@@ -215,13 +229,16 @@ class NotificationCenter extends ChangeNotifier {
         if (r != null) _items.add(r);
       }
     }
-    _items.sort((a, b) => b.at.compareTo(a.at));
+    _items.sort((a, b) => b.eventTime.compareTo(a.eventTime));
     notifyListeners();
   }
 
   List<Map<String, dynamic>> toJson() => _items.map((e) => e.toJson()).toList();
 
-  /// يسجّل إشعاراً. الحدث نفسه (نفس الرابط ونفس [eventKey]) يحدّث السجل ولا يكرّره.
+  /// يسجّل إشعاراً. الحدث نفسه (نفس الرابط ونفس [eventKey]) يحدّث نصه ولا يكرّره،
+  /// ويبقى وقته الأصلي: المزامنة المتكررة لا تحرّك الإشعار للأعلى ولا تغيّر ساعته.
+  /// [at] لحظة الاكتشاف (الافتراضي وقت السيرفر الموثوق الآن)، و[occurredAt] لحظة وقوع
+  /// الحدث إن كان مصدره يعرفها.
   NotifRecord record({
     required NotifLink link,
     required String title,
@@ -229,28 +246,37 @@ class NotificationCenter extends ChangeNotifier {
     String eventKey = '',
     NotifType type = NotifType.finance,
     DateTime? at,
+    DateTime? occurredAt,
   }) {
     final id = _idFor(link, title, eventKey);
-    final now = at ?? DateTime.now();
+    final detected = (at ?? TrustedClock.now()).toUtc();
     final old = byId(id);
     if (old != null) {
+      final changed = old.body != body;
       old
         ..link = link
         ..title = title
         ..body = body
-        ..type = type
-        ..at = now
-        ..read = false;
-      _items.sort((a, b) => b.at.compareTo(a.at));
+        ..type = type;
+      // وقوع الحدث يُملأ مرة إن لم يكن معروفاً، ولا يُستبدل بعدها.
+      old.occurredAt ??= occurredAt?.toUtc();
+      // نص تغيّر فعلاً (مشتركون جدد بنفس العطل): يعود غير مقروء بوقته الأصلي.
+      if (changed) old.read = false;
+      _items.sort((a, b) => b.eventTime.compareTo(a.eventTime));
     } else {
-      _items.insert(
-          0,
-          NotifRecord(
-              id: id, link: link, title: title, body: body, at: now, type: type));
+      _items.add(NotifRecord(
+          id: id,
+          link: link,
+          title: title,
+          body: body,
+          at: detected,
+          occurredAt: occurredAt?.toUtc(),
+          type: type));
+      _items.sort((a, b) => b.eventTime.compareTo(a.eventTime));
       if (_items.length > maxItems) _items.removeRange(maxItems, _items.length);
     }
     _changed();
-    return old ?? _items.firstWhere((e) => e.id == id);
+    return _items.firstWhere((e) => e.id == id, orElse: () => old!);
   }
 
   static String _idFor(NotifLink l, String title, String eventKey) {

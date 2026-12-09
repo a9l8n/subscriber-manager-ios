@@ -1,3 +1,4 @@
+import '../../core/notif_time.dart';
 import 'package:flutter/material.dart';
 import '../../core/i18n.dart';
 
@@ -88,11 +89,7 @@ class MilanoUi {
 
   static String ago(DateTime? t, DateTime now) {
     if (t == null) return 'أبد';
-    final d = now.difference(t.toUtc());
-    if (d.inMinutes < 1) return 'هسه';
-    if (d.inMinutes < 60) return Tr.p('قبل {0} دقيقة', [d.inMinutes]);
-    if (d.inHours < 24) return Tr.p('قبل {0} ساعة', [d.inHours]);
-    return Tr.p('قبل {0} يوم', [d.inDays]);
+    return NotifTime.relative(t, now);
   }
 
   static const weekdays = <int, String>{

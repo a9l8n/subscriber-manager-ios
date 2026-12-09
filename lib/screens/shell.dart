@@ -47,7 +47,6 @@ import 'notification_center_screen.dart';
 import 'central_connect_screen.dart';
 import 'inventory/inventory_screen.dart';
 import 'messaging/central_messaging_screen.dart';
-import 'link_panel_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/tab_fade.dart';
 import 'speed_test_screen.dart';
@@ -90,19 +89,88 @@ DateTime? _localTransactionDate(Map<String, dynamic> transaction) {
 }
 
 /// فترات الشاشات المالية بتوقيت بغداد (لا توقيت الجهاز): يومي/أسبوعي(7 أيام)/شهري/الكل.
-FinRange _finRangeOfPeriod(String period) => switch (period) {
-      'يومي' => FinRange.today(),
-      'أسبوعي' => FinRange.week(),
-      'شهري' => FinRange.month(),
-      _ => FinRange.all,
-    };
+/// الافتراضي «الدورة» (من آخر إقفال حساب): يومي/أسبوعي/شهري داخل الدورة المفتوحة
+/// فقط، و`cycle:<id>` دورة مقفولة محددة، و«الكل» = الأرشيف الكامل (صريح).
+const String _periodCycle = 'الدورة';
+const String _periodArchive = 'الكل';
+const String _cyclePrefix = 'cycle:';
+
+FinRange _finRangeOfPeriod(String period) {
+  if (period.startsWith(_cyclePrefix)) {
+    return FinRange.cycleById(period.substring(_cyclePrefix.length)) ??
+        FinRange.cycle();
+  }
+  return switch (period) {
+    'يومي' => FinRange.inOpenCycle(FinRange.today()),
+    'أسبوعي' => FinRange.inOpenCycle(FinRange.week()),
+    'شهري' => FinRange.inOpenCycle(FinRange.month()),
+    _periodCycle => FinRange.cycle(),
+    _ => FinRange.all,
+  };
+}
+
+@visibleForTesting
+FinRange finRangeOfPeriodForTest(String period) => _finRangeOfPeriod(period);
+
+@visibleForTesting
+bool inLocalPeriodForTest(Map<String, dynamic> tx, String period) =>
+    _inLocalPeriod(tx, period);
 
 FinPeriod _finPeriodOf(String period) => switch (period) {
       'يومي' => FinPeriod.today,
       'أسبوعي' => FinPeriod.week,
       'شهري' => FinPeriod.month,
+      _periodCycle => FinPeriod.cycle,
       _ => FinPeriod.all,
     };
+
+String? _cycleIdOfPeriod(String period) =>
+    period.startsWith(_cyclePrefix) ? period.substring(_cyclePrefix.length) : null;
+
+String _cycleChipLabel(FinRange r) {
+  String f(DateTime t) => FinRange.startsAtOrigin(FinRange(t, t))
+      ? Tr.t('البداية')
+      : '${t.day}/${t.month}/${t.year}';
+  return FinRange.isOpenCycle(r)
+      ? Tr.p('{0} ← هسه', [f(r.from)])
+      : Tr.p('{0} ← {1}', [f(r.from), f(r.to)]);
+}
+
+/// نص الفترة للعرض (العناوين والإجماليات).
+String _periodLabel(String period) {
+  if (period.startsWith(_cyclePrefix)) {
+    final r = FinRange.cycleById(period.substring(_cyclePrefix.length));
+    return r == null ? Tr.t('الدورة') : '${Tr.t('دورة')} ${_cycleChipLabel(r)}';
+  }
+  return switch (period) {
+    _periodCycle => Tr.t('الدورة الحالية'),
+    _periodArchive => Tr.t('الأرشيف (كل الدورات)'),
+    _ => period,
+  };
+}
+
+/// دورات سابقة والأرشيف الكامل: لا تظهر إلا بعد أول إقفال حساب.
+Widget _previousCyclesMenu(String value, ValueChanged<String> onChanged) {
+  final closed = FinRange.allCycles().where((r) => !FinRange.isOpenCycle(r)).toList();
+  if (closed.isEmpty) return const SizedBox.shrink();
+  final isPast = value.startsWith(_cyclePrefix) || value == _periodArchive;
+  return PopupMenuButton<String>(
+    tooltip: Tr.t('دورات سابقة والأرشيف'),
+    onSelected: onChanged,
+    itemBuilder: (_) => [
+      for (final r in closed.reversed)
+        PopupMenuItem(
+            value: '$_cyclePrefix${FinRange.cycleId(r)}',
+            child: Text('${Tr.t('دورة')} ${_cycleChipLabel(r)}')),
+      PopupMenuItem(
+          value: _periodArchive, child: Text(Tr.t('الأرشيف (كل الدورات)'))),
+    ],
+    child: Chip(
+      avatar: const Icon(Icons.history_rounded, size: 18),
+      label: Text(isPast ? _periodLabel(value) : Tr.t('دورات سابقة')),
+    ),
+  );
+}
 
 DateTime? _wallOfTransaction(Map<String, dynamic> t) {
   for (final k in const ['createdAt', 'timestamp', 'operationDate', 'date', 'time']) {
@@ -129,19 +197,21 @@ Widget _periodPills({
   required String value,
   required ValueChanged<String> onChanged,
   Color? selectedColor,
-  List<String> options = const ['يومي', 'أسبوعي', 'شهري'],
+  List<String> options = const [_periodCycle, 'يومي', 'أسبوعي', 'شهري'],
 }) =>
     Wrap(
       alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 8,
-      children: options
-          .map((option) => ChoiceChip(
-                label: Text(option),
-                selected: option == value,
-                onSelected: (_) => onChanged(option),
-                selectedColor: selectedColor,
-              ))
-          .toList(),
+      children: [
+        ...options.map((option) => ChoiceChip(
+              label: Text(option == _periodCycle ? Tr.t('الدورة') : option),
+              selected: option == value,
+              onSelected: (_) => onChanged(option),
+              selectedColor: selectedColor,
+            )),
+        _previousCyclesMenu(value, onChanged),
+      ],
     );
 
 class AccountStatsScreen extends StatefulWidget {
@@ -152,7 +222,7 @@ class AccountStatsScreen extends StatefulWidget {
 }
 
 class _AccountStatsScreenState extends State<AccountStatsScreen> {
-  String _period = 'يومي';
+  String _period = _periodCycle;
   bool _showHelp = true;
 
   @override
@@ -242,6 +312,7 @@ class _AccountStatsScreenState extends State<AccountStatsScreen> {
                     context,
                     title: Tr.t('المقبوضات'),
                     period: _finPeriodOf(_period),
+                            cycleId: _cycleIdOfPeriod(_period),
                     kinds: finIncomeKinds)),
               ]),
           const SizedBox(height: 14),
@@ -942,7 +1013,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
     ('راوتر', Icons.router_rounded, Color(0xFF2E9BC4)),
   ];
   String _category = 'الكل';
-  String _period = 'الكل';
+  String _period = _periodCycle;
   bool _sortByDate = true;
   bool _adding = false;
   final Set<String> _deletingExpenses = {};
@@ -1089,10 +1160,10 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                       children: [
                         Text(
                             fundingOnly
-                                ? Tr.p('إجمالي تعبئة رصيد البوابة {0}', [_period])
+                                ? Tr.p('إجمالي تعبئة رصيد البوابة {0}', [_periodLabel(_period)])
                                 : _category == 'الكل'
-                                    ? Tr.p('إجمالي المصروفات {0}', [_period])
-                                    : Tr.p('إجمالي مصروفات {0} {1}', [_category, _period]),
+                                    ? Tr.p('إجمالي المصروفات {0}', [_periodLabel(_period)])
+                                    : Tr.p('إجمالي مصروفات {0} {1}', [_category, _periodLabel(_period)]),
                             style: TextStyle(
                                 color: Color(0xFF1A5D9F),
                                 fontWeight: FontWeight.bold)),
@@ -1122,7 +1193,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                         : 'الترتيب حسب التاريخ',
                     onPressed: () => setState(() => _sortByDate = !_sortByDate),
                     icon: const Icon(Icons.sort_rounded)),
-                Text(Tr.p('{0} | {1} عنصر', [_period, entries.length]),
+                Text(Tr.p('{0} | {1} عنصر', [_periodLabel(_period), entries.length]),
                     style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurfaceVariant)),
                 const Spacer(),
@@ -1372,14 +1443,30 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
     );
   }
 
-  Widget _periodBar() => SegmentedButton<String>(segments: [
-        ButtonSegment(value: 'الكل', label: Text(Tr.t('الكل'))),
-        ButtonSegment(value: 'يومي', label: Text(Tr.t('يومي'))),
-        ButtonSegment(value: 'أسبوعي', label: Text(Tr.t('أسبوعي'))),
-        ButtonSegment(value: 'شهري', label: Text(Tr.t('شهري')))
-      ], selected: {
-        _period
-      }, onSelectionChanged: (value) => setState(() => _period = value.first));
+  Widget _periodBar() {
+    const inline = {_periodCycle, 'يومي', 'أسبوعي', 'شهري'};
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        SegmentedButton<String>(
+          emptySelectionAllowed: true,
+          segments: [
+            ButtonSegment(value: _periodCycle, label: Text(Tr.t('الدورة'))),
+            ButtonSegment(value: 'يومي', label: Text(Tr.t('يومي'))),
+            ButtonSegment(value: 'أسبوعي', label: Text(Tr.t('أسبوعي'))),
+            ButtonSegment(value: 'شهري', label: Text(Tr.t('شهري')))
+          ],
+          selected: inline.contains(_period) ? {_period} : <String>{},
+          onSelectionChanged: (value) {
+            if (value.isNotEmpty) setState(() => _period = value.first);
+          },
+        ),
+        _previousCyclesMenu(_period, (v) => setState(() => _period = v)),
+      ],
+    );
+  }
 }
 
 class _ExpenseEntryDialog extends StatefulWidget {
@@ -1965,7 +2052,7 @@ class ProfitStatsScreen extends StatefulWidget {
 }
 
 class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
-  String _period = 'يومي';
+  String _period = _periodCycle;
   bool _showHelp = true;
   @override
   void initState() {
@@ -2071,6 +2158,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                         child: FinanceTap(
                             title: Tr.t('المصاريف وتكاليف استهلاك البوابة'),
                             period: _finPeriodOf(_period),
+                            cycleId: _cycleIdOfPeriod(_period),
                             kinds: const {FinKind.expense, FinKind.activationCost},
                             child: _profitMetric('التكاليف', costs,
                                 SemanticColors.of(context).bad, Icons.trending_down))),
@@ -2079,6 +2167,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                         child: FinanceTap(
                             title: Tr.t('المقبوضات'),
                             period: _finPeriodOf(_period),
+                            cycleId: _cycleIdOfPeriod(_period),
                             kinds: finIncomeKinds,
                             child: _profitMetric('الإيرادات (المقبوض)', income,
                                 SemanticColors.of(context).ok, Icons.trending_up)))
@@ -2096,6 +2185,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                   FinanceTap(
                     title: Tr.t('تعبئة رصيد البوابة'),
                     period: _finPeriodOf(_period),
+                            cycleId: _cycleIdOfPeriod(_period),
                     kinds: const {FinKind.portalFunding},
                     child: _profitLine('تعبئة رصيد البوابة', fin.portalFunding),
                   ),
@@ -2679,7 +2769,7 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
 
 /// ملخص اليوم للرئيسية. المقبوض من المحرك الموحّد (مقبوضات فعلية اليوم بتوقيت بغداد).
 ({int soon, int expiredDebt, double collected, double debt}) homeBriefing() {
-  final collected = AppState.i.finance.summarize(FinRange.today()).collected;
+  final collected = AppState.i.finance.summarize(FinRange.inOpenCycle(FinRange.today())).collected;
   return (
     soon: reminderSectionItems('soon1').length,
     expiredDebt: reminderSectionItems('expiredDebt').length,
@@ -4137,11 +4227,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                   subtitle: Tr.t('خريطة الفاتات والأحمال'),
                   onTap: () => _open(const FatMapScreen())),
               HubTile(
-                  icon: Icons.link_rounded,
-                  title: Tr.t('ربط حساب المشروع الوطني'),
-                  subtitle: Tr.t('ربط البوابة وتجديد الدخول'),
-                  onTap: () => _open(const LinkPanelScreen())),
-              HubTile(
                   icon: Icons.build_circle_outlined,
                   title: Tr.t('الصيانة'),
                   subtitle: Tr.t('طلبات الصيانة والتذاكر'),
@@ -4342,7 +4427,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         item('المخزون والمبيعات', Icons.inventory_2_outlined, (_) => const InventoryScreen()),
         item('واتساب والإشعارات', Icons.forum_outlined, (_) => const CentralMessagingScreen()),
         title('النظام'),
-        item('ربط حساب المشروع الوطني', Icons.link, (_) => const LinkPanelScreen()),
         item('السيرفر المركزي', Icons.dns_outlined, (_) => const CentralConnectScreen()),
         _drawerTile('الإعدادات', Icons.settings_outlined, colors.primary, () {
           Navigator.pop(context);

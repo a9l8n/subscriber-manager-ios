@@ -3,6 +3,7 @@ import '../core/i18n.dart';
 
 import '../services/app_state.dart';
 import '../services/ftth_api.dart';
+import 'central_connect_screen.dart';
 import '../core/semantic_colors.dart';
 
 /// ربط لوحة المشروع الوطني (FTTH - Earthlink)
@@ -74,7 +75,13 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
       _err = null;
     });
     try {
-      await AppState.i.api.login(_user.text.trim(), _pass.text);
+      final name = _user.text.trim();
+      // حساب مختلف: لا تختلط بيانات الحساب السابق بالجديد (تُصفّر لقطة البوابة أولاً).
+      if (_linkedUser != null &&
+          _linkedUser!.toLowerCase() != name.toLowerCase()) {
+        await AppState.i.logout();
+      }
+      await AppState.i.api.login(name, _pass.text);
       await AppState.i.refresh();
       if (!mounted) return;
       setState(() {
@@ -97,6 +104,7 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (AppState.i.centralMode) return _serverManagedView(context);
     if (!_checked) {
       return Scaffold(
         appBar:
@@ -104,11 +112,63 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
         body: const Center(child: CircularProgressIndicator()),
       );
     }
-    if (_linkedUser != null && !_changing) return _linkedView(context);
-    return _formView(context);
+    return ValueListenableBuilder<PortalSessionState>(
+      valueListenable: AppState.i.api.sessionState,
+      builder: (context, session, _) {
+        // انتهت الصلاحية وتعذّر التجديد: النموذج الوحيد يظهر هنا فقط، باسم الحساب جاهزاً.
+        if (session == PortalSessionState.needsReauth &&
+            _linkedUser != null &&
+            !_changing) {
+          if (_user.text.isEmpty) _user.text = _linkedUser!;
+          return _formView(context, reauth: true);
+        }
+        if (_linkedUser != null && !_changing) return _linkedView(context, session);
+        return _formView(context);
+      },
+    );
   }
 
-  Widget _linkedView(BuildContext context) {
+  /// الوضع المركزي: السيرفر يملك جلسة البوابة؛ لا نموذج دخول ولا بيانات اعتماد هنا.
+  Widget _serverManagedView(BuildContext context) => Scaffold(
+        appBar:
+            AppBar(title: Text(Tr.t('حساب البوابة')), centerTitle: true),
+        body: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            const SizedBox(height: 12),
+            Icon(Icons.dns_rounded,
+                size: 72, color: SemanticColors.of(context).ok),
+            const SizedBox(height: 10),
+            Text(Tr.t('جلسة البوابة يديرها السيرفر المركزي'),
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 12),
+            Text(
+                Tr.t('الدخول لبوابة FTTH يتم مرة واحدة عند تأسيس المكتب على السيرفر، وتجديد الجلسة تلقائي هناك. هذا الجهاز يعمل باقترانه وصلاحيات حسابه، ولا يحمل بيانات دخول البوابة.'),
+                textAlign: TextAlign.center),
+            const SizedBox(height: 18),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const CentralConnectScreen())),
+              icon: const Icon(Icons.dns_outlined),
+              label: Text(Tr.t('السيرفر المركزي')),
+            ),
+          ],
+        ),
+      );
+
+  static String _sessionText(PortalSessionState s) => switch (s) {
+        PortalSessionState.active => 'الجلسة صالحة وتتجدد تلقائياً',
+        PortalSessionState.refreshing => 'دا تتجدد الجلسة…',
+        PortalSessionState.offline =>
+          'انقطاع مؤقت عن البوابة؛ الحساب يبقى مربوطاً ويُعاد الاتصال تلقائياً',
+        PortalSessionState.needsReauth =>
+          'انتهت صلاحية الجلسة وتعذّر تجديدها: أعد المصادقة',
+        _ => 'الجلسة محفوظة على هذا الجهاز',
+      };
+
+  Widget _linkedView(BuildContext context, PortalSessionState session) {
     final st = AppState.i;
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
@@ -131,6 +191,17 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
                 leading: const Icon(Icons.person_outline_rounded),
                 title: Text(Tr.t('الحساب')),
                 subtitle: Text(_linkedUser ?? ''),
+              ),
+              ListTile(
+                leading: Icon(
+                    session == PortalSessionState.offline
+                        ? Icons.cloud_off_rounded
+                        : Icons.verified_user_outlined,
+                    color: session == PortalSessionState.offline
+                        ? SemanticColors.of(context).warn
+                        : SemanticColors.of(context).ok),
+                title: Text(Tr.t('الجلسة')),
+                subtitle: Text(Tr.t(_sessionText(session))),
               ),
               ListTile(
                 leading: const Icon(Icons.people_outline_rounded),
@@ -167,7 +238,7 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
     );
   }
 
-  Widget _formView(BuildContext context) => Scaffold(
+  Widget _formView(BuildContext context, {bool reauth = false}) => Scaffold(
         appBar:
             AppBar(title: Text(Tr.t('ربط المشروع الوطني')), centerTitle: true),
         body: ListView(
@@ -175,8 +246,10 @@ class _LinkPanelScreenState extends State<LinkPanelScreen> {
           children: [
             const Icon(Icons.public, size: 64),
             const SizedBox(height: 8),
-            const Text(
-              'أدخل حساب الوكيل في لوحة المشروع الوطني',
+            Text(
+              Tr.t(reauth
+                  ? 'انتهت صلاحية الجلسة وتعذّر تجديدها. أعد إدخال كلمة مرور بوابة FTTH'
+                  : 'أدخل حساب الوكيل في لوحة المشروع الوطني'),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 24),

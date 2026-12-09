@@ -34,6 +34,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import '../core/notif_time.dart';
+import '../core/trusted_clock.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'cloud_backup_service.dart';
@@ -59,13 +61,27 @@ class AppState extends ChangeNotifier {
   static final AppState i = AppState._();
   AppState._()
       : api = FtthApi(),
-        _dbName = 'agent_portal_manager.db';
+        _dbName = 'agent_portal_manager.db' {
+    _bindPortalSession();
+  }
 
   /// للاختبارات فقط: نسخة معزولة بواجهة وهمية وملف قاعدة بيانات خاص.
   @visibleForTesting
   AppState.forTest({required this.api, required String dbName})
       : _dbName = dbName,
-        deferredChecksEnabled = false;
+        deferredChecksEnabled = false {
+    _bindPortalSession();
+  }
+
+  /// جلسة البوابة الموحّدة: الوضع المركزي = يملكها السيرفر ولا يدخل الجهاز بنفسه.
+  void _bindPortalSession() {
+    api.isServerManaged = () => centralMode;
+    api.sessionState.addListener(notifyListeners);
+  }
+
+  /// حالة جلسة البوابة الواحدة التي تقرؤها كل الواجهات.
+  PortalSessionState get portalSession =>
+      centralMode ? PortalSessionState.serverManaged : api.sessionState.value;
 
   final String _dbName;
   final FtthApi api;
@@ -117,6 +133,7 @@ class AppState extends ChangeNotifier {
     required NotifType type,
     String eventKey = '',
     bool dedupe = false,
+    DateTime? occurredAt,
   }) {
     // نوع الإشعار مطفّى من الإعدادات: لا سجل ولا إشعار نظام
     if (!NotifType.enabled(settings['notifTypes'], type)) return Future.value();
@@ -131,7 +148,8 @@ class AppState extends ChangeNotifier {
               title: title,
               body: body,
               eventKey: eventKey,
-              type: type)
+              type: type,
+              occurredAt: occurredAt)
           .id;
     } catch (_) {}
     return notifier(id, title, body, payload: NotifPayload.build(sync, recId));
@@ -145,12 +163,18 @@ class AppState extends ChangeNotifier {
     required NotifType type,
     required NotifLink link,
     String eventKey = '',
+    DateTime? occurredAt,
   }) {
     if (!NotifType.enabled(settings['notifTypes'], type)) return;
     if (notifications.exists(link, title, eventKey)) return;
     try {
       notifications.record(
-          link: link, title: title, body: body, eventKey: eventKey, type: type);
+          link: link,
+          title: title,
+          body: body,
+          eventKey: eventKey,
+          type: type,
+          occurredAt: occurredAt);
     } catch (_) {}
   }
 
@@ -3759,9 +3783,9 @@ eventKey: DateTime.now().toIso8601String().substring(0, 13),
           final title = '${_map(t['self'])['displayValue'] ?? 'تذكرة صيانة'}';
           final closed = status.toLowerCase() == 'closed';
           if (old.isEmpty) {
-            final created = DateTime.tryParse('${t['createdAt'] ?? ''}');
+            final created = NotifTime.parsePortal(t['createdAt']);
             final fresh = created == null ||
-                DateTime.now().difference(created.toLocal()).inDays < 2;
+                TrustedClock.now().difference(created).inDays < 2;
             if (!fresh || closed) continue;
             final by = '${_map(t['createdBy'])['displayValue'] ?? ''}';
             await _emit(
@@ -3771,7 +3795,8 @@ eventKey: DateTime.now().toIso8601String().substring(0, 13),
               sync: 'sync:tickets',
               link: NotifLink(NotifKind.ticket, id),
               type: NotifType.ticket,
-eventKey: 'new',
+              eventKey: 'new',
+              occurredAt: created,
             );
             continue;
           }
@@ -3782,7 +3807,8 @@ eventKey: 'new',
             sync: 'sync:tickets',
             link: NotifLink(NotifKind.ticket, id),
             type: NotifType.ticket,
-eventKey: upd,
+            eventKey: upd,
+            occurredAt: NotifTime.parsePortal(t['updatedAt']),
           );
         }
       }

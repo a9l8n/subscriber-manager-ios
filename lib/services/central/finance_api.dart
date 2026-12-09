@@ -11,7 +11,7 @@ class FinanceApi {
   final CentralApiClient client;
   final CentralReachability? reachability;
 
-  /// [month] بصيغة yyyy-MM؛ غيابه = الشهر الحالي على السيرفر.
+  /// [month] بصيغة yyyy-MM؛ غيابه = الدورة المفتوحة الحالية (من آخر إقفال حساب).
   Future<Map<String, dynamic>> summary({String? month}) =>
       client.get('/api/v1/finance/summary',
           query: {if (month != null) 'month': month});

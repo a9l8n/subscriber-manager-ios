@@ -713,8 +713,12 @@ class MilanoApiServer {
           ? await _runIdempotent(route, ctx)
           : await route.handler(ctx);
       await _auditWrite(ctx, result);
-      await respond(
-          result.status, {'data': result.data, 'requestId': requestId});
+      await respond(result.status, {
+        'data': result.data,
+        'requestId': requestId,
+        // وقت السيرفر الفعلي (UTC): ساعة الأجهزة المركزية تُضبط عليه.
+        'serverTime': isoStamp(ctx.services.clock()),
+      });
     } on ApiError catch (error) {
       await respond(
         error.status,

@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
+
 import '../core/i18n.dart';
+import '../core/notif_time.dart';
+import '../core/theme.dart';
+import '../core/trusted_clock.dart';
 
 import '../services/app_state.dart';
 import '../services/notification_center.dart';
 import '../core/optical_signal.dart';
 import '../models/subscriber.dart';
-import '../services/messaging/rules_engine.dart' show Baghdad;
 import '../services/notification_plan.dart';
 import '../services/smart/signal_cache.dart';
 import '../services/smart/smart_index.dart';
@@ -225,13 +229,14 @@ class NotificationCenterScreen extends StatefulWidget {
   final Future<void> Function(BuildContext context, NotifRecord r)? onOpen;
   final bool showReminders;
 
-  static String ago(DateTime t, [DateTime? now]) {
-    final d = (now ?? DateTime.now()).difference(t);
-    if (d.inMinutes < 1) return 'هسه';
-    if (d.inMinutes < 60) return Tr.p('قبل {0} دقيقة', [d.inMinutes]);
-    if (d.inHours < 24) return Tr.p('قبل {0} ساعة', [d.inHours]);
-    return Tr.p('قبل {0} يوم', [d.inDays]);
-  }
+  /// الوقت النسبي بعربية سليمة (قبل ساعتين، قبل 7 ساعات، قبل 15 ساعة) وبوقت السيرفر.
+  static String ago(DateTime t, [DateTime? now]) =>
+      NotifTime.relative(t, now ?? TrustedClock.now());
+
+  /// لون الوقت: onSurfaceVariant مرفوعاً إن لزم إلى تباين 4.5:1 فوق سطح البطاقة
+  /// (داكن/فاتح/الثيمات الستة).
+  static Color timeColor(ColorScheme cs) =>
+      AppTheme.legible(cs.onSurfaceVariant, cs.surface);
 
   static IconData iconOf(NotifKind k) => switch (k) {
         NotifKind.subscriber => Icons.person_rounded,
@@ -404,6 +409,23 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   AppState get _s => widget.state ?? AppState.i;
   NotificationCenter get _center => widget.center ?? _s.notifications;
 
+  // الوقت النسبي يتجدد تلقائياً (كل 30 ثانية) ما دامت الشاشة ظاهرة؛ يُلغى بالإغلاق.
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
   void _open(BuildContext context, NotifRecord r) {
     _center.markRead(r.id);
     final f = widget.onOpen;
@@ -415,9 +437,8 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   }
 
   InboxSummary _summary() {
-    final now = DateTime.now();
     final key = '${_s.revision}|${_center.items.length}|${_center.unreadCount}|'
-        '${now.year}${now.month}${now.day}';
+        '${NotifTime.dayKey(TrustedClock.now())}';
     if (key != _sumKey) {
       _sumKey = key;
       _sum = InboxSummary.build(_s);
@@ -434,7 +455,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
             link: NotifLink(NotifKind.group, 'inbox', refs: ids.toList()),
             title: Tr.t('من الصندوق الذكي'),
             body: Tr.p('{0} مشترك', [ids.length]),
-            at: DateTime.now()),
+            at: TrustedClock.now()),
         state: TargetState.open,
         showBack: true,
         child: SubscribersScreen(onlyIds: ids, notifScope: true),
@@ -468,12 +489,8 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
     );
   }
 
-  static String _dayLabel(DateTime at, DateTime now) {
-    final d = Baghdad.daysBetween(at.toUtc(), now.toUtc());
-    if (d <= 0) return 'اليوم';
-    if (d == 1) return 'أمس';
-    return 'الأقدم';
-  }
+  static String _dayLabel(DateTime at, DateTime now) =>
+      NotifTime.dayLabel(at, now);
 
   @override
   Widget build(BuildContext context) {
@@ -519,14 +536,14 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
                   (type == null || r.type == type))
                 r
           ];
-          final now = DateTime.now();
+          final now = TrustedClock.now();
           final rows = <_Row>[const _HeaderRow()];
           if (items.isEmpty) {
             rows.add(_EmptyRow(all.isEmpty ? 'ماكو إشعارات' : 'ماكو إشعارات بهذا الفلتر'));
           } else {
             String? last;
             for (final r in items) {
-              final d = _dayLabel(r.at, now);
+              final d = _dayLabel(r.eventTime, now);
               if (d != last) {
                 rows.add(_DayRow(d));
                 last = d;
@@ -864,8 +881,11 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
                           style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
                     ),
                   const SizedBox(height: 3),
-                  Text(NotificationCenterScreen.ago(r.at),
-                      style: TextStyle(fontSize: 10.5, color: cs.outline)),
+                  Text(NotifTime.full(r.eventTime, TrustedClock.now()),
+                      key: ValueKey('notif-time-${r.id}'),
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          color: NotificationCenterScreen.timeColor(cs))),
                 ]),
               ),
               if (unread)

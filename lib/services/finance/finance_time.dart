@@ -121,6 +121,14 @@ class FinRange {
   /// الدورة المفتوحة الحالية.
   static FinRange cycle([DateTime? now]) => allCycles(now).last;
 
+  /// تقاطع [r] مع الدورة المفتوحة: يوم/أسبوع/شهر «حالي» لا يضم أي عملية
+  /// سبقت لحظة آخر إقفال حساب (تبقى في أرشيف دورتها ولا تُحذف).
+  static FinRange inOpenCycle(FinRange r, [DateTime? now]) {
+    final open = cycle(now);
+    final from = r.from.isAfter(open.from) ? r.from : open.from;
+    return FinRange(from, r.to.isBefore(from) ? from : r.to);
+  }
+
   /// مفتاح الدورة = بدايتها ISO.
   static String cycleId(FinRange r) => r.from.toIso8601String();
 

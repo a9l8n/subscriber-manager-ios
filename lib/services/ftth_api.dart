@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -44,6 +45,31 @@ class RenewQuote {
   });
 }
 
+/// حالة جلسة بوابة FTTH كما يراها كل التطبيق (مصدر واحد للواجهات).
+enum PortalSessionState {
+  /// لم تُفحص بعد (بداية التشغيل).
+  unknown,
+
+  /// لا حساب مربوط: الدخول يكون مرة واحدة عند تأسيس المكتب.
+  unlinked,
+
+  /// جلسة صالحة (أو قابلة للتجديد تلقائياً).
+  active,
+
+  /// التجديد جارٍ الآن (طلب واحد مشترك).
+  refreshing,
+
+  /// انقطاع شبكة/خطأ مؤقت بالبوابة: الحساب يبقى مربوطاً ويُعاد التجديد تلقائياً.
+  offline,
+
+  /// رفضت البوابة بيانات الدخول المحفوظة (كلمة مرور تغيّرت/حساب مقفل): المصادقة
+  /// من جديد مطلوبة، ولا إعادة محاولة تلقائية حتى لا يُقفل الحساب.
+  needsReauth,
+
+  /// الوضع المركزي: السيرفر يملك جلسة البوابة، والجهاز لا يحمل بيانات اعتمادها.
+  serverManaged,
+}
+
 class FtthApi {
   /// عدد طلبات الشبكة منذ فتح التطبيق (للتشخيص)
   static int requests = 0;
@@ -62,8 +88,41 @@ class FtthApi {
   int _sessionRevision = 0;
   Future<void>? _reloginFlight;
 
-  FtthApi({http.Client? client, this.persistCredentials = true})
+  /// حالة الجلسة الموحّدة (تستمع لها الواجهة بدل أي نافذة دخول خاصة بكل قسم).
+  final ValueNotifier<PortalSessionState> sessionState =
+      ValueNotifier(PortalSessionState.unknown);
+  bool _needsReauth = false;
+  DateTime? _lastAuthAt;
+  int _netFailures = 0;
+  DateTime? _retryNotBefore;
+  Object? _lastTransientError;
+
+  /// مهلة الانتظار قبل إعادة محاولة التجديد بعد فشل شبكة (تتصاعد وتُقيَّد بدقيقة).
+  /// تُحقن بالاختبارات.
+  final Duration Function(int failures) reloginBackoff;
+
+  static Duration defaultBackoff(int failures) => Duration(
+      seconds: const [3, 10, 30, 60][(failures - 1).clamp(0, 3)]);
+
+  static const _twoFactorMessage = 'الحساب يتطلب مصادقة ثنائية (غير مدعومة بعد)';
+
+  FtthApi(
+      {http.Client? client,
+      this.persistCredentials = true,
+      this.reloginBackoff = defaultBackoff})
       : _http = client ?? http.Client();
+
+  /// الوضع المركزي: السيرفر وحده يملك جلسة البوابة. يُضبط من AppState؛ وعندها لا
+  /// يدخل هذا الجهاز للبوابة ولا يقرأ بيانات اعتمادها ولا يطلب تسجيل دخول.
+  bool Function() isServerManaged = _never;
+  static bool _never() => false;
+
+  static FtthApiException get _serverManagedError => FtthApiException(
+      'الجلسة تُدار من السيرفر المركزي؛ هذا الجهاز لا يدخل للبوابة مباشرة', 403);
+
+  void _setState(PortalSessionState s) {
+    if (sessionState.value != s) sessionState.value = s;
+  }
 
   /// false = جلسة تحقق عابرة (دخول على السيرفر المركزي): لا تحفظ بيانات
   /// الدخول، ولا تستعير المحفوظة لحساب آخر، ولا تمسحها.
@@ -81,6 +140,7 @@ class FtthApi {
   // ---------- المصادقة ----------
   /// تسجيل الدخول. يحفظ بيانات الدخول مشفّرة على الجهاز لإعادة الدخول تلقائياً.
   Future<void> login(String username, String password) async {
+    if (isServerManaged()) throw _serverManagedError;
     final revision = ++_sessionRevision;
     _reloginFlight = null;
     await _authenticate(username, password, revision);
@@ -88,6 +148,7 @@ class FtthApi {
     await _storage.write(key: 'ftth_user', value: username);
     if (revision != _sessionRevision) return;
     await _storage.write(key: 'ftth_pass', value: password);
+    await _storeToken(revision);
   }
 
   /// يعتمد رمز جلسة تحقق **عابرة** نجحت للتو، بلا تسجيل دخول ثانٍ. بيانات
@@ -102,10 +163,45 @@ class FtthApi {
     _reloginFlight = null;
     _accessToken = token;
     _expiresAt = verified._expiresAt;
+    _markAuthenticated();
     if (!persistCredentials) return;
     await _storage.write(key: 'ftth_user', value: username);
     if (revision != _sessionRevision) return;
     await _storage.write(key: 'ftth_pass', value: password);
+    await _storeToken(revision);
+  }
+
+  void _markAuthenticated() {
+    _needsReauth = false;
+    _netFailures = 0;
+    _retryNotBefore = null;
+    _lastTransientError = null;
+    _setState(PortalSessionState.active);
+  }
+
+  /// الرمز الحالي يُحفظ بالتخزين الآمن نفسه: يبقى صالحاً بعد إغلاق التطبيق فلا
+  /// يلزم دخول جديد على البوابة عند كل تشغيل ما دام لم ينتهِ.
+  Future<void> _storeToken(int revision) async {
+    final token = _accessToken, at = _expiresAt;
+    if (!persistCredentials || token == null || at == null) return;
+    try {
+      if (revision != _sessionRevision) return;
+      await _storage.write(key: 'ftth_token', value: token);
+      await _storage.write(
+          key: 'ftth_token_exp', value: at.toUtc().toIso8601String());
+    } catch (_) {}
+  }
+
+  Future<void> _loadStoredToken() async {
+    try {
+      final token = await _storage.read(key: 'ftth_token');
+      final at = DateTime.tryParse(
+          await _storage.read(key: 'ftth_token_exp') ?? '');
+      if (token != null && token.isNotEmpty && at != null) {
+        _accessToken = token;
+        _expiresAt = at.toLocal();
+      }
+    } catch (_) {}
   }
 
   Future<void> _authenticate(
@@ -128,7 +224,7 @@ class FtthApi {
     }
     final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     if (j['second_factor_required'] == true) {
-      throw FtthApiException('الحساب يتطلب مصادقة ثنائية (غير مدعومة بعد)');
+      throw FtthApiException(_twoFactorMessage);
     }
     if (revision != _sessionRevision) {
       throw FtthApiException('تغيّرت جلسة الوكيل أثناء الطلب', 401);
@@ -140,29 +236,84 @@ class FtthApi {
     _accessToken = token;
     final secs = (j['expires_in'] as num?)?.toInt() ?? 3600;
     _expiresAt = DateTime.now().add(Duration(seconds: secs - 60));
+    _markAuthenticated();
   }
 
-  /// طلبات الجلسة المنتهية تشترك في إعادة دخول واحدة.
-  Future<void> _relogin() {
+  /// تجديد الجلسة: **مسار واحد** لكل التطبيق (القراءة والإجراءات والرفع).
+  /// - الطلبات المتزامنة تشترك في تجديد واحد جارٍ.
+  /// - طلب وصله 401 من رمز استُبدل للتو لا يعيد التجديد (رمز طازج أقل من 3 ثوانٍ).
+  /// - رفض البوابة لبيانات الدخول (400/401/403) يوقف المحاولات التلقائية حتى
+  ///   مصادقة جديدة صريحة، فلا تُقفل البوابة الحساب بتكرار محاولات خاطئة.
+  /// - انقطاع الشبكة/خطأ مؤقت: لا خروج ولا حذف، ومهلة تصاعدية قبل المحاولة التالية.
+  Future<void> _relogin({bool after401 = false}) {
+    if (isServerManaged()) return Future.error(_serverManagedError);
     if (!persistCredentials) {
       return Future.error(FtthApiException('انتهت جلسة التحقق', 401));
     }
     final running = _reloginFlight;
     if (running != null) return running;
+    final last = _lastAuthAt;
+    if (after401 &&
+        last != null &&
+        _accessToken != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 3)) {
+      return Future.value();
+    }
+    if (_needsReauth) {
+      return Future.error(FtthApiException(
+          'انتهت صلاحية الجلسة وتعذّر تجديدها. أعد المصادقة بحساب البوابة', 401));
+    }
+    final wait = _retryNotBefore;
+    if (wait != null && DateTime.now().isBefore(wait)) {
+      return Future.error(_lastTransientError ??
+          FtthApiException('البوابة غير متاحة مؤقتاً، ستُعاد المحاولة تلقائياً'));
+    }
     final revision = _sessionRevision;
     late final Future<void> flight;
     flight = () async {
+      _setState(PortalSessionState.refreshing);
       final u = await _storage.read(key: 'ftth_user');
       final p = await _storage.read(key: 'ftth_pass');
       if (revision != _sessionRevision || u == null || p == null) {
+        _setState(PortalSessionState.unlinked);
         throw FtthApiException('ماكو بيانات دخول محفوظة', 401);
       }
-      await _authenticate(u, p, revision);
+      try {
+        await _authenticate(u, p, revision);
+        _lastAuthAt = DateTime.now(); // آخر تجديد تلقائي (لتجاهل 401 المتأخر)
+        await _storeToken(revision);
+      } on FtthApiException catch (e) {
+        final rejected = e.status == 400 ||
+            e.status == 401 ||
+            e.status == 403 ||
+            e.message == _twoFactorMessage;
+        if (revision == _sessionRevision) {
+          if (rejected) {
+            _needsReauth = true;
+            _accessToken = null;
+            _expiresAt = null;
+            _setState(PortalSessionState.needsReauth);
+          } else {
+            _noteTransient(e);
+          }
+        }
+        rethrow;
+      } catch (e) {
+        if (revision == _sessionRevision) _noteTransient(e);
+        rethrow;
+      }
     }().whenComplete(() {
       if (identical(_reloginFlight, flight)) _reloginFlight = null;
     });
     _reloginFlight = flight;
     return flight;
+  }
+
+  void _noteTransient(Object error) {
+    _netFailures++;
+    _lastTransientError = error;
+    _retryNotBefore = DateTime.now().add(reloginBackoff(_netFailures));
+    _setState(PortalSessionState.offline);
   }
 
   /// اسم الحساب المربوط (null إذا غير مربوط)
@@ -177,9 +328,17 @@ class FtthApi {
     _reloginFlight = null;
     _accessToken = null;
     _expiresAt = null;
+    _needsReauth = false;
+    _netFailures = 0;
+    _retryNotBefore = null;
+    _lastTransientError = null;
+    _lastAuthAt = null;
+    _setState(PortalSessionState.unlinked);
     if (!persistCredentials) return;
     await _storage.delete(key: 'ftth_user');
     await _storage.delete(key: 'ftth_pass');
+    await _storage.delete(key: 'ftth_token');
+    await _storage.delete(key: 'ftth_token_exp');
   }
 
   Future<dynamic> _get(String path, [Map<String, dynamic>? query]) async {
@@ -195,7 +354,7 @@ class FtthApi {
         ).timeout(const Duration(seconds: 20));
     var res = await send();
     if (res.statusCode == 401) {
-      await _relogin();
+      await _relogin(after401: true);
       res = await send();
     }
     if (res.statusCode != 200) {
@@ -240,7 +399,7 @@ class FtthApi {
         ).timeout(const Duration(seconds: 20));
     var response = await send();
     if (response.statusCode == 401) {
-      await _relogin();
+      await _relogin(after401: true);
       response = await send();
     }
     if (response.statusCode != 200) {
@@ -275,7 +434,7 @@ class FtthApi {
         .timeout(const Duration(seconds: 30));
     var res = await send();
     if (res.statusCode == 401) {
-      await _relogin();
+      await _relogin(after401: true);
       res = await send();
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -304,7 +463,7 @@ class FtthApi {
 
     var res = await send();
     if (res.statusCode == 401) {
-      await _relogin();
+      await _relogin(after401: true);
       res = await send();
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -380,12 +539,31 @@ class FtthApi {
       );
 
   /// محاولة استعادة الجلسة من بيانات الدخول المحفوظة (عند فتح التطبيق)
+  ///
+  /// يعيد true إن كانت الجلسة صالحة أو قابلة للتجديد تلقائياً (حتى لو انقطع الإنترنت
+  /// الآن: لا خروج بسبب انقطاع مؤقت)، وfalse فقط إن لم يوجد حساب مربوط أو رفضت
+  /// البوابة بيانات الدخول (يلزم عندها مصادقة جديدة).
   Future<bool> restoreSession() async {
+    if (!persistCredentials || isServerManaged()) return false;
+    final user = await savedUser();
+    if (user == null) {
+      _setState(PortalSessionState.unlinked);
+      return false;
+    }
+    if (_accessToken == null) await _loadStoredToken();
+    final at = _expiresAt;
+    if (_accessToken != null &&
+        at != null &&
+        at.isAfter(DateTime.now().add(const Duration(minutes: 2)))) {
+      _markAuthenticated();
+      return true;
+    }
     try {
       await _relogin();
       return true;
     } catch (_) {
-      return false;
+      // انقطاع مؤقت فقط يُبقي الجلسة مربوطة؛ الخروج أثناء الطلب أو الرفض لا.
+      return sessionState.value == PortalSessionState.offline;
     }
   }
 
@@ -704,7 +882,7 @@ class FtthApi {
     var res = await send();
     checkSession();
     if (res.statusCode == 401) {
-      await _relogin();
+      await _relogin(after401: true);
       checkSession();
       res = await send();
       checkSession();

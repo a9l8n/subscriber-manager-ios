@@ -19,6 +19,8 @@ class CentralRepositories {
   }) : reachability = reachability ?? CentralReachability(client) {
     session = CentralSessionService(
         client: client, store: store, onSessionChanged: cache?.clear);
+    // انتهاء رمز الجلسة (12 ساعة) لا يطلب من المستخدم شيئاً: تجديد صامت بسرّ الجهاز.
+    client.sessionRenewer = () async => (await session.renew()) != null;
     subscribers = SubscribersApi(client);
     finance = FinanceApi(client, reachability: this.reachability);
     inventory = InventoryApi(client, reachability: this.reachability);

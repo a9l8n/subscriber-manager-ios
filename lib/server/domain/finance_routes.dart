@@ -145,9 +145,28 @@ List<ApiRoute> financeRoutes(DomainServices services) {
       permission: Permission.financeRead,
       handler: (ctx) async {
         final requested = (ctx.query['month'] ?? '').trim();
-        final month = requested.isEmpty
-            ? BaghdadTime.monthKey(BaghdadTime.nowWall(services.clock()))
-            : requested;
+        // بلا شهر صريح: الدورة المفتوحة الحالية (من آخر إقفال حساب) كما تعرضها
+        // الشاشات، لا الشهر التقويمي الذي قد يضم عمليات دورة مقفولة.
+        if (requested.isEmpty) {
+          final closed = await ReadSession.run(services.db, (session) async {
+            final rows = await session.query('closed_periods');
+            DateTime? last;
+            for (final row in rows) {
+              final to = DateTime.tryParse('${row['cycle_to'] ?? ''}')?.toUtc();
+              if (to != null && (last == null || to.isAfter(last))) last = to;
+            }
+            return last;
+          });
+          final open = FinRange(closed ?? FinRange.originWall, DateTime.utc(9999));
+          final summary = await dashboard.summary(open);
+          return ApiResult(200, {
+            'month':
+                BaghdadTime.monthKey(BaghdadTime.nowWall(services.clock())),
+            'cycleFrom': open.from.toIso8601String(),
+            ...financeSummaryJson(summary),
+          });
+        }
+        final month = requested;
         if (!_monthPattern.hasMatch(month)) {
           throw ApiError.badRequest('الحقل "month" يجب أن يكون بصيغة yyyy-MM');
         }

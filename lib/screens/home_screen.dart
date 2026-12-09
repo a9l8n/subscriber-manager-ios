@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../services/app_state.dart';
+import '../services/ftth_api.dart' show PortalSessionState;
 import '../core/status_palette.dart';
 import '../core/theme.dart';
 import '../services/smart/smart_engine.dart';
@@ -159,6 +160,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadWaitingTickets() async {
+    // الوضع المركزي: لا يتصل الجهاز بالبوابة مباشرة (جلستها بالسيرفر).
+    if (AppState.i.centralMode) return;
     try {
       final r = await AppState.i.api.tickets(tab: 0, pageSize: 30);
       var n = 0;
@@ -173,6 +176,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Color get _blue => Theme.of(context).colorScheme.primary;
   String _updatedAgo(AppState state) {
     if (state.loading) return 'دا يحدّث…';
+    switch (state.portalSession) {
+      case PortalSessionState.needsReauth:
+        return Tr.t('انتهت جلسة البوابة · أعد المصادقة من إدارة الحساب');
+      case PortalSessionState.offline:
+        return Tr.t('انقطاع مؤقت عن البوابة · تُعرض البيانات المحفوظة');
+      default:
+        break;
+    }
     final t = state.lastRefreshAt;
     if (t == null) return 'لم يُحدَّث بعد';
     final m = DateTime.now().difference(t).inMinutes;
@@ -759,7 +770,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // المصاريف وصافي الربح: من سجل العمليات الفعلي فقط، ولا يُعرض صافٍ بلا مصاريف مسجلة
     final fin = state.finance.summarize(FinRange.cycle());
     final expenses = fin.expenses;
-    final todayFin = state.finance.summarize(FinRange.today());
+    final todayFin = state.finance.summarize(FinRange.inOpenCycle(FinRange.today()));
     final debtRows = state.cycleDebtRows();
     double debtOf(bool carried) => debtRows
         .where((r) => r.carried == carried)

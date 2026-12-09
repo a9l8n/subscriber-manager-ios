@@ -235,8 +235,8 @@ class _ReportScreenState extends State<ReportScreen> {
   _Period _period = _Period.today;
 
   FinRange get _range => switch (_period) {
-        _Period.today => FinRange.today(),
-        _Period.week => FinRange.week(),
+        _Period.today => FinRange.inOpenCycle(FinRange.today()),
+        _Period.week => FinRange.inOpenCycle(FinRange.week()),
         _Period.cycle => FinRange.cycle(),
       };
 

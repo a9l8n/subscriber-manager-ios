@@ -308,7 +308,9 @@ class AuthService {
         sessionId: issued.auth.sessionId,
         detail: {'role': role.wireName},
       );
-      if (role != ApiRole.partner) return issued;
+      // كل جهاز مقترن (شريك/مدير/موظف/مشاهد) يحصل على سرّ جهاز خاص به: ينتهي رمز
+      // الجلسة بعد ساعات فيُجدَّد بصمت بدل مطالبة الموظف باقتران جديد. السرّ مجزّأ
+      // بالسيرفر، يُلغى بفصل الجهاز، ويسقط بعد خمول الحد الأقصى.
       final secret = ApiTokens.newToken(_random);
       await txn.insert('api_device_credentials', {
         'device_id': issued.auth.deviceId,
@@ -342,8 +344,13 @@ class AuthService {
           limit: 1);
       final lastUsed =
           DateTime.tryParse('${credential.first['last_used_at']}');
+      // الدور من سجل الجهاز الحالي (تغييره يسري)، ولا يُجدَّد جهاز مالك.
+      final deviceRole = device.isEmpty
+          ? null
+          : ApiRole.tryParse('${device.first['role']}');
       if (device.isEmpty ||
-          device.first['role'] != ApiRole.partner.wireName ||
+          deviceRole == null ||
+          deviceRole == ApiRole.owner ||
           lastUsed == null ||
           now.difference(lastUsed) > credentialIdleLimit) {
         return null;
@@ -352,7 +359,7 @@ class AuthService {
           where: 'device_id = ? AND revoked_at IS NULL', whereArgs: [id]);
       final next = await _insertSession(
         txn: txn,
-        role: ApiRole.partner,
+        role: deviceRole,
         deviceName: '${device.first['name']}',
         platform: '${device.first['platform']}',
         now: now,

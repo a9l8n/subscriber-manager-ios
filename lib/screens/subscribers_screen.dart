@@ -1,3 +1,5 @@
+import '../core/notif_time.dart';
+import '../core/trusted_clock.dart';
 import 'debt_control_screen.dart';
 import '../core/i18n.dart';
 import 'package:flutter/material.dart';
@@ -450,12 +452,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
 
   String _ago(DateTime? t) {
     if (t == null) return 'بعد ما صارت مزامنة';
-    final m = DateTime.now().difference(t).inMinutes;
-    if (m < 1) return 'آخر مزامنة: هسه';
-    if (m < 60) return Tr.p('آخر مزامنة: قبل {0} دقيقة', [m]);
-    final h = m ~/ 60;
-    if (h < 24) return Tr.p('آخر مزامنة: قبل {0} ساعة', [h]);
-    return Tr.p('آخر مزامنة: قبل {0} يوم', [h ~/ 24]);
+    return Tr.p('آخر مزامنة: {0}', [NotifTime.relative(t, TrustedClock.now())]);
   }
 
   Widget _header(AppState state, _View view) {
