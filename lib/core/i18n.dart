@@ -43,8 +43,8 @@ class Tr {
     'رمز اقتران لجهاز جديد': 'Pairing code for a new device',
     'رمز اقتران': 'Pairing code',
     'رمز الاقتران': 'Pairing code',
-    'سيُفصل هذا الجهاز عن السيرفر المركزي ولن تظهر بيانات حتى تعيد الاقتران. المتابعة؟':
-        'This device will be unlinked from the central server and no data will show until you pair again. Continue?',
+    'سيُفصل هذا الجهاز عن السيرفر المركزي ولن تظهر بيانات حتى تعيد الاقتران. بياناتك القديمة على الجهاز تبقى محفوظة، ولا يعود التطبيق للعمل المحلي المستقل. المتابعة؟':
+        'This device will be unlinked from the central server and no data will show until you pair again. Your old on-device data is kept, and the app does not go back to standalone local mode. Continue?',
     'عبارة التشفير (12 حرفاً فأكثر)': 'Encryption passphrase (12+ characters)',
     'عدد المشتركين': 'Subscribers',
     'عنوان السيرفر': 'Server address',

@@ -149,7 +149,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
       builder: (c) => AlertDialog(
         title: Text(Tr.t('فصل الجهاز')),
         content: Text(
-            Tr.t('سيُفصل هذا الجهاز عن السيرفر المركزي ولن تظهر بيانات حتى تعيد الاقتران. المتابعة؟')),
+            Tr.t('سيُفصل هذا الجهاز عن السيرفر المركزي ولن تظهر بيانات حتى تعيد الاقتران. بياناتك القديمة على الجهاز تبقى محفوظة، ولا يعود التطبيق للعمل المحلي المستقل. المتابعة؟')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(c, false),

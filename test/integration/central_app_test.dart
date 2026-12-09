@@ -108,6 +108,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    AppState.centralAdopted = false; // حالة ساكنة: لا تتسرب بين الاختبارات
     env = RelationalEnv();
     await env.setUp();
     local = fresh();
@@ -141,9 +142,12 @@ void main() {
         .login(username: 'a', password: 'b', deviceName: 'اختبار');
     app = fresh();
     await app.attachCentral(CentralAppOps(repos));
+    // الاختبار يشغّل التطبيق المحلي المرجعي بجانب المركزي: الاعتماد الساكن يُرفع هنا فقط.
+    AppState.centralAdopted = false;
   });
 
   tearDown(() async {
+    AppState.centralAdopted = false;
     await server.close();
     await env.tearDown();
   });

@@ -107,8 +107,14 @@ class CentralBootstrap {
   /// انقطاع السيرفر لا يعيد التطبيق للوضع المحلي: يبدأ فارغاً بحالة خطأ ويحدّث
   /// نفسه عند عودة السيرفر (لا قاعدة تشغيل على الجهاز).
   Future<bool> tryAttach(AppState app) async {
+    await AppState.loadAdoption();
     final urls = await savedUrls();
-    if (urls.isEmpty) return false;
+    // معتمد سابقاً بلا اقتران حالي: يبقى مختوماً (لا رجوع للمحلي) حتى إعادة الاقتران.
+    if (urls.isEmpty) {
+      if (!AppState.centralAdopted) return false;
+      await app.loadLocal(); // مختوم: حالة فارغة بقراءة فقط
+      return true;
+    }
     final built = await _build(urls);
     repos = built;
     final prefs = await AppState.loadDevicePrefs();
@@ -125,6 +131,7 @@ class CentralBootstrap {
     try {
       await current?.session.logout();
     } catch (_) {}
+    // يُحذف الاقتران فقط؛ علامة الاعتماد تبقى فلا عودة للعمل المحلي.
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(configKey);
     try {

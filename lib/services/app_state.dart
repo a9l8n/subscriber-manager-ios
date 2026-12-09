@@ -478,6 +478,16 @@ class AppState extends ChangeNotifier {
 
   Future<void> loadLocal() async {
     if (_ready) return;
+    if (centralAdopted) {
+      // قاعدة الجهاز القديمة لا تُفتح ولا تُعدَّل ولا تُحذف: تبقى كما هي.
+      _devicePrefs = await loadDevicePrefs();
+      localState =
+          _normalize({..._emptyState(), 'settings': {..._devicePrefs}});
+      centralStale = true;
+      _ready = true;
+      notifyListeners();
+      return;
+    }
     final directory = await getDatabasesPath();
     _db = await openDatabase(
       '$directory${Platform.pathSeparator}$_dbName',
@@ -566,6 +576,7 @@ class AppState extends ChangeNotifier {
 
   /// آخر بيانات بوابة محفوظة محلياً: تظهر فور فتح التطبيق قبل اكتمال الشبكة.
   Future<void> _loadPortalCache() async {
+    if (centralMode) return;
     try {
       final r = await _db!.query('app_state',
           where: 'id = ?', whereArgs: ['portal'], limit: 1);
@@ -609,7 +620,26 @@ class AppState extends ChangeNotifier {
   String? _centralRevision;
   Map<String, dynamic> _devicePrefs = {};
 
-  bool get centralMode => _central != null;
+  /// الوضع المركزي مفعّل: مرتبط الآن، أو معتمد سابقاً (مختوم) فلا عودة للمحلي.
+  bool get centralMode => _central != null || centralAdopted;
+
+  /// اعتُمد الوضع المركزي على هذا الجهاز: القاعدة المحلية القديمة تبقى للقراءة
+  /// الأرشيفية ولا يُكتب عليها، وفصل الاقتران أو انقطاع السيرفر لا يعيد العمل
+  /// المحلي المستقل. القرار يُحفظ ولا يُلغى من الواجهة.
+  static bool centralAdopted = false;
+
+  static const String adoptedKey = 'milanoCentralAdoptedV1';
+
+  static Future<void> loadAdoption() async {
+    final prefs = await SharedPreferences.getInstance();
+    centralAdopted = prefs.getBool(adoptedKey) ?? false;
+  }
+
+  static Future<void> markAdopted() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(adoptedKey, true);
+    centralAdopted = true;
+  }
 
   /// البيانات المعروضة قديمة (السيرفر غير متاح): للعرض فقط ولا كتابة.
   bool centralStale = false;
@@ -653,6 +683,8 @@ class AppState extends ChangeNotifier {
     _devicePrefs = Map<String, dynamic>.from(devicePrefs);
     try {
       await refreshCentral(force: true);
+      // أول قراءة ناجحة من السيرفر: اعتماد الوضع المركزي نهائياً على الجهاز.
+      if (!centralStale) await markAdopted();
     } catch (e) {
       if (!tolerateOffline) rethrow;
       // يبدأ فارغاً بحالة خطأ ظاهرة؛ لا رجوع لقاعدة محلية.
@@ -673,20 +705,28 @@ class AppState extends ChangeNotifier {
 
   Timer? _centralTimer;
 
-  /// فك الارتباط (خروج): يوقف التحديث ويصفّر العرض.
+  /// فك الارتباط (خروج): يوقف التحديث ويصفّر العرض، ولا يعيد العمل المحلي.
   void detachCentral() {
     _centralTimer?.cancel();
     _central = null;
     _centralRevision = null;
-    localState = _emptyState();
+    // فصل الاقتران لا يعيد العمل المحلي: يبقى الجهاز مختوماً بلا بيانات ولا كتابة.
+    localState = _normalize({..._emptyState(), 'settings': {..._devicePrefs}});
     subs = [];
+    centralStale = centralAdopted;
     notifyListeners();
   }
 
   /// يجلب لقطة جديدة إن تغيّرت حالة السيرفر. يرجع true إن تغيّر العرض.
   Future<bool> refreshCentral({bool force = false}) async {
     final ops = _central;
-    if (ops == null) return false;
+    if (ops == null) {
+      if (centralAdopted && !centralStale) {
+        centralStale = true;
+        notifyListeners();
+      }
+      return false;
+    }
     final CentralSnapshot? snapshot;
     try {
       snapshot = await ops.snapshot(known: force ? null : _centralRevision);
@@ -737,8 +777,21 @@ class AppState extends ChangeNotifier {
 
   /// يشغّل عملية على السيرفر ثم يحدّث العرض. فشل التحديث بعد نجاح الكتابة لا
   /// يُظهَر كفشل للعملية؛ العرض يلحق بالدورة التالية.
+  CentralAppOps _centralOps() {
+    final ops = _central;
+    if (ops == null) {
+      throw StateError(
+          'الجهاز غير مقترن بالسيرفر المركزي. أعد الاقتران لتنفيذ العمليات؛ لا عمل محلي مستقل بعد اعتماد الوضع المركزي.');
+    }
+    return ops;
+  }
+
   Future<T> _viaCentral<T>(Future<T> Function(CentralAppOps ops) run) async {
-    final ops = _central!;
+    final ops = _central;
+    if (ops == null) {
+      throw StateError(
+          'الجهاز غير مقترن بالسيرفر المركزي. أعد الاقتران لتنفيذ العمليات؛ لا عمل محلي مستقل بعد اعتماد الوضع المركزي.');
+    }
     if (centralStale) {
       // قد يكون السيرفر عاد: حدّث أولاً، وإلا فالبيانات غير محدثة ولا كتابة.
       try {
@@ -793,7 +846,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _persistNow() async {
-    if (_central != null) return _saveDevicePrefs();
+    if (centralMode) return _saveDevicePrefs();
     if (!_ready) await loadLocal();
     _migrateLedger();
     final savedSettings = settings;
@@ -1004,7 +1057,7 @@ class AppState extends ChangeNotifier {
 
   /// 'customer' = اعتمد رصيد العميل وتجاهل رصيد البوابة (مكرر). null/'sum' = اجمع (الافتراضي).
   Future<void> setMergePolicy(String id, String? policy) async {
-    if (_central != null) {
+    if (centralMode) {
       return _viaCentral((o) => o.setMergePolicy(id,
           policy == 'customer' ? 'customer' : null,
           opId: 'merge-$id-${DateTime.now().millisecondsSinceEpoch}'));
@@ -1203,6 +1256,7 @@ class AppState extends ChangeNotifier {
 
   /// نص النسخة المالية المأخوذة قبل الترحيل (null إن لم تُؤخذ).
   Future<String?> preMigrationBackupJson() async {
+    if (centralMode) return null;
     try {
       await loadLocal();
       final r = await _db!.query('app_state',
@@ -1793,7 +1847,7 @@ class AppState extends ChangeNotifier {
     String note = '',
     required String opId,
   }) async {
-    if (_central != null) {
+    if (centralMode) {
       if (!amount.isFinite || amount < 0) {
         throw ArgumentError.value(amount, 'amount');
       }
@@ -1858,7 +1912,7 @@ class AppState extends ChangeNotifier {
     required bool paid,
     required String opId,
   }) async {
-    if (_central != null) {
+    if (centralMode) {
       final before = debtFor(id, username: username);
       await _viaCentral((o) => o.activation(id, amount,
           opId: opId,
@@ -2197,7 +2251,7 @@ eventKey: 'review',
 
   /// يحذف بيانات المشترك المحلية وسجل معاملاته (لا يمس اشتراك البوابة).
   Future<void> deleteSubscriberData(String id, {String? username}) async {
-    if (_central != null) _notYetCentral('حذف بيانات مشترك');
+    if (centralMode) _notYetCentral('حذف بيانات مشترك');
     final local = _matchConfirmed({
       'self': {'id': id},
       'username': username ?? '',
@@ -2245,7 +2299,7 @@ eventKey: 'review',
     String? opId,
     double? expectedDebt,
   }) async {
-    if (_central != null) {
+    if (centralMode) {
       if (!target.isFinite) throw ArgumentError.value(target, 'target');
       final wanted = target < 0 ? 0.0 : target;
       await _viaCentral((o) => o.adjustDebt(id, wanted,
@@ -2356,7 +2410,7 @@ eventKey: 'review',
     String? opId,
     double? expectedDebt,
   }) async {
-    if (_central != null) {
+    if (centralMode) {
       if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
       if (amount <= 0) return;
       final archive = extra['archiveCycleId'];
@@ -2391,9 +2445,9 @@ eventKey: 'review',
     String batchId,
     List<({String id, double amount, String? username})> payments,
   ) async {
-    if (_central != null) {
+    if (centralMode) {
       for (final p in payments) {
-        await _central!.payment(p.id, p.amount,
+        await _centralOps().payment(p.id, p.amount,
             opId: '$batchId|${p.id}',
             note: payments.length == 1 ? 'تسديد' : 'تسديد جماعي',
             expectedDebt: p.amount);
@@ -2961,7 +3015,7 @@ eventKey: 'review',
 
 
   Future<void> setSetting(String key, Object? value) async {
-    if (_central != null && !isDeviceKey(key)) {
+    if (centralMode && !isDeviceKey(key)) {
       return _viaCentral((o) => o.setSharedSetting(key, value,
           opId: 'set-$key-${DateTime.now().millisecondsSinceEpoch}'));
     }
@@ -3023,7 +3077,7 @@ eventKey: 'review',
   }
 
   Future<void> setPromise(String id, String name, DateTime? day) async {
-    if (_central != null) {
+    if (centralMode) {
       final text = day == null
           ? null
           : '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
@@ -3196,7 +3250,7 @@ eventKey: 'review',
   /// وبفارق دقيقتين) يُحذفان معاً. المحذوف يُحفظ بأرشيف داخلي (deletedOps) ولا يضيع.
   /// يُعيد عدد السجلات المحذوفة (0 = لم تُوجد).
   Future<int> deleteOperation({required bool portal, required String id}) async {
-    if (_central != null) {
+    if (centralMode) {
       if (id.trim().isEmpty) return 0;
       final source = portal ? 'portal' : 'local';
       final tx = portal
@@ -3294,7 +3348,7 @@ eventKey: 'review',
 
   /// ينقل الحركات اليتيمة إلى أرشيف داخل الإعدادات (لا حذف نهائي: تبقى قابلة للمراجعة).
   Future<int> archiveOrphanPortalEntries() async {
-    if (_central != null) _notYetCentral('أرشفة الحركات اليتيمة');
+    if (centralMode) _notYetCentral('أرشفة الحركات اليتيمة');
     final hist = _list(settings['ftthHistory']);
     final orphan = hist
         .where((e) => '${e['subId'] ?? ''}'.startsWith('local:'))
@@ -3408,7 +3462,7 @@ eventKey: 'review',
     DateTime? recordedDay,
     DateTime? recordedWall,
   }) async {
-    if (_central != null) {
+    if (centralMode) {
       if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
       if (amount <= 0) return;
       return _viaCentral((o) => o.expense(category, amount,
@@ -3451,7 +3505,7 @@ eventKey: 'review',
   }
 
   Future<bool> deleteExpense(Map<String, dynamic> expense) async {
-    if (_central != null) {
+    if (centralMode) {
       final id = '${expense['id'] ?? ''}'.trim();
       if (id.isEmpty) _notYetCentral('إلغاء حركة بلا معرّف');
       await _viaCentral((o) => o.removeEntry(
@@ -3495,6 +3549,10 @@ eventKey: 'review',
   Future<int> importLocalCustomers(
     List<Map<String, dynamic>> imported,
   ) async {
+    if (centralMode) {
+      throw StateError(
+          'غير متاح بعد اعتماد الوضع المركزي: بيانات الجهاز القديمة محفوظة للقراءة فقط، والاستيراد يتم إلى السيرفر.');
+    }
     if (imported.isEmpty) return 0;
     final existing = customers;
     final existingKeys = existing.map(_customerKey).toSet();
@@ -3750,7 +3808,7 @@ eventKey: upd,
       );
 
   Future<void> _refreshImpl({required bool silent}) async {
-    if (_central != null) {
+    if (centralMode) {
       loading = !silent;
       if (!silent) notifyListeners();
       try {
@@ -3999,6 +4057,10 @@ eventKey: expires,
     Map<String, dynamic> backup, {
     required bool merge,
   }) async {
+    if (centralMode) {
+      throw StateError(
+          'غير متاح بعد اعتماد الوضع المركزي: بيانات الجهاز القديمة محفوظة للقراءة فقط، والاستيراد يتم إلى السيرفر.');
+    }
     final hasTransactions = [
       'transactions',
       'expenses',
@@ -4840,6 +4902,10 @@ eventKey: expires,
   /// استرجاع الحالة المالية من نسخة. يتحقق من البصمة أولاً، ويحفظ لقطة كاملة قبل التطبيق.
   /// يرجع أرقام العملاء الذين لم يعودوا موجودين (لا يُنشأون).
   Future<List<String>> restoreFinanceBackup(String json) async {
+    if (centralMode) {
+      throw StateError(
+          'غير متاح بعد اعتماد الوضع المركزي: بيانات الجهاز القديمة محفوظة للقراءة فقط، والاستيراد يتم إلى السيرفر.');
+    }
     final decoded = jsonDecode(json);
     final err = FinanceBackup.verify(decoded);
     if (err != null) throw FormatException(err);
@@ -4872,7 +4938,7 @@ eventKey: expires,
   /// تسوية رصيد دائن بعد تأكيد صريح من الواجهة: يضيف استحقاقاً مقابلاً للقبض (لا يمسّ القبض).
   Future<void> settleCreditCustomer(String customerId, double amount,
       {String? opId}) async {
-    if (_central != null) {
+    if (centralMode) {
       if (!amount.isFinite || amount <= 0) {
         throw StateError('المبلغ يجب أن يكون أكبر من صفر');
       }
@@ -5049,7 +5115,7 @@ eventKey: expires,
     String note = '',
     bool confirmSimilar = false,
   }) async {
-    if (_central != null) {
+    if (centralMode) {
       return _viaCentral((o) => o.smartWork({
             'kind': kind.name,
             'amount': amount,
@@ -5253,7 +5319,7 @@ eventKey: expires,
 
   Future<void> saveOwnerOpening(DateTime date, Map<BoxAccount, double> amounts,
       {bool includeTime = false}) {
-    if (_central != null) {
+    if (centralMode) {
       final day = DateTime.utc(date.year, date.month, date.day,
           includeTime ? date.hour : 0, includeTime ? date.minute : 0);
       return _viaCentral((o) => o.reconcile('opening', {
@@ -5283,7 +5349,7 @@ eventKey: expires,
   }
 
   Future<void> saveOwnerMatch(String id, Map<BoxAccount, double> amounts) {
-    if (_central != null) {
+    if (centralMode) {
       return _viaCentral((o) => o.reconcile('matches', {
             'amounts': {for (final e in amounts.entries) e.key.name: e.value},
           }, opId: id));
@@ -5340,7 +5406,7 @@ eventKey: expires,
     bool carryOwnerDue = false,
     Set<BoxAccount> carryOpenings = const {},
   }) =>
-      _central != null
+      centralMode
           ? _viaCentral((o) => o.reconcile('reset', {
                 'revision': revision,
                 'zero': [for (final a in zero) a.name],
@@ -5471,7 +5537,7 @@ eventKey: expires,
       }, backUp: true);
 
   Future<void> restoreLastOwnerReset(String resetId, String id) =>
-      _central != null
+      centralMode
           ? _viaCentral((o) =>
               o.reconcile('restore', {'resetId': resetId}, opId: id))
           : _saveOwnerReconciliation(() {
@@ -5518,7 +5584,7 @@ eventKey: expires,
     DateTime? recordedWall,
     bool cashAffected = true,
   }) async {
-    if (_central != null) {
+    if (centralMode) {
       final err = OwnerLedger.validate(kind, amount);
       if (err != null) throw StateError(err);
       return _viaCentral((o) => o.ownerEntry(
@@ -5574,7 +5640,7 @@ eventKey: expires,
     String note = '',
     required String opId,
   }) async {
-    if (_central != null) {
+    if (centralMode) {
       await _viaCentral((o) => o.ownerSettlement(
           opId: opId,
           amount: amount,
@@ -5609,7 +5675,7 @@ eventKey: expires,
 
   /// إلغاء (void) لا حذف: تبقى الحركة ظاهرة بالسجل.
   Future<void> voidOwnerEntry(String id, String reason) async {
-    if (_central != null) {
+    if (centralMode) {
       return _viaCentral((o) =>
           o.voidOwnerEntry(id, reason.trim(), opId: 'void-$id'));
     }
@@ -5719,7 +5785,7 @@ eventKey: expires,
     FinanceAccount? account,
     String? opId,
   }) async {
-    if (_central != null) {
+    if (centralMode) {
       if (!amount.isFinite || amount <= 0) throw StateError('المبلغ غير صالح');
       return _viaCentral((o) => o.rebate(amount, forMonth,
           opId: opId ?? FinanceIds.next(),
@@ -5758,7 +5824,7 @@ eventKey: expires,
   }
 
   Future<void> deleteRebate(String id) async {
-    if (_central != null) {
+    if (centralMode) {
       await _viaCentral((o) => o.removeEntry(
           'id:local:$id', 'إلغاء من التطبيق',
           opId: 'rm-$id'));
@@ -5929,7 +5995,7 @@ eventKey: expires,
     DateTime? expectedFrom,
     String? opId,
   }) async {
-    if (_central != null) {
+    if (centralMode) {
       _validateOwnerSettlement(ownerDue, ownerPaid);
       finance;
       final from = expectedFrom ?? FinRange.cycle().from;
@@ -6011,7 +6077,7 @@ eventKey: expires,
     required double ownerPaid,
     String note = '',
   }) async {
-    if (_central != null) {
+    if (centralMode) {
       throw StateError('إقفال الشهر القديم غير متاح: استعمل إقفال الدورة.');
     }
     _validateOwnerSettlement(ownerDue, ownerPaid);
@@ -6092,7 +6158,7 @@ eventKey: expires,
     String? opId,
     FinanceAccount? account,
   }) async {
-    if (_central != null) {
+    if (centralMode) {
       if (!amount.isFinite || amount <= 0) {
         throw StateError('المبلغ يجب أن يكون أكبر من صفر');
       }
