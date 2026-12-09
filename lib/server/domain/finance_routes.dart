@@ -3,7 +3,9 @@ import '../../data/finance/financial_dashboard.dart';
 import '../../data/models/ledger_rows.dart';
 import '../../data/operations/financial_operation_service.dart';
 import '../../data/operations/financial_workflow_service.dart';
+import '../../data/db/unit_of_work.dart';
 import '../../data/repositories/owner_repository.dart';
+import '../../data/write/financial_write_session.dart';
 import '../../services/finance/finance_engine.dart';
 import '../../services/finance/finance_time.dart';
 import '../api_server.dart';
@@ -17,6 +19,13 @@ final RegExp _monthPattern = RegExp(r'^\d{4}-(0[1-9]|1[0-2])$');
 
 /// وصف مالي كامل كأرقام فقط: نفس حقول المحرك والخصومات المحسوبة بلا أي تغيير
 /// في المعادلات. يستهلكها السيرفر من `FinanceEngine` نفسه المستخدم في التطبيق.
+bool _isDay(String value) {
+  final parsed = DateTime.tryParse(value);
+  return parsed != null &&
+      RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value) &&
+      parsed.toIso8601String().startsWith(value);
+}
+
 Map<String, Object?> financeSummaryJson(FinSummary s) => {
       'range': {'from': isoStamp(s.range.from), 'to': isoStamp(s.range.to)},
       'payments': s.payments,
@@ -209,6 +218,8 @@ List<ApiRoute> financeRoutes(DomainServices services) {
         final limit = queryInt(ctx, 'limit', fallback: 100, min: 1, max: 500);
         final offset =
             queryInt(ctx, 'offset', fallback: 0, min: 0, max: 1 << 30);
+        final summary = await UnitOfWork(services.db)
+            .run((txn) => FinancialWriteSession(txn).ownerSummary());
         return ReadSession.run(services.db, (session) async {
           final all = await _owner.entries(session);
           final documents = await _owner.documents(session);
@@ -230,6 +241,15 @@ List<ApiRoute> financeRoutes(DomainServices services) {
             'limit': limit,
             'offset': offset,
             'documents': documents,
+            'summary': {
+              'capitalIn': summary.capitalIn,
+              'capitalOut': summary.capitalOut,
+              'capitalOutstanding': summary.capitalOutstanding,
+              'withdrawals': summary.withdrawals,
+              'rebateShare': summary.rebateShare,
+              'settlements': summary.settlements,
+              'totalDue': summary.totalDue,
+            },
           });
         });
       },
@@ -435,6 +455,74 @@ List<ApiRoute> financeRoutes(DomainServices services) {
           allocationSnapshot: snapshot,
         );
       }),
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/finance/owner-entries/:id/void',
+      permission: Permission.serverAdmin,
+      idempotent: true,
+      handler: (ctx) => _runWrite(ctx, services, (workflow, opId) {
+        final body = ctx.requireObjectBody();
+        return workflow.voidOwnerEntry(
+          opId: opId,
+          entryId: ctx.pathParams['id'] ?? '',
+          reason: ctx.requireString(body, 'reason'),
+        );
+      }),
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/finance/credit-settlements',
+      permission: Permission.financeWrite,
+      idempotent: true,
+      handler: (ctx) => _runWrite(ctx, services, (workflow, opId) {
+        final body = ctx.requireObjectBody();
+        return workflow.settleCredit(
+          opId: opId,
+          customerId: ctx.requireString(body, 'customerId'),
+          amount: requireAmount(body, 'amount'),
+        );
+      }),
+    ),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/finance/promises',
+      permission: Permission.financeRead,
+      handler: (ctx) async {
+        final all = await UnitOfWork(services.db)
+            .run((txn) => FinancialWriteSession(txn).debtPromises());
+        return ApiResult(200, {
+          'items': [
+            for (final entry in all.entries)
+              if (entry.value case final Map value)
+                {
+                  'subscriberId': entry.key,
+                  'date': value['d'],
+                  'name': value['n'],
+                }
+          ],
+        });
+      },
+    ),
+    ApiRoute(
+      method: 'PUT',
+      path: '/api/v1/finance/promises/:id',
+      permission: Permission.financeWrite,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final id = (ctx.pathParams['id'] ?? '').trim();
+        final day = ctx.optionalString(body, 'date');
+        if (id.isEmpty) throw ApiError.badRequest('معرّف المشترك مطلوب');
+        if (day != null && !_isDay(day)) {
+          throw ApiError.badRequest(
+              'الحقل "date" يجب أن يكون بصيغة yyyy-MM-dd');
+        }
+        final name = ctx.optionalString(body, 'name') ?? '';
+        await UnitOfWork(services.db).run((txn) =>
+            FinancialWriteSession(txn).setDebtPromise(id, day, name));
+        return ApiResult(200, {'subscriberId': id, 'date': day});
+      },
     ),
     ApiRoute(
       method: 'POST',

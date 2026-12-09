@@ -116,6 +116,7 @@ class FinancialWorkflowService {
           archiveCycleId: archiveCycleId,
           occurredAt: occurredAt,
         );
+        await session.clearPromiseIfPaid(subscriberId);
         return {
           'rowUid': rowUid,
           'balanceAfter': await session.totalDebtFor(subscriberId),
@@ -245,6 +246,7 @@ class FinancialWorkflowService {
           description: note,
           occurredAt: occurredAt,
         );
+        await session.clearPromiseIfPaid(subscriberId);
         return {
           'rowUid': rowUid,
           'balanceAfter': await session.totalDebtFor(subscriberId),
@@ -546,6 +548,90 @@ class FinancialWorkflowService {
           cashAffected: alreadyDeducted ? false : null,
         );
         return {'remainingDue': (await session.ownerSummary()).totalDue};
+      },
+    );
+  }
+
+  /// إلغاء حركة مالك: تبقى في السجل موسومة، وملاحظتها الأصلية محفوظة.
+  Future<OperationOutcome> voidOwnerEntry({
+    required String opId,
+    required String entryId,
+    required String reason,
+  }) {
+    if (reason.trim().isEmpty) throw ArgumentError('سبب الإلغاء مطلوب');
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: 'owner_void',
+        subjectId: entryId,
+        payload: {'reason': reason.trim()},
+      ),
+      (session) async {
+        final rows = await session.operation.query('owner_entries',
+            where: 'id = ?', whereArgs: [entryId], limit: 1);
+        if (rows.isEmpty) throw StateError('حركة المالك غير موجودة');
+        if (rows.first['voided'] != null &&
+            '${rows.first['voided']}' != 'false') {
+          throw StateError('الحركة ملغاة مسبقاً');
+        }
+        await session.operation.update(
+          'owner_entries',
+          {
+            'voided': 'true',
+            'revision': ((rows.first['revision'] as num?) ?? 0).toInt() + 1,
+          },
+          where: 'id = ?',
+          whereArgs: [entryId],
+        );
+        await session.audit.addCorrection(
+          opId,
+          jsonEncode({
+            'kind': 'owner_void',
+            'entryId': entryId,
+            'reason': reason.trim(),
+            'at': _now().toUtc().toIso8601String(),
+          }),
+          appliedAt: _now().toUtc().toIso8601String(),
+        );
+        return {'remainingDue': (await session.ownerSummary()).totalDue};
+      },
+    );
+  }
+
+  /// تسوية رصيد دائن لعميل (نفس `AppState.settleCreditCustomer`): دين يقابل
+  /// ما دفعه زيادة، ولا يتجاوز الرصيد الدائن.
+  Future<OperationOutcome> settleCredit({
+    required String opId,
+    required String customerId,
+    required double amount,
+  }) {
+    if (!amount.isFinite || amount <= 0) {
+      throw ArgumentError.value(amount, 'amount');
+    }
+    return _operations.executeLocal(
+      _request(
+        opId: opId,
+        kind: 'credit_settlement',
+        subjectId: customerId,
+        amount: amount,
+      ),
+      (session) async {
+        if (-await session.customerBalance(customerId) + 0.5 < amount) {
+          throw StateError('لا يوجد رصيد دائن بهذا المبلغ');
+        }
+        final rowUid = await session.insertDebtEntry(
+          subjectId: 'local:$customerId',
+          rowUid: '$opId:tx',
+          opId: opId,
+          type: 'charge',
+          amount: amount,
+          description: 'تسوية رصيد دائن (استحقاق مفقود)',
+          extras: {'creditSettlementSubject': customerId},
+        );
+        return {
+          'rowUid': rowUid,
+          'balanceAfter': await session.customerBalance(customerId),
+        };
       },
     );
   }

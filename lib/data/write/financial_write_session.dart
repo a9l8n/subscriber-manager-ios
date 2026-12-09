@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../services/debt_ledger.dart';
 import '../../services/finance/owner_ledger.dart';
+import '../../services/finance/owner_reconciliation.dart' show ownerCycleKey;
 import '../db/unit_of_work.dart';
 import 'auxiliary_write_repositories.dart';
 import 'closed_period_write_repository.dart';
@@ -256,8 +257,47 @@ class FinancialWriteSession {
     }
   }
 
-  /// ملخص المالك من الحركات المخزّنة (نفس OwnerLedger القائم).
+  Future<Map<String, Object?>> _settingMap(String key) async {
+    final rows = await operation.query('settings',
+        where: 'key = ?', whereArgs: [key], limit: 1);
+    if (rows.isEmpty) return {};
+    final value = jsonDecode('${rows.first['value_json']}');
+    return value is Map ? Map<String, Object?>.from(value) : {};
+  }
+
+  /// وعود التسديد: المعرّف → `{d: yyyy-MM-dd, n: الاسم}` (نفس مفتاح التطبيق).
+  Future<Map<String, Object?>> debtPromises() => _settingMap('debtPromises');
+
+  /// [day] فارغ يلغي الوعد.
+  Future<void> setDebtPromise(
+      String subjectId, String? day, String name) async {
+    final all = await debtPromises();
+    if (day == null) {
+      if (all.remove(subjectId) == null) return;
+    } else {
+      all[subjectId] = {'d': day, 'n': name};
+    }
+    await settings.put('debtPromises', all);
+  }
+
+  /// يلغي الوعد إذا صار الدين صفراً (كالتطبيق).
+  Future<void> clearPromiseIfPaid(String subjectId) async {
+    if (!(await debtPromises()).containsKey(subjectId)) return;
+    if (await totalDebtFor(subjectId) <= 0.0001) {
+      await setDebtPromise(subjectId, null, '');
+    }
+  }
+
+  /// ملخص المالك من الحركات المخزّنة (نفس OwnerLedger القائم، مع استثناء ما
+  /// أُقفل بدورة المالك وترحيل رصيده كما في `AppState.ownerSummary`).
   Future<OwnerSummary> ownerSummary() async {
+    final cycle = await _settingMap(ownerCycleKey);
+    final excluded = cycle['excludedIds'];
+    final closed =
+        excluded is List ? excluded.whereType<String>().toSet() : <String>{};
+    double carried(Object? value) => value is num
+        ? value.toDouble()
+        : double.tryParse('${value ?? ''}') ?? 0;
     final rows = await operation.query('owner_entries', orderBy: 'rowid ASC');
     Object? scalar(Object? value) {
       if (value == null) return null;
@@ -270,6 +310,7 @@ class FinancialWriteSession {
 
     return OwnerLedger.summarize([
       for (final row in rows)
+        if (!closed.contains('${row['id'] ?? ''}'))
         {
           'id': '${row['id'] ?? ''}',
           'kind': '${row['kind'] ?? ''}',
@@ -281,6 +322,8 @@ class FinancialWriteSession {
           if (row['cash_affected'] != null)
             'cashAffected': scalar(row['cash_affected']),
         }
-    ]);
+    ],
+        carriedCapital: carried(cycle['capital']),
+        carriedOtherDue: carried(cycle['otherDue']));
   }
 }

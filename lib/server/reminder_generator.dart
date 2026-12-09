@@ -260,6 +260,7 @@ class ReminderGenerator {
           '${row['subscriber_id']}'
       };
       final money = FinancialWriteSession(txn);
+      final promises = await money.debtPromises();
       final out = <SubscriberFacts>[];
       for (final row in portal) {
         final id = '${row['subscription_id']}';
@@ -285,6 +286,7 @@ class ReminderGenerator {
               ReminderFlow.normalizePhone('${local['phone'] ?? ''}') ?? '',
           portalDataAsOf: DateTime.tryParse('${row['synced_at']}')?.toUtc(),
           expiresAt: _portalInstant(row['expires_at']),
+          promiseAt: _promiseInstant(promises[id]),
           currentDebt: debt,
           identityConfirmed: confirmed,
           consent: _consent(consentRow),
@@ -295,6 +297,15 @@ class ReminderGenerator {
       }
       return out;
     });
+  }
+
+  /// ظهر يوم الوعد بتوقيت بغداد (نفس `appFacts` في التطبيق).
+  static DateTime? _promiseInstant(Object? promise) {
+    final day = promise is Map ? DateTime.tryParse('${promise['d']}') : null;
+    return day == null
+        ? null
+        : DateTime.utc(day.year, day.month, day.day, 12)
+            .subtract(Baghdad.offset);
   }
 
   static Consent _consent(Map<String, Object?>? row) {

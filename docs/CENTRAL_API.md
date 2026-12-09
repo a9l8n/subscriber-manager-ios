@@ -115,6 +115,9 @@
 | GET | `/api/v1/finance/debtors` | `finance.read` | المدينون الحاليون من المخزنين بقواعد التطبيق، ومجموعهم |
 | GET | `/api/v1/finance/cycle?from=` | `finance.read` | ملخص الدورة المفتوحة أو دورة ببدايتها، وأرقام الإقفال |
 | GET | `/api/v1/finance/cycles` و`/cycles/:id` | `finance.read` | أرشيف الدورات ومدينو كل دورة والمحصّل منهم |
+| GET/PUT | `/api/v1/finance/promises` و`/promises/:id` | `finance.read`/`finance.write` | وعود التسديد؛ `date` فارغ يلغي، وتُلغى آلياً بسداد الدين |
+| POST | `/api/v1/finance/credit-settlements` | `finance.write` | تسوية رصيد دائن (`customerId`، `amount` لا يتجاوزه) |
+| POST | `/api/v1/finance/owner-entries/:id/void` | `server.admin` | إلغاء حركة مالك بسبب؛ تبقى بالسجل |
 | POST | `/api/v1/finance/cycles/close` | `finance.write` | إقفال الحساب: `expectedFrom` و`ownerDue` و`ownerPaid` و`note` مع مفتاح تكرار؛ يرفض `cycle_changed`/`cycle_empty`/`portal_not_synced` |
 | GET | `/api/v1/finance/owner` | `server.admin` | دفتر المالك + مستنداته |
 | GET | `/api/v1/finance/operations` | `finance.read` | صفحة السجل العام بمرشحات المشترك/النوع/المصدر |

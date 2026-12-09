@@ -26,6 +26,29 @@ class FinanceApi {
   Future<Map<String, dynamic>> debtors() =>
       client.get('/api/v1/finance/debtors');
 
+  Future<Map<String, dynamic>> promises() =>
+      client.get('/api/v1/finance/promises');
+
+  /// [date] بصيغة yyyy-MM-dd، وفارغ يلغي الوعد.
+  Future<Map<String, dynamic>> setPromise(String subscriberId, String? date,
+      {String name = '', required String idempotencyKey}) {
+    reachability?.requireOnline();
+    return client.put(
+        '/api/v1/finance/promises/${Uri.encodeComponent(subscriberId)}',
+        body: {'date': date, 'name': name},
+        idempotencyKey: idempotencyKey);
+  }
+
+  Future<Map<String, dynamic>> voidOwnerEntry(String id, String reason,
+          {required String idempotencyKey}) =>
+      _write('/api/v1/finance/owner-entries/${Uri.encodeComponent(id)}/void',
+          {'reason': reason}, idempotencyKey);
+
+  Future<Map<String, dynamic>> settleCredit(String customerId, num amount,
+          {required String idempotencyKey}) =>
+      _write('/api/v1/finance/credit-settlements',
+          {'customerId': customerId, 'amount': amount}, idempotencyKey);
+
   /// الدورة المفتوحة، أو دورة مقفولة ببدايتها [from].
   Future<Map<String, dynamic>> cycle({String? from}) => client
       .get('/api/v1/finance/cycle', query: {if (from != null) 'from': from});
