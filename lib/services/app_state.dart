@@ -1,3 +1,5 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import 'central/central_app_ops.dart';
 import 'finance/finance_values.dart';
 import 'finance/smart_workflow.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -599,6 +601,119 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+
+  // ───────── الوضع المركزي ─────────
+  // السيرفر هو الكاتب الوحيد: الحالة هنا نسخة قراءة تُجلب منه، وكل عملية مالية
+  // طلب واحد بمعرّفها مفتاح تكرار. لا قاعدة تشغيل ولا حفظ مالي على الجهاز.
+  CentralAppOps? _central;
+  String? _centralRevision;
+  Map<String, dynamic> _devicePrefs = {};
+
+  bool get centralMode => _central != null;
+
+  /// مفاتيح تخص هذا الجهاز وحده (مظهر وتنقل وسجل إشعارات…)، وأي مفتاح غير معروف
+  /// للسيرفر. ما عداها إعدادات مشتركة أو بيانات يملكها السيرفر.
+  static bool isDeviceKey(String key) {
+    if (const {
+      'themeMode', 'themeAccent', 'themeName', 'bottomNavOrder', 'homeLayout',
+      'homeActions', 'subscribersUi', 'showDateTime', 'faceIdLock',
+      'faceIdLockMinutes', 'notificationLog', 'notifSeenToday', 'notifSnapshot',
+      'notifTypes', 'appBadge', 'appearanceLightDefaultV335', 'language',
+    }.contains(key)) {
+      return true;
+    }
+    return !_serverSettingKeys.contains(key);
+  }
+
+  static const Set<String> _serverSettingKeys = {
+    'agentDisplayName', 'customPlans', 'debtOverdueDays', 'defaultPlanPrice',
+    'fatAlertEnabled', 'fatAlertThreshold', 'favoriteSubscribers', 'hiddenPlans',
+    'hideHoursInWhatsApp', 'hideTimeInWhatsApp', 'localNotes', 'messageTemplates',
+    'mobileManualMessaging', 'notifyDailyDebt', 'notifyExpiringSoon',
+    'notifyExpiry', 'notifyOnDebt', 'notifyOnPayment', 'notifyOnRenewal',
+    'officeAddress', 'officeClose', 'officeName', 'officeOpen', 'officePhone',
+    'onuClass', 'paymentSendWhatsApp', 'prices', 'rebatePerActivation',
+    'rebatePerActivationIqd', 'showDebtOnCards', 'showDebtReminderBadge',
+    'showNanoSignal', 'smartGroups', 'smartRules', 'smartSearchRoutes',
+    'subscriptionPeriod', 'whatsappAutomaticRemindersEnabled',
+    'whatsappComputerEventsEnabled', 'whatsappMode',
+  };
+
+  /// يربط التطبيق بالسيرفر ويجلب أول لقطة. [devicePrefs] تفضيلات الجهاز المحفوظة.
+  Future<void> attachCentral(CentralAppOps ops,
+      {Map<String, dynamic> devicePrefs = const {}}) async {
+    _central = ops;
+    _devicePrefs = Map<String, dynamic>.from(devicePrefs);
+    await refreshCentral(force: true);
+  }
+
+  /// يجلب لقطة جديدة إن تغيّرت حالة السيرفر. يرجع true إن تغيّر العرض.
+  Future<bool> refreshCentral({bool force = false}) async {
+    final ops = _central;
+    if (ops == null) return false;
+    final snapshot = await ops.snapshot(known: force ? null : _centralRevision);
+    if (snapshot == null) return false;
+    final state = Map<String, dynamic>.from(snapshot.state);
+    final merged = Map<String, dynamic>.from(_map(state['settings']))
+      ..addAll(_devicePrefs);
+    state['settings'] = merged;
+    localState = _normalize(state);
+    _snapshot = _stringMap(settings['ftthExpiresSnapshot']);
+    _mergeRenewalMarkers();
+    debts = _numberMap(settings['ftthDebts']);
+    _loadDebtOps();
+    _loadPortalBase();
+    _loadMergePolicy();
+    _loadIntents();
+    _loadNotifications();
+    fatCache = _stringMap(settings['ftthFatCache']);
+    zoneCache = _stringMap(settings['ftthZoneCache']);
+    deviceKeyCache = _stringMap(settings['ftthDeviceKeys']);
+    partnerId = settings['ftthPartnerId']?.toString();
+    _ready = true;
+    _dataVersion++;
+    lastRefreshAt = snapshot.syncedAt;
+    subs = _mergePortal(snapshot.subscriptions);
+    _centralRevision = snapshot.revision;
+    notifyListeners();
+    return true;
+  }
+
+  /// يشغّل عملية على السيرفر ثم يحدّث العرض. فشل التحديث بعد نجاح الكتابة لا
+  /// يُظهَر كفشل للعملية؛ العرض يلحق بالدورة التالية.
+  Future<T> _viaCentral<T>(Future<T> Function(CentralAppOps ops) run) async {
+    final ops = _central!;
+    final result = await run(ops);
+    try {
+      await refreshCentral(force: true);
+    } catch (_) {}
+    return result;
+  }
+
+  Never _notYetCentral(String what) => throw StateError(
+      '«$what» غير متاح في الوضع المركزي بعد. نُفِّذ ما يلزم من العمليات المالية عبر السيرفر.');
+
+  Future<void> _saveDevicePrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final mine = {
+      for (final e in settings.entries)
+        if (isDeviceKey(e.key)) e.key: e.value
+    };
+    _devicePrefs = mine;
+    await prefs.setString('milanoDevicePrefsV1', jsonEncode(mine));
+  }
+
+  static Future<Map<String, dynamic>> loadDevicePrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final raw = prefs.getString('milanoDevicePrefsV1');
+      final value = raw == null ? null : jsonDecode(raw);
+      return value is Map ? Map<String, dynamic>.from(value) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
   Future<void> _persistTail = Future.value();
 
   /// الحفظ متسلسل حتى لا يكتب حفظ أقدم فوق أحدث، والترميز يجري خارج خيط الواجهة.
@@ -610,6 +725,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _persistNow() async {
+    if (_central != null) return _saveDevicePrefs();
     if (!_ready) await loadLocal();
     _migrateLedger();
     final savedSettings = settings;
@@ -820,6 +936,11 @@ class AppState extends ChangeNotifier {
 
   /// 'customer' = اعتمد رصيد العميل وتجاهل رصيد البوابة (مكرر). null/'sum' = اجمع (الافتراضي).
   Future<void> setMergePolicy(String id, String? policy) async {
+    if (_central != null) {
+      return _viaCentral((o) => o.setMergePolicy(id,
+          policy == 'customer' ? 'customer' : null,
+          opId: 'merge-$id-${DateTime.now().millisecondsSinceEpoch}'));
+    }
     if (policy == 'customer') {
       _mergePolicy[id] = 'customer';
     } else {
@@ -1604,6 +1725,15 @@ class AppState extends ChangeNotifier {
     String note = '',
     required String opId,
   }) async {
+    if (_central != null) {
+      if (!amount.isFinite || amount < 0) {
+        throw ArgumentError.value(amount, 'amount');
+      }
+      final before = debtFor(id, username: username);
+      await _viaCentral(
+          (o) => o.charge(id, amount, opId: opId, note: note));
+      return DebtOpResult(before, amount, debtFor(id, username: username), true);
+    }
     if (!amount.isFinite || amount < 0) {
       throw ArgumentError.value(amount, 'amount');
     }
@@ -1660,6 +1790,18 @@ class AppState extends ChangeNotifier {
     required bool paid,
     required String opId,
   }) async {
+    if (_central != null) {
+      final before = debtFor(id, username: username);
+      await _viaCentral((o) => o.activation(id, amount,
+          opId: opId,
+          paid: paid,
+          chargeNote: chargeNote,
+          payNote: payNote,
+          portalCost: portalCost,
+          username: username));
+      return DebtOpResult(before, paid ? 0 : amount,
+          debtFor(id, username: username), true);
+    }
     if (!amount.isFinite || amount < 0) {
       throw ArgumentError.value(amount, 'amount');
     }
@@ -1987,6 +2129,7 @@ eventKey: 'review',
 
   /// يحذف بيانات المشترك المحلية وسجل معاملاته (لا يمس اشتراك البوابة).
   Future<void> deleteSubscriberData(String id, {String? username}) async {
+    if (_central != null) _notYetCentral('حذف بيانات مشترك');
     final local = _matchConfirmed({
       'self': {'id': id},
       'username': username ?? '',
@@ -2034,6 +2177,15 @@ eventKey: 'review',
     String? opId,
     double? expectedDebt,
   }) async {
+    if (_central != null) {
+      if (!target.isFinite) throw ArgumentError.value(target, 'target');
+      final wanted = target < 0 ? 0.0 : target;
+      await _viaCentral((o) => o.adjustDebt(id, wanted,
+          opId: opId ?? FinanceIds.next(),
+          note: note.trim(),
+          expectedDebt: expectedDebt));
+      return wanted;
+    }
     if (!target.isFinite) throw ArgumentError.value(target, 'target');
     final t = target < 0 ? 0.0 : target;
     final operation = opId ?? FinanceIds.next();
@@ -2136,6 +2288,23 @@ eventKey: 'review',
     String? opId,
     double? expectedDebt,
   }) async {
+    if (_central != null) {
+      if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
+      if (amount <= 0) return;
+      final archive = extra['archiveCycleId'];
+      if (archive != null) {
+        return _viaCentral((o) => o.archivedCollection(id, amount,
+            opId: opId ?? FinanceIds.next(),
+            archiveCycleId: '$archive',
+            fundingAccount: extra['fundingAccount'] as String?));
+      }
+      return _viaCentral((o) => o.payment(id, amount,
+          opId: opId ?? FinanceIds.next(),
+          note: note,
+          expectedDebt: expectedDebt,
+          fundingAccount: extra['fundingAccount'] as String?,
+          priorDebt: extra['priorDebtPayment'] == true));
+    }
     if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
     if (amount <= 0) return;
     await _recordCashReceipts([(
@@ -2154,6 +2323,18 @@ eventKey: 'review',
     String batchId,
     List<({String id, double amount, String? username})> payments,
   ) async {
+    if (_central != null) {
+      for (final p in payments) {
+        await _central!.payment(p.id, p.amount,
+            opId: '$batchId|${p.id}',
+            note: payments.length == 1 ? 'تسديد' : 'تسديد جماعي',
+            expectedDebt: p.amount);
+      }
+      try {
+        await refreshCentral(force: true);
+      } catch (_) {}
+      return;
+    }
     await _recordCashReceipts([
       for (final p in payments)
         (
@@ -2712,6 +2893,10 @@ eventKey: 'review',
 
 
   Future<void> setSetting(String key, Object? value) async {
+    if (_central != null && !isDeviceKey(key)) {
+      return _viaCentral((o) => o.setSharedSetting(key, value,
+          opId: 'set-$key-${DateTime.now().millisecondsSinceEpoch}'));
+    }
     final savedSettings = settings;
     savedSettings[key] = value;
     localState['settings'] = savedSettings;
@@ -2770,6 +2955,13 @@ eventKey: 'review',
   }
 
   Future<void> setPromise(String id, String name, DateTime? day) async {
+    if (_central != null) {
+      final text = day == null
+          ? null
+          : '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+      return _viaCentral((o) => o.setPromise(id, text, name,
+          opId: 'promise-$id-${text ?? 'none'}-${DateTime.now().millisecondsSinceEpoch}'));
+    }
     final m = debtPromises;
     if (day == null) {
       m.remove(id);
@@ -2936,6 +3128,23 @@ eventKey: 'review',
   /// وبفارق دقيقتين) يُحذفان معاً. المحذوف يُحفظ بأرشيف داخلي (deletedOps) ولا يضيع.
   /// يُعيد عدد السجلات المحذوفة (0 = لم تُوجد).
   Future<int> deleteOperation({required bool portal, required String id}) async {
+    if (_central != null) {
+      if (id.trim().isEmpty) return 0;
+      final source = portal ? 'portal' : 'local';
+      final tx = portal
+          ? _list(settings['ftthHistory'])
+          : _list(localState['transactions']);
+      final row = tx.where((e) => '${e['id']}' == id).firstOrNull;
+      if (row == null) return 0;
+      final type = '${row['type']}';
+      final target = 'id:$source:$id';
+      await _viaCentral((o) => type == 'expense' ||
+              type == 'portal_funding' ||
+              type == 'rebate'
+          ? o.removeEntry(target, 'حذف من التطبيق', opId: 'del-$source-$id')
+          : o.reverse(target, 'حذف من التطبيق', opId: 'del-$source-$id'));
+      return 1;
+    }
     if (id.trim().isEmpty) return 0;
     final removed = <Map<String, dynamic>>[];
     DateTime? at(Map e) =>
@@ -3017,6 +3226,7 @@ eventKey: 'review',
 
   /// ينقل الحركات اليتيمة إلى أرشيف داخل الإعدادات (لا حذف نهائي: تبقى قابلة للمراجعة).
   Future<int> archiveOrphanPortalEntries() async {
+    if (_central != null) _notYetCentral('أرشفة الحركات اليتيمة');
     final hist = _list(settings['ftthHistory']);
     final orphan = hist
         .where((e) => '${e['subId'] ?? ''}'.startsWith('local:'))
@@ -3130,6 +3340,16 @@ eventKey: 'review',
     DateTime? recordedDay,
     DateTime? recordedWall,
   }) async {
+    if (_central != null) {
+      if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
+      if (amount <= 0) return;
+      return _viaCentral((o) => o.expense(category, amount,
+          opId: opId ?? FinanceIds.next(),
+          note: note.trim(),
+          fundingAccount: fundingAccount.name,
+          recordedWall: recordedWall ??
+              (recordedDay == null ? null : BaghdadTime.startOfDay(recordedDay))));
+    }
     if (!amount.isFinite) throw ArgumentError.value(amount, 'amount');
     if (amount <= 0) return;
     final now = DateTime.now();
@@ -3163,6 +3383,14 @@ eventKey: 'review',
   }
 
   Future<bool> deleteExpense(Map<String, dynamic> expense) async {
+    if (_central != null) {
+      final id = '${expense['id'] ?? ''}'.trim();
+      if (id.isEmpty) _notYetCentral('إلغاء حركة بلا معرّف');
+      await _viaCentral((o) => o.removeEntry(
+          'id:local:$id', 'إلغاء من التطبيق',
+          opId: 'rm-$id'));
+      return true;
+    }
     final records = _list(localState['transactions']);
     final id = '${expense['id'] ?? ''}'.trim();
     final index = records.indexWhere((record) {
@@ -3454,6 +3682,20 @@ eventKey: upd,
       );
 
   Future<void> _refreshImpl({required bool silent}) async {
+    if (_central != null) {
+      loading = !silent;
+      if (!silent) notifyListeners();
+      try {
+        error = null;
+        await refreshCentral(force: !silent);
+      } catch (e) {
+        error = '$e';
+      } finally {
+        loading = false;
+        notifyListeners();
+      }
+      return;
+    }
     loading = !silent;
     var changed = false;
     final epoch = _gate.epoch;
@@ -4562,6 +4804,13 @@ eventKey: expires,
   /// تسوية رصيد دائن بعد تأكيد صريح من الواجهة: يضيف استحقاقاً مقابلاً للقبض (لا يمسّ القبض).
   Future<void> settleCreditCustomer(String customerId, double amount,
       {String? opId}) async {
+    if (_central != null) {
+      if (!amount.isFinite || amount <= 0) {
+        throw StateError('المبلغ يجب أن يكون أكبر من صفر');
+      }
+      return _viaCentral((o) => o.settleCredit(customerId, amount,
+          opId: opId ?? FinanceIds.next()));
+    }
     if (!amount.isFinite || amount <= 0) {
       throw StateError('المبلغ يجب أن يكون أكبر من صفر');
     }
@@ -4732,6 +4981,22 @@ eventKey: expires,
     String note = '',
     bool confirmSimilar = false,
   }) async {
+    if (_central != null) {
+      return _viaCentral((o) => o.smartWork({
+            'kind': kind.name,
+            'amount': amount,
+            'month': month,
+            'account': account,
+            'expenseCategory': expenseCategory?.name,
+            'ref': ref,
+            'item': item,
+            'salePrice': salePrice,
+            'capitalPart': capitalPart,
+            'subscriber': subscriber,
+            'note': note,
+            'confirmSimilar': confirmSimilar,
+          }, opId: id));
+    }
     if (!_ready) await loadLocal();
     final next = _persistTail.then((_) async {
       if (id.trim().isEmpty || readWholeDinars(amount) == null ||
@@ -4920,6 +5185,15 @@ eventKey: expires,
 
   Future<void> saveOwnerOpening(DateTime date, Map<BoxAccount, double> amounts,
       {bool includeTime = false}) {
+    if (_central != null) {
+      final day = DateTime.utc(date.year, date.month, date.day,
+          includeTime ? date.hour : 0, includeTime ? date.minute : 0);
+      return _viaCentral((o) => o.reconcile('opening', {
+            'date': day.toIso8601String(),
+            'includeTime': includeTime,
+            'amounts': {for (final e in amounts.entries) e.key.name: e.value},
+          }, opId: 'open-${day.toIso8601String()}-${DateTime.now().millisecondsSinceEpoch}'));
+    }
     final checked = _validatedBoxAmounts(amounts);
     final day = DateTime.utc(date.year, date.month, date.day,
         includeTime ? date.hour : 0, includeTime ? date.minute : 0);
@@ -4941,6 +5215,11 @@ eventKey: expires,
   }
 
   Future<void> saveOwnerMatch(String id, Map<BoxAccount, double> amounts) {
+    if (_central != null) {
+      return _viaCentral((o) => o.reconcile('matches', {
+            'amounts': {for (final e in amounts.entries) e.key.name: e.value},
+          }, opId: id));
+    }
     final actual = _validatedBoxAmounts(amounts);
     return _saveOwnerReconciliation(() {
       final history = ownerMatches;
@@ -4993,7 +5272,17 @@ eventKey: expires,
     bool carryOwnerDue = false,
     Set<BoxAccount> carryOpenings = const {},
   }) =>
-      _saveOwnerReconciliation(() {
+      _central != null
+          ? _viaCentral((o) => o.reconcile('reset', {
+                'revision': revision,
+                'zero': [for (final a in zero) a.name],
+                'clearOpening': clearOpening,
+                'closeOwnerCycle': closeOwnerCycle,
+                'carryCapital': carryCapital,
+                'carryOwnerDue': carryOwnerDue,
+                'carryOpenings': [for (final a in carryOpenings) a.name],
+              }, opId: id))
+          : _saveOwnerReconciliation(() {
         final audit = financeResetHistory;
         if (audit.any((row) => row['id'] == id)) return {};
         final before = _financeResetScope();
@@ -5114,7 +5403,10 @@ eventKey: expires,
       }, backUp: true);
 
   Future<void> restoreLastOwnerReset(String resetId, String id) =>
-      _saveOwnerReconciliation(() {
+      _central != null
+          ? _viaCentral((o) =>
+              o.reconcile('restore', {'resetId': resetId}, opId: id))
+          : _saveOwnerReconciliation(() {
         final audit = financeResetHistory;
         if (audit.any((row) => row['id'] == id)) return {};
         final reset = audit.lastOrNull;
@@ -5158,6 +5450,15 @@ eventKey: expires,
     DateTime? recordedWall,
     bool cashAffected = true,
   }) async {
+    if (_central != null) {
+      final err = OwnerLedger.validate(kind, amount);
+      if (err != null) throw StateError(err);
+      return _viaCentral((o) => o.ownerEntry(
+          kind, amount, date,
+          opId: opId ?? 'own_${DateTime.now().microsecondsSinceEpoch}',
+          note: note.trim(),
+          cashAffected: cashAffected));
+    }
     final err = OwnerLedger.validate(kind, amount);
     if (err != null) throw StateError(err);
     final now = DateTime.now();
@@ -5205,6 +5506,16 @@ eventKey: expires,
     String note = '',
     required String opId,
   }) async {
+    if (_central != null) {
+      await _viaCentral((o) => o.ownerSettlement(
+          opId: opId,
+          amount: amount,
+          full: full,
+          date: date,
+          alreadyDeducted: alreadyDeducted,
+          note: note));
+      return ownerSummary.totalDue;
+    }
     final due = ownerSummary.totalDue;
     final existing =
         ownerEntries.where((e) => '${e['id']}' == opId).firstOrNull;
@@ -5230,6 +5541,10 @@ eventKey: expires,
 
   /// إلغاء (void) لا حذف: تبقى الحركة ظاهرة بالسجل.
   Future<void> voidOwnerEntry(String id, String reason) async {
+    if (_central != null) {
+      return _viaCentral((o) =>
+          o.voidOwnerEntry(id, reason.trim(), opId: 'void-$id'));
+    }
     final saved = settings;
     final list = _list(saved['ownerLedger']);
     for (final e in list) {
@@ -5336,6 +5651,15 @@ eventKey: expires,
     FinanceAccount? account,
     String? opId,
   }) async {
+    if (_central != null) {
+      if (!amount.isFinite || amount <= 0) throw StateError('المبلغ غير صالح');
+      return _viaCentral((o) => o.rebate(amount, forMonth,
+          opId: opId ?? FinanceIds.next(),
+          note: note.trim().isEmpty ? 'راجع الشركة' : note.trim(),
+          fundingAccount: account?.name,
+          recordedWall: recordedWall ??
+              (recordedDay == null ? null : BaghdadTime.startOfDay(recordedDay))));
+    }
     if (!amount.isFinite || amount <= 0) throw StateError('المبلغ غير صالح');
     final now = DateTime.now();
     final key = opId ?? FinanceIds.next(now);
@@ -5366,6 +5690,12 @@ eventKey: expires,
   }
 
   Future<void> deleteRebate(String id) async {
+    if (_central != null) {
+      await _viaCentral((o) => o.removeEntry(
+          'id:local:$id', 'إلغاء من التطبيق',
+          opId: 'rm-$id'));
+      return;
+    }
     final all = _list(localState['transactions']);
     for (final r in all) {
       if ('${r['type']}' == 'rebate' && '${r['id']}' == id) {
@@ -5531,6 +5861,17 @@ eventKey: expires,
     DateTime? expectedFrom,
     String? opId,
   }) async {
+    if (_central != null) {
+      _validateOwnerSettlement(ownerDue, ownerPaid);
+      finance;
+      final from = expectedFrom ?? FinRange.cycle().from;
+      return _viaCentral((o) => o.closeCycle(
+          expectedFrom: from.toIso8601String(),
+          ownerDue: ownerDue,
+          ownerPaid: ownerPaid,
+          note: note.trim(),
+          opId: opId ?? FinanceIds.next()));
+    }
     _validateOwnerSettlement(ownerDue, ownerPaid);
     // منع التكرار (ضغطتان / استدعاءان متزامنان): واحد فقط يمر.
     if (_closing) throw StateError('الإقفال قيد التنفيذ');
@@ -5680,6 +6021,16 @@ eventKey: expires,
     String? opId,
     FinanceAccount? account,
   }) async {
+    if (_central != null) {
+      if (!amount.isFinite || amount <= 0) {
+        throw StateError('المبلغ يجب أن يكون أكبر من صفر');
+      }
+      await _viaCentral((o) => o.archivedCollection(debtorId, amount,
+          opId: opId ?? FinanceIds.next(),
+          archiveCycleId: cycleKey,
+          fundingAccount: account?.name));
+      return true;
+    }
     if (_archivePaying) throw StateError('تسديد قيد التنفيذ');
     _archivePaying = true;
     try {

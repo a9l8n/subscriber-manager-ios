@@ -553,6 +553,23 @@ class FinancialWorkflowService {
     );
   }
 
+  /// الحركة المستهدفة بمعرّف الصف، أو بصيغة `id:<المصدر>:<المعرّف>` كما تراها
+  /// واجهات التطبيق (المعرّف مع مصدره local/portal)؛ تعدد المطابقة يُرفض.
+  Future<Map<String, Object?>> _targetRow(
+      FinancialWriteSession session, String target) async {
+    final byId = RegExp(r'^id:(local|portal):(.+)$').firstMatch(target);
+    final rows = byId == null
+        ? await session.operation.query('transactions',
+            where: 'row_uid = ?', whereArgs: [target], limit: 2)
+        : await session.operation.query('transactions',
+            where: 'id = ? AND source = ?',
+            whereArgs: [byId.group(2), byId.group(1)],
+            limit: 2);
+    if (rows.isEmpty) throw StateError('الحركة الأصلية غير موجودة');
+    if (rows.length > 1) throw StateError('المعرّف يطابق أكثر من حركة');
+    return rows.first;
+  }
+
   /// إلغاء حركة مالك: تبقى في السجل موسومة، وملاحظتها الأصلية محفوظة.
   Future<OperationOutcome> voidOwnerEntry({
     required String opId,
@@ -711,10 +728,7 @@ class FinancialWorkflowService {
         payload: {'reason': reason.trim()},
       ),
       (session) async {
-        final rows = await session.operation.query('transactions',
-            where: 'row_uid = ?', whereArgs: [targetRowUid], limit: 1);
-        if (rows.isEmpty) throw StateError('الحركة الأصلية غير موجودة');
-        final target = rows.first;
+        final target = await _targetRow(session, targetRowUid);
         if (!const {'expense', 'portalFunding', 'rebate'}
                 .contains('${target['kind']}') ||
             '${target['work_kind'] ?? ''}'.isNotEmpty) {
@@ -778,10 +792,7 @@ class FinancialWorkflowService {
         businessKey: businessKey,
       ),
       (session) async {
-        final rows = await session.operation.query('transactions',
-            where: 'row_uid = ?', whereArgs: [targetRowUid], limit: 1);
-        if (rows.isEmpty) throw StateError('الحركة الأصلية غير موجودة');
-        final target = rows.first;
+        final target = await _targetRow(session, targetRowUid);
         // الحركة تُعكس مرة واحدة فقط؛ الفحص داخل معاملة الكتابة نفسها.
         final reversed = await session.operation.rawQuery(
           'SELECT 1 FROM audit_corrections WHERE instr(raw_json, ?) > 0 '

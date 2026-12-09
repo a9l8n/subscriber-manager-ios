@@ -48,9 +48,12 @@ class LedgerWriteRepository {
     final seq = ((seqRows.first['next'] as num?) ?? 1).toInt();
     final stamp = DateTime.now().toUtc().toIso8601String();
     final kind = finKindForTransaction({'type': type, 'category': category});
+    // حركة محلية بلا معرّف تأخذ معرّف صفها: كل حركة جديدة قابلة للعنونة من
+    // الواجهات (إلغاء/عكس) دون تغيير أي حركة تاريخية.
+    final effectiveId = id.isEmpty && source == 'local' ? rowUid : id;
 
     final raw = <String, Object?>{
-      'id': id,
+      'id': effectiveId,
       'opId': opId,
       'type': type,
       'amount': amount,
@@ -70,7 +73,7 @@ class LedgerWriteRepository {
       'row_uid': rowUid,
       'legacy_seq': seq,
       'origin': 'new',
-      'id': id,
+      'id': effectiveId,
       'op_id': opId,
       'kind': kind.name,
       'raw_type': type,

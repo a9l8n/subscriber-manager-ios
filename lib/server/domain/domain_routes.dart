@@ -16,6 +16,7 @@ import 'messaging_routes.dart';
 import 'push_routes.dart';
 import 'reminder_routes.dart';
 import 'settings_routes.dart';
+import 'state_routes.dart';
 import 'subscriber_routes.dart';
 import 'wa_dispatch_routes.dart';
 import 'workbench_routes.dart';
@@ -42,6 +43,7 @@ List<ApiRoute> centralDomainRoutes(
     ...subscriberRoutes(services),
     ...financeRoutes(services),
     ...cycleRoutes(services),
+    ...stateRoutes(services),
     ...workbenchRoutes(services),
     ...externalActivationRoutes(services),
     ...auditCorrectionRoutes(services),

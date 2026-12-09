@@ -181,8 +181,10 @@ ApiError writeErrorToApi(Object error) {
         'تغيّر الصف منذ قراءته. أعد القراءة ثم حاول مجدداً.');
   }
   if (error is StateError) {
+    // رسائل StateError في الكتابة المالية عربية من قواعد النظام نفسه.
+    final reason = error.message.toString().trim();
     return ApiError(409, 'operation_rejected',
-        'تعذّر تنفيذ العملية على الحالة الحالية للبيانات.');
+        reason.isEmpty ? 'تعذّر تنفيذ العملية على الحالة الحالية للبيانات.' : reason);
   }
   throw error;
 }
