@@ -35,3 +35,10 @@ android {
         implementation 'androidx.annotation:annotation:1.8.2'
     }
 }
+
+// نفس هدف JVM للتطبيق (17) كي لا يختلف Kotlin (JDK 21 افتراضياً) عن Java 17
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
