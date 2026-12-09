@@ -9,12 +9,19 @@ import '../services/central/admin_api.dart';
 import '../services/central/central_api_client.dart';
 import '../services/central/central_bootstrap.dart';
 import '../services/central/central_session.dart';
+import 'server_trust_dialog.dart';
 
 /// الاتصال بالسيرفر المركزي: اقتران جهاز بالرمز (أو دخول الوكيل لأول جهاز)،
 /// وإدارة الأجهزة وحالة السيرفر لمن يملك الصلاحية. بنفس مكوّنات وألوان الشاشات
 /// القائمة؛ الشكل البصري النهائي ينتظر المرجع المعتمد للاقتران.
 class CentralConnectScreen extends StatefulWidget {
-  const CentralConnectScreen({super.key, this.bootstrap});
+  const CentralConnectScreen(
+      {super.key, this.bootstrap, this.firstRun = false, this.onDone});
+
+  /// أول تشغيل: لا رجوع للخلف؛ الدخول الافتراضي ببوابة FTTH، وبعد الاتصال
+  /// يظهر زر «إنهاء الإعداد والدخول» ينقل للتطبيق.
+  final bool firstRun;
+  final VoidCallback? onDone;
 
   /// للاختبارات.
   final CentralBootstrap? bootstrap;
@@ -50,6 +57,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.firstRun) _byCode = false;
     _load();
   }
 
@@ -65,6 +73,9 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
     final saved = await _boot.savedUrls();
     if (mounted && saved.isNotEmpty) {
       _urls.text = saved.join('، ');
+    } else if (mounted && Platform.isWindows && _urls.text.isEmpty) {
+      // حاسبة المكتب: السيرفر على نفس الجهاز افتراضياً.
+      _urls.text = 'https://127.0.0.1:4848';
     }
     final repos = _boot.repos;
     if (repos != null && AppState.i.centralMode) {
@@ -104,6 +115,10 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
   String _text(Object e) {
     if (e is CentralApiException) return e.message;
     if (e is CentralApiConfigException) return e.message;
+    if (e is CentralApiIdentityException) {
+      return Tr.t(
+          'هوية السيرفر غير مطابقة للمثبّتة. إن لم تغيّر شهادة السيرفر فقد يكون الاتصال غير آمن؛ وإن غيّرتَها فافصل الجهاز وأعد الاقتران وطابق البصمة.');
+    }
     if (e is CentralApiUnreachable) return Tr.t('تعذّر الوصول إلى السيرفر.');
     if (e is StateError) return e.message;
     return '$e';
@@ -123,6 +138,9 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
     try {
       final urls = _parsedUrls();
       if (urls.isEmpty) throw StateError(Tr.t('أدخل عنوان السيرفر'));
+      if (!await confirmServerIdentity(context, _boot, urls)) {
+        throw StateError(Tr.t('لم تُؤكَّد هوية السيرفر؛ لا اتصال.'));
+      }
       final info = await _boot.connect(
         urls,
         pairingCode: _byCode ? _code.text.trim() : null,
@@ -244,7 +262,12 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(Tr.t('السيرفر المركزي')), centerTitle: true),
+        appBar: AppBar(
+            automaticallyImplyLeading: !widget.firstRun,
+            title: Text(widget.firstRun
+                ? Tr.t('إعداد المكتب: السيرفر وبوابة FTTH')
+                : Tr.t('السيرفر المركزي')),
+            centerTitle: true),
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [
@@ -277,7 +300,8 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
         SegmentedButton<bool>(
           segments: [
             ButtonSegment(value: true, label: Text(Tr.t('رمز اقتران'))),
-            ButtonSegment(value: false, label: Text(Tr.t('دخول الوكيل'))),
+            ButtonSegment(
+                value: false, label: Text(Tr.t('دخول بوابة FTTH (الوكيل)'))),
           ],
           selected: {_byCode},
           onSelectionChanged: (v) => setState(() => _byCode = v.first),
@@ -293,7 +317,8 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
           TextField(
             controller: _user,
             textDirection: TextDirection.ltr,
-            decoration: InputDecoration(labelText: Tr.t('اسم المستخدم')),
+            decoration:
+                InputDecoration(labelText: Tr.t('رقم/اسم مستخدم بوابة FTTH')),
           ),
           const SizedBox(height: 8),
           TextField(
@@ -301,7 +326,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
             obscureText: _hide,
             textDirection: TextDirection.ltr,
             decoration: InputDecoration(
-              labelText: Tr.t('كلمة المرور'),
+              labelText: Tr.t('كلمة مرور بوابة FTTH'),
               suffixIcon: IconButton(
                 icon: Icon(_hide ? Icons.visibility_off : Icons.visibility),
                 onPressed: () => setState(() => _hide = !_hide),
@@ -337,6 +362,14 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
       const SizedBox(height: 14),
+      if (widget.firstRun && widget.onDone != null) ...[
+        FilledButton.icon(
+          onPressed: widget.onDone,
+          icon: const Icon(Icons.login_rounded),
+          label: Text(Tr.t('إنهاء الإعداد والدخول للتطبيق')),
+        ),
+        const SizedBox(height: 14),
+      ],
       Card(
         child: Column(children: [
           ListTile(

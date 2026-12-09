@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -20,9 +21,27 @@ class SecureCentralSessionStore
   ]);
 
   static const String tokenKey = 'milanoCentralTokenV1';
+  static const String pinPrefix = 'milanoCentralPinV1:';
   static const String credentialKey = 'milanoCentralDeviceV1';
 
   final FlutterSecureStorage _storage;
+
+  /// شهادة السيرفر المثبّتة (DER) لكل `host:port`؛ لا تُزامَن ولا تُنسخ.
+  Future<Uint8List?> readPin(String hostPort) async {
+    final raw = await _storage.read(key: '$pinPrefix$hostPort');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return Uint8List.fromList(base64Decode(raw));
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> savePin(String hostPort, Uint8List der) =>
+      _storage.write(key: '$pinPrefix$hostPort', value: base64Encode(der));
+
+  Future<void> clearPin(String hostPort) =>
+      _storage.delete(key: '$pinPrefix$hostPort');
 
   @override
   Future<String?> read() => _storage.read(key: tokenKey);

@@ -29,8 +29,51 @@ Copy-Item -Path (Join-Path $Src 'MilanoServerHost.exe') -Destination $dir -Force
 Copy-Item -Path (Join-Path $Src 'uninstall.ps1') -Destination $dir -Force
 # 3) data folder: administrators + SYSTEM only
 $o = & icacls.exe $data /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' 2>&1 | Out-String; if ($LASTEXITCODE -ne 0) { throw ('icacls failed: ' + $o.Trim()) }
-# 4) service (LocalSystem, auto start, restart on failure). Listens on loopback only (no firewall rule is opened).
+# 3b) server identity (R17): self-signed TLS certificate created ONCE per machine and kept across upgrades.
+# Clients pin this exact certificate after the user compares its SHA-256 fingerprint (no CA, no verification bypass).
+$tlsDir = Join-Path $data 'tls'; $certPem = Join-Path $tlsDir 'cert.pem'; $keyPem = Join-Path $tlsDir 'key.pem'
+function ToPem([string]$label, [byte[]]$der) {
+  $b64 = [Convert]::ToBase64String($der); $sb = New-Object System.Text.StringBuilder
+  [void]$sb.Append("-----BEGIN $label-----`n"); for ($i=0; $i -lt $b64.Length; $i+=64) { [void]$sb.Append($b64.Substring($i,[Math]::Min(64,$b64.Length-$i)) + "`n") }
+  [void]$sb.Append("-----END $label-----`n"); $sb.ToString()
+}
+$tlsOk = $false
+try {
+  if (-not ((Test-Path $certPem) -and (Test-Path $keyPem))) {
+    New-Item -ItemType Directory -Force -Path $tlsDir | Out-Null
+    $kp = New-Object System.Security.Cryptography.CngKeyCreationParameters
+    $kp.ExportPolicy = [System.Security.Cryptography.CngExportPolicies]::AllowPlaintextExport
+    $kp.Parameters.Add((New-Object System.Security.Cryptography.CngProperty('Length', [BitConverter]::GetBytes(2048), [System.Security.Cryptography.CngPropertyOptions]::None)))
+    $cng = [System.Security.Cryptography.CngKey]::Create([System.Security.Cryptography.CngAlgorithm]::Rsa, $null, $kp)
+    $rsa = New-Object System.Security.Cryptography.RSACng($cng)
+    $req = New-Object System.Security.Cryptography.X509Certificates.CertificateRequest('CN=MILANO ZEUS ELITE Server', $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    $san = New-Object System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder
+    $san.AddDnsName('localhost'); $san.AddDnsName($env:COMPUTERNAME); $san.AddIpAddress([Net.IPAddress]::Loopback)
+    foreach ($a in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { foreach ($u in $a.GetIPProperties().UnicastAddresses) { if ($u.Address.AddressFamily -eq 'InterNetwork') { try { $san.AddIpAddress($u.Address) } catch {} } } }
+    $req.CertificateExtensions.Add($san.Build())
+    $req.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension($false,$false,0,$true)))
+    $cert = $req.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddYears(10))
+    # PKCS#8 private key blob -> PEM (PKCS#8 DER is what the CNG Pkcs8PrivateBlob export returns)
+    $key8 = $cng.Export([System.Security.Cryptography.CngKeyBlobFormat]::Pkcs8PrivateBlob)
+    [IO.File]::WriteAllText($keyPem,  (ToPem 'PRIVATE KEY' $key8), (New-Object System.Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText($certPem, (ToPem 'CERTIFICATE' $cert.RawData), (New-Object System.Text.UTF8Encoding($false)))
+    Log 'server TLS identity created'
+  }
+  $tlsOk = (Test-Path $certPem) -and (Test-Path $keyPem)
+} catch { Log ('WARNING: TLS identity could not be created: ' + $_.Exception.Message + ' -> the server stays on loopback only') }
+$fp = $null; $thumb = $null
+if ($tlsOk) {
+  $der = [Convert]::FromBase64String(((Get-Content -Raw $certPem) -replace '-----[A-Z ]+-----','' -replace '\s',''))
+  $fp = (([Security.Cryptography.SHA256]::Create().ComputeHash($der) | ForEach-Object { $_.ToString('X2') }) -join ':')
+  $thumb = (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (,$der)).Thumbprint
+  $pub = Join-Path $env:PUBLIC 'Documents\MILANO-ZEUS-server-fingerprint.txt'
+  "MILANO ZEUS ELITE server certificate SHA-256 fingerprint`r`n$fp`r`nCompare it with the fingerprint shown on the phone/PC when it first connects." | Set-Content -Path $pub -Encoding UTF8
+  Set-Content -Path (Join-Path $data 'server-fingerprint.txt') -Value $fp -Encoding ASCII
+  Log ('server certificate SHA-256: ' + $fp)
+}
+# 4) service (LocalSystem, auto start, restart on failure). With TLS it listens on the LAN (firewall: Private/Domain profiles, local subnet only); without TLS it stays on loopback.
 $bin = '"{0}\MilanoServerHost.exe" --exe "{0}\server\wakeel_app.exe" --stop-file "{1}\stop" --log "{1}\host.log" -- --database "{1}\milano.db" --stop-file "{1}\stop"' -f $dir,$data
+if ($tlsOk) { $bin += (' --bind 0.0.0.0 --allow-lan --tls-cert "{0}" --tls-key "{1}"' -f $certPem,$keyPem) }
 if (-not $existing) {
   # New-Service passes the binary path verbatim (sc.exe + PowerShell 5.1 mangles embedded quotes -> "Command line option syntax error")
   New-Service -Name $svc -BinaryPathName $bin -DisplayName 'MILANO ZEUS Central Server' -StartupType Automatic -Description 'MILANO ZEUS ELITE central server (office primary)' | Out-Null
@@ -42,18 +85,34 @@ if (-not $existing) {
 $o = & sc.exe failure $svc reset= 600 actions= restart/5000/restart/30000 2>&1 | Out-String; Log ('sc failure: ' + ($o -replace '\s+',' ').Trim())
 if (-not (Get-Service -Name $svc -ErrorAction SilentlyContinue)) { throw 'service registration failed' }
 Log 'service registered'
+# LAN firewall rule only with TLS: Private/Domain profiles, local subnet only (never Public, never the internet).
+$ruleName = 'MILANO ZEUS Server (LAN, TLS)'
+Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+if ($tlsOk) {
+  New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort 4848 -Profile Private,Domain -RemoteAddress LocalSubnet -Program "$dir\server\wakeel_app.exe" | Out-Null
+  Log 'firewall rule created: TCP 4848, Private/Domain, local subnet'
+}
 Start-Service $svc
 # 5) verify the API answers (bounded)
 $ok = $false
+$healthScheme = 'http'
+if ($tlsOk) {
+  # accept ONLY the certificate we just generated (thumbprint match), for this local probe
+  Add-Type -TypeDefinition 'using System.Net.Security;using System.Security.Cryptography.X509Certificates;public static class MzePin{public static string Thumb;public static RemoteCertificateValidationCallback Callback=Check;static bool Check(object s,X509Certificate c,X509Chain ch,SslPolicyErrors e){return c!=null && new X509Certificate2(c).Thumbprint==Thumb;}}' -ErrorAction SilentlyContinue
+  [MzePin]::Thumb = $thumb
+  [Net.ServicePointManager]::ServerCertificateValidationCallback = [MzePin]::Callback
+  $healthScheme = 'https'
+}
 for ($i=0; $i -lt 30 -and -not $ok; $i++) {
   Start-Sleep -Seconds 1
-  try { $r = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:4848/api/v1/health' -TimeoutSec 2; if ($r.StatusCode -eq 200) { $ok = $true } } catch {}
+  try { $r = Invoke-WebRequest -UseBasicParsing -Uri ($healthScheme + '://127.0.0.1:4848/api/v1/health') -TimeoutSec 2; if ($r.StatusCode -eq 200) { $ok = $true } } catch {}
 }
-if ($ok) { Log 'server health: OK' } else { Log 'WARNING: service started but /api/v1/health did not answer within 30s. See host.log in the data folder.' }
+if ($ok) { Log ('server health: OK (' + $healthScheme + ')') } else { Log 'WARNING: service started but /api/v1/health did not answer within 30s. See host.log in the data folder.' }
 # 6) shortcuts
 $ws = New-Object -ComObject WScript.Shell
 $sm = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'
 $lnk = $ws.CreateShortcut((Join-Path $sm 'MILANO ZEUS ELITE.lnk')); $lnk.TargetPath = "$dir\app\wakeel_app.exe"; $lnk.WorkingDirectory = "$dir\app"; $lnk.Save()
 $lnk2 = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'MILANO ZEUS ELITE.lnk')); $lnk2.TargetPath = "$dir\app\wakeel_app.exe"; $lnk2.WorkingDirectory = "$dir\app"; $lnk2.Save()
+if ($tlsOk) { Log 'Pair phones/PCs using https://<this-PC-IP>:4848 and compare the fingerprint above (also saved in Public Documents).' }
 Log "install done (health_ok=$ok)"
 if ($ok) { exit 0 } else { exit 3 }

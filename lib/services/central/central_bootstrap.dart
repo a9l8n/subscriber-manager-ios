@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,6 +15,8 @@ import 'central_read_cache.dart';
 import 'central_repositories.dart';
 import 'central_session.dart';
 import 'secure_session_store.dart';
+import 'server_identity.dart';
+import '../../server/tls.dart';
 
 /// إعداد الاتصال المحفوظ على الجهاز: عناوين السيرفر (LAN ثم Tailscale) فقط.
 /// لا أسرار هنا؛ الرمز وسر الجهاز في التخزين المحمي.
@@ -63,9 +67,40 @@ class CentralBootstrap {
     }
   }
 
+  /// عند وجود شهادة مثبّتة لأي عنوان HTTPS لا يُوثق بجذور النظام: الشهادة
+  /// المعروضة يجب أن تطابق المثبّتة حرفياً. بلا تثبيت تبقى جذور النظام.
+  Future<CertificateVerifier?> _verifier(List<Uri> urls) async {
+    final pins = <Uint8List>[];
+    for (final url in urls.where((u) => u.scheme == 'https')) {
+      final pin = await _store.readPin(serverPinKey(url));
+      if (pin != null) pins.add(pin);
+    }
+    return pins.isEmpty ? null : CertificatePinSet(pins).allows;
+  }
+
+  /// عناوين HTTPS غير المثبّتة بعد: يقرأ شهادة أولها ليؤكدها المستخدم.
+  /// null = لا حاجة لتأكيد (لا HTTPS، أو كلها مثبّتة).
+  Future<(Uri, ServerCertificateProbe)?> pendingTrust(List<Uri> urls) async {
+    for (final url in urls.where((u) => u.scheme == 'https')) {
+      if (await _store.readPin(serverPinKey(url)) == null) {
+        return (url, await probeServerCertificate(url));
+      }
+    }
+    return null;
+  }
+
+  /// بعد مطابقة المستخدم للبصمة.
+  Future<void> trustServer(Uri url, ServerCertificateProbe probe) =>
+      _store.savePin(serverPinKey(url), probe.der);
+
+  @visibleForTesting
+  Future<CentralRepositories> buildForTest(List<Uri> urls) => _build(urls);
+
   Future<CentralRepositories> _build(List<Uri> urls) async {
     final client = CentralApiClient(
-        config: CentralApiConfig(urls), tokens: _store);
+        config: CentralApiConfig(urls),
+        tokens: _store,
+        verifyCertificate: await _verifier(urls));
     return CentralRepositories(
         client: client, store: _store, cache: await _readCache());
   }
@@ -128,12 +163,16 @@ class CentralBootstrap {
 
   Future<void> disconnect() async {
     final current = repos;
+    final urls = await savedUrls();
     try {
       await current?.session.logout();
     } catch (_) {}
     // يُحذف الاقتران فقط؛ علامة الاعتماد تبقى فلا عودة للعمل المحلي.
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(configKey);
+    for (final url in urls.where((u) => u.scheme == 'https')) {
+      await _store.clearPin(serverPinKey(url));
+    }
     try {
       await (current?.cache ?? _cache)?.clear();
     } catch (_) {}

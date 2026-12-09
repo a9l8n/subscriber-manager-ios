@@ -9,6 +9,7 @@ import '../services/app_state.dart';
 import '../services/central/central_bootstrap.dart';
 import '../services/cloud_backup_service.dart';
 import '../services/local_auth.dart';
+import 'central_connect_screen.dart';
 import 'shell.dart';
 
 class AuthGate extends StatefulWidget {
@@ -76,7 +77,16 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
             builder: (context, _) {
               final auth = LocalAuthService.instance;
               if (auth.authenticated) return const Shell();
-              return LocalAccessScreen(isSetup: !auth.hasAccount);
+              if (!auth.hasAccount) {
+                // لا حساب محلي بديل للمالك: الهوية من بوابة FTTH عبر السيرفر
+                // المركزي. الجهاز المربوط يدخل مباشرة؛ غير المربوط يُعدّ أولاً.
+                if (CentralBootstrap.instance.configured) return const Shell();
+                return CentralConnectScreen(
+                  firstRun: true,
+                  onDone: () => setState(() {}),
+                );
+              }
+              return LocalAccessScreen(isSetup: false);
             },
           );
         },
