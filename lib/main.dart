@@ -55,6 +55,40 @@ Future<void> main() async {
   runApp(const WakeelApp());
 }
 
+/// شريط ثابت: البيانات من المخبأ المشفّر والكتابة موقوفة حتى عودة السيرفر.
+class _StaleBanner extends StatelessWidget {
+  const _StaleBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final at = AppState.i.centralFetchedAt?.add(const Duration(hours: 3));
+    final when = at == null
+        ? ''
+        : ' — آخر تحديث ${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')} '
+            '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Material(
+        color: const Color(0xFFB45309),
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Text(
+              'السيرفر غير متاح: البيانات غير محدثة والعمليات المالية موقوفة$when',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class WakeelApp extends StatelessWidget {
   const WakeelApp({super.key});
   @override
@@ -76,6 +110,11 @@ class WakeelApp extends StatelessWidget {
               GlobalWidgetsLocalizations.delegate,
               GlobalCupertinoLocalizations.delegate,
             ],
+            builder: (context, child) => Column(children: [
+              if (AppState.i.centralMode && AppState.i.centralStale)
+                const _StaleBanner(),
+              Expanded(child: child ?? const SizedBox.shrink()),
+            ]),
             home: const AuthGate(),
           );
         },

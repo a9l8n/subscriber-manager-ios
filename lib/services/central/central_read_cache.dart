@@ -42,6 +42,7 @@ class CentralReadCache {
   /// قراءات العرض فقط. الجلسات والأجهزة والنسخ الاحتياطية لا تُخبأ.
   static const List<String> cacheablePrefixes = [
     '/api/v1/subscribers',
+    '/api/v1/state/snapshot',
     '/api/v1/finance/',
     '/api/v1/inventory/',
   ];

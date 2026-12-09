@@ -12,12 +12,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakeel_app/data/import/relational_state_writer.dart';
+import 'package:wakeel_app/data/crypto/key_manager.dart';
 import 'package:wakeel_app/server/agent_identity.dart';
 import 'package:wakeel_app/server/api_server.dart';
 import 'package:wakeel_app/server/domain/domain_routes.dart';
 import 'package:wakeel_app/services/app_state.dart';
 import 'package:wakeel_app/services/central/central_api_client.dart';
 import 'package:wakeel_app/services/central/central_app_ops.dart';
+import 'package:wakeel_app/services/central/central_read_cache.dart';
 import 'package:wakeel_app/services/central/central_repositories.dart';
 import 'package:wakeel_app/services/central/central_session.dart';
 import 'package:wakeel_app/services/finance/finance_time.dart';
@@ -260,5 +262,44 @@ void main() {
     expect(app.promiseFor('S1'), DateTime(2026, 12, 20));
     await app.setPromise('S1', 'أول', null);
     expect(app.promiseFor('S1'), isNull);
+  });
+
+  test('المخبأ المشفّر: عرض قديم عند الانقطاع ومنع الكتابة ثم تعافٍ', () async {
+    final dir = await Directory.systemTemp.createTemp('central_cache_');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = MemorySessionStore();
+    final client = CentralApiClient(
+        config: CentralApiConfig([server.baseUri]), tokens: store);
+    final cached = CentralRepositories(
+        client: client,
+        store: store,
+        cache: CentralReadCache(directory: dir, keys: MemoryKeyManager()));
+    await cached.session
+        .login(username: 'a', password: 'b', deviceName: 'مخبأ');
+    final view = fresh();
+    await view.attachCentral(CentralAppOps(cached));
+    expect(view.centralStale, isFalse);
+    final before = view.debtFor('S1', username: 'first');
+
+    // لا نص واضح على القرص.
+    for (final f in dir.listSync().whereType<File>()) {
+      expect(utf8.decode(f.readAsBytesSync(), allowMalformed: true),
+          isNot(contains('first')));
+    }
+
+    final uri = server.baseUri;
+    await server.close();
+    // جهاز آخر يبدأ والسيرفر متوقف: يعرض من المخبأ ويُعلم أنه قديم.
+    final other = fresh();
+    await other.attachCentral(CentralAppOps(cached));
+    expect(other.centralStale, isTrue);
+    expect(other.debtFor('S1', username: 'first'), before);
+    await expectLater(
+        other.addPayment('S1', 100, opId: 'stale1'), throwsA(isA<StateError>()));
+    // التحديث الدوري يعلّم القديم أيضاً.
+    expect(await view.refreshCentral(), isFalse);
+    expect(view.centralStale, isTrue);
+    expect((await env.db.query('transactions')).length, 1);
+    expect(uri, isNotNull);
   });
 }

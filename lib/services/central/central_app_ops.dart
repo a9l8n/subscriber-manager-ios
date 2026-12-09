@@ -10,12 +10,25 @@ class CentralSnapshot {
     required this.state,
     required this.subscriptions,
     this.syncedAt,
+    this.fromCache = false,
+    this.fetchedAt,
   });
 
   final String revision;
   final Map<String, dynamic> state;
   final List<Map<String, dynamic>> subscriptions;
   final DateTime? syncedAt;
+
+  /// من المخبأ المشفّر لا من السيرفر: قديمة، للعرض فقط.
+  final bool fromCache;
+
+  /// وقت جلب هذه اللقطة من السيرفر.
+  final DateTime? fetchedAt;
+}
+
+/// تعذّر الوصول للسيرفر أثناء تحديث دوري: العرض الحالي يبقى لكنه غير محدّث.
+class CentralOfflineRead implements Exception {
+  const CentralOfflineRead();
 }
 
 /// خطأ بنص عربي مناسب للعرض مباشرة في الواجهات الحالية (تلتقط `StateError`).
@@ -65,10 +78,28 @@ class CentralAppOps {
 
   Future<CentralSnapshot?> snapshot({String? known}) async {
     try {
-      final data = await repos.client.get('/api/v1/state/snapshot',
-          query: {if (known != null) 'known': known});
+      Map<String, dynamic> data;
+      var fromCache = false;
+      DateTime? fetchedAt;
+      final cache = repos.cache;
+      if (known == null && cache != null) {
+        final read = await cache.get(repos.client, '/api/v1/state/snapshot');
+        data = read.data;
+        fromCache = read.fromCache;
+        fetchedAt = read.fetchedAt;
+      } else {
+        try {
+          data = await repos.client
+              .get('/api/v1/state/snapshot', query: known == null ? null : {'known': known});
+        } on CentralApiUnreachable {
+          throw const CentralOfflineRead();
+        }
+        fetchedAt = DateTime.now().toUtc();
+      }
       if (data['unchanged'] == true) return null;
       return CentralSnapshot(
+        fromCache: fromCache,
+        fetchedAt: fetchedAt,
         revision: '${data['revision']}',
         state: Map<String, dynamic>.from(data['state'] as Map),
         subscriptions: [
@@ -77,6 +108,8 @@ class CentralAppOps {
         ],
         syncedAt: DateTime.tryParse('${data['portalSyncedAt'] ?? ''}'),
       );
+    } on CentralOfflineRead {
+      rethrow;
     } catch (error) {
       throw _userFacing(error);
     }

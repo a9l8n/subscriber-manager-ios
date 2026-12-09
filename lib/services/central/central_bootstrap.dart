@@ -1,7 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/crypto/key_manager.dart';
 import '../app_state.dart';
 import 'central_api_client.dart';
 import 'central_app_ops.dart';
@@ -43,10 +47,27 @@ class CentralBootstrap {
 
   bool get configured => repos != null;
 
-  CentralRepositories _build(List<Uri> urls, {CentralReadCache? cache}) {
+  CentralReadCache? _cache;
+
+  /// مخبأ القراءة المشفّر: مفتاحه في التخزين المحمي ومجلده في بيانات التطبيق.
+  Future<CentralReadCache?> _readCache() async {
+    if (_cache != null) return _cache;
+    try {
+      final dir = await getApplicationSupportDirectory();
+      return _cache = CentralReadCache(
+        directory: Directory('${dir.path}${Platform.pathSeparator}central_cache'),
+        keys: const SecureStorageKeyManager(keyName: 'milano_central_read_cache'),
+      );
+    } catch (_) {
+      return null; // بلا مخبأ: عند الانقطاع لا عرض، ولا كتابة أيضاً.
+    }
+  }
+
+  Future<CentralRepositories> _build(List<Uri> urls) async {
     final client = CentralApiClient(
         config: CentralApiConfig(urls), tokens: _store);
-    return CentralRepositories(client: client, store: _store, cache: cache);
+    return CentralRepositories(
+        client: client, store: _store, cache: await _readCache());
   }
 
   /// يحفظ العناوين بعد التحقق من سلامتها (HTTPS أو شبكة خاصة).
@@ -66,7 +87,7 @@ class CentralBootstrap {
     required String deviceName,
     String platform = 'unknown',
   }) async {
-    final built = _build(urls);
+    final built = await _build(urls);
     final session = CentralSessionService(
         client: built.client, store: _store);
     final info = pairingCode != null
@@ -88,7 +109,7 @@ class CentralBootstrap {
   Future<bool> tryAttach(AppState app) async {
     final urls = await savedUrls();
     if (urls.isEmpty) return false;
-    final built = _build(urls);
+    final built = await _build(urls);
     repos = built;
     final prefs = await AppState.loadDevicePrefs();
     await app.attachCentral(CentralAppOps(built),
@@ -106,6 +127,9 @@ class CentralBootstrap {
     } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(configKey);
+    try {
+      await (current?.cache ?? _cache)?.clear();
+    } catch (_) {}
     repos = null;
   }
 }

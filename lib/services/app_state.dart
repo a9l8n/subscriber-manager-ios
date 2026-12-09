@@ -611,6 +611,12 @@ class AppState extends ChangeNotifier {
 
   bool get centralMode => _central != null;
 
+  /// البيانات المعروضة قديمة (السيرفر غير متاح): للعرض فقط ولا كتابة.
+  bool centralStale = false;
+
+  /// وقت آخر جلب ناجح من السيرفر لما يُعرض الآن.
+  DateTime? centralFetchedAt;
+
   /// مفاتيح تخص هذا الجهاز وحده (مظهر وتنقل وسجل إشعارات…)، وأي مفتاح غير معروف
   /// للسيرفر. ما عداها إعدادات مشتركة أو بيانات يملكها السيرفر.
   static bool isDeviceKey(String key) {
@@ -681,8 +687,27 @@ class AppState extends ChangeNotifier {
   Future<bool> refreshCentral({bool force = false}) async {
     final ops = _central;
     if (ops == null) return false;
-    final snapshot = await ops.snapshot(known: force ? null : _centralRevision);
-    if (snapshot == null) return false;
+    final CentralSnapshot? snapshot;
+    try {
+      snapshot = await ops.snapshot(known: force ? null : _centralRevision);
+    } on CentralOfflineRead {
+      if (!centralStale) {
+        centralStale = true;
+        notifyListeners();
+      }
+      return false;
+    }
+    if (snapshot == null) {
+      if (centralStale) {
+        centralStale = false;
+        centralFetchedAt = DateTime.now().toUtc();
+        notifyListeners();
+        return true;
+      }
+      return false;
+    }
+    centralStale = snapshot.fromCache;
+    centralFetchedAt = snapshot.fetchedAt;
     final state = Map<String, dynamic>.from(snapshot.state);
     final merged = Map<String, dynamic>.from(_map(state['settings']))
       ..addAll(_devicePrefs);
@@ -704,7 +729,8 @@ class AppState extends ChangeNotifier {
     _dataVersion++;
     lastRefreshAt = snapshot.syncedAt;
     subs = _mergePortal(snapshot.subscriptions);
-    _centralRevision = snapshot.revision;
+    // لقطة المخبأ لا تُعدّ مرجع مراجعة: أول اتصال ناجح يجلب كاملاً.
+    _centralRevision = snapshot.fromCache ? null : snapshot.revision;
     notifyListeners();
     return true;
   }
@@ -713,6 +739,16 @@ class AppState extends ChangeNotifier {
   /// يُظهَر كفشل للعملية؛ العرض يلحق بالدورة التالية.
   Future<T> _viaCentral<T>(Future<T> Function(CentralAppOps ops) run) async {
     final ops = _central!;
+    if (centralStale) {
+      // قد يكون السيرفر عاد: حدّث أولاً، وإلا فالبيانات غير محدثة ولا كتابة.
+      try {
+        await refreshCentral(force: true);
+      } catch (_) {}
+      if (centralStale) {
+        throw StateError(
+            'البيانات المعروضة غير محدّثة (السيرفر المركزي غير متاح). لا تُنفَّذ العمليات المالية حتى عودته.');
+      }
+    }
     final result = await run(ops);
     try {
       await refreshCentral(force: true);
