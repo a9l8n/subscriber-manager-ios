@@ -102,7 +102,8 @@ class WakeelApp extends StatelessWidget {
           return MaterialApp(
             title: 'إدارة المشتركين',
             debugShowCheckedModeBanner: false,
-            theme: AppTheme.lightFor(AppState.i.settings['themeAccent']),
+            theme: AppTheme.lightFor(AppState.i.settings['themeAccent'],
+                id: AppState.i.settings['themeName'] ?? 'midnight'),
             darkTheme: AppTheme.darkFor(AppState.i.settings['themeName'],
                 AppState.i.settings['themeAccent']),
             themeMode: isDark ? ThemeMode.dark : ThemeMode.light,

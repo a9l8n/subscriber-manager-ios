@@ -443,15 +443,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('ثيم الوضع الداكن',
+          const Text('الثيم',
               style: TextStyle(fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final p in AppTheme.palettes)
-                GestureDetector(
+              for (final dark in AppTheme.palettes)
+                Builder(builder: (_) {
+                  final p = settings['themeMode'] == 'dark'
+                      ? dark
+                      : AppTheme.lightPaletteById(dark.id);
+                  return GestureDetector(
                   onTap: () => _toggle('themeName', p.id),
                   child: Container(
                     width: 74,
@@ -485,7 +489,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           style: TextStyle(color: p.text, fontSize: 10.5)),
                     ]),
                   ),
-                ),
+                  );
+                }),
             ],
           ),
           const SizedBox(height: 14),

@@ -34,6 +34,32 @@ class AppTheme {
         Color(0xFFFBE8F1), Color(0xFFD3A3BC), Color(0xFF3B2032)),
   ];
 
+  /// اللوحات الفاتحة المقابلة للست الداكنة (اعتمدها المالك في V8): لكل ثيم
+  /// خلفية وإطار ونص ولون أساسي بهويته، على سطح أبيض نظيف.
+  static const lightPalettes = <String, ThemePalette>{
+    'midnight': ThemePalette('midnight', 'منتصف الليل', Color(0xFFF3F6FF),
+        Color(0xFFFFFFFF), Color(0xFFD5DEF3), Color(0xFF2F5FD8),
+        Color(0xFFFFFFFF), Color(0xFF0F1A33), Color(0xFF4F5F80), Color(0xFFE6ECFB)),
+    'emerald': ThemePalette('emerald', 'زمردي', Color(0xFFF1F9F6),
+        Color(0xFFFFFFFF), Color(0xFFCFE6DD), Color(0xFF0B7F5C),
+        Color(0xFFFFFFFF), Color(0xFF0B2A22), Color(0xFF47685D), Color(0xFFDDF0E8)),
+    'violet': ThemePalette('violet', 'بنفسجي', Color(0xFFF6F3FF),
+        Color(0xFFFFFFFF), Color(0xFFDDD3F5), Color(0xFF6440DC),
+        Color(0xFFFFFFFF), Color(0xFF1F1540), Color(0xFF5B5078), Color(0xFFE9E2FA)),
+    'graphite': ThemePalette('graphite', 'فحمي', Color(0xFFF4F5F7),
+        Color(0xFFFFFFFF), Color(0xFFD9DCE2), Color(0xFF47566F),
+        Color(0xFFFFFFFF), Color(0xFF16181D), Color(0xFF555B66), Color(0xFFE6E8EC)),
+    'sunset': ThemePalette('sunset', 'غروب', Color(0xFFFFF6F0),
+        Color(0xFFFFFFFF), Color(0xFFF2D9CB), Color(0xFFB84A12),
+        Color(0xFFFFFFFF), Color(0xFF3A1A0C), Color(0xFF7A5442), Color(0xFFFBE7DA)),
+    'rose': ThemePalette('rose', 'وردي', Color(0xFFFFF3F8),
+        Color(0xFFFFFFFF), Color(0xFFF3D0E0), Color(0xFFB92A68),
+        Color(0xFFFFFFFF), Color(0xFF3D1028), Color(0xFF7A4A62), Color(0xFFFBE1EC)),
+  };
+
+  static ThemePalette lightPaletteById(Object? id) =>
+      lightPalettes['$id'] ?? lightPalettes['midnight']!;
+
   /// ألوان رئيسية مخصصة (قيم ARGB)
   static const accents = <int>[
     0xFF5B8CFF, 0xFF2FD39A, 0xFF8E6BFF, 0xFFFF8A4C, 0xFFFF6FA8, 0xFF22D3EE,
@@ -78,8 +104,8 @@ class AppTheme {
   /// مخطط الألوان فقط (بلا خطوط) — يستعمله الاختبار دون جلب خطوط من الشبكة.
   static ColorScheme darkScheme(Object? id, Object? accent) =>
       darkFor(id, accent, schemeOnly: true).colorScheme;
-  static ColorScheme lightScheme(Object? accent) =>
-      lightFor(accent, schemeOnly: true).colorScheme;
+  static ColorScheme lightScheme(Object? accent, {Object? id}) =>
+      lightFor(accent, id: id, schemeOnly: true).colorScheme;
 
   static ThemeData darkFor(Object? id, Object? accent,
       {bool schemeOnly = false}) {
@@ -97,7 +123,23 @@ class AppTheme {
     );
   }
 
-  static ThemeData lightFor(Object? accent, {bool schemeOnly = false}) {
+  /// الفاتح: [id] يختار اللوحة الفاتحة المقابلة للثيم؛ بدونه يبقى السلوك القديم.
+  static ThemeData lightFor(Object? accent,
+      {Object? id, bool schemeOnly = false}) {
+    if (id != null) {
+      final p = lightPaletteById(id);
+      final a = _fit(_accent(accent) ?? p.primary, p.surface, lighten: false);
+      return _build(
+        schemeOnly: schemeOnly,
+        brightness: Brightness.light,
+        primary: a,
+        onPrimary: _on(a),
+        background: p.bg,
+        surface: p.surface,
+        outline: p.outline,
+        text: p.text,
+      );
+    }
     final base = _accent(accent) ?? const Color(0xFF2F6BE8);
     const white = Color(0xFFFFFFFF);
     final a = _fit(base, white, lighten: false, min: 4.5);

@@ -36,4 +36,36 @@ void main() {
           Colors.white);
     });
   });
+
+  group('اللوحات الفاتحة الست: تباين مقروء وهوية مميزة', () {
+    test('ست لوحات تقابل الداكنة بنفس المعرّفات', () {
+      expect(AppTheme.lightPalettes.keys.toSet(),
+          {for (final p in AppTheme.palettes) p.id});
+    });
+
+    for (final p in AppTheme.lightPalettes.values) {
+      test('فاتح: ${p.name}', () {
+        expect(_contrast(p.text, p.surface), greaterThanOrEqualTo(7));
+        expect(_contrast(p.text, p.bg), greaterThanOrEqualTo(7));
+        expect(_contrast(p.muted, p.surface), greaterThanOrEqualTo(4.5));
+        expect(_contrast(p.primary, p.surface), greaterThanOrEqualTo(4.5));
+        expect(_contrast(p.onPrimary, p.primary), greaterThanOrEqualTo(4.5));
+        for (final c in semantic) {
+          expect(_contrast(AppTheme.legible(c, p.surface), p.surface),
+              greaterThanOrEqualTo(4.5));
+        }
+        final scheme = AppTheme.lightScheme(null, id: p.id);
+        expect(scheme.brightness, Brightness.light);
+        expect(_contrast(scheme.onPrimary, scheme.primary),
+            greaterThanOrEqualTo(4.5));
+      });
+    }
+
+    test('كل ثيم فاتح له هوية لونية مختلفة', () {
+      final primaries = {for (final p in AppTheme.lightPalettes.values) p.primary};
+      final backgrounds = {for (final p in AppTheme.lightPalettes.values) p.bg};
+      expect(primaries, hasLength(6));
+      expect(backgrounds, hasLength(6));
+    });
+  });
 }
