@@ -233,7 +233,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             : 'تم حفظ النسخة الاحتياطية؛ اختر iCloud Drive أو Google Drive من نافذة الملفات',
       );
     } catch (e) {
-      if (mounted) _message('ما نجح حفظ النسخة: $e');
+      if (mounted) _message(Tr.p('ما نجح حفظ النسخة: {0}', [e]));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -273,8 +273,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         builder: (dialogContext) => AlertDialog(
           title: Text(Tr.t('استعادة نسخة التطبيق السابق')),
           content: Text(
-            'النسخة تحتوي على $customers مشترك و$transactions حركة. '
-            'اختر دمجها مع البيانات الحالية أو استبدالها. عند الاستبدال تُحفظ نسخة رجوع محلية أولاً.',
+            Tr.p('النسخة تحتوي على {0} مشترك و{1} حركة. ', [customers, transactions]) +
+            Tr.t('اختر دمجها مع البيانات الحالية أو استبدالها. عند الاستبدال تُحفظ نسخة رجوع محلية أولاً.'),
           ),
           actions: [
             TextButton(
@@ -309,7 +309,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } on FormatException catch (e) {
       if (mounted) _message(e.message);
     } catch (e) {
-      if (mounted) _message('ما نجحت استعادة النسخة: $e');
+      if (mounted) _message(Tr.p('ما نجحت استعادة النسخة: {0}', [e]));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -322,7 +322,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       list = await CloudBackupService.instance.listDriveSnapshots();
     } catch (e) {
-      if (mounted) _message('ما نجح جلب النسخ: $e');
+      if (mounted) _message(Tr.p('ما نجح جلب النسخ: {0}', [e]));
       return;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -391,9 +391,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         builder: (dialogContext) => AlertDialog(
           title: Text(Tr.t('استعادة من Google Drive')),
           content: Text(
-            'النسخة تحتوي على ${(backup['customers'] as List).length} مشترك و'
-            '${(backup['transactions'] as List).length} حركة. دمج أو استبدال؟ '
-            'عند الاستبدال تُحفظ نسخة رجوع محلية أولاً.',
+            Tr.p('النسخة تحتوي على {0} مشترك و{1} حركة. ', [(backup['customers'] as List).length, (backup['transactions'] as List).length]) +
+            Tr.t('دمج أو استبدال؟ عند الاستبدال تُحفظ نسخة رجوع محلية أولاً.'),
           ),
           actions: [
             TextButton(
@@ -419,7 +418,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } on FormatException catch (e) {
       if (mounted) _message(e.message);
     } catch (e) {
-      if (mounted) _message('ما نجحت الاستعادة من Drive: $e');
+      if (mounted) _message(Tr.p('ما نجحت الاستعادة من Drive: {0}', [e]));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -598,7 +597,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final value = await showSmartAmountDialog<double>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(isDefault ? 'السعر الافتراضي لكل الباقات' : 'سعر $plan'),
+        title: Text(isDefault ? 'السعر الافتراضي لكل الباقات' : Tr.p('سعر {0}', [plan])),
         content: SmartAmountField(
           controller: controller,
           textAlign: TextAlign.right,
@@ -961,7 +960,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: Text(Tr.t('السعر الافتراضي لكل الباقات'),
                       textAlign: TextAlign.right),
                   subtitle: Text(
-                    '${NumberFormat('#,##0', 'en').format(AppState.i.planPrice(''))} د.ع — يُستخدم لأي باقة ما إلها سعر خاص',
+                    Tr.p('{0} د.ع — يُستخدم لأي باقة ما إلها سعر خاص', [NumberFormat('#,##0', 'en').format(AppState.i.planPrice(''))]),
                     textAlign: TextAlign.right,
                   ),
                   trailing: const Icon(Icons.edit_outlined),
@@ -1250,7 +1249,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   leading: const Icon(Icons.inventory_2_rounded),
                   title: Text(Tr.t('أرشيف الشهور')),
                   subtitle: Text(
-                      'الشهور المقفولة: ${AppState.i.closedPeriods.length}'),
+                      Tr.p('الشهور المقفولة: {0}', [AppState.i.closedPeriods.length])),
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -1261,7 +1260,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   leading: const Icon(Icons.fact_check_rounded),
                   title: Text(Tr.t('مركز العمليات المالية')),
                   subtitle: Text(
-                      'تحتاج مراجعة: ${AppState.i.reviewIntentCount} · معلّقة: ${AppState.i.pendingDebtIntentCount - AppState.i.reviewIntentCount}'),
+                      Tr.p('تحتاج مراجعة: {0} · معلّقة: {1}', [AppState.i.reviewIntentCount, AppState.i.pendingDebtIntentCount - AppState.i.reviewIntentCount])),
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -1421,8 +1420,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Widget provider(String title, String? at, String? error) {
                       final stamp = DateTime.tryParse(at ?? '');
                       final label = stamp == null ? 'لا رفع ناجح مؤكد' :
-                        'آخر رفع مؤكد: ${DateFormat('yyyy/MM/dd HH:mm', 'en').format(
-                          stamp.toUtc().add(const Duration(hours: 3)))} · بغداد';
+                        Tr.p('آخر رفع مؤكد: {0} · بغداد', [DateFormat('yyyy/MM/dd HH:mm', 'en').format(
+                          stamp.toUtc().add(const Duration(hours: 3)))]);
                       return ListTile(
                         leading: Icon(error == null ? Icons.cloud_outlined : Icons.cloud_off_outlined),
                         title: Text(title),
@@ -1574,7 +1573,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case 'النانو':
         return 'إعدادات الأجهزة';
       default:
-        return 'النسخة $appVersion';
+        return Tr.p('النسخة {0}', [appVersion]);
     }
   }
 
@@ -1625,7 +1624,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Text(
                   problem
                       ? (AppState.i.error ?? cloud.lastError ?? '')
-                      : 'البوابة متصلة · النسخة $appVersion',
+                      : Tr.p('البوابة متصلة · النسخة {0}', [appVersion]),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: color)),
@@ -1635,10 +1634,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 10),
         Row(children: [
           chip(Icons.cloud_done_outlined,
-              cloud.lastSuccess == null ? 'لا نسخة بعد' : 'نسخة: ${cloud.lastSuccess}'),
+              cloud.lastSuccess == null ? 'لا نسخة بعد' : Tr.p('نسخة: {0}', [cloud.lastSuccess])),
           const SizedBox(width: 6),
           chip(Icons.chat_outlined,
-              'واتساب: ${m == 'off' ? 'متوقف' : m == 'manual' ? 'يدوي' : 'تلقائي'}'),
+              Tr.p('واتساب: {0}', [m == 'off' ? Tr.t('متوقف') : m == 'manual' ? Tr.t('يدوي') : Tr.t('تلقائي')])),
         ]),
       ]),
     );

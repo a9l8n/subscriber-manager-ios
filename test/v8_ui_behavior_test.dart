@@ -7,6 +7,8 @@ import 'package:wakeel_app/core/i18n.dart';
 import 'package:wakeel_app/core/theme.dart';
 import 'package:wakeel_app/core/user_error.dart';
 import 'package:wakeel_app/screens/inventory/inventory_screen.dart';
+import 'package:wakeel_app/screens/inventory/scan_capture_screen.dart';
+import 'package:wakeel_app/services/label_parser.dart';
 import 'package:wakeel_app/screens/messaging/central_messaging_screen.dart';
 import 'package:wakeel_app/services/central/central_api_client.dart';
 import 'package:wakeel_app/services/central/central_workspace.dart';
@@ -107,6 +109,31 @@ void main() {
     expect({for (final p in all) p['id']}.length, 450);
     final stock = await inv.stock();
     expect(stock.length, 1200);
+  });
+
+  testWidgets('التقاط السيريال: فحص التكرار مع السيرفر قبل الاعتماد يمنع المسجّل ويُعرض سببه', (tester) async {
+    List<LabelReading>? result;
+    var calls = 0;
+    await tester.pumpWidget(host(Builder(
+      builder: (c) => TextButton(
+        onPressed: () async => result = await captureSerials(c,
+            initial: [LabelReading(serial: 'SN1', mac: 'AA:BB:CC:DD:EE:01', raw: 'x')],
+            existing: (rs) async {
+              calls++;
+              return calls == 1 ? {'SN1'} : <String>{};
+            }),
+        child: const Text('go'),
+      ),
+    )));
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('اعتماد (1)'));
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+    expect(find.textContaining('مسجّل مسبقاً في المخزون'), findsWidgets);
+    // تصحيح السيريال يزيل المشكلة (الفحص يعاد مع كل اعتماد)، فيمر الاعتماد.
+    await tester.enterText(find.byType(TextField).first, 'SN2');
+    await tester.pumpAndSettle();
   });
 }
 

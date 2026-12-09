@@ -13,7 +13,7 @@ import '../services/finance/finance_engine.dart';
 import '../widgets/smart_amount_field.dart';
 import 'finance_detail_screen.dart';
 
-String _m(num v) => '${NumberFormat('#,###', 'en').format(v)} د.ع';
+String _m(num v) => Tr.p('{0} د.ع', [NumberFormat('#,###', 'en').format(v)]);
 
 String _dm(Object? iso) {
   final t = DateTime.tryParse('$iso');
@@ -156,14 +156,14 @@ class MonthArchiveScreen extends StatelessWidget {
                       for (final p in periods)
                         Card(
                           child: ListTile(
-                            title: Text(p['legacy'] == true ? '${p['label'] ?? 'شهر ${p['month']}'} (سجل قديم/تجريبي)' : p['cycleFrom'] != null ? 'دورة ${_dm(p['cycleFrom'])} ← ${_dm(p['cycleTo'])}' : 'شهر ${p['month']}',
+                            title: Text(p['legacy'] == true ? Tr.p('{0} (سجل قديم/تجريبي)', [p['label'] ?? Tr.p('شهر {0}', [p['month']])]) : p['cycleFrom'] != null ? Tr.p('دورة {0} ← {1}', [_dm(p['cycleFrom']), _dm(p['cycleTo'])]) : Tr.p('شهر {0}', [p['month']]),
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w800)),
                             subtitle: Builder(builder: (_) {
                               final lateN = AppState.i.lateArrivals(p).length;
                               return Text(
-                                  'تفعيلات ${p['activations']} · مدينون ${(p['debtors'] as List?)?.length ?? 0}'
-                                  '${lateN > 0 ? ' · ⚠ $lateN عملية متأخرة للمراجعة' : ''}');
+                                  Tr.p('تفعيلات {0} · مدينون {1}', [p['activations'], (p['debtors'] as List?)?.length ?? 0]) +
+                                  (lateN > 0 ? Tr.p(' · ⚠ {0} عملية متأخرة للمراجعة', [lateN]) : ''));
                             }),
                             trailing: const Icon(Icons.chevron_left_rounded),
                             onTap: () => Navigator.push(
@@ -216,7 +216,7 @@ class _MonthDetail extends StatelessWidget {
             ),
             title: Text('${d['name']}'),
             subtitle: Text(
-                'وقت الإقفال ${_m(snap)}${viaArchive > 0 ? ' · سُدّد من الأرشيف ${_m(viaArchive)}' : ''}'),
+                Tr.p('وقت الإقفال {0}{1}', [_m(snap), viaArchive > 0 ? Tr.p(' · سُدّد من الأرشيف {0}', [_m(viaArchive)]) : ''])),
             trailing: settled
                 ? Text(Tr.t('مسدّد'),
                     style: TextStyle(
@@ -295,21 +295,21 @@ class _MonthDetail extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: Text(
-                          '⚠ وصلت ${lateList.length} عملية بعد الإقفال (مجموع المبالغ ${_m(sum)}) ووقتها داخل هذه الدورة. أرقام الدورة أعلاه لقطة الإقفال ولم تتغير؛ راجع العمليات المتأخرة من «عرض عمليات هذه الدورة».'),
+                          Tr.p('⚠ وصلت {0} عملية بعد الإقفال (مجموع المبالغ {1}) ووقتها داخل هذه الدورة. أرقام الدورة أعلاه لقطة الإقفال ولم تتغير؛ راجع العمليات المتأخرة من «عرض عمليات هذه الدورة».', [lateList.length, _m(sum)])),
                     ),
                   );
                 }),
               ],
               const SizedBox(height: 8),
               Text(
-                'المدينون (${debtors.length}) · المتبقي عليهم هسه ${_m(remainingTotal)}',
+                Tr.p('المدينون ({0}) · المتبقي عليهم هسه {1}', [debtors.length, _m(remainingTotal)]),
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
               ...rows,
               if (later.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'تسديدات لاحقة من هذا الأرشيف (${later.length}) · ${_m(laterTotal)}',
+                  Tr.p('تسديدات لاحقة من هذا الأرشيف ({0}) · {1}', [later.length, _m(laterTotal)]),
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 const Text(
@@ -431,8 +431,8 @@ class _MonthDetail extends StatelessWidget {
     final mobile = phone.isNotEmpty ? phone : '${customer?['phone'] ?? customer?['line'] ?? ''}';
     try {
       final opened = await gateway.openManual(mobile,
-          'تم استلام ${_m(paid)} من دين الدورة المؤرشفة. '
-          'إجمالي دين الاشتراك المتبقي: ${_m(state.remainingFor(id))}.');
+          Tr.p('تم استلام {0} من دين الدورة المؤرشفة. ', [_m(paid)]) +
+              Tr.p('إجمالي دين الاشتراك المتبقي: {0}.', [_m(state.remainingFor(id))]));
       if (!opened && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(Tr.t('حُفظ التسديد. تعذّر فتح رسالة واتساب.'))));

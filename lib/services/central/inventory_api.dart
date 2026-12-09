@@ -86,6 +86,18 @@ class InventoryApi {
           {required String idempotencyKey}) =>
       _write('POST', '/api/v1/inventory/counts', body, idempotencyKey);
 
+  Future<Map<String, dynamic>> countProposals({String? status}) =>
+      client.get('/api/v1/inventory/counts/proposals',
+          query: {if (status != null) 'status': status});
+
+  Future<Map<String, dynamic>> decideCount(String id, bool approve,
+          {String? note, required String idempotencyKey}) =>
+      _write(
+          'POST',
+          '/api/v1/inventory/counts/proposals/${Uri.encodeComponent(id)}/decision',
+          {'approve': approve, if (note != null) 'note': note},
+          idempotencyKey);
+
   Future<Map<String, dynamic>> purchaseInvoice(Map<String, Object?> body,
           {required String idempotencyKey}) =>
       _write('POST', '/api/v1/inventory/purchase-invoices', body,

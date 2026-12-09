@@ -9,6 +9,7 @@ import '../../services/central/central_bootstrap.dart';
 import '../../services/central/central_workspace.dart';
 import '../../services/finance/finance_ids.dart';
 import '../../services/label_parser.dart';
+import '../../services/printing/print_doc.dart';
 import '../../services/printing/print_docs.dart';
 import '../../widgets/z_filters.dart';
 import '../print_preview_screen.dart';
@@ -119,6 +120,17 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
   }
 }
+
+/// رسالة نجاح مع إجراء «طباعة» اختياري (قراءة فقط: لا حركة ولا تكرار).
+void _toastPrint(BuildContext c, String m, PrintDoc doc) => ScaffoldMessenger.of(c)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      content: Text(m),
+      action: SnackBarAction(label: Tr.t('طباعة'), onPressed: () => PrintPreviewScreen.open(c, doc))));
+
+String _docNo(String prefix, String opId) => '$prefix-${opId.length > 6 ? opId.substring(opId.length - 6).toUpperCase() : opId}';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -421,6 +433,7 @@ class _ProductsTabState extends State<ProductsTab> {
       _toast(context, Tr.t('أكمل الكمية والكلفة'));
       return;
     }
+    final opId = FinanceIds.next();
     final saved = await _run(
         context,
         () async => widget.inv.receive({
@@ -430,9 +443,22 @@ class _ProductsTabState extends State<ProductsTab> {
                 'serials': [for (final u in units) {'serial': u.serial, if (u.mac != null) 'mac': u.mac}]
               else
                 'quantity': quantity,
-            }, opId: FinanceIds.next()),
-        ok: Tr.t('تم الاستلام'));
-    if (saved) _reload();
+            }, opId: opId));
+    if (!saved) return;
+    if (mounted) {
+      _toastPrint(
+          context,
+          Tr.t('تم الاستلام'),
+          PrintDocs.stockReceipt(
+              number: _docNo('RC', opId),
+              date: DateTime.now(),
+              product: '${product['name']}',
+              quantity: tracked ? units.length.toDouble() : quantity,
+              unitCost: unitCost,
+              serials: [for (final u in units) if ((u.serial ?? '').isNotEmpty) u.serial!],
+              macs: [for (final u in units) if ((u.mac ?? '').isNotEmpty) u.mac!]));
+    }
+    _reload();
   }
 
   Future<void> _count(Map<String, dynamic> product, num current) async {
@@ -462,15 +488,75 @@ class _ProductsTabState extends State<ProductsTab> {
       _toast(context, Tr.t('أدخل الكمية والسبب'));
       return;
     }
+    var pending = false;
+    final opId = FinanceIds.next();
     final saved = await _run(
         context,
-        () async => widget.inv.count({
-              'productId': product['id'],
-              'countedQuantity': value,
-              'note': note.text.trim(),
-            }, opId: FinanceIds.next()),
-        ok: Tr.t('تم الجرد'));
-    if (saved) _reload();
+        () async {
+          final r = await widget.inv.count({
+            'productId': product['id'],
+            'countedQuantity': value,
+            'note': note.text.trim(),
+          }, opId: opId);
+          pending = r['status'] == 'pending_approval';
+        });
+    if (!saved) return;
+    if (mounted) {
+      _toastPrint(
+          context,
+          pending ? Tr.t('سُجّل الجرد وينتظر اعتماد التسوية') : Tr.t('تم الجرد'),
+          PrintDocs.countReport(
+              number: _docNo('CT', opId),
+              date: DateTime.now(),
+              rows: [(name: '${product['name']}', recorded: current.toDouble(), counted: value, reason: note.text.trim())]));
+    }
+    _reload();
+  }
+
+  /// مقترحات الجرد المعلّقة: الاعتماد/الرفض يُفرض على السيرفر (inventory.adjust).
+  Future<void> _proposals() async {
+    final names = {for (final p in await widget.inv.products()) '${p['id']}': '${p['name']}'};
+    final res = await widget.inv.countProposals(status: 'pending');
+    final items = [for (final i in (res['items'] as List? ?? const [])) Map<String, dynamic>.from(i as Map)];
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dc) => AlertDialog(
+        title: Text(Tr.t('مقترحات الجرد المعلّقة')),
+        content: SizedBox(
+          width: 420,
+          child: items.isEmpty
+              ? Text(Tr.t('لا توجد مقترحات معلّقة'))
+              : ListView(shrinkWrap: true, children: [
+                  for (final it in items)
+                    ListTile(
+                      title: Text(names['${it['productId']}'] ?? '${it['productId']}'),
+                      subtitle: Text(Tr.p('المسجّل {0} ← المعدود {1} · {2}', ['${it['recordedQuantity']}', '${it['countedQuantity']}', '${it['reason']}'])),
+                      trailing: Wrap(children: [
+                        IconButton(
+                          tooltip: Tr.t('اعتماد'),
+                          icon: const Icon(Icons.check_circle_outline),
+                          onPressed: () async {
+                            Navigator.pop(dc);
+                            final ok = await _run(context, () => widget.inv.decideCount('${it['id']}', true, opId: FinanceIds.next()), ok: Tr.t('تم اعتماد التسوية'));
+                            if (ok) _reload();
+                          },
+                        ),
+                        IconButton(
+                          tooltip: Tr.t('رفض'),
+                          icon: const Icon(Icons.cancel_outlined),
+                          onPressed: () async {
+                            Navigator.pop(dc);
+                            await _run(context, () => widget.inv.decideCount('${it['id']}', false, opId: FinanceIds.next()), ok: Tr.t('تم رفض المقترح'));
+                          },
+                        ),
+                      ]),
+                    ),
+                ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(dc), child: Text(Tr.t('إغلاق')))],
+      ),
+    );
   }
 
   Widget _dashboard(List<Map<String, dynamic>> products, Map<String, Map<String, dynamic>> stock) {
@@ -739,7 +825,10 @@ class _ProductsTabState extends State<ProductsTab> {
                       ZSortOpt('priceDesc', Tr.t('السعر: الأعلى أولاً')),
                       ZSortOpt('priceAsc', Tr.t('السعر: الأقل أولاً')),
                     ],
-                    trailing: ZButton(Tr.t('صنف'), icon: Icons.add_rounded, onPressed: _newProduct),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(tooltip: Tr.t('مقترحات الجرد'), icon: const Icon(Icons.fact_check_outlined), onPressed: () => _run(context, _proposals)),
+                      ZButton(Tr.t('صنف'), icon: Icons.add_rounded, onPressed: _newProduct),
+                    ]),
                   ),
                 ),
               ),
@@ -795,6 +884,30 @@ class _InvoicesTabState extends State<InvoicesTab> {
   }
 
   DateTime? _when(Object? v) => DateTime.tryParse('$v')?.toLocal();
+
+  /// كشف بالفواتير المعروضة (بعد الفلاتر الحالية): قراءة فقط.
+  PrintDoc _statementDoc(List<Map<String, dynamic>> list) {
+    var total = 0.0, paid = 0.0, due = 0.0;
+    final rows = <List<String>>[];
+    for (final i in list) {
+      final t = _micro(i['totalMicro']), p = _micro(i['paidMicro']), d = _micro(i['dueMicro']);
+      total += t; paid += p; due += d;
+      final when = _when(i['createdAt']);
+      rows.add([
+        '${i['number'] ?? i['id']}',
+        when == null ? '' : '${when.year}-${when.month.toString().padLeft(2, '0')}-${when.day.toString().padLeft(2, '0')}',
+        PrintDocs.fmt(t), PrintDocs.fmt(p), PrintDocs.fmt(d),
+      ]);
+    }
+    return PrintDocs.statement(
+      number: _docNo('ST', FinanceIds.next()),
+      date: DateTime.now(),
+      party: _sale ? Tr.t('فواتير البيع') : Tr.t('فواتير الشراء'),
+      columns: [Tr.t('الرقم'), Tr.t('التاريخ'), Tr.t('الإجمالي'), Tr.t('المدفوع'), Tr.t('المتبقي')],
+      rows: rows,
+      totals: [(Tr.t('الإجمالي'), PrintDocs.fmt(total)), (Tr.t('المدفوع'), PrintDocs.fmt(paid)), (Tr.t('المتبقي'), PrintDocs.fmt(due))],
+    );
+  }
 
   List<Map<String, dynamic>> _apply(List<Map<String, dynamic>> all) {
     final q = _f.query.trim().toLowerCase();
@@ -896,7 +1009,14 @@ class _InvoicesTabState extends State<InvoicesTab> {
                   ZSortOpt('dueDesc', Tr.t('الأعلى متبقياً')),
                 ],
                 resultCount: () => _apply(all).length,
-                trailing: ZButton(_sale ? Tr.t('فاتورة بيع') : Tr.t('فاتورة شراء'), icon: Icons.add_rounded, onPressed: _create),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    tooltip: Tr.t('طباعة كشف الفواتير'),
+                    icon: const Icon(Icons.print_outlined),
+                    onPressed: () => PrintPreviewScreen.open(context, _statementDoc(_apply(all))),
+                  ),
+                  ZButton(_sale ? Tr.t('فاتورة بيع') : Tr.t('فاتورة شراء'), icon: Icons.add_rounded, onPressed: _create),
+                ]),
               ),
             ),
           ),
@@ -1248,13 +1368,26 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
         icon: Icons.assignment_return_outlined);
     final q = double.tryParse(c.text.trim());
     if (ok != true || q == null || q <= 0 || !mounted) return;
+    final opId = FinanceIds.next();
     final saved = await _run(
         context,
         () async => widget.inv.returnInvoice(widget.id, {
               'items': [{'invoiceItemId': item['id'], 'quantity': q}],
-            }, opId: FinanceIds.next()),
-        ok: Tr.t('تم الإرجاع'));
-    if (saved) _reload();
+            }, opId: opId));
+    if (!saved) return;
+    if (mounted) {
+      final inv = _loaded?['invoice'];
+      final unit = _micro(item['unitPriceMicro']);
+      _toastPrint(
+          context,
+          Tr.t('تم الإرجاع'),
+          PrintDocs.returnDoc(
+              number: _docNo('RT', opId),
+              date: DateTime.now(),
+              invoiceNumber: inv is Map ? '${inv['number'] ?? widget.id}' : widget.id,
+              lines: [PrintLine(name: '${item['name'] ?? item['productId']}', qty: q, unitPrice: unit, total: q * unit)]));
+    }
+    _reload();
   }
 
   @override
@@ -1522,7 +1655,21 @@ class _WarrantyTabState extends State<WarrantyTab> {
                           ]),
                         ),
                         Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                          ZPill(label, color: color),
+                          Row(mainAxisSize: MainAxisSize.min, children: [
+                            InkWell(
+                              onTap: () => PrintPreviewScreen.open(
+                                  c,
+                                  PrintDocs.warrantyReceipt(
+                                      number: '${m['id']}'.length > 8 ? '${m['id']}'.substring('${m['id']}'.length - 8).toUpperCase() : '${m['id']}',
+                                      date: DateTime.tryParse('${m['openedAt']}')?.toLocal() ?? DateTime.now(),
+                                      serial: '${m['unitId']}',
+                                      product: m['invoiceId'] == null ? '-' : '${Tr.t('فاتورة')} ${m['invoiceId']}',
+                                      status: label,
+                                      note: '${m['note'] ?? ''}')),
+                              child: Padding(padding: const EdgeInsets.all(4), child: Icon(Icons.print_outlined, size: 18, color: t.muted)),
+                            ),
+                            ZPill(label, color: color),
+                          ]),
                           if (isOpen) Padding(padding: const EdgeInsets.only(top: 6), child: Text(Tr.t('اضغط للحسم'), style: TextStyle(color: t.muted, fontSize: 11))),
                         ]),
                       ]),

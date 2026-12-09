@@ -108,8 +108,8 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
   String _cycleLabel(FinRange r) {
     String f(DateTime t) => FinRange.startsAtOrigin(FinRange(t, t)) ? 'البداية' : '${t.day}/${t.month}';
     return FinRange.isOpenCycle(r)
-        ? '${f(r.from)} ← هسه (مفتوحة)'
-        : '${f(r.from)} ← ${f(r.to)} (مقفولة)';
+        ? Tr.p('{0} ← هسه (مفتوحة)', [f(r.from)])
+        : Tr.p('{0} ← {1} (مقفولة)', [f(r.from), f(r.to)]);
   }
 
   void _stepCycle(int d) {
@@ -319,7 +319,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
         : (t.kind == FinKind.expense
             ? (t.category.isNotEmpty ? t.category : 'مصروف')
             : t.kind == FinKind.portalFunding
-                ? 'من ${t.fundingAccount.label}'
+                ? Tr.p('من {0}', [t.fundingAccount.label])
                 : (t.subject.isEmpty ? 'غير محدَّد' : t.subject));
     return ListTile(
       dense: true,

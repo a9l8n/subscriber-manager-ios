@@ -106,6 +106,23 @@ class CentralInventory {
   Future<List<Map<String, dynamic>>> units(String q) async => _items(
       await space.read('/api/v1/inventory/units', query: {'q': q.trim(), 'limit': '50'}));
 
+  /// فحص مسبق للتكرار: أي سيريال/ماك من [values] موجود فعلاً (مطابقة تامة).
+  /// يعيد القيم بأحرف كبيرة وبلا فواصل للماك. المنع النهائي يبقى على السيرفر.
+  Future<Set<String>> existingIdentifiers(Iterable<String> values) async {
+    String norm(String v) => v.toUpperCase().replaceAll(RegExp(r'[:\-. ]'), '');
+    final found = <String>{};
+    for (final raw in values) {
+      final v = raw.trim();
+      if (v.isEmpty) continue;
+      final want = norm(v);
+      for (final u in await units(v)) {
+        if (norm('${u['serial'] ?? ''}') == want) found.add(v.toUpperCase());
+        if (u['mac'] != null && norm('${u['mac']}') == want) found.add(v.toUpperCase());
+      }
+    }
+    return found;
+  }
+
   Future<List<Map<String, dynamic>>> invoices({String? kind}) async =>
       _items(await space.read('/api/v1/inventory/invoices',
           query: {if (kind != null) 'kind': kind, 'limit': '100'}));
@@ -137,6 +154,13 @@ class CentralInventory {
   Future<Map<String, dynamic>> count(Map<String, Object?> body,
           {required String opId}) =>
       space.write(() => api.count(body, idempotencyKey: opId));
+
+  Future<Map<String, dynamic>> countProposals({String? status}) =>
+      api.countProposals(status: status);
+
+  Future<Map<String, dynamic>> decideCount(String id, bool approve,
+          {String? note, required String opId}) =>
+      space.write(() => api.decideCount(id, approve, note: note, idempotencyKey: opId));
 
   Future<Map<String, dynamic>> purchase(Map<String, Object?> body,
           {required String opId}) =>

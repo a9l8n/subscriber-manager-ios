@@ -123,7 +123,7 @@ double _localAmount(Object? value) =>
     value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
 
 String _localMoney(double amount) =>
-    '${NumberFormat('#,##0', 'en').format(amount)} د.ع';
+    Tr.p('{0} د.ع', [NumberFormat('#,##0', 'en').format(amount)]);
 
 Widget _periodPills({
   required String value,
@@ -1089,10 +1089,10 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                       children: [
                         Text(
                             fundingOnly
-                                ? 'إجمالي تعبئة رصيد البوابة $_period'
+                                ? Tr.p('إجمالي تعبئة رصيد البوابة {0}', [_period])
                                 : _category == 'الكل'
-                                    ? 'إجمالي المصروفات $_period'
-                                    : 'إجمالي مصروفات $_category $_period',
+                                    ? Tr.p('إجمالي المصروفات {0}', [_period])
+                                    : Tr.p('إجمالي مصروفات {0} {1}', [_category, _period]),
                             style: TextStyle(
                                 color: Color(0xFF1A5D9F),
                                 fontWeight: FontWeight.bold)),
@@ -1129,7 +1129,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                 Text(
                     _category == 'الكل'
                         ? 'جميع المصروفات'
-                        : 'مصروفات $_category',
+                        : Tr.p('مصروفات {0}', [_category]),
                     style: const TextStyle(
                         fontWeight: FontWeight.bold, fontSize: 17))
               ]),
@@ -1633,7 +1633,7 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
           builder: (c) => AlertDialog(
             title: Text(Tr.t('حذف هذا التسديد؟')),
             content: Text(
-                '${who.isEmpty ? '' : '$who\n'}$amount · $when\n\nسيرجع دين المشترك بمقدار $amount ويُنقص من المقبوض. تُحفظ نسخة بأرشيف داخلي وتنتقل علامة الحذف بالمزامنة.'),
+                Tr.p('{0}{1} · {2}\n\nسيرجع دين المشترك بمقدار {3} ويُنقص من المقبوض. تُحفظ نسخة بأرشيف داخلي وتنتقل علامة الحذف بالمزامنة.', [who.isEmpty ? '' : '$who\n', amount, when, amount])),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(c, false),
@@ -2104,13 +2104,13 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                   _profitLine('تحصيل ديون سابقة منذ آخر إقفال',
                       cycleDebtReceipts.priorDebtCollected + cycleDebtReceipts.archivedDebtCollected),
                   if (fin.archivedDebtCount > 0)
-                    _profitLine('تسديد ديون دورات مؤرشفة (${fin.archivedDebtCount}) — منفصل عن المقبوضات',
+                    _profitLine(Tr.p('تسديد ديون دورات مؤرشفة ({0}) — منفصل عن المقبوضات', [fin.archivedDebtCount]),
                         fin.archivedDebtCollected),
                   if (fin.unclassifiedCount > 0)
-                    _profitLine('مدفوعات غير قابلة للتصنيف (${fin.unclassifiedCount})',
+                    _profitLine(Tr.p('مدفوعات غير قابلة للتصنيف ({0})', [fin.unclassifiedCount]),
                         fin.unclassifiedPayments),
                   if (fin.unpairedCount > 0)
-                    _profitLine('تفعيل بدين بلا دين مقترن (${fin.unpairedCount}) غير داخل بالربح',
+                    _profitLine(Tr.p('تفعيل بدين بلا دين مقترن ({0}) غير داخل بالربح', [fin.unpairedCount]),
                         fin.unpairedDebtActivation),
                   _profitLine('راجع الشركة المستلم فعلاً', fin.rebateReceived),
                   if (_period == 'شهري')
@@ -2485,7 +2485,7 @@ class _WhatsAppSectionScreenState extends State<WhatsAppSectionScreen> {
                   subtitle: Text(
                       _queue.isEmpty
                           ? 'ماكو بانتظار الإرسال — اضغط للعرض'
-                          : 'عدد الرسائل بانتظار الإرسال: ${_queue.length}',
+                          : Tr.p('عدد الرسائل بانتظار الإرسال: {0}', [_queue.length]),
                       textAlign: TextAlign.right),
                   trailing: const Icon(Icons.keyboard_arrow_up))),
           const SizedBox(height: 14),
@@ -2546,7 +2546,7 @@ String _renderBulk(String? key, String raw, Map<String, dynamic> item) {
       ? '—'
       : expired
           ? 'منتهي'
-          : '$days يوم';
+          : Tr.p('{0} يوم', [days]);
   if (key != null) {
     return MessageTemplates.render(
       key,
@@ -2662,11 +2662,11 @@ Widget _bulkCard(BuildContext context, Map<String, dynamic> item,
                         ? 'منتهي'
                         : days == null
                             ? '—'
-                            : '$days يوم',
+                            : Tr.p('{0} يوم', [days]),
                     badgeColor),
                 if (debt > 0) ...[
                   const SizedBox(height: 6),
-                  badge('دين ${_localMoney(debt)}', debtColor),
+                  badge(Tr.p('دين {0}', [_localMoney(debt)]), debtColor),
                 ],
               ],
             ),
@@ -2872,15 +2872,15 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
         .where((item) => '${item['phone'] ?? ''}'.trim().isEmpty)
         .length;
     if (missing == 0) return;
-    if (mounted) setState(() => _phoneStatus = 'دا يجلب أرقام $missing مشترك من البوابة…');
+    if (mounted) setState(() => _phoneStatus = Tr.p('دا يجلب أرقام {0} مشترك من البوابة…', [missing]));
     try {
       final found = await AppState.i.fetchMissingPhones(onProgress: (done, total) {
         if (mounted) {
-          setState(() => _phoneStatus = 'دا يجلب الأرقام من البوابة $done/$total');
+          setState(() => _phoneStatus = Tr.p('دا يجلب الأرقام من البوابة {0}/{1}', [done, total]));
         }
       });
       if (mounted) {
-        setState(() => _phoneStatus = found > 0 ? 'تم جلب $found رقم من البوابة' : null);
+        setState(() => _phoneStatus = found > 0 ? Tr.p('تم جلب {0} رقم من البوابة', [found]) : null);
       }
     } catch (_) {
       if (mounted) setState(() => _phoneStatus = null);
@@ -2993,7 +2993,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
     if (missingPhone.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(
-              'أضف أرقام الهاتف إلى ${missingPhone.length} مشترك قبل الإرسال')));
+              Tr.p('أضف أرقام الهاتف إلى {0} مشترك قبل الإرسال', [missingPhone.length]))));
       return;
     }
     _run = eligible.map((item) => '${item['id']}').toList();
@@ -3310,7 +3310,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
                     icon: const Icon(Icons.person_search_rounded),
                     label: Text(_selected.isEmpty
                         ? 'اختيار المستلمين'
-                        : 'المستلمون المحددون: ${_selected.length}'),
+                        : Tr.p('المستلمون المحددون: {0}', [_selected.length])),
                   ),
                 ),
               ),
@@ -3400,7 +3400,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
                 child: Row(children: [
                   Expanded(
                     child: Text(
-                        'دا يذكّر: ${(_runIdx + 1).clamp(1, _run.length)} من ${_run.length} — بعد الإرسال ارجع للبرنامج وينفتح التالي',
+                        Tr.p('دا يذكّر: {0} من {1} — بعد الإرسال ارجع للبرنامج وينفتح التالي', [(_runIdx + 1).clamp(1, _run.length), _run.length]),
                         style: const TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w700)),
                   ),
@@ -3421,7 +3421,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
                 label: Text(
                     _selected.isEmpty
                         ? 'اختر مستلمين للإرسال'
-                        : 'إرسال لـ ${_selected.length} مستلم',
+                        : Tr.p('إرسال لـ {0} مستلم', [_selected.length]),
                     style: const TextStyle(
                         fontSize: 16, fontWeight: FontWeight.w800)),
               ),
@@ -3671,7 +3671,7 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
                                   ? 'منتهي'
                                   : days == null
                                       ? '—'
-                                      : '$days يوم',
+                                      : Tr.p('{0} يوم', [days]),
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                   color: badgeColor,
@@ -3708,7 +3708,7 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
                 icon: const Icon(Icons.send_rounded),
                 label: Text(_selected.isEmpty
                     ? 'اختر مستلمين للإرسال'
-                    : 'تم اختيار ${_selected.length} مستلم — متابعة'),
+                    : Tr.p('تم اختيار {0} مستلم — متابعة', [_selected.length])),
               ),
             ),
           ]),
@@ -3854,7 +3854,7 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
                           title: Text(Tr.p('مجموعة من {0} مستلم', [item['count'] ?? 0]),
                               textAlign: TextAlign.right),
                           subtitle: Text(
-                              '${item['status'] ?? 'بانتظار الإرسال اليدوي'} · فاصل ${item['delayMinutes'] ?? 1} دقيقة',
+                              Tr.p('{0} · فاصل {1} دقيقة', [item['status'] ?? Tr.t('بانتظار الإرسال اليدوي'), item['delayMinutes'] ?? 1]),
                               textAlign: TextAlign.right),
                           trailing:
                               Row(mainAxisSize: MainAxisSize.min, children: [
@@ -4044,12 +4044,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           final bal = st.balance;
           return NavHubPage(
             stats: [
-              HubStat('إجمالي الديون', '${money.format(c.debtTotal)} د.ع',
+              HubStat('إجمالي الديون', Tr.p('{0} د.ع', [money.format(c.debtTotal)]),
                   Icons.account_balance_wallet_outlined,
                   color: SemanticColors.of(context).warn),
               HubStat('المدينون', '${c.debtors}', Icons.people_alt_outlined),
               if (bal != null)
-                HubStat('رصيد المحفظة', '${money.format(bal)} د.ع',
+                HubStat('رصيد المحفظة', Tr.p('{0} د.ع', [money.format(bal)]),
                     Icons.savings_outlined,
                     color: SemanticColors.of(context).ok),
             ],
@@ -4604,7 +4604,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       for (final name in required) {
         final index = headers.indexOf(name);
         if (index < 0) {
-          throw FormatException('العمود المطلوب غير موجود: $name');
+          throw FormatException(Tr.p('العمود المطلوب غير موجود: {0}', [name]));
         }
         indexes[name] = index;
       }
@@ -4646,7 +4646,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         _showInfo(
           context,
           'اكتمل استيراد إكسل',
-          'أُضيف $count مشترك محلي. الصفوف المتجاوزة بسبب تاريخ انتهاء غير صالح: $skipped.',
+          Tr.p('أُضيف {0} مشترك محلي. الصفوف المتجاوزة بسبب تاريخ انتهاء غير صالح: {1}.', [count, skipped]),
         );
       }
     } on FormatException catch (error) {
@@ -4854,7 +4854,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
       builder: (c) => AlertDialog(
         title: Text(Tr.t('تأكيد تسجيل الواصل')),
         content: Text(
-            'سيُسجَّل كامل الدين لـ ${rows.length} مشترك بمجموع ${_fmt.format(_total)} د.ع.'),
+            Tr.p('سيُسجَّل كامل الدين لـ {0} مشترك بمجموع {1} د.ع.', [rows.length, _fmt.format(_total)])),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(c, false),
@@ -4880,7 +4880,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
     if (!await saveConfirmedFinanceOperation(
         context, () => AppState.i.addFullPayments(batchId, receipts))) return;
     if (!mounted) return;
-    await showSuccessCheck(context, 'تم تسجيل ${rows.length} دفعة');
+    await showSuccessCheck(context, Tr.p('تم تسجيل {0} دفعة', [rows.length]));
     if (!mounted) return;
     setState(() {
       _all.removeWhere(rows.contains);
@@ -5032,7 +5032,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
                       onPressed: _next,
                       icon: const Icon(Icons.skip_next_rounded),
                       label: Text(
-                          'التالي (${_qi + 1}/${_queue.length}) — ${_queue[_qi]['name']}'),
+                          Tr.p('التالي ({0}/{1}) — {2}', [_qi + 1, _queue.length, _queue[_qi]['name']])),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -5052,8 +5052,8 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
                               : () => _startQueue(_chosen),
                       icon: Icon(_isPay ? Icons.south_rounded : Icons.chat_rounded),
                       label: Text(_isPay
-                          ? 'تسجيل الواصل للمحدد (${_selected.length})'
-                          : 'فتح واتساب للمحدد (${_selected.length})'),
+                          ? Tr.p('تسجيل الواصل للمحدد ({0})', [_selected.length])
+                          : Tr.p('فتح واتساب للمحدد ({0})', [_selected.length])),
                     ),
                   ),
                   const SizedBox(width: 8),

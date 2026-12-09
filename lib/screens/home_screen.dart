@@ -179,14 +179,14 @@ class _HomeScreenState extends State<HomeScreen> {
     if (m < 1) return 'محدّث هسه';
     if (m == 1) return 'محدّث قبل دقيقة';
     if (m == 2) return 'محدّث قبل دقيقتين';
-    if (m < 11) return 'محدّث قبل $m دقائق';
-    if (m < 60) return 'محدّث قبل $m دقيقة';
+    if (m < 11) return Tr.p('محدّث قبل {0} دقائق', [m]);
+    if (m < 60) return Tr.p('محدّث قبل {0} دقيقة', [m]);
     final h = m ~/ 60;
     if (h == 1) return 'محدّث قبل ساعة';
     if (h == 2) return 'محدّث قبل ساعتين';
-    if (h < 11) return 'محدّث قبل $h ساعات';
-    if (h < 24) return 'محدّث قبل $h ساعة';
-    return 'محدّث قبل ${h ~/ 24} يوم';
+    if (h < 11) return Tr.p('محدّث قبل {0} ساعات', [h]);
+    if (h < 24) return Tr.p('محدّث قبل {0} ساعة', [h]);
+    return Tr.p('محدّث قبل {0} يوم', [h ~/ 24]);
   }
 
 
@@ -248,7 +248,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
         ]),
         const SizedBox(height: 4),
-        Text(_hideBalances ? '—' : '${_money(total)} د.ع',
+        Text(_hideBalances ? '—' : Tr.p('{0} د.ع', [_money(total)]),
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 12),
         SizedBox(
@@ -335,7 +335,7 @@ class _HomeScreenState extends State<HomeScreen> {
             () => _openSubscribers(filter: 'remind')),
       if (sc.debtors > 0)
         row(Icons.account_balance_wallet_outlined, tint(StatusKind.debt), sc.debtors,
-            'المديونون', '${NumberFormat.decimalPattern('en').format(sc.debtTotal)} د.ع',
+            'المديونون', Tr.p('{0} د.ع', [NumberFormat.decimalPattern('en').format(sc.debtTotal)]),
             () => _push(const DebtControlScreen())),
       if (networkCount > 0)
         row(Icons.network_check_rounded, tint(StatusKind.technical), networkCount,
@@ -719,7 +719,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   return Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(Icons.circle, size: 8, color: c),
                     const SizedBox(width: 6),
-                    Text(ok ? 'الشبكة متصلة · ${ms}ms' : 'ماكو اتصال',
+                    Text(ok ? Tr.p('الشبكة متصلة · {0}ms', [ms]) : 'ماكو اتصال',
                         style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -1053,7 +1053,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       size: 14, color: AppTheme.legible(tone.fg, bg)),
                   const SizedBox(width: 4),
                   Flexible(
-                    child: Text(ok ? 'الشبكة ${ms}ms' : 'ماكو اتصال',
+                    child: Text(ok ? Tr.p('الشبكة {0}ms', [ms]) : 'ماكو اتصال',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1098,7 +1098,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Text(
               state.lastSyncFailed
                   ? 'المشروع الوطني · آخر مزامنة ما نجحت'
-                  : 'المشروع الوطني · ${_updatedAgo(state)}',
+                  : Tr.p('المشروع الوطني · {0}', [_updatedAgo(state)]),
               style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
         ]),
       ),
@@ -1302,13 +1302,13 @@ class _HomeScreenState extends State<HomeScreen> {
         Text(
             _hideBalances
                 ? 'سُدّد — · باقي —'
-                : 'سُدّد ${_money(r.paid)} من ${_money(r.base)} · باقي ${_money(b.debt)} د.ع',
+                : Tr.p('سُدّد {0} من {1} · باقي {2} د.ع', [_money(r.paid), _money(r.base), _money(b.debt)]),
             style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
         const SizedBox(height: 2),
         GestureDetector(
           onTap: () => _push(const ReceivedScreen()),
           child: Text(
-              'عليهم دين: ${AppState.i.debtorsCount} · سدّدوا هذه الدورة: ${AppState.i.finance.summarize(FinRange.cycle()).payers} ›',
+              Tr.p('عليهم دين: {0} · سدّدوا هذه الدورة: {1} ›', [AppState.i.debtorsCount, AppState.i.finance.summarize(FinRange.cycle()).payers]),
               style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,

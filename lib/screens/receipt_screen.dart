@@ -94,7 +94,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
         await file.writeAsBytes(data!.buffer.asUint8List(), flush: true);
         final size = MediaQuery.of(context).size;
         await Share.shareXFiles([XFile(file.path, mimeType: 'image/png')],
-            text: 'وصل ${sub.name}',
+            text: Tr.p('وصل {0}', [sub.name]),
             sharePositionOrigin: Rect.fromLTWH(
                 size.width / 2 - 1, size.height * .8, 2, 2));
       });
@@ -124,7 +124,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                         date: _now,
                         subscriber: sub.name,
                         plan: sub.planType,
-                        amount: 0,
+                        amount: sub.price,
                         debt: sub.debt,
                         phone: cleanPhone(sub.phone),
                         expiry: DateFormat('yyyy-MM-dd', 'en').format(sub.periodEnd))),
@@ -252,9 +252,9 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
               ('الحالة', statusText, statusColor),
               ('تاريخ التفعيل', fmt.format(sub.periodBegin), null),
               ('تاريخ الانتهاء', fmt.format(sub.periodEnd), null),
-              ('المتبقي', days < 0 ? 'منتهي منذ ${-days} يوم' : '$days يوم', null),
+              ('المتبقي', days < 0 ? Tr.p('منتهي منذ {0} يوم', [-days]) : Tr.p('{0} يوم', [days]), null),
               ('الدين الحالي',
-                  '${NumberFormat('#,##0', 'en').format(sub.debt)} د.ع', null),
+                  Tr.p('{0} د.ع', [NumberFormat('#,##0', 'en').format(sub.debt)]), null),
             ]),
           ]),
         ),

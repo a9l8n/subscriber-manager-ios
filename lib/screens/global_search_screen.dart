@@ -152,7 +152,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
               ('طابور الواتساب', CenterTab.queue, 'رسائل تذكير مجدولة'),
               ('سجل الرسائل', CenterTab.log, 'مرسلة واتساب'),
               ('قواعد الإرسال', CenterTab.rules, 'تذكير واتساب'),
-              ('قوالب الواتساب', CenterTab.templates, 'نص قوالب رسائل ${MilanoCatalog.kinds.map((kind) => kind.label).join(' ')}'),
+              ('قوالب الواتساب', CenterTab.templates, Tr.p('نص قوالب رسائل {0}', [MilanoCatalog.kinds.map((kind) => kind.label).join(' ')])),
               ('ربط MILANO Connect', CenterTab.servers, 'سيرفر خادم gateway اساسي احتياطي اتصال Tailscale LAN'),
               ('حالة الواتساب', CenterTab.status, 'ايقاف طارئ وضع مراجعة تجربة مزامنة فحص القواعد'),
               ('المكتب وقنوات الدفع', CenterTab.office, 'رقم مكتب ماستر زين كاش طرق دفع'),
@@ -346,7 +346,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
           ? Padding(
               padding: const EdgeInsets.all(12),
               child: Text(
-                  'دا يحمّل بيانات الـ FAT: ${st.fatDone}/${st.fatTotal}',
+                  Tr.p('دا يحمّل بيانات الـ FAT: {0}/{1}', [st.fatDone, st.fatTotal]),
                   textAlign: TextAlign.center),
             )
           : null,

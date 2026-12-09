@@ -111,7 +111,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
           _fieldsFound = number > 0;
           _blockedFrames = number == 0 && blocked > 0;
           if (n > 0) _filled = true;
-          _diag = 'حقول بطاقة: ${st['fields']} · إطارات: ${st['frames']} · محمية: $blocked';
+          _diag = Tr.p('حقول بطاقة: {0} · إطارات: {1} · محمية: {2}', [st['fields'], st['frames'], blocked]);
         });
       }
       if (!quiet && mounted) {
@@ -480,7 +480,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
               IconButton(
                 tooltip: _card == null
                     ? 'حفظ بطاقة'
-                    : 'البطاقة •••• ${_card!.last4}',
+                    : Tr.p('البطاقة •••• {0}', [_card!.last4]),
                 icon: Icon(_card == null
                     ? Icons.add_card_rounded
                     : Icons.credit_card_rounded),

@@ -27,7 +27,7 @@ List<(String, String, VoidCallback)> cycleDebtMetrics(
 }
 
 String _money(double value) =>
-    '${NumberFormat('#,##0', 'en').format(value)} د.ع';
+    Tr.p('{0} د.ع', [NumberFormat('#,##0', 'en').format(value)]);
 
 /// يفتح تفاصيل ديون الشهر الحالي (carried=false) أو الأشهر السابقة (true) أو الكل (null).
 void openCycleDebtDetails(BuildContext context, AppState app, bool? carried) {
@@ -87,7 +87,7 @@ class _DebtDetails extends StatelessWidget {
                   title: Text(row.name),
                   subtitle: Text(row.originated == null
                       ? 'تاريخ نشوء الدين غير مسجّل'
-                      : 'نشأ في ${financeDateTime(row.originated)} · بغداد'),
+                      : Tr.p('نشأ في {0} · بغداد', [financeDateTime(row.originated)])),
                   trailing: Text(_money(row.remaining)),
                 );
               },

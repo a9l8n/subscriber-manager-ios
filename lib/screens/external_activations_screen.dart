@@ -269,7 +269,7 @@ class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
       phone: sub.phone,
       startDate: d(sub.periodBegin),
       endDate: d(sub.periodEnd),
-      remaining: sub.status == SubStatus.expired ? 'منتهي' : '${sub.daysLeft} يوم',
+      remaining: sub.status == SubStatus.expired ? 'منتهي' : Tr.p('{0} يوم', [sub.daysLeft]),
       days: sub.daysLeft,
       // الدين من البيانات المحلية بعد الحفظ (وليس من نسخة قديمة أو 0)
       debt: AppState.i.debtFor(id, username: sub.username),

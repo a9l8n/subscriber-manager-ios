@@ -90,9 +90,9 @@ class MilanoUi {
     if (t == null) return 'أبد';
     final d = now.difference(t.toUtc());
     if (d.inMinutes < 1) return 'هسه';
-    if (d.inMinutes < 60) return 'قبل ${d.inMinutes} دقيقة';
-    if (d.inHours < 24) return 'قبل ${d.inHours} ساعة';
-    return 'قبل ${d.inDays} يوم';
+    if (d.inMinutes < 60) return Tr.p('قبل {0} دقيقة', [d.inMinutes]);
+    if (d.inHours < 24) return Tr.p('قبل {0} ساعة', [d.inHours]);
+    return Tr.p('قبل {0} يوم', [d.inDays]);
   }
 
   static const weekdays = <int, String>{

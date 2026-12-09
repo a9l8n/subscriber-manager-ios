@@ -6,6 +6,7 @@
 // DEMO_BENCH يشغّل تمريراً آلياً ويطبع BENCH_RESULT {json} بأزمنة UI/Raster.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show ProcessInfo;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -26,11 +27,14 @@ const _themeId = String.fromEnvironment('DEMO_THEME', defaultValue: 'midnight');
 const _dark = bool.fromEnvironment('DEMO_DARK', defaultValue: true);
 const _lang = String.fromEnvironment('DEMO_LANG', defaultValue: 'ar');
 const _bench = bool.fromEnvironment('DEMO_BENCH');
+const _churn = bool.fromEnvironment('DEMO_CHURN');
+final GlobalKey<NavigatorState> _nav = GlobalKey<NavigatorState>();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const _DemoApp());
   if (_bench) _runBench();
+  if (_churn) _runChurn();
 }
 
 /// تطبيق عرض بلوحة تحكم صغيرة (زر ⚙ أسفل الشاشة) لتبديل الشاشة/الحالة/الثيم/اللغة.
@@ -46,7 +50,7 @@ class _DemoAppState extends State<_DemoApp> {
   String themeId = _themeId;
   bool dark = _dark;
   String lang = _lang;
-  final nav = GlobalKey<NavigatorState>();
+  GlobalKey<NavigatorState> get nav => _nav;
 
   Widget _home() {
     final mode = DemoMode.values.firstWhere((m) => m.name == modeName, orElse: () => DemoMode.normal);
@@ -183,4 +187,27 @@ Future<void> _runBench() async {
   final janky = total.where((x) => x > 16.7).length;
   // ignore: avoid_print
   print('BENCH_RESULT ${jsonEncode({'screen': _screen, 'mode': _modeName, 'frames': timings.length, 'ui_build_ms': stats(build), 'raster_ms': stats(raster), 'total_ms': stats(total), 'janky_pct': timings.isEmpty ? 0 : janky * 100 / timings.length})}');
+}
+
+/// فتح/إغلاق متكرر للشاشات الثقيلة (3000 صنف) لقياس تسرب الذاكرة (RSS).
+Future<void> _runChurn() async {
+  await Future<void>.delayed(const Duration(seconds: 6));
+  final samples = <int>[];
+  final ws = DemoWorkspace(DemoMode.big);
+  Widget screen(int i) => switch (i % 4) {
+        0 => InventoryScreen(workspace: ws),
+        1 => InventoryScreen(workspace: ws, initialTab: 1),
+        2 => InventoryScreen(workspace: ws, initialTab: 3),
+        _ => CentralMessagingScreen(workspace: ws),
+      };
+  for (var i = 0; i < 80; i++) {
+    final nav = _nav.currentState!;
+    nav.push(MaterialPageRoute<void>(builder: (_) => screen(i)));
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    nav.pop();
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (i % 10 == 9) samples.add(ProcessInfo.currentRss);
+  }
+  // ignore: avoid_print
+  print('CHURN_RESULT ${jsonEncode({'cycles': 80, 'rss_mb_every_10': [for (final r in samples) (r / 1048576).round()]})}');
 }

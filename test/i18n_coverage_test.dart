@@ -15,7 +15,8 @@ void main() {
         .whereType<File>()
         .where((f) => f.path.endsWith('.dart'))) {
       for (final m in re.allMatches(f.readAsStringSync())) {
-        final key = m.group(1)!.replaceAll(r"\'", "'").replaceAll(r'\n', '\n');
+        final key = m.group(1)!.replaceAll(r"\'", "'").replaceAll(r'\n', '\n').replaceAllMapped(
+            RegExp(r'\\u([0-9a-fA-F]{4})'), (u) => String.fromCharCode(int.parse(u.group(1)!, radix: 16)));
         if (!Tr.hasEnglish(key)) missing.add('${f.path}: $key');
       }
     }

@@ -17,6 +17,7 @@ import 'migrations/0015_consent_types.dart';
 import 'migrations/0016_push_notifications.dart';
 import 'migrations/0017_backup_protection.dart';
 import 'migrations/0018_device_credentials.dart';
+import 'migrations/0019_count_proposals.dart';
 
 /// كل ترحيلات المخطط المعروفة، مرتبة. على التطبيق رفض أي قاعدة تحمل إصداراً
 /// غير موجود هنا (`SchemaTooNewException`).
@@ -39,4 +40,5 @@ final List<Migration> kMigrations = [
   migration0016PushNotifications,
   migration0017BackupProtection,
   migration0018DeviceCredentials,
+  migration0019CountProposals,
 ];

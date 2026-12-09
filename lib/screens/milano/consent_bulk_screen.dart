@@ -50,14 +50,14 @@ class _ConsentBulkScreenState extends State<ConsentBulkScreen> {
       context: context,
       builder: (c) => AlertDialog(
         title: Text(status == 'granted'
-            ? 'تسجيل موافقة ${_sel.length} مشترك؟'
+            ? Tr.p('تسجيل موافقة {0} مشترك؟', [_sel.length])
             : status == 'denied'
-                ? 'تسجيل رفض ${_sel.length} مشترك؟'
-                : 'إرجاع ${_sel.length} مشترك لغير محددة؟'),
+                ? Tr.p('تسجيل رفض {0} مشترك؟', [_sel.length])
+                : Tr.p('إرجاع {0} مشترك لغير محددة؟', [_sel.length])),
         content: Text(status == 'granted'
-            ? 'الأنواع: ${_service ? 'خدمية ومالية' : ''}${_service && _promo ? ' + ' : ''}${_promo ? 'إعلانية' : ''}\n'
-                'المصدر: ${_source.text.trim()}\nالتاريخ: ${MilanoUi.time(m.now())}'
-            : 'الرسائل المعلّقة لهم تنلغي فوراً.'),
+            ? Tr.p('الأنواع: {0}{1}{2}\n', [_service ? Tr.t('خدمية ومالية') : '', _service && _promo ? ' + ' : '', _promo ? Tr.t('إعلانية') : '']) +
+                Tr.p('المصدر: {0}\nالتاريخ: {1}', [_source.text.trim(), MilanoUi.time(m.now())])
+            : Tr.t('الرسائل المعلّقة لهم تنلغي فوراً.')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Tr.t('لا'))),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Tr.t('سجّل'))),
@@ -224,8 +224,8 @@ class _ConsentBulkScreenState extends State<ConsentBulkScreen> {
                       ),
                     ]),
                     Text(
-                      'غير المحددة تبقى للمراجعة والإرسال اليدوي. ${MilanoCatalog.kinds.length} نوع رسالة؛ '
-                      'الإعلانية بس للي يوافق عليها صراحةً.',
+                      Tr.p('غير المحددة تبقى للمراجعة والإرسال اليدوي. {0} نوع رسالة؛ ', [MilanoCatalog.kinds.length]) +
+                      Tr.t('الإعلانية بس للي يوافق عليها صراحةً.'),
                       style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
                     ),
                   ]),

@@ -19,6 +19,8 @@ import '../services/smart/smart_engine.dart' show StatusKind;
 import '../services/smart/signal_cache.dart';
 import '../widgets/optical_radar.dart';
 import '../widgets/service_control.dart';
+import '../services/printing/print_docs.dart';
+import 'print_preview_screen.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:ui' as ui;
@@ -270,7 +272,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(e.status == 401
                 ? 'انتهت جلسة البوابة؛ أعد ربط حساب الوكيل.'
-                : 'رفضت البوابة الطلب (HTTP ${e.status}).')));
+                : Tr.p('رفضت البوابة الطلب (HTTP {0}).', [e.status]))));
       }
     } catch (_) {
       if (mounted) {
@@ -376,7 +378,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
               ? 'انتهت جلسة البوابة؛ أعد ربط حساب الوكيل.'
               : error.status == null
                   ? 'ما نجح الاتصال ببوابة المشروع الوطني.'
-                  : 'رفضت البوابة الطلب (HTTP ${error.status}).';
+                  : Tr.p('رفضت البوابة الطلب (HTTP {0}).', [error.status]);
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     } catch (_) {
@@ -548,7 +550,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     setState(() => _actionLoading = true);
     final verb = extend ? 'تمديد' : 'تجديد';
     final opStamp = DateTime.now().microsecondsSinceEpoch;
-    final note = 'استحقاق $verb FTTH — ${quote.planName}';
+    final note = Tr.p('استحقاق {0} FTTH — {1}', [verb, quote.planName]);
     final opId = 'ren|${sub.portalId}|$opStamp';
     // نية محفوظة قبل التفعيل: إن انقطع الاتصال/أُغلق التطبيق بعد نجاحه يُسجَّل الدين لاحقاً مرة واحدة
     try {
@@ -557,7 +559,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         id: sub.portalId,
         amount: quote.price,
         chargeNote: note,
-        payNote: 'قبض $verb FTTH — ${quote.planName}',
+        payNote: Tr.p('قبض {0} FTTH — {1}', [verb, quote.planName]),
         portalCost: choice.tabadul ? null : quote.total,
         paid: payment == RenewPayment.paid,
         username: sub.username,
@@ -567,7 +569,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _actionLoading = false);
-      await _failedDialog('تعذّر حفظ عملية $verb: $e');
+      await _failedDialog(Tr.p('تعذّر حفظ عملية {0}: {1}', [verb, e]));
       return;
     }
     var sent = false;
@@ -593,7 +595,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           quote.price,
           username: sub.username,
           chargeNote: note,
-          payNote: 'قبض $verb FTTH — ${quote.planName}',
+          payNote: Tr.p('قبض {0} FTTH — {1}', [verb, quote.planName]),
           portalCost: choice.tabadul ? null : quote.total,
           paid: payment == RenewPayment.paid,
           opId: opId,
@@ -606,13 +608,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       }
       await AppState.i.finishDebtIntent(opId);
       sub.debt = debtRes.total;
-      AppState.i.logActivity('نجح $verb الاشتراك',
+      AppState.i.logActivity(Tr.p('نجح {0} الاشتراك', [verb]),
           '${sub.name} — ${quote.planName}',
           type: NotifType.finance,
           link: NotifLink(NotifKind.subscriber, sub.portalId),
           eventKey: 'renew:$opId');
       if (!mounted) return;
-      unawaited(showSuccessCheck(context, 'تم $verb الاشتراك',
+      unawaited(showSuccessCheck(context, Tr.p('تم {0} الاشتراك', [verb]),
           paid: payment == RenewPayment.paid, amount: quote.price));
       final paid = payment == RenewPayment.paid;
       // بيانات العملية المؤكدة لرسالة MILANO التلقائية (المبلغ الواصل الحقيقي، لا تخمين من الدين)
@@ -644,9 +646,9 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     } on FtthApiException catch (e) {
       sent = !const {400, 401, 403, 404, 422}.contains(e.status);
       AppState.i.logActivity(
-          sent ? 'نتيجة $verb الاشتراك غير مؤكدة' : 'فشل $verb الاشتراك',
+          sent ? Tr.p('نتيجة {0} الاشتراك غير مؤكدة', [verb]) : Tr.p('فشل {0} الاشتراك', [verb]),
           sent
-              ? '${sub.name} — تحقق من اللوحة قبل إعادة المحاولة'
+              ? Tr.p('{0} — تحقق من اللوحة قبل إعادة المحاولة', [sub.name])
               : '${sub.name} — ${e.message}',
           type: NotifType.finance,
           link: NotifLink(NotifKind.subscriber, sub.portalId),
@@ -711,7 +713,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(
               remaining != null
-                  ? 'باقي ${_money(remaining)} · وعد تسديد بعد كم يوم؟'
+                  ? Tr.p('باقي {0} · وعد تسديد بعد كم يوم؟', [_money(remaining)])
                   : 'وعد تسديد بعد كم يوم؟',
               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
           if (cur != null)
@@ -965,8 +967,21 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     } catch (_) {} // تفضيل مستقل عن الدفعة التي حُفظت بالفعل.
     if (!mounted) return;
     setState(() => sub.debt = AppState.i.debtFor(id, username: sub.username));
-    await showSuccessCheck(context, 'تم تسديد ${_money(result.$1)}');
+    await showSuccessCheck(context, Tr.p('تم تسديد {0}', [_money(result.$1)]));
     if (!mounted) return;
+    // وصل التسديد: قراءة فقط من الدفعة المحفوظة؛ لا يُنشئ أي حركة مالية.
+    final payDoc = PrintDocs.debtPayment(
+        number: opId.length > 8 ? opId.substring(opId.length - 8).toUpperCase() : opId,
+        date: DateTime.now(),
+        subscriber: sub.name,
+        paid: result.$1,
+        remaining: sub.debt,
+        phone: sub.phone);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          content: Text(Tr.t('تم تسجيل التسديد')),
+          action: SnackBarAction(label: Tr.t('طباعة الوصل'), onPressed: () => PrintPreviewScreen.open(context, payDoc))));
     if (sub.debt > 0.5) {
       await _debtPromise(remaining: sub.debt);
       if (!mounted) return;
@@ -990,7 +1005,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
       if (!mounted) return;
     }
     if (result.$3 && _notify('notifyOnPayment') && !_milanoAuto(const ['debtPartial', 'debtPaid'])) {
-      final note = result.$2.isEmpty ? '' : '\nملاحظة: ${result.$2}';
+      final note = result.$2.isEmpty ? '' : Tr.p('\nملاحظة: {0}', [result.$2]);
       await _openWhatsAppMessage(
         _tpl(MessageTemplates.debtPayment,
                 amount: result.$1, paidAmount: result.$1) +
@@ -1111,7 +1126,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   String _date(DateTime date) =>
       DateFormat('yyyy/MM/dd  hh:mm a', 'en').format(date.toLocal());
   String _money(double amount) =>
-      '${NumberFormat('#,##0', 'ar').format(amount)} د.ع';
+      Tr.p('{0} د.ع', [NumberFormat('#,##0', 'ar').format(amount)]);
 
   /// إعدادات رسائل واتساب: إخفاء الوقت / الساعات.
   String _waDate(DateTime date) => AppState.i.settings['hideTimeInWhatsApp'] == true
@@ -1124,7 +1139,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (s.status == SubStatus.expired) return 'منتهي';
     final left = s.end.difference(DateTime.now());
     if (left.isNegative) return 'منتهي';
-    return '${left.inDays} يوم';
+    return Tr.p('{0} يوم', [left.inDays]);
   }
 
   /// رسالة التأكيد يتولاها MILANO Connect تلقائياً (قاعدة تلقائية + موافقة المشترك على النوع)؟
@@ -1155,7 +1170,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     if (s.status == SubStatus.expired) return 'منتهي';
     final left = s.end.difference(DateTime.now());
     if (left.isNegative) return 'منتهي';
-    return '${left.inDays} يوم · ${left.inHours % 24} ساعة · ${left.inMinutes % 60} دقيقة';
+    return Tr.p('{0} يوم · {1} ساعة · {2} دقيقة', [left.inDays, left.inHours % 24, left.inMinutes % 60]);
   }
 
   // ===== حالة ONT وقراءة RX (فعلية فقط، ما نخترع قيمة) =====
@@ -1251,8 +1266,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
     final readingAt = _lastReadingAt;
     final bottom = MediaQuery.paddingOf(context).bottom;
     final durationText = expired
-        ? 'منذ ${s.daysLeft.abs()} يوم'
-        : '${s.daysLeft} يوم';
+        ? Tr.p('منذ {0} يوم', [s.daysLeft.abs()])
+        : Tr.p('{0} يوم', [s.daysLeft]);
 
     return Scaffold(
       appBar: AppBar(
@@ -1541,13 +1556,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   }
 
   Future<void> _shareDetails() => _openWhatsAppMessage([
-        'اسم المشترك: ${sub.name}',
-        'سعر الاشتراك الحالي: ${_money(sub.price)}',
-        'تاريخ التفعيل: ${_waDate(sub.periodBegin)}',
-        'تاريخ الانتهاء: ${_waDate(sub.periodEnd)}',
-        'المتبقي: ${_waRemaining()}',
-        'الدين: ${sub.debt > 0 ? _money(sub.debt) : 'ماكو دين'}',
-        'اليوزر: ${sub.username.isEmpty ? 'ما متوفر' : sub.username}',
+        Tr.p('اسم المشترك: {0}', [sub.name]),
+        Tr.p('سعر الاشتراك الحالي: {0}', [_money(sub.price)]),
+        Tr.p('تاريخ التفعيل: {0}', [_waDate(sub.periodBegin)]),
+        Tr.p('تاريخ الانتهاء: {0}', [_waDate(sub.periodEnd)]),
+        Tr.p('المتبقي: {0}', [_waRemaining()]),
+        Tr.p('الدين: {0}', [sub.debt > 0 ? _money(sub.debt) : Tr.t('ماكو دين')]),
+        Tr.p('اليوزر: {0}', [sub.username.isEmpty ? Tr.t('ما متوفر') : sub.username]),
       ].join('\n'));
 
   void _showHistory() {
@@ -1687,7 +1702,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
             child: AlertDialog(
               title: Text(Tr.t('نوع التخفيض')),
               content: Text(
-                  'الدين ينقص ${diff.toStringAsFixed(0)} د.ع. هذا المبلغ استلمته من المشترك لو إسقاط بلا استلام؟'),
+                  Tr.p('الدين ينقص {0} د.ع. هذا المبلغ استلمته من المشترك لو إسقاط بلا استلام؟', [diff.toStringAsFixed(0)])),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(context, false),
@@ -1770,7 +1785,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         child: AlertDialog(
           title: Text(Tr.t('تأكيد الحذف')),
           content: Text(
-              'متأكد تريد تحذف المشترك ${sub.name}؟\n\nراح ينحذف جميع بيانات المشترك وسجل معاملاته.'),
+              Tr.p('متأكد تريد تحذف المشترك {0}؟\n\nراح ينحذف جميع بيانات المشترك وسجل معاملاته.', [sub.name])),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, true),
@@ -1805,7 +1820,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
   }
 
   /// مبلغ بالدينار العراقي بفواصل ووحدة صريحة.
-  String _iqd(num v) => '${NumberFormat('#,##0', 'en').format(v)} د.ع';
+  String _iqd(num v) => Tr.p('{0} د.ع', [NumberFormat('#,##0', 'en').format(v)]);
 
   /// FAT/FDT/VENDOR/SERIAL: الجديد من الجهاز مدموج فوق آخر قيمة محفوظة (فشل الجلب لا يمسحها).
   DeviceInfo get _info => DeviceInfo.fromJson(_device)

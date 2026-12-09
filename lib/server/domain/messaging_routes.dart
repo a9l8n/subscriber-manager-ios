@@ -144,7 +144,7 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
     ApiRoute(
       method: 'GET',
       path: '/api/v1/messaging/outbox',
-      permission: Permission.messagingRead,
+      permission: Permission.messagingMonitor,
       handler: (ctx) async {
         final limit = queryInt(ctx, 'limit', fallback: 50, min: 1, max: 200);
         final offset =
@@ -164,7 +164,7 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
     ApiRoute(
       method: 'GET',
       path: '/api/v1/messaging/outbox/:opId',
-      permission: Permission.messagingRead,
+      permission: Permission.messagingMonitor,
       handler: (ctx) async {
         final opId = (ctx.pathParams['opId'] ?? '').trim();
         if (opId.isEmpty) throw ApiError.badRequest('معرّف العملية مطلوب');
@@ -176,7 +176,7 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
     ApiRoute(
       method: 'GET',
       path: '/api/v1/messaging/state',
-      permission: Permission.messagingRead,
+      permission: Permission.messagingMonitor,
       handler: (ctx) async {
         final wa = service();
         return ApiResult(200, {
@@ -189,7 +189,7 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
     ApiRoute(
       method: 'POST',
       path: '/api/v1/messaging/emergency-stop',
-      permission: Permission.messagingWrite,
+      permission: Permission.messagingControl,
       idempotent: true,
       handler: (ctx) async {
         final body = ctx.requireObjectBody();
@@ -326,7 +326,7 @@ List<ApiRoute> messagingRoutes(DomainServices services) {
     ApiRoute(
       method: 'PATCH',
       path: '/api/v1/messaging/outbox/:opId/schedule',
-      permission: Permission.messagingWrite,
+      permission: Permission.messagingControl,
       idempotent: true,
       handler: (ctx) async {
         final opId = (ctx.pathParams['opId'] ?? '').trim();

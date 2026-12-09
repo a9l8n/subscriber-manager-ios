@@ -274,7 +274,7 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
             if (c.at != null)
               Text(
                 '${MilanoUi.time(c.at)}${c.source.isEmpty ? '' : ' • ${c.source}'}'
-                '${c.status == 'granted' ? ' • ${c.types.length} نوع' : ''}',
+                '${c.status == 'granted' ? Tr.p(' • {0} نوع', [c.types.length]) : ''}',
                 style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
               ),
             Text(
@@ -324,7 +324,7 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
             if (log.length > 5)
               TextButton(
                   onPressed: () => setState(() => _all = !_all),
-                  child: Text(_all ? 'أقل' : 'عرض الكل (${log.length})')),
+                  child: Text(_all ? 'أقل' : Tr.p('عرض الكل ({0})', [log.length]))),
             if (_server != null)
               for (final g in _server!)
                 ListTile(
@@ -384,7 +384,7 @@ extension on _MilanoSubscriberPanelState {
       row('آخر تذكير بالدين', fmt(lastDebt)),
       row('آخر تذكير بالاشتراك', fmt(lastSub)),
       row('آخر تذكير مؤكد', confirmed == null ? '—' : MilanoUi.time(confirmed.toUtc())),
-      row('حالة الإرسال', pending == 0 ? 'ماكو رسائل معلّقة' : '$pending رسالة معلّقة/مجدولة'),
+      row('حالة الإرسال', pending == 0 ? 'ماكو رسائل معلّقة' : Tr.p('{0} رسالة معلّقة/مجدولة', [pending])),
       row('التذكير القادم',
           next == null ? '—' : '${MilanoCatalog.label(next.type)} • ${MilanoUi.time(next.at)}'),
     ];

@@ -95,7 +95,7 @@ class _ReminderBodyState extends State<_ReminderBody> {
       startDate: d(item.start),
       endDate: d(item.end),
       remaining:
-          days < 0 || item.status == SubStatus.expired ? 'منتهي' : '$days يوم',
+          days < 0 || item.status == SubStatus.expired ? 'منتهي' : Tr.p('{0} يوم', [days]),
       days: days,
       debt: item.debt,
       subscriptionAmount: item.price,

@@ -94,8 +94,8 @@ abstract final class PrintDocs {
           if (expiry.isNotEmpty) (Tr.t('ينتهي في'), expiry),
         ],
         totals: [
-          (Tr.t('السعر'), fmt(amount)),
-          (Tr.t('المدفوع'), fmt(paid)),
+          if (amount > 0) (Tr.t('السعر'), fmt(amount)),
+          if (paid > 0) (Tr.t('المدفوع'), fmt(paid)),
           (Tr.t('المتبقي'), fmt(debt)),
         ],
       );

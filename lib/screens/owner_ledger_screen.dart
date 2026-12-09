@@ -14,7 +14,7 @@ import '../core/semantic_colors.dart';
 import '../widgets/smart_amount_field.dart';
 import '../widgets/finance_surface.dart';
 
-String _m(num v) => '${NumberFormat('#,###', 'en').format(v)} د.ع';
+String _m(num v) => Tr.p('{0} د.ع', [NumberFormat('#,###', 'en').format(v)]);
 
 const _kindLabels = <OwnerKind, String>{
   OwnerKind.openingCash: 'رصيد افتتاحي — نقد',
@@ -79,7 +79,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
         for (final e in values.entries)
           if (e.value.text.trim().isNotEmpty)
             e.key:
-                e.value.amount ?? (throw StateError('تحقق من ${e.key.label}')),
+                e.value.amount ?? (throw StateError(Tr.p('تحقق من {0}', [e.key.label]))),
       };
 
   void _toast(String text) =>
@@ -303,7 +303,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                                       opId: opId);
                                   if (ctx.mounted) Navigator.pop(ctx);
                                   if (mounted) {
-                                    _toast('تم التسديد · المتبقي للمالك ${_m(left)}');
+                                    _toast(Tr.p('تم التسديد · المتبقي للمالك {0}', [_m(left)]));
                                   }
                                 } catch (e) {
                                   if (ctx.mounted) {
@@ -436,7 +436,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                       if (kind == 'funding' ||
                           (kind == 'transfer' && account != null))
                         Text(
-                            'الوجهة: ${kind == 'funding' ? BoxAccount.portal.label : (account == FinanceAccount.cash ? FinanceAccount.electronic.label : FinanceAccount.cash.label)}'),
+                            Tr.p('الوجهة: {0}', [kind == 'funding' ? BoxAccount.portal.label : (account == FinanceAccount.cash ? FinanceAccount.electronic.label : FinanceAccount.cash.label)])),
                       SmartAmountField(
                           controller: amount,
                           focusNode: amountFocus,
@@ -597,8 +597,8 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
         child: AlertDialog(
           title: Text(Tr.t('تأكيد التسوية')),
           content: Text(
-              'سيُضاف استحقاق ${_m(amount)} على «${c['name']}» لأن قبضه سُجّل بلا استحقاق، فيصير رصيده صفراً. '
-              'لا تؤكد إلا إذا كان القبض حقيقياً لتجديد/تفعيل فعلي. لا يمكن التراجع إلا بإلغاء الحركة يدوياً.'),
+              Tr.p('سيُضاف استحقاق {0} على «{1}» لأن قبضه سُجّل بلا استحقاق، فيصير رصيده صفراً. ', [_m(amount), c['name']]) +
+              Tr.t('لا تؤكد إلا إذا كان القبض حقيقياً لتجديد/تفعيل فعلي. لا يمكن التراجع إلا بإلغاء الحركة يدوياً.')),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -630,7 +630,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                   for (final id in plan.before.keys)
                     '$id: ${plan.before[id]} ← ${plan.after[id]}',
                 ].join('\n')}'
-              : 'لا يمكن التنفيذ: ${plan.conflicts.join(' | ')}'),
+              : Tr.p('لا يمكن التنفيذ: {0}', [plan.conflicts.join(' | ')])),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -774,7 +774,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
         _line('حالة المطابقة', status),
         if (fresh) _difference(context, difference),
         Text(
-          'وقت لقطة الأرصدة والديون ومستحقات المالك: ${_time(observed?.toIso8601String())} · بغداد',
+          Tr.p('وقت لقطة الأرصدة والديون ومستحقات المالك: {0} · بغداد', [_time(observed?.toIso8601String())]),
         ),
         const Text(
           'الفرق للمراجعة ويتأثر ببقية الالتزامات والأرباح. رصيد البوابة والديون خارج الأموال المتاحة للدفع.',
@@ -897,7 +897,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                           for (final a in visibleBoxAccounts)
                             _line(
                               a.label,
-                              '${money(readBoxAmounts(row['actual'])[a])} / المتوقع ${money(readBoxAmounts(row['expected'], calculated: true)[a])}',
+                              Tr.p('{0} / المتوقع {1}', [money(readBoxAmounts(row['actual'])[a]), money(readBoxAmounts(row['expected'], calculated: true)[a])]),
                             ),
                         ],
                       ),
@@ -933,8 +933,8 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                       ListTile(
                         title: Text(
                           row['archivedOwner'] is Map
-                              ? 'دورة مغلقة — ${_time(row['at'])}'
-                              : 'إعادة ضبط أو استعادة — ${_time(row['at'])}',
+                              ? Tr.p('دورة مغلقة — {0}', [_time(row['at'])])
+                              : Tr.p('إعادة ضبط أو استعادة — {0}', [_time(row['at'])]),
                         ),
                         subtitle: row['archivedOwner'] is Map
                             ? Text(
@@ -1066,7 +1066,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                   ),
                   for (final a in visibleBoxAccounts)
                     toggle(
-                      '${a.label} · ${actual[a] == null ? 'غير مسجل' : _m(actual[a]!)} ← صفر',
+                      Tr.p('{0} · {1} ← صفر', [a.label, actual[a] == null ? Tr.t('غير مسجل') : _m(actual[a]!)]),
                       zero.contains(a),
                       (v) => update(() {
                         if (v == true) {
@@ -1086,18 +1086,18 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                     }),
                   ),
                   toggle(
-                    'أرشفة حساب المالك وبدء دورة جديدة · المستحق ${_m(summary.totalDue)}',
+                    Tr.p('أرشفة حساب المالك وبدء دورة جديدة · المستحق {0}', [_m(summary.totalDue)]),
                     cycle,
                     (v) => update(() => cycle = v ?? false),
                   ),
                   if (cycle) ...[
                     toggle(
-                      'ترحيل رأس المال المتبقي · ${_m(summary.capitalOutstanding)}',
+                      Tr.p('ترحيل رأس المال المتبقي · {0}', [_m(summary.capitalOutstanding)]),
                       capital,
                       (v) => update(() => capital = v ?? false),
                     ),
                     toggle(
-                      'ترحيل بقية المستحق · ${_m(summary.totalDue - summary.capitalOutstanding)}',
+                      Tr.p('ترحيل بقية المستحق · {0}', [_m(summary.totalDue - summary.capitalOutstanding)]),
                       due,
                       (v) => update(() => due = v ?? false),
                     ),
@@ -1106,7 +1106,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                         (a) => actual.containsKey(a) && !zero.contains(a),
                       ))
                         toggle(
-                          'ترحيل افتتاحي ${a.label}',
+                          Tr.p('ترحيل افتتاحي {0}', [a.label]),
                           carry.contains(a),
                           (v) => update(() {
                             if (v == true) {
@@ -1291,7 +1291,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                                       Text(
                                         (last == null || last['reset'] == true)
                                             ? 'أدخل الموجود عندك واترك أي رصيد غير معروف فارغاً.'
-                                            : 'آخر جرد · ${financeDateTime(BaghdadTime.parse(last['measuredAt'] ?? last['at']))} · بغداد',
+                                            : Tr.p('آخر جرد · {0} · بغداد', [financeDateTime(BaghdadTime.parse(last['measuredAt'] ?? last['at']))]),
                                         style: theme.textTheme.bodySmall,
                                       ),
                                     ],
@@ -1444,7 +1444,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
       ),
       if (!widget.countOnly) Text(
         readBoxAmounts(last?['actual']).containsKey(account)
-            ? 'آخر حفظ \u2066${_time(last?['at'])}\u2069 · بغداد'
+            ? Tr.p('آخر حفظ \u2066{0}\u2069 · بغداد', [_time(last?['at'])])
             : 'لا مطابقة محفوظة',
         style: Theme.of(context).textTheme.bodySmall,
       ),

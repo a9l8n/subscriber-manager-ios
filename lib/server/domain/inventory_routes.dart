@@ -1,3 +1,4 @@
+import '../../data/inventory/count_proposal_service.dart';
 import '../../data/inventory/inventory_invoice_service.dart';
 import '../../data/inventory/inventory_service.dart';
 import '../../data/inventory/party_service.dart';
@@ -149,6 +150,21 @@ Future<void> assertManualReceiptAllowed(
         'هذه الفاتورة استلمت مخزونها تلقائياً؛ لا يجوز استلامها يدوياً مرة ثانية');
   }
 }
+
+Map<String, Object?> _proposalJson(Map<String, Object?> r) => {
+      'id': r['id'],
+      'productId': r['product_id'],
+      'countedQuantity': r['counted_quantity'],
+      'recordedQuantity': r['recorded_quantity'],
+      'unitCost': r['unit_cost'],
+      'reason': r['reason'],
+      'status': r['status'],
+      'proposedBy': r['proposed_by'],
+      'proposedAt': r['proposed_at'],
+      'decidedBy': r['decided_by'],
+      'decidedAt': r['decided_at'],
+      'decisionNote': r['decision_note'],
+    };
 
 Map<String, Object?> _receiptJson(StockReceipt receipt) => {
       'quantity': receipt.quantity,
@@ -662,7 +678,9 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
     ApiRoute(
       method: 'POST',
       path: '/api/v1/inventory/counts',
-      permission: Permission.inventoryWrite,
+      // التسجيل يكفيه inventory.count؛ التسوية الفعلية على الرصيد تتطلب inventory.adjust
+      // (يُفحص هنا على السيرفر): من لا يملكها يُسجَّل له مقترح بانتظار الاعتماد فقط.
+      permission: Permission.inventoryCount,
       idempotent: true,
       handler: (ctx) async {
         final body = ctx.requireObjectBody();
@@ -672,9 +690,23 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
               'الحقل "countedQuantity" مطلوب ويجب أن يكون رقماً غير سالب');
         }
         final unitCost = optionalAmount(body, 'unitCost');
-        // سبب الجرد إلزامي؛ المنفذ يُسجَّل في سجل التدقيق.
+        // سبب الجرد إلزامي؛ المنفذ يُسجَّل.
         final reason = ctx.requireString(body, 'note');
+        final auth = ctx.requireAuth;
         try {
+          if (!auth.can(Permission.inventoryAdjust)) {
+            final opId = await ApiOperationId.derive(
+                deviceId: auth.deviceId, idempotencyKey: requireIdempotencyKey(ctx));
+            final row = await CountProposalService(db: services.db, now: services.clock).propose(
+              id: 'cp_$opId',
+              productId: ctx.requireString(body, 'productId'),
+              countedQuantity: counted.toDouble(),
+              unitCost: unitCost,
+              reason: reason,
+              by: auth.deviceId,
+            );
+            return ApiResult(202, {'status': 'pending_approval', 'proposal': _proposalJson(row)});
+          }
           final result = await inventory().countAdjustment(
             productId: ctx.requireString(body, 'productId'),
             countedQuantity: counted.toDouble(),
@@ -688,6 +720,40 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
             'avgCost': result.avgCost,
             'quantityAfter': result.quantityAfter,
           });
+        } catch (error) {
+          _inventoryError(error);
+        }
+      },
+    ),
+    ApiRoute(
+      method: 'GET',
+      path: '/api/v1/inventory/counts/proposals',
+      permission: Permission.inventoryRead,
+      handler: (ctx) async {
+        final status = (ctx.query['status'] ?? '').trim();
+        final rows = await CountProposalService(db: services.db, now: services.clock)
+            .list(status: status.isEmpty ? null : status);
+        return ApiResult(200, {'items': [for (final r in rows) _proposalJson(r)]});
+      },
+    ),
+    ApiRoute(
+      method: 'POST',
+      path: '/api/v1/inventory/counts/proposals/:id/decision',
+      // اعتماد التسوية صلاحية منفصلة تُفحص على السيرفر.
+      permission: Permission.inventoryAdjust,
+      idempotent: true,
+      handler: (ctx) async {
+        final body = ctx.requireObjectBody();
+        final approve = body['approve'];
+        if (approve is! bool) throw ApiError.badRequest('الحقل "approve" مطلوب (true/false)');
+        try {
+          final row = await CountProposalService(db: services.db, now: services.clock).decide(
+            id: (ctx.pathParams['id'] ?? '').trim(),
+            approve: approve,
+            by: ctx.requireAuth.deviceId,
+            note: ctx.optionalString(body, 'note') ?? '',
+          );
+          return ApiResult(200, {'proposal': _proposalJson(row)});
         } catch (error) {
           _inventoryError(error);
         }

@@ -166,7 +166,7 @@ class _NotifTargetFrameState extends State<NotifTargetFrame> {
                               style: const TextStyle(
                                   fontWeight: FontWeight.w900, fontSize: 13.5)),
                           Text(
-                              '${r.body}\nالحالة هسه: ${NotifResolver.stateText(widget.state)}',
+                              Tr.p('{0}\nالحالة هسه: {1}', [r.body, NotifResolver.stateText(widget.state)]),
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -228,9 +228,9 @@ class NotificationCenterScreen extends StatefulWidget {
   static String ago(DateTime t, [DateTime? now]) {
     final d = (now ?? DateTime.now()).difference(t);
     if (d.inMinutes < 1) return 'هسه';
-    if (d.inMinutes < 60) return 'قبل ${d.inMinutes} دقيقة';
-    if (d.inHours < 24) return 'قبل ${d.inHours} ساعة';
-    return 'قبل ${d.inDays} يوم';
+    if (d.inMinutes < 60) return Tr.p('قبل {0} دقيقة', [d.inMinutes]);
+    if (d.inHours < 24) return Tr.p('قبل {0} ساعة', [d.inHours]);
+    return Tr.p('قبل {0} يوم', [d.inDays]);
   }
 
   static IconData iconOf(NotifKind k) => switch (k) {
@@ -301,7 +301,7 @@ class InboxSummary {
     final n = names.where((e) => e.trim().isNotEmpty).toList();
     if (n.isEmpty) return '';
     final head = n.take(3).join('، ');
-    return n.length > 3 ? '$head … و${n.length - 3} غيرهم' : head;
+    return n.length > 3 ? Tr.p('{0} … و{1} غيرهم', [head, n.length - 3]) : head;
   }
 
   /// [nowOverride] للاختبارات.
@@ -362,7 +362,7 @@ class InboxSummary {
             Icons.report_gmailerrorred_rounded, 'bad'),
       if (review > 0)
         InboxAttention('review', 'حالات تحتاج مراجعة', const {},
-            '$review عملية أو تفعيل خارجي بانتظار قرارك', Icons.fact_check_outlined, 'review'),
+            Tr.p('{0} عملية أو تفعيل خارجي بانتظار قرارك', [review]), Icons.fact_check_outlined, 'review'),
     ];
     return InboxSummary(list, overdue, review);
   }
@@ -433,7 +433,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
             id: 'inbox',
             link: NotifLink(NotifKind.group, 'inbox', refs: ids.toList()),
             title: Tr.t('من الصندوق الذكي'),
-            body: '${ids.length} مشترك',
+            body: Tr.p('{0} مشترك', [ids.length]),
             at: DateTime.now()),
         state: TargetState.open,
         showBack: true,

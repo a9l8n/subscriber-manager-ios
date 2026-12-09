@@ -107,17 +107,17 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                           actions: e['status'] == IntentStatus.review),
                     ),
                   ],
-                _head('تحتاج مراجعة (${review.length})'),
+                _head(Tr.p('تحتاج مراجعة ({0})', [review.length])),
                 if (review.isEmpty) _empty('ماكو عمليات تحتاج مراجعة'),
                 for (final e in review) _intentCard(e, actions: true),
-                _head('بانتظار التأكيد (${pending.length})'),
+                _head(Tr.p('بانتظار التأكيد ({0})', [pending.length])),
                 if (pending.isEmpty) _empty('ماكو عمليات معلّقة'),
                 for (final e in pending) _intentCard(e),
-                _head('مُسترجَعة / مغلقة (${done.length})'),
+                _head(Tr.p('مُسترجَعة / مغلقة ({0})', [done.length])),
                 if (done.isEmpty) _empty('ماكو سجل بعد'),
                 for (final e in done) _intentCard(e),
                 if (s.orphanPortalEntries.isNotEmpty) ...[
-                  _head('حركات غير مرتبطة بأي مشترك (${s.orphanPortalEntries.length})'),
+                  _head(Tr.p('حركات غير مرتبطة بأي مشترك ({0})', [s.orphanPortalEntries.length])),
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 4),
                     child: Text(
@@ -129,7 +129,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                       child: ListTile(
                         dense: true,
                         title: Text(
-                            '${o['type'] == 'income' ? 'تسديد' : o['type'] == 'charge' ? 'إضافة دين' : '${o['type']}'} — ${_fmt((o['amount'] as num?) ?? 0)} د.ع'),
+                            Tr.p('{0} — {1} د.ع', [o['type'] == 'income' ? Tr.t('تسديد') : o['type'] == 'charge' ? Tr.t('إضافة دين') : '${o['type']}', _fmt((o['amount'] as num?) ?? 0)])),
                         subtitle: Text(
                             '${o['createdAt'] ?? o['date'] ?? ''}\n${o['description'] ?? ''}'),
                         isThreeLine: true,
@@ -144,7 +144,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                           ? null
                           : () async {
                               if (!await _confirm(
-                                  'نقل ${s.orphanPortalEntries.length} حركة غير مرتبطة للأرشيف؟ لن تتغير ديون أي مشترك.')) {
+                                  Tr.p('نقل {0} حركة غير مرتبطة للأرشيف؟ لن تتغير ديون أي مشترك.', [s.orphanPortalEntries.length]))) {
                                 return;
                               }
                               await _run(() async {
@@ -155,7 +155,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                   ),
                 ],
                 if (idReview.isNotEmpty) ...[
-                  _head('ربط هوية يحتاج مراجعة (${idReview.length})'),
+                  _head(Tr.p('ربط هوية يحتاج مراجعة ({0})', [idReview.length])),
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 4),
                     child: Text(
@@ -172,7 +172,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                       ),
                     ),
                 ],
-                _head('تقرير مطابقة الديون (${rows.length} · تغيّر $changed)'),
+                _head(Tr.p('تقرير مطابقة الديون ({0} · تغيّر {1})', [rows.length, changed])),
                 if (rows.isEmpty) _empty('لا فروقات سُجّلت عند ترحيل الديون'),
                 for (final r in rows.take(100)) _reconTile(r),
                 if (rows.length > 100)
@@ -286,7 +286,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
     await _run(() async {
       final missing = await s.restoreFinanceBackup(utf8.decode(bytes));
       if (missing.isNotEmpty) {
-        throw 'تم الاسترجاع، لكن ${missing.length} عميل ما عاد موجود فما رجعت أرصدته';
+        throw Tr.p('تم الاسترجاع، لكن {0} عميل ما عاد موجود فما رجعت أرصدته', [missing.length]);
       }
     }, 'تم الاسترجاع');
   }
@@ -331,7 +331,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                       ? null
                       : () async {
                           if (!await _confirm(
-                              'تأكيد أن التفعيل تمّ فعلاً؟ سيُسجَّل دين ${_fmt(amount)} د.ع مرة واحدة.')) {
+                              Tr.p('تأكيد أن التفعيل تمّ فعلاً؟ سيُسجَّل دين {0} د.ع مرة واحدة.', [_fmt(amount)]))) {
                             return;
                           }
                           await _run(() async {

@@ -286,7 +286,7 @@ class _TicketsScreenState extends State<TicketsScreen>
     final wait = filtered.where(waiting).toList();
     final rest = filtered.where((e) => !waiting(e)).toList();
     final items = <dynamic>[
-      if (wait.isNotEmpty) 'بانتظار الرد (${wait.length})',
+      if (wait.isNotEmpty) Tr.p('بانتظار الرد ({0})', [wait.length]),
       ...wait,
       if (wait.isNotEmpty && rest.isNotEmpty) 'باقي التذاكر',
       ...rest,
@@ -602,7 +602,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
       if (txt.isNotEmpty || _locLink != null) {
         final body = [
           if (txt.isNotEmpty) txt,
-          if (_locLink != null) '📍 الموقع: $_locLink',
+          if (_locLink != null) Tr.p('📍 الموقع: {0}', [_locLink]),
         ].join('\n');
         await AppState.i.api.postTicketComment(widget.id, body);
         _reply.clear();

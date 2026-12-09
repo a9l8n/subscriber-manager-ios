@@ -15,23 +15,31 @@ Future<List<LabelReading>?> captureSerials(
   List<LabelReading> initial = const [],
   bool requireMac = false,
   int? expected,
+  ExistingCheck? existing,
 }) =>
     Navigator.of(context).push<List<LabelReading>>(MaterialPageRoute(
       fullscreenDialog: true,
       builder: (_) => ScanCaptureScreen(
-          initial: initial, requireMac: requireMac, expected: expected),
+          initial: initial, requireMac: requireMac, expected: expected, existing: existing),
     ));
 
 bool get cameraScanSupported =>
     !const bool.fromEnvironment('FLUTTER_TEST') &&
     (Platform.isAndroid || Platform.isIOS);
 
+/// فحص مسبق مقابل السيرفر: يعيد القيم (سيريال/ماك مُطبَّعة بأحرف كبيرة) الموجودة
+/// فعلاً. هذا تنبيه قبل الاعتماد فقط؛ المنع الإلزامي يبقى على السيرفر عند الحفظ.
+typedef ExistingCheck = Future<Set<String>> Function(List<LabelReading> readings);
+
 class ScanCaptureScreen extends StatefulWidget {
   const ScanCaptureScreen(
       {super.key,
       this.initial = const [],
       this.requireMac = false,
-      this.expected});
+      this.expected,
+      this.existing});
+
+  final ExistingCheck? existing;
 
   final List<LabelReading> initial;
   final bool requireMac;
@@ -116,9 +124,45 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
     _rows.add(_Row(r));
   }
 
+  Set<String> _serverDups = {};
+  String? _checkError;
+  bool _checking = false;
+
+  Future<void> _confirm() async {
+    final readings = [
+      for (final r in _rows)
+        LabelReading(serial: r.reading.serial!.toUpperCase(), mac: LabelParser.normalizeMac(r.mac.text), raw: r.raw)
+    ];
+    final check = widget.existing;
+    if (check != null) {
+      setState(() { _checking = true; _checkError = null; });
+      try {
+        final found = await check(readings);
+        if (!mounted) return;
+        _serverDups = found;
+        _checking = false;
+        if (found.isNotEmpty) { setState(() {}); return; }
+      } catch (e) {
+        if (!mounted) return;
+        // لا نعتمد بلا فحص: الخطأ يُعرض والمستخدم يعيد المحاولة.
+        setState(() { _checking = false; _checkError = Tr.t('تعذّر فحص التكرار مع السيرفر. أعد المحاولة.'); });
+        return;
+      }
+    }
+    if (mounted) Navigator.pop(context, readings);
+  }
+
   List<String> get _problems {
     final list = LabelParser.problems([for (final r in _rows) r.reading],
         requireMac: widget.requireMac);
+    for (var i = 0; i < _rows.length; i++) {
+      final s = _rows[i].serial.text.trim().toUpperCase();
+      final m = LabelParser.normalizeMac(_rows[i].mac.text);
+      if (_serverDups.contains(s) || (m != null && _serverDups.contains(m.toUpperCase()))) {
+        list.add('${Tr.t('السطر')} ${i + 1}: ${Tr.t('مسجّل مسبقاً في المخزون')}');
+      }
+    }
+    if (_checkError != null) list.add(_checkError!);
     final want = widget.expected;
     if (want != null && _rows.length != want) {
       list.add('${Tr.t('العدد المطلوب')} $want ${Tr.t('والمُدخل')} ${_rows.length}');
@@ -317,12 +361,7 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
                       ),
                     Row(children: [Expanded(child: ZButton('${Tr.t('اعتماد')} (${_rows.length})',
                       icon: Icons.check_rounded,
-                      onPressed: !canConfirm
-                          ? null
-                          : () => Navigator.pop(context, [
-                                for (final r in _rows)
-                                  LabelReading(serial: r.reading.serial!.toUpperCase(), mac: LabelParser.normalizeMac(r.mac.text), raw: r.raw)
-                              ])))]),
+                      onPressed: !canConfirm || _checking ? null : _confirm))]),
                   ]),
                 ),
               ]),

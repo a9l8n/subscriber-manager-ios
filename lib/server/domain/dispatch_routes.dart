@@ -24,7 +24,7 @@ List<ApiRoute> dispatchRoutes(DomainServices services) {
     ApiRoute(
       method: 'GET',
       path: '/api/v1/messaging/dispatcher',
-      permission: Permission.messagingRead,
+      permission: Permission.messagingMonitor,
       handler: (ctx) async => ApiResult(200, await state()),
     ),
     ApiRoute(

@@ -461,7 +461,7 @@ class PanelPlansScreen extends StatelessWidget {
                         _box(
                             'الربح',
                             Icons.trending_up,
-                            '${_money.format(_price(plans[i].name) - _cost(plans[i].name))} د.ع',
+                            Tr.p('{0} د.ع', [_money.format(_price(plans[i].name) - _cost(plans[i].name))]),
                             const Color(0xFFEF6C00)),
                       ]),
                     ]),

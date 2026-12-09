@@ -7,6 +7,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wakeel_app/data/finance/financial_dashboard.dart';
+import 'package:wakeel_app/data/inventory/inventory_service.dart';
 import 'package:wakeel_app/server/agent_identity.dart';
 import 'package:wakeel_app/server/api_server.dart';
 import 'package:wakeel_app/server/domain/domain_routes.dart';
@@ -1776,6 +1777,184 @@ void main() {
       final viewerWrite = await client.post('/api/v1/inventory/products',
           token: viewer, idempotencyKey: 'prd-v', body: {'name': 'ممنوع'});
       expect(viewerWrite.status, 403);
+    });
+
+    test('الجرد: التسجيل منفصل عن اعتماد التسوية ويُفرض على السيرفر', () async {
+      final owner = await login();
+      Future<String> pair(String role) async {
+        final code = await client.post('/api/v1/devices/pairing-code',
+            token: owner, body: {'role': role});
+        final paired = await client.post('/api/v1/auth/pair', body: {
+          'code': code.data!['code'],
+          'deviceName': 'جهاز $role',
+          'platform': 'test',
+        });
+        expect(paired.status, 200, reason: paired.text);
+        return paired.data!['token'] as String;
+      }
+
+      final manager = await pair('manager');
+      final employee = await pair('employee');
+      final created = await client.post('/api/v1/inventory/products',
+          token: owner,
+          idempotencyKey: 'cp-prd',
+          body: {'name': 'كيبل', 'unit': 'متر'});
+      expect(created.status, 201, reason: created.text);
+      final pid = created.data!['id'] as String;
+      final rec = await client.post('/api/v1/inventory/receipts',
+          token: owner,
+          idempotencyKey: 'cp-rec',
+          body: {'productId': pid, 'quantity': 10, 'unitCost': 100});
+      expect(rec.status, 200, reason: rec.text);
+
+      Map<String, Object> body(num q) =>
+          {'productId': pid, 'countedQuantity': q, 'note': 'جرد'};
+
+      // موظف بلا inventory.count: مرفوض.
+      final denied = await client.post('/api/v1/inventory/counts',
+          token: employee, idempotencyKey: 'cp-1', body: body(7));
+      expect(denied.status, 403, reason: denied.text);
+
+      // مدير: يُسجَّل مقترح فقط والرصيد لا يتغير.
+      final proposed = await client.post('/api/v1/inventory/counts',
+          token: manager, idempotencyKey: 'cp-2', body: body(7));
+      expect(proposed.status, 202, reason: proposed.text);
+      final proposal = proposed.data!['proposal'] as Map;
+      expect(proposal['status'], 'pending');
+      expect(proposal['recordedQuantity'], 10);
+      expect(await countRows('SELECT quantity FROM inv_stock WHERE product_id = ?', [pid]), 10);
+
+      // إعادة الإرسال بنفس المفتاح: لا مقترح ثانٍ.
+      final replay = await client.post('/api/v1/inventory/counts',
+          token: manager, idempotencyKey: 'cp-2', body: body(7));
+      expect(replay.status, 202);
+      expect(await countRows('SELECT COUNT(*) FROM inv_count_proposals'), 1);
+
+      final id = proposal['id'] as String;
+      // المدير لا يملك inventory.adjust: لا يعتمد.
+      final selfApprove = await client.post(
+          '/api/v1/inventory/counts/proposals/$id/decision',
+          token: manager, idempotencyKey: 'cp-3', body: {'approve': true});
+      expect(selfApprove.status, 403, reason: selfApprove.text);
+      expect(await countRows('SELECT quantity FROM inv_stock WHERE product_id = ?', [pid]), 10);
+
+      // المالك يعتمد فتُطبَّق التسوية مرة واحدة.
+      final ok = await client.post(
+          '/api/v1/inventory/counts/proposals/$id/decision',
+          token: owner, idempotencyKey: 'cp-4', body: {'approve': true});
+      expect(ok.status, 200, reason: ok.text);
+      expect((ok.data!['proposal'] as Map)['status'], 'approved');
+      expect(await countRows('SELECT quantity FROM inv_stock WHERE product_id = ?', [pid]), 7);
+
+      // قرار ثانٍ على نفس المقترح مرفوض (لا تسوية مزدوجة).
+      final again = await client.post(
+          '/api/v1/inventory/counts/proposals/$id/decision',
+          token: owner, idempotencyKey: 'cp-5', body: {'approve': true});
+      expect(again.status, 409, reason: again.text);
+      expect(await countRows('SELECT quantity FROM inv_stock WHERE product_id = ?', [pid]), 7);
+
+      // مقترح قديم الرصيد: يُمنع اعتماده بعد تغيّر الرصيد.
+      final p2 = await client.post('/api/v1/inventory/counts',
+          token: manager, idempotencyKey: 'cp-6', body: body(5));
+      final id2 = (p2.data!['proposal'] as Map)['id'] as String;
+      await client.post('/api/v1/inventory/receipts',
+          token: owner, idempotencyKey: 'cp-7',
+          body: {'productId': pid, 'quantity': 3, 'unitCost': 100});
+      final stale = await client.post(
+          '/api/v1/inventory/counts/proposals/$id2/decision',
+          token: owner, idempotencyKey: 'cp-8', body: {'approve': true});
+      expect(stale.status, 409, reason: stale.text);
+      final rej = await client.post(
+          '/api/v1/inventory/counts/proposals/$id2/decision',
+          token: owner, idempotencyKey: 'cp-9', body: {'approve': false});
+      expect((rej.data!['proposal'] as Map)['status'], 'rejected');
+
+      // المالك مباشرة: تسوية فورية كما كان.
+      final direct = await client.post('/api/v1/inventory/counts',
+          token: owner, idempotencyKey: 'cp-10', body: body(9));
+      expect(direct.status, 200, reason: direct.text);
+    });
+
+    test('الواتساب: المراقبة والتحكم بصلاحيات منفصلة تُفرض على السيرفر', () async {
+      final owner = await login();
+      Future<String> pair(String role) async {
+        final code = await client.post('/api/v1/devices/pairing-code',
+            token: owner, body: {'role': role});
+        final paired = await client.post('/api/v1/auth/pair', body: {
+          'code': code.data!['code'],
+          'deviceName': 'جهاز $role',
+          'platform': 'test',
+        });
+        return paired.data!['token'] as String;
+      }
+
+      final employee = await pair('employee');
+      final viewer = await pair('viewer');
+      final manager = await pair('manager');
+      for (final t in [employee, viewer]) {
+        for (final path in [
+          '/api/v1/messaging/state',
+          '/api/v1/messaging/outbox',
+          '/api/v1/messaging/dispatcher'
+        ]) {
+          expect((await client.get(path, token: t)).status, 403, reason: path);
+        }
+        for (final path in [
+          '/api/v1/messaging/emergency-stop',
+          '/api/v1/messaging/outbox/x/send',
+          '/api/v1/messaging/outbox/x/retry',
+          '/api/v1/messaging/outbox/x/cancel',
+          '/api/v1/messaging/cancel-stale',
+        ]) {
+          final r = await client.post(path,
+              token: t, idempotencyKey: 'wa-$path', body: {'enabled': true});
+          expect(r.status, 403, reason: path);
+        }
+      }
+      expect((await client.get('/api/v1/messaging/state', token: manager)).status, 200);
+      expect((await client.get('/api/v1/messaging/state', token: owner)).status, 200);
+    });
+
+    test('الترقيم: 3100 صنف بأسماء مكررة تُجلب كاملة بلا تكرار ولا اقتطاع (أصناف وأرصدة)', () async {
+      final token = await login();
+      final inv = InventoryService(db: env.db, now: () => now);
+      const n = 3100;
+      for (var i = 0; i < n; i++) {
+        await inv.createProduct(id: 'P$i', name: 'صنف ${i % 40}'); // أسماء مكررة عمداً
+        await inv.receiveStock(
+            productId: 'P$i', quantity: 1 + i % 7, unitCost: 10, source: 'test');
+      }
+      final ids = <String>[];
+      var total = -1;
+      for (var offset = 0;; offset += 200) {
+        final res = await client.get(
+            '/api/v1/inventory/products?limit=200&offset=$offset',
+            token: token);
+        expect(res.status, 200, reason: res.text);
+        total = res.data!['total'] as int;
+        final items = (res.data!['items'] as List).cast<Map>();
+        if (items.isEmpty) break;
+        ids.addAll([for (final i in items) i['id'] as String]);
+        if (ids.length >= total) break;
+      }
+      expect(total, n);
+      expect(ids.length, n);
+      expect(ids.toSet().length, n, reason: 'تكرار بين الصفحات');
+      final stockIds = <String>{};
+      var stockRows = 0;
+      for (var offset = 0;; offset += 500) {
+        final res = await client.get(
+            '/api/v1/inventory/stock?limit=500&offset=$offset',
+            token: token);
+        expect(res.status, 200, reason: res.text);
+        final items = (res.data!['items'] as List).cast<Map>();
+        if (items.isEmpty) break;
+        stockRows += items.length;
+        stockIds.addAll([for (final i in items) i['productId'] as String]);
+        if (items.length < 500) break;
+      }
+      expect(stockRows, n);
+      expect(stockIds.length, n, reason: 'تكرار/اقتطاع في الأرصدة');
     });
 
     test('الوحدة المسلسلة: استلام ثم بيع وتكرار السيريال مرفوض', () async {

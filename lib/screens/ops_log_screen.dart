@@ -158,11 +158,11 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
       );
 
   String _effect(String t, String amount) => switch (t) {
-        'income' => 'سيرجع دين المشترك بمقدار $amount (يُلغى التسديد).',
-        'charge' => 'سينقص دين المشترك بمقدار $amount (يُلغى الدين).',
+        'income' => Tr.p('سيرجع دين المشترك بمقدار {0} (يُلغى التسديد).', [amount]),
+        'charge' => Tr.p('سينقص دين المشترك بمقدار {0} (يُلغى الدين).', [amount]),
         'activation_debt' =>
-          'سيُحذف التفعيل بدين وإضافة الدين المقترنة به، وينقص دين المشترك بمقدار $amount.',
-        'waiver' => 'سيرجع دين المشترك بمقدار $amount (يُلغى الإعفاء).',
+          Tr.p('سيُحذف التفعيل بدين وإضافة الدين المقترنة به، وينقص دين المشترك بمقدار {0}.', [amount]),
+        'waiver' => Tr.p('سيرجع دين المشترك بمقدار {0} (يُلغى الإعفاء).', [amount]),
         'activation_paid' => 'سيُحذف سجل التفعيل المدفوع ولا يتغيّر دين المشترك.',
         'expense' => 'سيُحذف المصروف من المصاريف.',
         _ => 'ستُحذف هذه الحركة.',
@@ -175,7 +175,7 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
           builder: (c) => AlertDialog(
             title: Text(Tr.t('حذف الحركة؟')),
             content: Text(
-                '${_labels[t] ?? t} · ${money.format(e['amount'])}\n${'${e['who']}'.isEmpty ? '' : '${e['who']}\n'}\n${_effect(t, money.format(e['amount']))}\nتُحذف من السجل وكل الحسابات. تُحفظ نسخة بأرشيف داخلي.'),
+                Tr.p('{0} · {1}\n{2}\n{3}\nتُحذف من السجل وكل الحسابات. تُحفظ نسخة بأرشيف داخلي.', [_labels[t] ?? t, money.format(e['amount']), '${e['who']}'.isEmpty ? '' : '${e['who']}\n', _effect(t, money.format(e['amount']))])),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(c, false),
@@ -194,7 +194,7 @@ class _OpsLogScreenState extends State<OpsLogScreen> {
         .deleteOperation(portal: e['src'] == 'portal', id: '${e['id']}');
     if (!mounted) return false;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(n == 0 ? 'لم تُوجد الحركة' : 'تم الحذف ($n)')));
+        content: Text(n == 0 ? 'لم تُوجد الحركة' : Tr.p('تم الحذف ({0})', [n]))));
     setState(() {});
     return false; // القائمة تُعاد بناؤها من البيانات؛ لا نترك العنصر مخفياً بالـ Dismissible
   }

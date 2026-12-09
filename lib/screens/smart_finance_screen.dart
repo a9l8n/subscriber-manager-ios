@@ -20,7 +20,7 @@ part 'smart_finance_history.dart';
 
 String _money(num? amount) => amount == null
     ? 'غير مسجّل'
-    : '${NumberFormat('#,##0', 'en').format(amount)} د.ع';
+    : Tr.p('{0} د.ع', [NumberFormat('#,##0', 'en').format(amount)]);
 
 class SmartFinanceScreen extends StatelessWidget {
   const SmartFinanceScreen({super.key, this.state});
@@ -144,7 +144,7 @@ class SmartFinanceScreen extends StatelessWidget {
                         Text(
                           lastCount == null
                               ? 'ماكو جرد محفوظ بعد'
-                              : 'فعلي · ${_date(lastCount)} · بغداد',
+                              : Tr.p('فعلي · {0} · بغداد', [_date(lastCount)]),
                           style: theme.textTheme.bodySmall,
                         ),
                         Divider(
@@ -302,7 +302,7 @@ class SmartFinanceScreen extends StatelessWidget {
                         net == null
                             ? 'غير مكتمل'
                             : net < 0
-                                ? 'عجز ${_money(-net)}'
+                                ? Tr.p('عجز {0}', [_money(-net)])
                                 : _money(net),
                         onTap: () => _details(
                             context,
@@ -346,7 +346,7 @@ class SmartFinanceScreen extends StatelessWidget {
                                     item.name,
                                     item.price == null
                                         ? 'سعر البيع غير محدد'
-                                        : 'متبقي ${_money(item.remaining)}'),
+                                        : Tr.p('متبقي {0}', [_money(item.remaining)])),
                             ]),
                       ),
                       _SummaryRow(
@@ -374,17 +374,17 @@ class SmartFinanceScreen extends StatelessWidget {
                   ('فرق في آخر جرد يحتاج مراجعة', reviewDetails),
                 if (work.itemCostOutstanding > 0)
                   (
-                    'تكلفة نواعم لم تستردها: ${_money(work.itemCostOutstanding)}',
+                    Tr.p('تكلفة نواعم لم تستردها: {0}', [_money(work.itemCostOutstanding)]),
                     () => _add(context, app, initial: WorkKind.itemReceipt)
                   ),
                 if (work.personalRecoverable > 0)
                   (
-                    'تمويل شخصي قابل للاسترجاع: ${_money(work.personalRecoverable)}',
+                    Tr.p('تمويل شخصي قابل للاسترجاع: {0}', [_money(work.personalRecoverable)]),
                     () => _add(context, app, initial: WorkKind.refund)
                   ),
                 if (month != null && month.rent > month.rentPaid)
                   (
-                    'باقي إيجار هذا الشهر: ${_money(month.rent - month.rentPaid)}',
+                    Tr.p('باقي إيجار هذا الشهر: {0}', [_money(month.rent - month.rentPaid)]),
                     () => _add(context, app, initial: WorkKind.rent)
                   ),
               ];
@@ -522,8 +522,8 @@ class SmartFinanceScreen extends StatelessWidget {
 String _date(DateTime? at) => financeDateTime(at);
 
 String _varianceText(num? amount) => switch (amount) {
-      final num value when value < 0 => 'نقص · ${_money(-value)}',
-      final num value when value > 0 => 'زيادة · ${_money(value)}',
+      final num value when value < 0 => Tr.p('نقص · {0}', [_money(-value)]),
+      final num value when value > 0 => Tr.p('زيادة · {0}', [_money(value)]),
       0 => 'متطابق',
       _ => 'غير مكتمل',
     };

@@ -325,7 +325,7 @@ List<ApiRoute> waDispatchRoutes(DomainServices services) {
     ApiRoute(
       method: 'POST',
       path: '/api/v1/messaging/outbox/:opId/send',
-      permission: Permission.messagingWrite,
+      permission: Permission.messagingControl,
       idempotent: true,
       handler: (ctx) async {
         if (!services.primary) {
@@ -430,7 +430,7 @@ List<ApiRoute> waDispatchRoutes(DomainServices services) {
     ApiRoute(
       method: 'POST',
       path: '/api/v1/messaging/outbox/:opId/retry',
-      permission: Permission.messagingWrite,
+      permission: Permission.messagingControl,
       idempotent: true,
       handler: (ctx) async {
         final opId = (ctx.pathParams['opId'] ?? '').trim();
@@ -446,7 +446,7 @@ List<ApiRoute> waDispatchRoutes(DomainServices services) {
     ApiRoute(
       method: 'POST',
       path: '/api/v1/messaging/outbox/:opId/cancel',
-      permission: Permission.messagingWrite,
+      permission: Permission.messagingControl,
       idempotent: true,
       handler: (ctx) async {
         final opId = (ctx.pathParams['opId'] ?? '').trim();
@@ -465,7 +465,7 @@ List<ApiRoute> waDispatchRoutes(DomainServices services) {
     ApiRoute(
       method: 'POST',
       path: '/api/v1/messaging/cancel-stale',
-      permission: Permission.messagingWrite,
+      permission: Permission.messagingControl,
       idempotent: true,
       handler: (ctx) async {
         final body = ctx.requireObjectBody();

@@ -113,8 +113,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       builder: (d) => AlertDialog(
         title: Text(Tr.t('الفحص الشامل')),
         content: Text(
-            'سيستهلك الفحص الشامل حتى نحو $mb ميغابايت من باقة الإنترنت (تقدير مسبق أعلى حد، '
-            'والاستهلاك الفعلي يظهر بعد انتهاء الفحص).\n\nلا تستخدم بيانات الموبايل لهذا الفحص.',
+            Tr.p('سيستهلك الفحص الشامل حتى نحو {0} ميغابايت من باقة الإنترنت (تقدير مسبق أعلى حد، ', [mb]) +
+            Tr.t('والاستهلاك الفعلي يظهر بعد انتهاء الفحص).\n\nلا تستخدم بيانات الموبايل لهذا الفحص.'),
             textAlign: TextAlign.right),
         actions: [
           TextButton(
@@ -186,7 +186,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       _probe?.stop();
       _set(() {
         _error =
-            'تغيّر الاتصال أثناء الفحص (${LinkWatch.label(from)} ← ${LinkWatch.label(to)}). أُلغيت النتيجة لأنها لن تكون صحيحة. أعد الفحص.';
+            Tr.p('تغيّر الاتصال أثناء الفحص ({0} ← {1}). أُلغيت النتيجة لأنها لن تكون صحيحة. أعد الفحص.', [LinkWatch.label(from), LinkWatch.label(to)]);
         _phase = _Phase.idle;
         _liveSpeed = 0;
       });
@@ -236,7 +236,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       final srv = pick.down.server;
       _set(() {
         _pick = pick;
-        _phaseNote = 'التحميل · ${srv.name}';
+        _phaseNote = Tr.p('التحميل · {0}', [srv.name]);
       });
 
       // 3) التحميل: اتصالات متوازية متكيفة وإحماء مُستبعد
@@ -264,7 +264,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       // 3b) الاتصال الدولي: خادم ثابت خارجي (الشامل فقط) للمقارنة مع المحلي/القريب
       TransferResult? intl;
       if (spec.intlSecs > 0 && pick.intl != null) {
-        _set(() => _phaseNote = 'الاتصال الدولي · ${pick.intl!.server.name}');
+        _set(() => _phaseNote = Tr.p('الاتصال الدولي · {0}', [pick.intl!.server.name]));
         intl = await DiagEngine.download(pick.intl!.server, spec, token, (v, n) {
           _liveSpeed = _liveSpeed == 0 ? v : _liveSpeed * 0.55 + v * 0.45;
           _tick.value++;
@@ -512,8 +512,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           title: Text(Tr.t('سرعة الباقة ما جت من الـAPI')),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             Text(
-                'لا يعطي الـAPI سرعة صريحة لباقة «${sub.planType}»، ولن أخمّنها من الاسم. أدخلها يدوياً (Mbps) أو تجاوز المقارنة.'
-                '${cands.isEmpty ? '' : '\nحقول مشابهة: ${cands.join('، ')}'}',
+                Tr.p('لا يعطي الـAPI سرعة صريحة لباقة «{0}»، ولن أخمّنها من الاسم. أدخلها يدوياً (Mbps) أو تجاوز المقارنة.', [sub.planType]) +
+                (cands.isEmpty ? '' : Tr.p('\nحقول مشابهة: {0}', [cands.join('، ')])),
                 textAlign: TextAlign.right,
                 style: const TextStyle(fontSize: 12.5)),
             const SizedBox(height: 8),
@@ -591,7 +591,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       }
       if (found.vendor == 'zte' || found.vendor == 'fiberhome') {
         _set(() => _onuErr =
-            'تم التعرف على جهاز ${found.vendorName} (${found.ip}) لكن قراءة قيمه غير مدعومة بعد في هذا الإصدار؛ لا أعرض أي قراءة غير حقيقية.');
+            Tr.p('تم التعرف على جهاز {0} ({1}) لكن قراءة قيمه غير مدعومة بعد في هذا الإصدار؛ لا أعرض أي قراءة غير حقيقية.', [found.vendorName, found.ip]));
         return;
       }
       final r = await OnuReader.read(
@@ -782,26 +782,26 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       'تقرير فحص الإنترنت',
       t,
       '',
-      'التحميل: ${_fmt(_download)} Mbps',
-      'الرفع: ${_fmt(_upload)} Mbps',
-      'التأخير: ${_latency ?? '--'} ms',
-      'التذبذب: ${_jitter ?? '--'} ms',
-      'طلبات HTTPS الفاشلة: ${_failPct == null ? '--' : _failPct!.toStringAsFixed(0)}% (ليست فقدان حزم)',
+      Tr.p('التحميل: {0} Mbps', [_fmt(_download)]),
+      Tr.p('الرفع: {0} Mbps', [_fmt(_upload)]),
+      Tr.p('التأخير: {0} ms', [_latency ?? '--']),
+      Tr.p('التذبذب: {0} ms', [_jitter ?? '--']),
+      Tr.p('طلبات HTTPS الفاشلة: {0}% (ليست فقدان حزم)', [_failPct == null ? '--' : _failPct!.toStringAsFixed(0)]),
       '',
       if (_sites.isNotEmpty)
         blocked.isEmpty
             ? 'المواقع: كلها تعمل'
-            : 'فشل فحص الوصول لـ: ${blocked.join('، ')} (مو بالضرورة حجب)',
+            : Tr.p('فشل فحص الوصول لـ: {0} (مو بالضرورة حجب)', [blocked.join('، ')]),
       if (_diag != null)
         _diag!.score == null
             ? 'قياسات غير كافية لتقييم صحة الشبكة'
-            : 'صحة الشبكة: ${_diag!.score}/100 (${_diag!.grade}${_diag!.conclusive ? '' : '، أولي غير قطعي'}) · موثوقية القياس ${_conf?.score ?? '--'}%',
-      if (_pick != null) 'الخادم: ${_pick!.down.server.name} · الاتصال: ${LinkWatch.label(_link)}',
+            : Tr.p('صحة الشبكة: {0}/100 ({1}{2}) · موثوقية القياس {3}%', [_diag!.score, _diag!.grade, _diag!.conclusive ? '' : Tr.t('، أولي غير قطعي'), _conf?.score ?? '--']),
+      if (_pick != null) Tr.p('الخادم: {0} · الاتصال: {1}', [_pick!.down.server.name, LinkWatch.label(_link)]),
       if (_diag != null)
         for (final f in _diag!.findings.where((x) => x.severity > 0)) '• ${f.title}: ${f.fix}',
-      'مناسب لـ: ${suits.where((s) => s.$3.$1 == 'يناسب').map((s) => s.$1).join('، ')}',
+      Tr.p('مناسب لـ: {0}', [suits.where((s) => s.$3.$1 == 'يناسب').map((s) => s.$1).join('، ')]),
       if (_onu?.rxDbm != null)
-        'إشارة الألياف RX: ${_onu!.rxDbm} dBm (${_onu!.rxRating.$1})',
+        Tr.p('إشارة الألياف RX: {0} dBm ({1})', [_onu!.rxDbm, _onu!.rxRating.$1]),
     ].join('\n');
   }
 
@@ -1031,7 +1031,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               icon: Icon(Icons.person_search_rounded, size: 16),
               label: Text(_planLabel == null
                   ? 'مقارنة مع باقة مشترك (اختياري)'
-                  : 'الباقة: $_planLabel${_plan == null ? ' (بلا سرعة: لا مقارنة)' : ' · ${_plan!.mbps.toStringAsFixed(0)} Mbps (${_plan!.source == 'manual' ? 'يدوي' : 'API'})'}',
+                  : Tr.p('الباقة: {0}{1}', [_planLabel, _plan == null ? Tr.t(' (بلا سرعة: لا مقارنة)') : ' · ${_plan!.mbps.toStringAsFixed(0)} Mbps (${_plan!.source == 'manual' ? Tr.t('يدوي') : 'API'})']),
                   style: TextStyle(fontSize: 12)),
             ),
           ),
@@ -1044,9 +1044,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
 
   String _serverLabel(ServerStat st) {
     final where = switch (st.locality) {
-      'local' => 'محلي مؤكد (${st.colo})',
+      'local' => Tr.p('محلي مؤكد ({0})', [st.colo]),
       'nearby' => 'قريب (الموقع غير مؤكد)',
-      _ => st.colo != null ? 'دولي (${st.colo})' : 'دولي',
+      _ => st.colo != null ? Tr.p('دولي ({0})', [st.colo]) : 'دولي',
     };
     return '${st.server.name} · $where · ${st.medianMs} ms';
   }
@@ -1088,7 +1088,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                   children: [
                     Text(
                         d.conclusive
-                            ? 'صحة الشبكة: ${d.grade}'
+                            ? Tr.p('صحة الشبكة: {0}', [d.grade])
                             : (sc == null
                                 ? 'قياسات غير كافية للتقييم'
                                 : 'تقييم أولي غير قطعي'),
@@ -1102,7 +1102,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                           style: TextStyle(color: _muted, fontSize: 12)),
                     if (d.planRatio != null)
                       Text(
-                          'السرعة مقابل الباقة: ${(d.planRatio! * 100).round()}%',
+                          Tr.p('السرعة مقابل الباقة: {0}%', [(d.planRatio! * 100).round()]),
                           style: TextStyle(color: _muted, fontSize: 12)),
                   ]),
             ),
@@ -1148,7 +1148,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                               fontWeight: FontWeight.w800,
                               fontSize: 13.5))),
                   Text(
-                      'ثقة ${f.confidence >= 80 ? 'عالية' : (f.confidence >= 55 ? 'متوسطة' : 'منخفضة')}',
+                      Tr.p('ثقة {0}', [f.confidence >= 80 ? Tr.t('عالية') : (f.confidence >= 55 ? Tr.t('متوسطة') : Tr.t('منخفضة'))]),
                       style: TextStyle(color: _muted, fontSize: 11)),
                 ]),
                 SizedBox(height: 6),
@@ -1178,7 +1178,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       ],
       if (d.findings.any((x) => x.severity < 1)) ...[
         SizedBox(height: 8),
-        _fold('ملاحظات إضافية (${d.findings.where((x) => x.severity < 1).length})', [
+        _fold(Tr.p('ملاحظات إضافية ({0})', [d.findings.where((x) => x.severity < 1).length]), [
           for (final f in d.findings.where((x) => x.severity < 1))
             Padding(
               padding: EdgeInsets.only(top: 6),
@@ -1214,7 +1214,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           if (pick != null && pick.down.locality == 'international')
             _kv('خادم محلي', 'ما لكينا خادم محلي مؤكد'),
           if (_intlR != null)
-            _kv('سرعة دولية (${_intlR!.server})',
+            _kv(Tr.p('سرعة دولية ({0})', [_intlR!.server]),
                 '${_intlR!.mbps.toStringAsFixed(1)} Mbps'),
           if (pick != null)
             _kv('الخوادم المجرَّبة',
@@ -1223,9 +1223,9 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             _kv('تحذير', 'الخادم ضغط الرد: السرعة قد تكون مبالغاً فيها'),
           _kv('الاتصال', LinkWatch.label(_link)),
           if (_dlR != null)
-            _kv('اتصالات التحميل', '${_dlR!.streams} (قياس ${(_dlR!.measuredMs / 1000).toStringAsFixed(1)} ث بعد الإحماء)'),
+            _kv('اتصالات التحميل', Tr.p('{0} (قياس {1} ث بعد الإحماء)', [_dlR!.streams, (_dlR!.measuredMs / 1000).toStringAsFixed(1)])),
           if (_ulR != null)
-            _kv('اتصالات الرفع', '${_ulR!.streams} (قياس ${(_ulR!.measuredMs / 1000).toStringAsFixed(1)} ث بعد الإحماء)'),
+            _kv('اتصالات الرفع', Tr.p('{0} (قياس {1} ث بعد الإحماء)', [_ulR!.streams, (_ulR!.measuredMs / 1000).toStringAsFixed(1)])),
           if (st != null) ...[
             _kv('DNS (مواقع شائعة)', st.dnsMs == null ? 'لم يُقَس' : '${st.dnsMs} ms'),
             _kv('DNS (اسم غير مخزن)',
@@ -1311,7 +1311,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             Padding(
               padding: EdgeInsets.only(top: 6),
               child: Text(
-                  'مقارنة بالفحص السابق: تحميل${delta('dl')} · رفع${delta('ul')} · درجة${delta('score')}',
+                  Tr.p('مقارنة بالفحص السابق: تحميل{0} · رفع{1} · درجة{2}', [delta('dl'), delta('ul'), delta('score')]),
                   textAlign: TextAlign.right,
                   style: TextStyle(color: _muted, fontSize: 11.5)),
             ),
@@ -1456,7 +1456,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           _badge(_rateFail(_failPct)),
           Spacer(),
           Text(
-              'طلبات فاشلة ${_failPct == null ? '--' : _failPct!.toStringAsFixed(0)}% (HTTPS)',
+              Tr.p('طلبات فاشلة {0}% (HTTPS)', [_failPct == null ? '--' : _failPct!.toStringAsFixed(0)]),
               style: TextStyle(
                   color: _ink, fontSize: 13, fontWeight: FontWeight.w800)),
           SizedBox(width: 8),
@@ -1511,10 +1511,10 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
         _card(
           child: Column(children: [
             Wrap(spacing: 6, runSpacing: 6, children: [
-              _chip('وصول ناجح ${_sites.where((x) => !x.blocked).length} من ${_sites.length}',
+              _chip(Tr.p('وصول ناجح {0} من {1}', [_sites.where((x) => !x.blocked).length, _sites.length]),
                   _sites.every((x) => !x.blocked) ? _green : _amber),
               for (final x in _sites.where((x) => x.blocked))
-                _chip('${x.name}: ما يوصل', _red),
+                _chip(Tr.p('{0}: ما يوصل', [x.name]), _red),
             ]),
             SizedBox(height: 10),
             GridView.count(
@@ -1677,7 +1677,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           if (br.deltaDown != null || br.deltaUp != null) ...[
             SizedBox(height: 6),
             Text(
-                'الفرق عن الأساسي: تحميل ${br.deltaDown == null ? '--' : '+${br.deltaDown}'} ms · رفع ${br.deltaUp == null ? '--' : '+${br.deltaUp}'} ms',
+                Tr.p('الفرق عن الأساسي: تحميل {0} ms · رفع {1} ms', [br.deltaDown == null ? '--' : '+${br.deltaDown}', br.deltaUp == null ? '--' : '+${br.deltaUp}']),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: _muted, fontSize: 11.5)),
           ],
@@ -1730,7 +1730,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                   Align(
                     alignment: Alignment.centerRight,
                     child: Text(
-                        'Jitter ${r.jitter} ms · فشل ${r.failPct.toStringAsFixed(0)}%',
+                        Tr.p('Jitter {0} ms · فشل {1}%', [r.jitter, r.failPct.toStringAsFixed(0)]),
                         style: TextStyle(
                             color: r.failPct > 20 ? _red : _muted, fontSize: 11)),
                   ),
@@ -1786,8 +1786,8 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
       if (peak != null)
         Text(
             sustained == null
-                ? 'ذروة لحظية ${peak.toStringAsFixed(1)} Mbps'
-                : 'ذروة لحظية ${peak.toStringAsFixed(1)} · مستدامة ${sustained.toStringAsFixed(1)} Mbps',
+                ? Tr.p('ذروة لحظية {0} Mbps', [peak.toStringAsFixed(1)])
+                : Tr.p('ذروة لحظية {0} · مستدامة {1} Mbps', [peak.toStringAsFixed(1), sustained.toStringAsFixed(1)]),
             style: TextStyle(color: sub, fontSize: 10.5)),
       SizedBox(height: 6),
       SizedBox(
@@ -1887,7 +1887,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
             ]),
             SizedBox(height: 4),
             Text(
-                'فئة ${o.spec.cls} (حساسية ${o.spec.sensitivity.toStringAsFixed(0)} / تشبع ${o.spec.overload.toStringAsFixed(0)} dBm)${o.spec.confirmed ? '' : ' · غير مؤكدة'}',
+                Tr.p('فئة {0} (حساسية {1} / تشبع {2} dBm){3}', [o.spec.cls, o.spec.sensitivity.toStringAsFixed(0), o.spec.overload.toStringAsFixed(0), o.spec.confirmed ? '' : Tr.t(' · غير مؤكدة')]),
                 style: TextStyle(color: _muted, fontSize: 11)),
             Align(
               alignment: Alignment.centerRight,
@@ -1930,7 +1930,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
           Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text(
-                'مدة التشغيل: ${o.uptimeSec! ~/ 86400} يوم و${(o.uptimeSec! % 86400) ~/ 3600} ساعة',
+                Tr.p('مدة التشغيل: {0} يوم و{1} ساعة', [o.uptimeSec! ~/ 86400, (o.uptimeSec! % 86400) ~/ 3600]),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: _muted, fontSize: 11)),
           ),

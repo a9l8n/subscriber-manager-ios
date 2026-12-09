@@ -452,10 +452,10 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     if (t == null) return 'بعد ما صارت مزامنة';
     final m = DateTime.now().difference(t).inMinutes;
     if (m < 1) return 'آخر مزامنة: هسه';
-    if (m < 60) return 'آخر مزامنة: قبل $m دقيقة';
+    if (m < 60) return Tr.p('آخر مزامنة: قبل {0} دقيقة', [m]);
     final h = m ~/ 60;
-    if (h < 24) return 'آخر مزامنة: قبل $h ساعة';
-    return 'آخر مزامنة: قبل ${h ~/ 24} يوم';
+    if (h < 24) return Tr.p('آخر مزامنة: قبل {0} ساعة', [h]);
+    return Tr.p('آخر مزامنة: قبل {0} يوم', [h ~/ 24]);
   }
 
   Widget _header(AppState state, _View view) {
@@ -465,13 +465,13 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final total = view.connCount[_Conn.all.index];
     final title = widget.debtsOnly ? 'المدينون' : 'المشتركون';
     final count = _filtersActive
-        ? '$shown نتيجة'
-        : (widget.debtsOnly ? '$shown مدين' : 'إدارة $shown مشترك');
+        ? Tr.p('{0} نتيجة', [shown])
+        : (widget.debtsOnly ? Tr.p('{0} مدين', [shown]) : Tr.p('إدارة {0} مشترك', [shown]));
     // بنطاق الإشعار كل العدّادات (الأولوية والمالية والإحصائيات) تخص مشتركي الإشعار فقط.
     final scope = widget.onlyIds?.length;
     final subtitle = scope != null
-        ? 'من الإشعار: $shown من $scope مشترك'
-        : '$count · المشروع الوطني';
+        ? Tr.p('من الإشعار: {0} من {1} مشترك', [shown, scope])
+        : Tr.p('{0} · المشروع الوطني', [count]);
     Widget square(IconData icon, String tip, VoidCallback? onTap,
             {bool dot = false}) =>
         SizedBox(
@@ -763,7 +763,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                      '${state.pendingExternal.length} تفعيل خارجي بانتظار المراجعة',
+                      Tr.p('{0} تفعيل خارجي بانتظار المراجعة', [state.pendingExternal.length]),
                       style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w800,
@@ -974,7 +974,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   String _daysText(Subscriber s) {
     if (s.status == SubStatus.expired) return 'منتهي';
     if (s.daysLeft <= 0) return 'اليوم';
-    return '${s.daysLeft} يوم';
+    return Tr.p('{0} يوم', [s.daysLeft]);
   }
 
   Widget _card(BuildContext context, SmartRow r) {
@@ -1043,7 +1043,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       if (showDebt)
         if (hasDebt)
           chip(Icons.account_balance_wallet_rounded,
-              'دين ${fmt.format(s.debt)} د.ع', debtColor,
+              Tr.p('دين {0} د.ع', [fmt.format(s.debt)]), debtColor,
               onTap: showBadge
                   ? () => _sendTemplate(s, MessageTemplates.debtReminder)
                   : null),
@@ -1162,14 +1162,14 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
               Padding(
                 padding: const EdgeInsets.only(top: 3),
                 child: Text(
-                    'ينتهي ${DateFormat('yyyy/MM/dd HH:mm', 'en').format(s.end.toLocal())}',
+                    Tr.p('ينتهي {0}', [DateFormat('yyyy/MM/dd HH:mm', 'en').format(s.end.toLocal())]),
                     style: TextStyle(fontSize: 11, color: muted)),
               ),
             if (r.promiseDay != null && hasDebt)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(
-                    'وعد التسديد: ${DateFormat('yyyy/MM/dd', 'en').format(r.promiseDay!)}',
+                    Tr.p('وعد التسديد: {0}', [DateFormat('yyyy/MM/dd', 'en').format(r.promiseDay!)]),
                     style: TextStyle(fontSize: 11, color: muted)),
               ),
           ],
@@ -1359,7 +1359,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                           fontSize: 12.5, color: cs.onSurfaceVariant)),
                   const SizedBox(height: 12),
                   Wrap(spacing: 8, runSpacing: 8, children: [
-                    tile(_actionIcon(v.action), 'مقترح: ${v.actionLabel}',
+                    tile(_actionIcon(v.action), Tr.p('مقترح: {0}', [v.actionLabel]),
                         () => _runSmartAction(r),
                         primary: true),
                     tile(Icons.autorenew_rounded, 'التجديد',
@@ -1773,7 +1773,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         'q': q,
       });
     await _state.setSetting('smartGroups', list);
-    _toast('حُفظت المجموعة «$name» وتتحدّث تلقائياً');
+    _toast(Tr.p('حُفظت المجموعة «{0}» وتتحدّث تلقائياً', [name]));
   }
 
   Future<void> _deleteGroup(SmartGroup g) async {

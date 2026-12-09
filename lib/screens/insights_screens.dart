@@ -159,7 +159,7 @@ class _FatMapScreenState extends State<FatMapScreen> {
       child: Row(children: [
         Icon(Icons.hub_rounded, color: cs.primary),
         const SizedBox(width: 8),
-        Text(zone.isEmpty ? 'زون غير معروف' : 'زون $zone',
+        Text(zone.isEmpty ? 'زون غير معروف' : Tr.p('زون {0}', [zone]),
             style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
         const Spacer(),
         Text(Tr.p('{0} متصل · {1} منقطع', [on, off]),
@@ -196,7 +196,7 @@ class _FatMapScreenState extends State<FatMapScreen> {
           title: Text(g.fat,
               style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
           subtitle: Text(
-              '${g.online.length} متصل · ${g.offline.length} منقطع · من ${g.total}',
+              Tr.p('{0} متصل · {1} منقطع · من {2}', [g.online.length, g.offline.length, g.total]),
               style: TextStyle(color: cs.onSurfaceVariant)),
           trailing: bad
               ? Container(
@@ -313,8 +313,8 @@ class _ReportScreenState extends State<ReportScreen> {
                       const Spacer(),
                       Text(
                           query.isEmpty
-                              ? '${all.length} مشترك'
-                              : '${list.length} من ${all.length}',
+                              ? Tr.p('{0} مشترك', [all.length])
+                              : Tr.p('{0} من {1}', [list.length, all.length]),
                           style: const TextStyle(fontWeight: FontWeight.w700)),
                     ]),
                   ),
@@ -440,8 +440,8 @@ class _ReportScreenState extends State<ReportScreen> {
           : diff == 0
               ? 'مطابق'
               : diff > 0
-                  ? 'زيادة ${_money(diff)}'
-                  : 'ناقص ${_money(-diff)}';
+                  ? Tr.p('زيادة {0}', [_money(diff)])
+                  : Tr.p('ناقص {0}', [_money(-diff)]);
       final diffColor = got <= 0
           ? Theme.of(context).colorScheme.onPrimary.withOpacity(.75)
           : diff == 0
@@ -670,11 +670,11 @@ class _ReportScreenState extends State<ReportScreen> {
                       const SizedBox(height: 8),
                       Text(Tr.p('المشتركون: {0}', [s.total])),
                       Text(
-                          'المتصلون: ${s.connected} · غير المتصلين: ${s.disconnected}'),
+                          Tr.p('المتصلون: {0} · غير المتصلين: {1}', [s.connected, s.disconnected])),
                       Text(
-                          'منتهي: ${s.expired} · قرب الانتهاء: ${s.nearEnd}'),
+                          Tr.p('منتهي: {0} · قرب الانتهاء: {1}', [s.expired, s.nearEnd])),
                       Text(
-                          'إجمالي الديون: ${_money(s.totalDebt)} د.ع (${s.debtorsCount} مدين)'),
+                          Tr.p('إجمالي الديون: {0} د.ع ({1} مدين)', [_money(s.totalDebt), s.debtorsCount])),
                     ]),
               ),
             ),

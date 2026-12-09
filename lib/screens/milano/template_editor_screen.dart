@@ -126,7 +126,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     }
     if (_selected == 'default') {
       // الافتراضي ما يتعدّل: نحفظ التعديل كنسخة جديدة
-      final name = await _askName('نسخة ${m.variantsOf(widget.type).length + 1}');
+      final name = await _askName(Tr.p('نسخة {0}', [m.variantsOf(widget.type).length + 1]));
       if (name == null) return;
       final id = m.newVariantId();
       m.saveVariant(widget.type, TemplateVariant(id, name, _text.text));
@@ -145,7 +145,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
   }
 
   Future<void> _clone() async {
-    final name = await _askName('نسخة من ${_nameOf(_selected)}');
+    final name = await _askName(Tr.p('نسخة من {0}', [_nameOf(_selected)]));
     if (name == null) return;
     final id = m.newVariantId();
     m.saveVariant(widget.type, TemplateVariant(id, name, _text.text), activate: false);

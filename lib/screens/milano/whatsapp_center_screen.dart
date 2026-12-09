@@ -172,7 +172,7 @@ class _EmergencyBar extends StatelessWidget {
         content: Text(on
             ? 'يوقف أي إرسال جديد فوراً من التطبيق ويطلب إيقاف السيرفر. الرسائل اللي بالطابور تبقى محجوزة، '
                 'والإلغاء ومزامنة البيانات يستمرون.'
-            : 'الإرسال يرجع حسب وضع الإرسال الحالي (${MilanoUi.mode(m.mode)}). تأكد إن سبب الإيقاف انحل.'),
+            : Tr.p('الإرسال يرجع حسب وضع الإرسال الحالي ({0}). تأكد إن سبب الإيقاف انحل.', [MilanoUi.mode(m.mode)])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Tr.t('لا'))),
           FilledButton(
@@ -313,7 +313,7 @@ class _StatusTab extends StatelessWidget {
             if (s != null) MilanoRow('الإصدار', '${s.serverName} ${s.serverVersion}'),
             MilanoRow('آخر فحص', MilanoUi.ago(m.statusAt, now)),
             if (s?.paused == true)
-              MilanoRow('الإرسال بالسيرفر', 'موقوف${s?.pauseReason == null ? '' : ' (${s!.pauseReason})'}',
+              MilanoRow('الإرسال بالسيرفر', Tr.p('موقوف{0}', [s?.pauseReason == null ? '' : ' (${s!.pauseReason})']),
                   color: sc.warn),
             if (m.unsupported != null) MilanoRow('ما يكدر يرسل', m.unsupported!, color: sc.bad),
             if (err != null && m.configured) MilanoRow('آخر خطأ', err.message, color: sc.bad),
@@ -701,7 +701,7 @@ class _QueueTabState extends State<_QueueTab> with AutomaticKeepAliveClientMixin
                             ? 'وضع الإرسال متوقف.'
                             : m.evaluatedSubscribers == 0
                               ? 'لم تتوفر بيانات مشتركين للفحص.'
-                              : 'لا توجد رسائل مطابقة للعرض من بين ${m.evaluatedSubscribers} مشترك. راجع أيام القواعد والفلاتر وأسباب الاستبعاد.'),
+                              : Tr.p('لا توجد رسائل مطابقة للعرض من بين {0} مشترك. راجع أيام القواعد والفلاتر وأسباب الاستبعاد.', [m.evaluatedSubscribers])),
                       )
                     : const SizedBox.shrink();
               }
@@ -1090,10 +1090,10 @@ class _RuleTile extends StatelessWidget {
     final parts = <String>[
       MilanoUi.ruleMode(r.mode),
       if (k.timed) hm(r.sendAtMinutes),
-      if (k.timed) '${r.days.length} أيام',
-      if (k.type == 'debtReminder') 'كل ${r.dedupeHours ~/ 24} يوم، من ${r.minDebt.toStringAsFixed(0)} د.ع',
+      if (k.timed) Tr.p('{0} أيام', [r.days.length]),
+      if (k.type == 'debtReminder') Tr.p('كل {0} يوم، من {1} د.ع', [r.dedupeHours ~/ 24, r.minDebt.toStringAsFixed(0)]),
       if (k.type == 'afterExpiry')
-        r.afterDays > 0 ? 'بعد ${r.afterDays} يوم من الانتهاء' : 'حدد عدد الأيام',
+        r.afterDays > 0 ? Tr.p('بعد {0} يوم من الانتهاء', [r.afterDays]) : 'حدد عدد الأيام',
     ];
     return Card(
       margin: const EdgeInsets.only(bottom: 6),
@@ -1330,7 +1330,7 @@ class _TemplatesTab extends StatelessWidget {
             margin: const EdgeInsets.only(bottom: 6),
             child: ListTile(
               title: Text(k.label, style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text('${k.group} • $name${m.variantsOf(k.type).isEmpty ? '' : ' • ${m.variantsOf(k.type).length + 1} نسخ'}'),
+              subtitle: Text('${k.group} • $name${m.variantsOf(k.type).isEmpty ? '' : Tr.p(' • {0} نسخ', [m.variantsOf(k.type).length + 1])}'),
               trailing: Icon(bad ? Icons.error_outline_rounded : Icons.chevron_left_rounded,
                   color: bad ? sc.bad : null),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(
@@ -1416,7 +1416,7 @@ class _OfficeTab extends StatelessWidget {
                 title: Text('$label  {$key}'),
                 subtitle: Text(
                     '${st[key] ?? ''}'.trim().isEmpty
-                        ? (shown[key]?.isNotEmpty == true ? '${shown[key]} (افتراضي)' : 'غير محدد')
+                        ? (shown[key]?.isNotEmpty == true ? Tr.p('{0} (افتراضي)', [shown[key]]) : 'غير محدد')
                         : '${st[key]}',
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis),
@@ -1770,7 +1770,7 @@ class _ServerEditorState extends State<_ServerEditor> {
         padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
         child: SingleChildScrollView(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(s == null ? 'سيرفر جديد' : 'تعديل ${s.name}',
+            Text(s == null ? 'سيرفر جديد' : Tr.p('تعديل {0}', [s.name]),
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             const SizedBox(height: 10),
             TextField(

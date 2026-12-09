@@ -137,11 +137,11 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
                   ? 'تأكيد استئناف الخدمات'
                   : 'تأكيد إيقاف الخدمات بسبب الدين'),
               content: Text(
-                  'المحددون ${rows.length} · المرشحون $count · المستثنون ${rows.where((s) => _exempt(s.portalId)).length}'
-                  '\nالموقوفون مسجلاً ${rows.where((s) => s.suspended).length} · المنتهون ${rows.where((s) => _expiry(s)?.isAfter(DateTime.now()) == false).length}'
-                  '\nوقت انتهاء غير معروف ${rows.where((s) => _expiry(s) == null).length}'
-                  '\nدين المرشحين ${NumberFormat.decimalPattern('en').format(rows.where((s) => _eligible(s, resume: resume, suspended: s.suspended)).fold<double>(0, (sum, s) => sum + s.debt))} د.ع'
-                  '\nتُقرأ الحالة من البوابة مجدداً قبل كل طلب.'),
+                  Tr.p('المحددون {0} · المرشحون {1} · المستثنون {2}', [rows.length, count, rows.where((s) => _exempt(s.portalId)).length]) +
+                  Tr.p('\nالموقوفون مسجلاً {0} · المنتهون {1}', [rows.where((s) => s.suspended).length, rows.where((s) => _expiry(s)?.isAfter(DateTime.now()) == false).length]) +
+                  Tr.p('\nوقت انتهاء غير معروف {0}', [rows.where((s) => _expiry(s) == null).length]) +
+                  Tr.p('\nدين المرشحين {0} د.ع', [NumberFormat.decimalPattern('en').format(rows.where((s) => _eligible(s, resume: resume, suspended: s.suspended)).fold<double>(0, (sum, s) => sum + s.debt))]) +
+                  Tr.t('\nتُقرأ الحالة من البوابة مجدداً قبل كل طلب.')),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(dialog),
@@ -245,7 +245,7 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
           _inFlight.remove(id);
           if (mounted)
             setState(() => _progress =
-                'نجح $done · تعذّر أو لم يتأكد $failed · مستبعد $skipped · متبقٍ ${ids.length - done - failed - skipped}');
+                Tr.p('نجح {0} · تعذّر أو لم يتأكد {1} · مستبعد {2} · متبقٍ {3}', [done, failed, skipped, ids.length - done - failed - skipped]));
         }
       }
     } finally {
@@ -294,9 +294,9 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
           ]),
           body: Column(children: [
             Text(
-                '${debts.length} مدين · ${money.format(debts.fold<double>(0, (a, s) => a + s.debt))} د.ع'),
+                Tr.p('{0} مدين · {1} د.ع', [debts.length, money.format(debts.fold<double>(0, (a, s) => a + s.debt))])),
             Text(
-                '${rows.where((s) => s.suspended && stopped.containsKey(s.portalId)).length} موقوف بسبب الدين · ${rows.where((s) => _exempt(s.portalId)).length} مستثنى'),
+                Tr.p('{0} موقوف بسبب الدين · {1} مستثنى', [rows.where((s) => s.suspended && stopped.containsKey(s.portalId)).length, rows.where((s) => _exempt(s.portalId)).length])),
             Wrap(spacing: 6, children: [
               for (final (id, label) in [
                 ('all', 'الكل'),
@@ -329,7 +329,7 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
                         for (final days in [0, 7, 10, 15, 30])
                           DropdownMenuItem(
                               value: days,
-                              child: Text(days == 0 ? 'أي عمر' : '$days أيام'))
+                              child: Text(days == 0 ? 'أي عمر' : Tr.p('{0} أيام', [days])))
                       ],
                       onChanged: _running
                           ? null
@@ -378,8 +378,8 @@ class _DebtControlScreenState extends State<DebtControlScreen> {
                                         : _selected.remove(sub.id))),
                             title: Text(sub.name),
                             subtitle: Text(
-                                '${money.format(sub.debt)} د.ع · ${sub.suspended ? 'خدمة موقوفة' : 'لا يوجد إيقاف مسجّل'}${_exempt(sub.portalId) ? ' · مستثنى' : ''}'
-                                '\nعمر الدين: ${age == null ? 'غير مؤكد' : '$age أيام'}${pending ? ' · نتيجة خدمة تحتاج مراجعة' : ''}'),
+                                Tr.p('{0} د.ع · {1}{2}', [money.format(sub.debt), sub.suspended ? Tr.t('خدمة موقوفة') : Tr.t('لا يوجد إيقاف مسجّل'), _exempt(sub.portalId) ? Tr.t(' · مستثنى') : '']) +
+                                Tr.p('\nعمر الدين: {0}{1}', [age == null ? Tr.t('غير مؤكد') : Tr.p('{0} أيام', [age]), pending ? Tr.t(' · نتيجة خدمة تحتاج مراجعة') : ''])),
                             trailing: IconButton(
                                 tooltip: Tr.t('استثناء الإيقاف'),
                                 icon: const Icon(Icons.shield_outlined),
@@ -453,7 +453,7 @@ class _ExceptionDialogState extends State<_ExceptionDialog> {
               },
               child: Text(_until == null
                   ? 'استثناء دائم · اختر تاريخاً لتحديد المدة'
-                  : 'حتى ${DateFormat('dd/MM/yyyy', 'en').format(BaghdadTime.fromInstant(_until!).subtract(const Duration(days: 1)))}')),
+                  : Tr.p('حتى {0}', [DateFormat('dd/MM/yyyy', 'en').format(BaghdadTime.fromInstant(_until!).subtract(const Duration(days: 1)))]))),
           if (_until != null)
             TextButton(
                 onPressed: () => setState(() => _until = null),

@@ -41,8 +41,8 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
   String _label(FinRange r) {
     String f(DateTime t) => FinRange.startsAtOrigin(FinRange(t, t)) ? 'البداية' : '${t.day}/${t.month}/${t.year}';
     return FinRange.isOpenCycle(r)
-        ? '${f(r.from)} ← هسه (مفتوحة)'
-        : '${f(r.from)} ← ${f(r.to)} (مقفولة)';
+        ? Tr.p('{0} ← هسه (مفتوحة)', [f(r.from)])
+        : Tr.p('{0} ← {1} (مقفولة)', [f(r.from), f(r.to)]);
   }
 
   void _step(int d) {
@@ -177,7 +177,7 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
                 child: ListTile(
                   title: Text(Tr.p('{0} عملية قبض بلا تاريخ صالح', [noDate.length])),
                   subtitle: Text(
-                      'مجموعها ${_nf.format(noDate.fold<double>(0, (a, r) => a + r.amount))} د.ع، لا تدخل أي شهر.'),
+                      Tr.p('مجموعها {0} د.ع، لا تدخل أي شهر.', [_nf.format(noDate.fold<double>(0, (a, r) => a + r.amount))])),
                 ),
               ),
             const SizedBox(height: 8),

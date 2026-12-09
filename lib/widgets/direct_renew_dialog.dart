@@ -8,7 +8,7 @@ import '../core/semantic_colors.dart';
 enum RenewPayment { debt, paid }
 
 final _fmt = NumberFormat('#,###', 'en');
-String _m(num v) => '${_fmt.format(v.round())} د.ع';
+String _m(num v) => Tr.p('{0} د.ع', [_fmt.format(v.round())]);
 
 /// نافذة تأكيد التجديد/التمديد المباشر. تُرجع طريقة الدفع، أو null عند الإلغاء.
 /// السعر يأتي من اللوحة نفسها (calculate-price) ولا يُدخَل يدوياً.
@@ -348,8 +348,8 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
                 sub: balance == null
                     ? 'الرصيد غير معروف'
                     : walletOk
-                        ? 'بعد الخصم ${_m(balance - q.total)}'
-                        : '${_m(balance)} · لا يكفي',
+                        ? Tr.p('بعد الخصم {0}', [_m(balance - q.total)])
+                        : Tr.p('{0} · لا يكفي', [_m(balance)]),
                 subColor: walletOk ? null : SemanticColors.of(context).bad,
                 selected: !_tabadul,
                 enabled: walletOk,
@@ -416,8 +416,8 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
                 : null,
             child: Text(
                 _tabadul
-                    ? 'متابعة للدفع · ${_m(q.price)}'
-                    : 'تأكيد وتنفيذ $verb · ${_m(q.price)}',
+                    ? Tr.p('متابعة للدفع · {0}', [_m(q.price)])
+                    : Tr.p('تأكيد وتنفيذ {0} · {1}', [verb, _m(q.price)]),
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
           ),
         ),

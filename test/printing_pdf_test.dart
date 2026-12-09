@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wakeel_app/server/domain/settings_policy.dart';
 import 'package:wakeel_app/core/i18n.dart';
 import 'package:wakeel_app/services/printing/office_identity.dart';
 import 'package:wakeel_app/services/printing/pdf_renderer.dart';
@@ -23,9 +24,9 @@ void main() {
     'receiptFooter': 'شكراً لتعاملكم معنا',
     'receiptOptions': {'serials': true},
   });
-  final inv = PrintDocs.invoice({
+  PrintDoc mkInv([String kind = 'sale']) => PrintDocs.invoice({
     'invoice': {
-      'id': 'i1', 'kind': 'sale', 'number': 1042, 'createdAt': '2026-12-08T10:00:00Z',
+      'id': 'i1', 'kind': kind, 'number': 1042, 'createdAt': '2026-12-08T10:00:00Z',
       'subtotalMicro': 100000000000, 'discountMicro': 10000000000, 'transportMicro': 0,
       'totalMicro': 90000000000, 'paidMicro': 60000000000, 'dueMicro': 30000000000,
       'profitMicro': 24000000000, 'paymentType': 'credit', 'note': 'ملاحظة تجريبية',
@@ -34,9 +35,11 @@ void main() {
       {'productId': 'p1', 'quantity': 2, 'unitPriceMicro': 45000000000, 'lineDiscountMicro': 0, 'netTotalMicro': 90000000000, 'unitId': 'u_ZTEGC1234567'},
     ],
   }, names: {'p1': 'راوتر ZTE F670L'}, partyName: 'زبون تجريبي');
+  final inv = mkInv();
 
-  final docs = <String, PrintDoc>{
-    'sale': inv,
+  Map<String, PrintDoc> mkDocs() => <String, PrintDoc>{
+    'sale': mkInv(),
+    'purchase': mkInv('purchase'),
     'sub': PrintDocs.subscriptionReceipt(number: 'S-1', date: DateTime(2026, 12, 9, 10), subscriber: 'أحمد', plan: '35 Mbps', amount: 35000, paid: 35000, phone: '0770', expiry: '2027-01-09'),
     'debt': PrintDocs.debtPayment(number: 'D-1', date: DateTime(2026, 12, 9), subscriber: 'أحمد', paid: 10000, remaining: 5000),
     'stock': PrintDocs.stockReceipt(number: 'R-1', date: DateTime(2026, 12, 9), product: 'راوتر', quantity: 3, unitCost: 30000, serials: ['A1', 'A2', 'A3'], macs: ['00:1A:2B:3C:4D:5E', '', ''], by: 'المدير'),
@@ -45,6 +48,7 @@ void main() {
     'statement': PrintDocs.statement(number: 'ST-1', date: DateTime(2026, 12, 9), party: 'مورد', columns: ['التاريخ', 'البيان', 'مدين', 'دائن'], rows: [['2026-12-01', 'فاتورة 5', '100,000', '0']], totals: [('الرصيد', '100,000')]),
     'return': PrintDocs.returnDoc(number: 'RT-1', date: DateTime(2026, 12, 9), invoiceNumber: '1042', lines: const [PrintLine(name: 'راوتر', qty: 1, unitPrice: 45000, total: 45000)]),
   };
+  final docs = mkDocs();
 
   test('هوية المكتب تُقرأ من مفاتيح الإعدادات القديمة', () {
     expect(office.name, 'مكتب ميلانو للإنترنت');
@@ -67,6 +71,7 @@ void main() {
     for (final size in PaperSize.values) {
       test('PDF صالح: لغة $lang مقاس ${size.name} لكل أنواع المستندات', () async {
         Tr.lang = lang;
+        final docs = mkDocs();
         final dir = Directory('${Directory.systemTemp.path}/milano_pdf_test')..createSync(recursive: true);
         for (final e in docs.entries) {
           final bytes = await renderPdf(e.value, office, size, fonts, rtl: lang == 'ar');
@@ -85,5 +90,16 @@ void main() {
     expect(a, isNotEmpty);
     expect(b, isNotEmpty);
     expect(inv.totals.firstWhere((e) => e.$1 == 'الإجمالي').$2, '90,000');
+  });
+
+  test('هوية المكتب: كل مفاتيحها معروفة للسيرفر ومزامَنة مركزياً (نفس مفاتيح الإعدادات القديمة)', () {
+    const keys = ['officeName', 'officeAddress', 'officePhone', 'officeWhatsapp', 'officeOpen', 'officeClose', 'officeDays', 'officeHolidays', 'officeLogo', 'receiptFooter', 'receiptOptions'];
+    final appState = File('lib/services/app_state.dart').readAsStringSync();
+    final block = appState.substring(appState.indexOf('_serverSettingKeys = {'));
+    final end = block.indexOf('};');
+    for (final k in keys) {
+      expect(SettingsPolicy.knownKeys, contains(k), reason: 'السيرفر لا يعرف $k');
+      expect(block.substring(0, end), contains("'$k'"), reason: '$k غير مزامَن');
+    }
   });
 }

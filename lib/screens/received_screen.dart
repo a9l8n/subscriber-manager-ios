@@ -89,7 +89,7 @@ class ReceivedScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                          'سدّدوا دين (واصل): $paidDebt · دفعوا مقدماً (تفعيل مدفوع): $advance',
+                          Tr.p('سدّدوا دين (واصل): {0} · دفعوا مقدماً (تفعيل مدفوع): {1}', [paidDebt, advance]),
                           style: TextStyle(
                               fontSize: 12.5, color: cs.onSurfaceVariant)),
                     ]),

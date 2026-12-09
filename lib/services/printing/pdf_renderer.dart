@@ -170,7 +170,7 @@ Future<Uint8List> renderPdf(
 
   // ───── الملخص والتذييل ─────
   final foot = <pw.Widget>[
-    for (var i = 0; i < d.totals.length; i++) kv('${d.totals[i].$1}${i == d.totals.length - 1 || d.totals[i].$2.contains(RegExp(r'[0-9]')) ? ' (${d.currency})' : ''}', d.totals[i].$2, bold: i == d.totals.length - 1 || d.totals[i].$1 == Tr.t('الإجمالي')),
+    for (var i = 0; i < d.totals.length; i++) kv('${d.totals[i].$1}${i == d.totals.length - 1 || d.totals[i].$2.contains(RegExp(r'[0-9]')) ? ' (${Tr.t(d.currency)})' : ''}', d.totals[i].$2, bold: i == d.totals.length - 1 || d.totals[i].$1 == Tr.t('الإجمالي')),
     if (d.notes.isNotEmpty) ...[hair, txt('${Tr.t('ملاحظة')}: ${d.notes}', k: .95)],
     if (o.footer.isNotEmpty) ...[pw.SizedBox(height: 6), pw.Center(child: txt(o.footer, k: .95, align: pw.TextAlign.center))],
   ];

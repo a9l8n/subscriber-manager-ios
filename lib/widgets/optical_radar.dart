@@ -50,7 +50,7 @@ class OpticalRadar extends StatelessWidget {
     final radar = Semantics(
       label: rxDbm == null
           ? 'ماكو قراءة للإشارة الضوئية'
-          : 'الإشارة الضوئية ${rxDbm!.toStringAsFixed(2)} ديسيبل، ${OpticalSignal.label(level)}',
+          : Tr.p('الإشارة الضوئية {0} ديسيبل، {1}', [rxDbm!.toStringAsFixed(2), OpticalSignal.label(level)]),
       child: SizedBox(
         width: size,
         height: size,

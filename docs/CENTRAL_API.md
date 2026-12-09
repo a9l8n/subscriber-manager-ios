@@ -153,23 +153,23 @@
 |---|---|---|---|
 | GET | `/api/v1/messaging/consent/:subscriberId` | `messaging.read` | الموافقة الحالية (`unknown` إن لم تُسجّل) |
 | PUT | `/api/v1/messaging/consent/:subscriberId` | `messaging.write` | تسجيل موافقة صريحة مع سجل تاريخي |
-| GET | `/api/v1/messaging/outbox` | `messaging.read` | الطابور بترقيم وتصفية المعلّق |
-| GET | `/api/v1/messaging/outbox/:opId` | `messaging.read` | رسالة واحدة |
-| GET | `/api/v1/messaging/state` | `messaging.read` | الإيقاف الطارئ وساعات الهدوء ووضع الإرسال |
-| POST | `/api/v1/messaging/emergency-stop` | `messaging.write`؛ الرفع `settings.write` | تفعيل/رفع الإيقاف الطارئ |
+| GET | `/api/v1/messaging/outbox` | `messaging.monitor` | الطابور بترقيم وتصفية المعلّق |
+| GET | `/api/v1/messaging/outbox/:opId` | `messaging.monitor` | رسالة واحدة |
+| GET | `/api/v1/messaging/state` | `messaging.monitor` | الإيقاف الطارئ وساعات الهدوء ووضع الإرسال |
+| POST | `/api/v1/messaging/emergency-stop` | `messaging.control`؛ الرفع `settings.write` | تفعيل/رفع الإيقاف الطارئ |
 | PUT | `/api/v1/messaging/quiet-hours` | `settings.write` | ضبط ساعات الهدوء |
 | POST | `/api/v1/messaging/messages` | `messaging.write` | تجهيز رسالة `OutgoingMessage` في الطابور الدائم (الهاتف من المشترك) |
-| POST | `/api/v1/messaging/outbox/:opId/send` | `messaging.write` | إرسال رسالة مؤهلة عبر بوابة MILANO Connect |
-| POST | `/api/v1/messaging/outbox/:opId/retry` | `messaging.write` | إعادة محاولة فشل مؤكد فقط |
-| POST | `/api/v1/messaging/outbox/:opId/cancel` | `messaging.write` | إلغاء رسالة لم تُرسل |
-| POST | `/api/v1/messaging/cancel-stale` | `messaging.write` | إلغاء تذكيرات قديمة بعد التسديد/التجديد |
-| GET | `/api/v1/messaging/dispatcher` | `messaging.read` | حالة الجدولة الخلفية وآخر دورة |
+| POST | `/api/v1/messaging/outbox/:opId/send` | `messaging.control` | إرسال رسالة مؤهلة عبر بوابة MILANO Connect |
+| POST | `/api/v1/messaging/outbox/:opId/retry` | `messaging.control` | إعادة محاولة فشل مؤكد فقط |
+| POST | `/api/v1/messaging/outbox/:opId/cancel` | `messaging.control` | إلغاء رسالة لم تُرسل |
+| POST | `/api/v1/messaging/cancel-stale` | `messaging.control` | إلغاء تذكيرات قديمة بعد التسديد/التجديد |
+| GET | `/api/v1/messaging/dispatcher` | `messaging.monitor` | حالة الجدولة الخلفية وآخر دورة |
 | PUT | `/api/v1/messaging/dispatcher` | `settings.write` | تشغيل/إيقاف الجدولة صراحةً |
 | POST | `/api/v1/messaging/dispatcher/tick` | `settings.write` | دورة فورية (تتجاوز مفتاح التفعيل فقط) |
 | GET | `/api/v1/messaging/templates` | `messaging.read` | القوالب والنسخة النشطة لكل نوع |
 | PUT | `/api/v1/messaging/templates/:eventType/:variantId` | `messaging.write` | حفظ نسخة قالب |
 | POST | `/api/v1/messaging/templates/:eventType/active` | `messaging.write` | تفعيل نسخة موجودة |
-| PATCH | `/api/v1/messaging/outbox/:opId/schedule` | `messaging.write` | إعادة جدولة رسالة لم تُرسل (الصف والحمولة معاً) |
+| PATCH | `/api/v1/messaging/outbox/:opId/schedule` | `messaging.control` | إعادة جدولة رسالة لم تُرسل (الصف والحمولة معاً) |
 
 - الإرسال عبر البوابة (`WaGateway`) يستعمل `GatewayClient` نفسه في التطبيق وعقده الموثق.
   لا يُقبل رقم الهاتف من العميل: يُقرأ من المشترك، ويُرفض الإرسال إن تغيّر.
@@ -203,7 +203,9 @@
 | POST | `/api/v1/inventory/receipts` | `inventory.write` | استلام كمية أو وحدات مسلسلة |
 | POST | `/api/v1/inventory/issues` | `inventory.write` | إخراج كمية أو بيع وحدة مسلسلة |
 | POST | `/api/v1/inventory/returns` | `inventory.write` | مرتجع كمية بالتكلفة الأصلية أو وحدة |
-| POST | `/api/v1/inventory/counts` | `inventory.write` | تسوية فرق الجرد |
+| POST | `/api/v1/inventory/counts` | `inventory.count` | تسجيل الجرد: من يملك `inventory.adjust` (مالك/شريك) تُطبَّق تسويته فوراً؛ غيره يُسجَّل له مقترح معلّق (202) ولا يتغير الرصيد |
+| GET | `/api/v1/inventory/counts/proposals` | `inventory.read` | مقترحات الجرد (`?status=pending`) |
+| POST | `/api/v1/inventory/counts/proposals/:id/decision` | `inventory.adjust` | اعتماد (يطبّق التسوية في معاملة واحدة بشرط ثبات الرصيد منذ التسجيل) أو رفض؛ قرار واحد فقط لكل مقترح |
 | GET | `/api/v1/inventory/units` | `inventory.read` | الوحدات المسلسلة (منتج/حالة) |
 | GET | `/api/v1/inventory/movements` | `inventory.read` | حركات منتج |
 | GET | `/api/v1/inventory/cost-history` | `inventory.read` | سجل التكلفة التاريخي |
@@ -355,7 +357,7 @@
 - `POST /api/v1/inventory/purchase-invoices` يقبل `transportMode` (`external|owner_car|included`)،
   `charges[]`، `allocation` (`value|quantity|weight|manual`)، و`weight`/`chargeShare` لكل بند.
 - `PUT /api/v1/messaging/consent/:subscriberId` يقبل `types[]`؛ غيابها يعني كل الأنواع.
-- `POST /api/v1/inventory/counts` يتطلب `note` (سبب الجرد).
+- `POST /api/v1/inventory/counts` يتطلب `note` (سبب الجرد). الأدوار: `manager` يملك `inventory.count` فقط (يسجّل مقترحاً)، و`owner/partner` يملكان `inventory.adjust` (يعتمدون)؛ `employee`/`viewer` بلا `inventory.count`. `messaging.monitor` و`messaging.control` للمدير والمالك/الشريك فقط؛ الموظف والمشاهد 403 على المراقبة والتحكم.
 - كل كتابة ناجحة تُسجَّل في `api_audit_log` بفعل `api.write` (الجهاز والمسار ومعرّف العملية، بلا الجسم).
 - حمولة الإشعار: `category`, `route`, `ref` فقط.
 

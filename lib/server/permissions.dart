@@ -13,8 +13,20 @@ abstract final class Permission {
   static const subscribersWrite = 'subscribers.write';
   static const messagingRead = 'messaging.read';
   static const messagingWrite = 'messaging.write';
+
+  /// مراقبة طابور الواتساب وحالته (للمدير المخوّل فقط).
+  static const messagingMonitor = 'messaging.monitor';
+
+  /// عمليات التحكم بالطابور (إيقاف طارئ، إرسال/إعادة/إلغاء/جدولة). تُفحص على السيرفر.
+  static const messagingControl = 'messaging.control';
   static const inventoryRead = 'inventory.read';
   static const inventoryWrite = 'inventory.write';
+
+  /// تسجيل الجرد (مقترح بانتظار الاعتماد) — منفصلة عن اعتماد التسوية.
+  static const inventoryCount = 'inventory.count';
+
+  /// اعتماد/رفض تسوية فروقات الجرد وتطبيقها على الرصيد.
+  static const inventoryAdjust = 'inventory.adjust';
   static const backupRun = 'backup.run';
   static const backupRestore = 'backup.restore';
   static const settingsRead = 'settings.read';
@@ -28,8 +40,12 @@ abstract final class Permission {
     subscribersWrite,
     messagingRead,
     messagingWrite,
+    messagingMonitor,
+    messagingControl,
     inventoryRead,
     inventoryWrite,
+    inventoryCount,
+    inventoryAdjust,
     backupRun,
     backupRestore,
     settingsRead,
@@ -67,8 +83,11 @@ enum ApiRole {
             Permission.subscribersWrite,
             Permission.messagingRead,
             Permission.messagingWrite,
+            Permission.messagingMonitor,
+            Permission.messagingControl,
             Permission.inventoryRead,
             Permission.inventoryWrite,
+            Permission.inventoryCount,
             Permission.backupRun,
             Permission.settingsRead,
             Permission.settingsWrite,

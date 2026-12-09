@@ -60,7 +60,7 @@ String _movementImpact(WorkKind kind, int? amount, String? account) {
     WorkKind.itemSale => 'يثبّت سعر البيع في سجل النواعم.',
     WorkKind.cashToElectronic => 'ينتقل المبلغ من الكاش إلى الإلكتروني.',
     WorkKind.electronicToCash => 'ينتقل المبلغ من الإلكتروني إلى الكاش.',
-    WorkKind.topUp => 'ينتقل المبلغ من $source إلى رصيد FTTH المتوقع.',
+    WorkKind.topUp => Tr.p('ينتقل المبلغ من {0} إلى رصيد FTTH المتوقع.', [source]),
     WorkKind.ownerTopUp => 'يزيد رصيد FTTH المتوقع والتمويل المطلوب للمالك.',
     WorkKind.personalTopUp =>
       'يزيد رصيد FTTH المتوقع وتمويلك القابل للاسترداد.',
@@ -68,8 +68,8 @@ String _movementImpact(WorkKind kind, int? amount, String? account) {
     WorkKind.personalFunding ||
     WorkKind.rebate ||
     WorkKind.itemReceipt =>
-      'يدخل المبلغ إلى $source.',
-    _ => 'يخرج المبلغ من $source.',
+      Tr.p('يدخل المبلغ إلى {0}.', [source]),
+    _ => Tr.p('يخرج المبلغ من {0}.', [source]),
   };
   return amount == null ? effect : '${_money(amount)} · $effect';
 }

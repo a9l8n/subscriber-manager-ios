@@ -160,7 +160,7 @@ class _SmartAmountFieldState extends State<SmartAmountField> {
                         SimpleDialogOption(
                           onPressed: () => Navigator.pop(context, entry.key),
                           child: Text(
-                              '${entry.key == AmountUnit.dinars ? 'دينار كامل' : 'بالآلاف'} · ${_format(entry.value)} د.ع'),
+                              Tr.p('{0} · {1} د.ع', [entry.key == AmountUnit.dinars ? Tr.t('دينار كامل') : Tr.t('بالآلاف'), _format(entry.value)])),
                         ),
                     ],
                   ));
