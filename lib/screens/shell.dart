@@ -27,6 +27,7 @@ import 'financial_center_screen.dart';
 import 'ops_log_screen.dart';
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
+import '../services/ftth_api.dart' show PortalSessionState;
 import '../services/finance/finance_engine.dart';
 import '../services/finance/finance_ids.dart';
 import '../services/finance/finance_time.dart';
@@ -4395,7 +4396,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           ),
         ),
         ListenableBuilder(listenable: Listenable.merge([state, gateway]), builder: (context, _) {
-          final portal = state.partnerId == null ? 'غير مربوط'
+          // الوضع المركزي: جلسة البوابة عند السيرفر؛ الجهاز ليس «غير مربوط».
+          final portal = state.centralMode
+              ? Tr.t(state.centralStale ? 'السيرفر المركزي غير متاح' : 'يديرها السيرفر المركزي')
+              : state.portalSession == PortalSessionState.needsReauth
+                  ? Tr.t('انتهت الجلسة · أعد المصادقة')
+              : state.partnerId == null ? 'غير مربوط'
               : state.lastSyncFailed ? 'غير متصل'
               : state.lastRefreshAt == null ? 'غير معروف' : 'متصل';
           final server = !gateway.ready ? 'غير معروف'
