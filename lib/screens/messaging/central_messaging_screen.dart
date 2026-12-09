@@ -1,6 +1,10 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../core/i18n.dart';
+import '../../core/user_error.dart';
 import '../../services/app_state.dart';
 import '../../services/central/central_bootstrap.dart';
 import '../../services/central/central_workspace.dart';
@@ -9,10 +13,16 @@ import '../../widgets/zeus_kit.dart';
 import '../central_connect_screen.dart';
 
 /// واتساب والإشعارات: الإرسال يتم من السيرفر المركزي فقط.
-/// حالة الإرسال، الإيقاف الطارئ، وطابور الرسائل (إرسال/إلغاء).
+/// قرار المالك (V8): الإرسال تلقائي وحصراً من السيرفر المركزي على حاسبة Windows.
+/// - الموبايل: مراقبة فقط (حالة الخدمة والطابور) بلا إرسال يدوي ولا إيقاف طارئ.
+/// - لوحة Windows (مضيف السيرفر): تحكم كامل بالطابور والإيقاف الطارئ.
 class CentralMessagingScreen extends StatefulWidget {
-  const CentralMessagingScreen({super.key, this.workspace});
+  const CentralMessagingScreen({super.key, this.workspace, this.manage});
   final CentralWorkspace? workspace;
+
+  /// null = تلقائي: التحكم فقط على Windows.
+  final bool? manage;
+  bool get canManage => manage ?? (!kIsWeb && Platform.isWindows);
 
   @override
   State<CentralMessagingScreen> createState() => _CentralMessagingScreenState();
@@ -54,7 +64,7 @@ class _CentralMessagingScreenState extends State<CentralMessagingScreen> {
       if (mounted) _toast(ok);
       _reload();
     } catch (e) {
-      if (mounted) _toast(e is StateError ? e.message : '$e');
+      if (mounted) _toast(userError(e));
     }
   }
 
@@ -71,7 +81,28 @@ class _CentralMessagingScreenState extends State<CentralMessagingScreen> {
         'sent' => (Tr.t('أُرسلت'), t.ok, Icons.check_circle_outline_rounded),
         'failed' => (Tr.t('فشلت'), t.bad, Icons.error_outline_rounded),
         'cancelled' => (Tr.t('أُلغيت'), t.muted, Icons.block_rounded),
-        _ => (s, t.muted, Icons.help_outline_rounded),
+        'sending' => (Tr.t('قيد الإرسال'), t.info, Icons.send_rounded),
+        'held' => (Tr.t('موقوفة مؤقتاً'), t.warn, Icons.pause_circle_outline_rounded),
+        'needs_review' => (Tr.t('تحتاج مراجعة'), t.warn, Icons.rule_rounded),
+        'expired' => (Tr.t('منتهية الصلاحية'), t.muted, Icons.timer_off_outlined),
+        _ => (Tr.t('حالة غير معروفة'), t.muted, Icons.help_outline_rounded),
+      };
+
+  /// أكواد الأعطال التقنية من السيرفر → نص عربي مفهوم (الكود الخام لا يُعرض).
+  String _reason(String code) => switch (code) {
+        'retry_limit' => Tr.t('استُنفدت محاولات الإرسال؛ تحتاج مراجعة.'),
+        'interrupted' => Tr.t('انقطع الإرسال قبل التأكد من النتيجة؛ لن تُعاد تلقائياً منعاً للتكرار.'),
+        'invalid_payload' => Tr.t('محتوى الرسالة غير صالح.'),
+        'phone_mismatch' => Tr.t('رقم الهاتف لا يطابق المشترك.'),
+        'dispatch_enabled' || 'dispatch_disabled' => Tr.t('الإرسال متوقف من إعدادات السيرفر.'),
+        'write_fenced' || 'backup_role' => Tr.t('هذا السيرفر ليس الكاتب الرئيسي حالياً.'),
+        'gateway_failed' => Tr.t('فشل الإرسال من بوابة الواتساب.'),
+        'gateway_held' => Tr.t('بوابة الواتساب أوقفت الرسالة مؤقتاً.'),
+        'gateway_unknown' => Tr.t('نتيجة الإرسال غير مؤكدة؛ تحتاج مراجعة.'),
+        'gateway_cancelled' => Tr.t('أُلغيت الرسالة في بوابة الواتساب.'),
+        'expired' => Tr.t('انتهت صلاحية الرسالة.'),
+        '' => '',
+        _ => Tr.t('تعذّر الإرسال (سبب تقني).'),
       };
 
   @override
@@ -112,7 +143,7 @@ class _CentralMessagingScreenState extends State<CentralMessagingScreen> {
                               final e = s.error!;
                               return ZEmpty(
                                 icon: Icons.cloud_off_rounded,
-                                text: e is StateError ? e.message : '$e',
+                                text: userError(e),
                                 hint: Tr.t('تعذّر تحميل البيانات. الكتابة متوقفة حتى تتحدث البيانات.'),
                                 action: ZButton(Tr.t('إعادة المحاولة'), icon: Icons.refresh_rounded, compact: true, onPressed: _reload),
                               );
@@ -133,10 +164,17 @@ class _CentralMessagingScreenState extends State<CentralMessagingScreen> {
                                     ZStat(label: Tr.t('طابور الرسائل'), value: '$pending'),
                                   ]),
                                   const SizedBox(height: 14),
-                                  ZButton(stopped ? Tr.t('رفع الإيقاف الطارئ') : Tr.t('إيقاف طارئ'),
-                                      primary: stopped,
-                                      icon: stopped ? Icons.play_arrow_rounded : Icons.stop_circle_outlined,
-                                      onPressed: () => _do(() async => m.emergencyStop({'active': !stopped, 'reason': 'app'}, key: FinanceIds.next()), Tr.t('تم'))),
+                                  if (widget.canManage)
+                                    ZButton(stopped ? Tr.t('رفع الإيقاف الطارئ') : Tr.t('إيقاف طارئ'),
+                                        primary: stopped,
+                                        icon: stopped ? Icons.play_arrow_rounded : Icons.stop_circle_outlined,
+                                        onPressed: () => _do(() async => m.emergencyStop({'active': !stopped, 'reason': 'app'}, key: FinanceIds.next()), Tr.t('تم')))
+                                  else
+                                    Row(children: [
+                                      Icon(Icons.visibility_outlined, size: 18, color: t.muted),
+                                      const SizedBox(width: 8),
+                                      Expanded(child: Text(Tr.t('مراقبة فقط — الإرسال يتم تلقائياً من السيرفر على حاسبة Windows'), style: TextStyle(color: t.muted, fontSize: 12.5))),
+                                    ]),
                                 ]),
                               ),
                               ZSection(Tr.t('طابور الرسائل')),
@@ -164,11 +202,11 @@ class _CentralMessagingScreenState extends State<CentralMessagingScreen> {
                                                   Text(_kind('${i['kind']}'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                                                   const SizedBox(height: 4),
                                                   ZPill(label, color: color),
-                                                  if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(err, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.muted, fontSize: 11.5))),
+                                                  if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_reason(err), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.muted, fontSize: 11.5))),
                                                 ]),
                                               ),
-                                              IconButton(tooltip: Tr.t('إرسال'), icon: Icon(Icons.send_rounded, color: t.accent), onPressed: () => _do(() async => m.send('${i['opId']}', key: FinanceIds.next()), Tr.t('تم الإرسال'))),
-                                              IconButton(tooltip: Tr.t('إلغاء'), icon: Icon(Icons.close_rounded, color: t.bad), onPressed: () => _do(() async => m.cancel('${i['opId']}', key: FinanceIds.next()), Tr.t('تم الإلغاء'))),
+                                              if (widget.canManage) IconButton(tooltip: Tr.t('إرسال'), icon: Icon(Icons.send_rounded, color: t.accent), onPressed: () => _do(() async => m.send('${i['opId']}', key: FinanceIds.next()), Tr.t('تم الإرسال'))),
+                                              if (widget.canManage) IconButton(tooltip: Tr.t('إلغاء'), icon: Icon(Icons.close_rounded, color: t.bad), onPressed: () => _do(() async => m.cancel('${i['opId']}', key: FinanceIds.next()), Tr.t('تم الإلغاء'))),
                                             ]),
                                           );
                                         }),

@@ -14,6 +14,8 @@ import 'package:share_plus/share_plus.dart';
 
 import '../models/subscriber.dart';
 import '../services/app_state.dart';
+import '../services/printing/print_docs.dart';
+import 'print_preview_screen.dart';
 
 /// أرقام الهاتف: نعتبر القيمة صالحة فقط إذا فيها 7 أرقام أو أكثر.
 String cleanPhone(Object? value) {
@@ -113,6 +115,20 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
           title: Text(Tr.t('معاينة الطباعة')),
           centerTitle: true,
           actions: [
+            IconButton(
+                tooltip: Tr.t('وصل PDF موحّد (A4/A5/حراري)'),
+                onPressed: () => PrintPreviewScreen.open(
+                    context,
+                    PrintDocs.subscriptionReceipt(
+                        number: _receiptNo,
+                        date: _now,
+                        subscriber: sub.name,
+                        plan: sub.planType,
+                        amount: 0,
+                        debt: sub.debt,
+                        phone: cleanPhone(sub.phone),
+                        expiry: DateFormat('yyyy-MM-dd', 'en').format(sub.periodEnd))),
+                icon: const Icon(Icons.receipt_long_outlined)),
             IconButton(
                 tooltip: Tr.t('مشاركة كصورة'),
                 onPressed: _busy ? null : _shareImage,

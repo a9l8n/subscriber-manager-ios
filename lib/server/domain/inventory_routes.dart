@@ -131,6 +131,25 @@ List<ApiRoute> _partyRoutes(
   ];
 }
 
+/// الاستلام اليدوي (`/receipts`) لا يجوز أن يكرر استلام فاتورة شراء: فاتورة
+/// الشراء تُدخل المخزون بنفسها داخل معاملتها الذرية (source=purchase_invoice).
+/// نرفض المصدر المحجوز وأي sourceId يطابق فاتورة موجودة، فلا يُضاف الرصيد مرتين.
+Future<void> assertManualReceiptAllowed(
+    dynamic db, String source, String? sourceId) async {
+  if (source == 'purchase_invoice') {
+    throw ApiError.badRequest(
+        'مصدر "purchase_invoice" محجوز: فاتورة الشراء تستلم مخزونها تلقائياً');
+  }
+  final id = (sourceId ?? '').trim();
+  if (id.isEmpty) return;
+  final rows = await db.query('inv_invoices',
+      columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1) as List;
+  if (rows.isNotEmpty) {
+    throw ApiError.badRequest(
+        'هذه الفاتورة استلمت مخزونها تلقائياً؛ لا يجوز استلامها يدوياً مرة ثانية');
+  }
+}
+
 Map<String, Object?> _receiptJson(StockReceipt receipt) => {
       'quantity': receipt.quantity,
       'unitCost': receipt.unitCost,
@@ -498,8 +517,11 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
       permission: Permission.inventoryRead,
       handler: (ctx) async {
         final limit = queryInt(ctx, 'limit', fallback: 100, min: 1, max: 500);
-        final rows = await inventory().stockPage(limit: limit);
+        final offset = queryInt(ctx, 'offset', fallback: 0, min: 0, max: 1 << 30);
+        final rows = await inventory().stockPage(limit: limit, offset: offset);
         return ApiResult(200, {
+          'limit': limit,
+          'offset': offset,
           'items': [
             for (final row in rows)
               {
@@ -530,6 +552,7 @@ List<ApiRoute> inventoryRoutes(DomainServices services) {
         final note = ctx.optionalString(body, 'note');
         final extraCost = optionalAmount(body, 'extraCost') ?? 0;
         final serialsRaw = body['serials'];
+        await assertManualReceiptAllowed(services.db, source, sourceId);
         try {
           if (serialsRaw != null) {
             if (serialsRaw is! List || serialsRaw.isEmpty) {

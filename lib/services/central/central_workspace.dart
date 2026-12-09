@@ -68,12 +68,43 @@ class CentralInventory {
   final CentralWorkspace space;
   final InventoryApi api;
 
-  Future<List<Map<String, dynamic>>> products({String query = ''}) async =>
-      _items(await space.read('/api/v1/inventory/products',
-          query: {if (query.trim().isNotEmpty) 'q': query.trim(), 'limit': '200'}));
+  /// يجلب كل الأصناف صفحةً صفحة (الخادم يحدّ الصفحة بـ200) حتى يستوفي `total`
+  /// أو تنتهي الصفحات؛ لا اقتطاع صامت عند المخزون الكبير.
+  Future<List<Map<String, dynamic>>> products({String query = ''}) async {
+    final all = <Map<String, dynamic>>[];
+    var offset = 0;
+    while (true) {
+      final page = await space.read('/api/v1/inventory/products', query: {
+        if (query.trim().isNotEmpty) 'q': query.trim(),
+        'limit': '200',
+        'offset': '$offset',
+      });
+      final items = _items(page);
+      all.addAll(items);
+      final total = (page['total'] as num?)?.toInt();
+      offset += items.length;
+      if (items.isEmpty || items.length < 200 || (total != null && offset >= total)) break;
+    }
+    return all;
+  }
 
-  Future<List<Map<String, dynamic>>> stock() async =>
-      _items(await space.read('/api/v1/inventory/stock', query: {'limit': '200'}));
+  /// أرصدة المخزون كاملة بصفحات من 500.
+  Future<List<Map<String, dynamic>>> stock() async {
+    final all = <Map<String, dynamic>>[];
+    var offset = 0;
+    while (true) {
+      final items = _items(await space.read('/api/v1/inventory/stock',
+          query: {'limit': '500', 'offset': '$offset'}));
+      all.addAll(items);
+      offset += items.length;
+      if (items.length < 500) break;
+    }
+    return all;
+  }
+
+  /// بحث الوحدات بالسيريال أو MAC (خادمياً).
+  Future<List<Map<String, dynamic>>> units(String q) async => _items(
+      await space.read('/api/v1/inventory/units', query: {'q': q.trim(), 'limit': '50'}));
 
   Future<List<Map<String, dynamic>>> invoices({String? kind}) async =>
       _items(await space.read('/api/v1/inventory/invoices',

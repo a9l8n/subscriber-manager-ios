@@ -259,13 +259,13 @@ class InventoryService {
     );
   }
 
-  Future<List<Map<String, Object?>>> stockPage({int limit = 100}) =>
+  Future<List<Map<String, Object?>>> stockPage({int limit = 100, int offset = 0}) =>
       db.rawQuery('''
         SELECT s.product_id, p.name, p.category, p.unit, p.track_serials,
                s.quantity, s.avg_cost_micro, s.updated_at
         FROM inv_stock s JOIN inv_products p ON p.id = s.product_id
-        ORDER BY p.name ASC, p.id ASC LIMIT ?
-      ''', [limit]);
+        ORDER BY p.name ASC, p.id ASC LIMIT ? OFFSET ?
+      ''', [limit, offset]);
 
   // ───────── الاستلام ─────────
 

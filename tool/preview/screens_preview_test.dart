@@ -22,6 +22,8 @@ import 'package:wakeel_app/screens/messaging/central_messaging_screen.dart';
 import 'package:wakeel_app/services/central/central_workspace.dart';
 import 'package:wakeel_app/services/label_parser.dart';
 
+import 'package:wakeel_app/widgets/zeus_kit.dart';
+
 import 'fixture.dart';
 
 Future<void> _loadIcons() async {
@@ -45,7 +47,7 @@ void main() {
   const desk = Size(1440, 900);
 
   Future<void> shot(WidgetTester tester, String name, Widget Function() screen,
-      {required ThemeData theme, bool english = false, Size size = phone}) async {
+      {required ThemeData theme, bool english = false, Size size = phone, Future<void> Function(WidgetTester)? act}) async {
     Tr.lang = english ? 'en' : 'ar';
     tester.view.physicalSize = size * 2;
     tester.view.devicePixelRatio = 2;
@@ -64,6 +66,11 @@ void main() {
     ));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
+    if (act != null) {
+      await act(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
     await tester.runAsync(() async {
       final boundary = key.currentContext!.findRenderObject() as RenderRepaintBoundary;
       final image = await boundary.toImage(pixelRatio: 1.5);
@@ -130,6 +137,33 @@ void main() {
       }
       await shot(tester, 'C_${mode.name}_products_dark_desktop', () => InventoryScreen(workspace: DemoWorkspace(mode)), theme: dk('violet'), size: desk);
       await shot(tester, 'C_${mode.name}_messaging_dark_phone', () => CentralMessagingScreen(workspace: DemoWorkspace(mode)), theme: dk('graphite'));
+    }
+  });
+
+  testWidgets('D: الفلترة الجديدة (شريط سريع، لوحة متقدمة، عرض مضغوط، بحث)', (tester) async {
+    if (!want('filters')) return;
+    Future<void> openAdvanced(WidgetTester t) async {
+      await t.tap(find.byIcon(Icons.tune_rounded).first);
+    }
+    Future<void> compact(WidgetTester t) async {
+      await t.tap(find.byIcon(Icons.view_headline_rounded).first);
+    }
+    Future<void> advancedWithLow(WidgetTester t) async {
+      await t.tap(find.byType(ZFilter).at(1)); // منخفض (سريع)
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.byIcon(Icons.tune_rounded).first);
+    }
+    for (final en in [false, true]) {
+      final l = en ? 'en' : 'ar';
+      for (final (m, th) in [('dark', dk('violet')), ('light', lt('emerald'))]) {
+        Widget products() => InventoryScreen(workspace: DemoWorkspace(DemoMode.dense));
+        await shot(tester, 'D_quick_${m}_${l}_phone', products, theme: th, english: en);
+        await shot(tester, 'D_sheet_${m}_${l}_phone', products, theme: th, english: en, act: openAdvanced);
+        await shot(tester, 'D_compact_${m}_${l}_phone', products, theme: th, english: en, act: compact);
+        await shot(tester, 'D_sheet_active_${m}_${l}_phone', products, theme: th, english: en, act: advancedWithLow);
+        await shot(tester, 'D_panel_${m}_${l}_desktop', products, theme: th, english: en, size: desk, act: openAdvanced);
+        await shot(tester, 'D_sales_sheet_${m}_${l}_phone', () => InventoryScreen(workspace: DemoWorkspace(DemoMode.dense), initialTab: 1), theme: th, english: en, act: openAdvanced);
+      }
     }
   });
 }

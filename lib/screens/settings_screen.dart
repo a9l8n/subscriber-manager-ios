@@ -12,6 +12,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
+import 'office_identity_screen.dart';
+import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -1010,7 +1012,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: '${settings['officeLocation'] ?? ''}',
                   icon: Icons.map_outlined,
                 ),
+                _settingEditor(
+                  context,
+                  title: Tr.t('واتساب المكتب  {officeWhatsapp}'),
+                  keyName: 'officeWhatsapp',
+                  value: '${settings['officeWhatsapp'] ?? ''}',
+                  icon: Icons.chat_outlined,
+                ),
+                _settingEditor(
+                  context,
+                  title: Tr.t('أيام العمل  {officeDays}'),
+                  keyName: 'officeDays',
+                  value: '${settings['officeDays'] ?? ''}',
+                  icon: Icons.calendar_month_outlined,
+                ),
+                _settingEditor(
+                  context,
+                  title: Tr.t('العطل  {officeHolidays}'),
+                  keyName: 'officeHolidays',
+                  value: '${settings['officeHolidays'] ?? ''}',
+                  icon: Icons.event_busy_outlined,
+                ),
+                _settingEditor(
+                  context,
+                  title: Tr.t('عبارة أسفل الوصل  {receiptFooter}'),
+                  keyName: 'receiptFooter',
+                  value: '${settings['receiptFooter'] ?? ''}',
+                  icon: Icons.short_text_rounded,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.receipt_long_outlined),
+                  title: Text(Tr.t('هوية الوصولات: الشعار والإظهار والمعاينة')),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OfficeIdentityScreen())),
+                ),
               ]),
+              // بعد اعتماد المركزي: الإرسال من السيرفر فقط، فلا خيارات إرسال يدوي على الموبايل.
+              if (!AppState.i.centralMode || Platform.isWindows)
               _sec('إرسال إشعارات واتساب تلقائياً', Icons.chat_outlined, [
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 4, 16, 8),

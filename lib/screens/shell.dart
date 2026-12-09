@@ -4326,7 +4326,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           );
         }),
         title('إدارة العمل'),
-        item('مركز الواتساب', Icons.chat_bubble_outline, (_) => const WhatsAppCenterScreen()),
+        // بعد اعتماد المركزي لا إرسال يدوي من الموبايل: الإرسال من السيرفر فقط (قرار V8).
+        if (!AppState.i.centralMode) item('مركز الواتساب', Icons.chat_bubble_outline, (_) => const WhatsAppCenterScreen()),
         item('الفاتات FAT', Icons.cell_tower, (_) => const FatMapScreen()),
         item('الصيانة', Icons.build_outlined, (_) => const TicketsScreen()),
         _drawerTile('الملاحظات', Icons.note_alt_outlined, colors.primary, () {

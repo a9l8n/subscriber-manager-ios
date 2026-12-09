@@ -1,11 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/i18n.dart';
+import '../../core/user_error.dart';
 import '../../services/app_state.dart';
 import '../../services/central/central_bootstrap.dart';
 import '../../services/central/central_workspace.dart';
 import '../../services/finance/finance_ids.dart';
 import '../../services/label_parser.dart';
+import '../../services/printing/print_docs.dart';
+import '../../widgets/z_filters.dart';
+import '../print_preview_screen.dart';
 import '../../widgets/zeus_kit.dart';
 import '../central_connect_screen.dart';
 import 'scan_capture_screen.dart';
@@ -121,7 +127,7 @@ void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       content: Text(m)));
 
-String _err(Object e) => e is StateError ? e.message : '$e';
+String _err(Object e) => userError(e);
 
 /// يشغّل عملية كتابة ويعرض الخطأ بنص مفهوم؛ true عند النجاح.
 Future<bool> _run(BuildContext c, Future<void> Function() op, {String? ok}) async {
@@ -223,27 +229,46 @@ class ProductsTab extends StatefulWidget {
 enum _Level { all, low, out }
 
 class _ProductsTabState extends State<ProductsTab> {
-  final _q = TextEditingController();
+  final _f = ZFilterModel(defaultSort: 'name');
   late Future<_ProductsData> _data;
-  _Level _level = _Level.all;
+  Timer? _debounce;
+  Future<List<Map<String, dynamic>>>? _unitHits;
+  String _unitQ = '';
 
   @override
   void initState() {
     super.initState();
     _data = _load();
+    _f.addListener(_onFilter);
   }
 
+  // كل الأصناف تُحمَّل بصفحات (3000+ صنف) ثم تُفلتر محلياً فوراً.
   Future<_ProductsData> _load() async {
-    final products = await widget.inv.products(query: _q.text);
+    final products = await widget.inv.products();
     final stock = await widget.inv.stock();
     return (products, {for (final s in stock) '${s['productId']}': s});
   }
 
   void _reload() => setState(() => _data = _load());
 
+  void _onFilter() {
+    // بحث السيريال/MAC خادمياً بعد توقف الكتابة (٤ محارف فأكثر).
+    _debounce?.cancel();
+    final q = _f.query.trim();
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted || q == _unitQ) return;
+      setState(() {
+        _unitQ = q;
+        _unitHits = q.length >= 4 ? widget.inv.units(q) : null;
+      });
+    });
+    setState(() {});
+  }
+
   @override
   void dispose() {
-    _q.dispose();
+    _debounce?.cancel();
+    _f.dispose();
     super.dispose();
   }
 
@@ -360,7 +385,10 @@ class _ProductsTabState extends State<ProductsTab> {
                     const SizedBox(width: 12),
                     Expanded(child: Text('${Tr.t('استلام')}: ${product['name']}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
                   ]),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 10),
+                  Text(Tr.t('للاستلام بدون فاتورة شراء (رصيد افتتاحي). فاتورة الشراء تستلم مخزونها تلقائياً — لا تستلمها هنا مرة ثانية.'),
+                      style: TextStyle(color: ZTone(c).warn, fontSize: 12.5, height: 1.4)),
+                  const SizedBox(height: 12),
                   if (!tracked) ...[_field(qty, Tr.t('الكمية'), number: true), const SizedBox(height: 10)],
                   _field(cost, Tr.t('كلفة الوحدة'), number: true),
                   if (tracked) ...[
@@ -492,8 +520,8 @@ class _ProductsTabState extends State<ProductsTab> {
         );
     List<Widget> mk(bool narrow) => [
       tile(Tr.t('إجمالي القطع'), _qty(pieces), Icons.layers_outlined, t.info, narrow),
-      tile(Tr.t('أصناف منخفضة'), '$low', Icons.trending_down_rounded, t.warn, narrow, onTap: () => setState(() => _level = _Level.low)),
-      tile(Tr.t('أصناف نافدة'), '$out', Icons.remove_shopping_cart_outlined, t.bad, narrow, onTap: () => setState(() => _level = _Level.out)),
+      tile(Tr.t('أصناف منخفضة'), '$low', Icons.trending_down_rounded, t.warn, narrow, onTap: () => _f.setFacet('level', 'low')),
+      tile(Tr.t('أصناف نافدة'), '$out', Icons.remove_shopping_cart_outlined, t.bad, narrow, onTap: () => _f.setFacet('level', 'out')),
     ];
     return LayoutBuilder(builder: (c, box) {
       final wide = box.maxWidth >= 720;
@@ -565,16 +593,130 @@ class _ProductsTabState extends State<ProductsTab> {
     );
   }
 
+  List<Map<String, dynamic>> _apply(List<Map<String, dynamic>> all, Map<String, Map<String, dynamic>> stock) {
+    final q = _f.query.trim().toLowerCase();
+    final level = _f.facet('level');
+    final kind = _f.facet('kind');
+    final list = all.where((p) {
+      final qty = _n(stock['${p['id']}']?['quantity']);
+      if (level != null) {
+        final l = _levelOf(p, qty);
+        final key = switch (l) { _Level.out => 'out', _Level.low => 'low', _ => 'ok' };
+        if (key != level) return false;
+      }
+      if (kind != null && (p['trackSerials'] == true ? 'serial' : 'plain') != kind) return false;
+      if (q.isNotEmpty && !'${p['name']}'.toLowerCase().contains(q) && !'${p['barcode'] ?? ''}'.toLowerCase().contains(q)) {
+        return false;
+      }
+      return true;
+    }).toList();
+    num qty(Map<String, dynamic> p) => _n(stock['${p['id']}']?['quantity']);
+    switch (_f.sort) {
+      case 'qtyAsc':
+        list.sort((a, b) => qty(a).compareTo(qty(b)));
+      case 'qtyDesc':
+        list.sort((a, b) => qty(b).compareTo(qty(a)));
+      case 'priceDesc':
+        list.sort((a, b) => _n(b['salePrice']).compareTo(_n(a['salePrice'])));
+      case 'priceAsc':
+        list.sort((a, b) => _n(a['salePrice']).compareTo(_n(b['salePrice'])));
+      default:
+        list.sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
+    }
+    return list;
+  }
+
+  List<ZFacet> _facets(List<Map<String, dynamic>> all, Map<String, Map<String, dynamic>> stock) {
+    var low = 0, out = 0, ok = 0, serial = 0;
+    for (final p in all) {
+      switch (_levelOf(p, _n(stock['${p['id']}']?['quantity']))) {
+        case _Level.out:
+          out++;
+        case _Level.low:
+          low++;
+        case _Level.all:
+          ok++;
+      }
+      if (p['trackSerials'] == true) serial++;
+    }
+    return [
+      ZFacet('level', Tr.t('مستوى المخزون'), [
+        if (low > 0) ZOpt('low', Tr.t('منخفض'), count: low),
+        if (out > 0) ZOpt('out', Tr.t('نافد'), count: out),
+        if (ok > 0) ZOpt('ok', Tr.t('متوفر'), count: ok),
+      ]),
+      // نوع الصنف يظهر فقط إذا وُجد النوعان فعلاً في البيانات.
+      if (serial > 0 && serial < all.length)
+        ZFacet('kind', Tr.t('نوع الصنف'), [
+          ZOpt('serial', Tr.t('بسيريال'), count: serial),
+          ZOpt('plain', Tr.t('بدون سيريال'), count: all.length - serial),
+        ]),
+    ];
+  }
+
+  Widget _row(Map<String, dynamic> p, Map<String, dynamic>? s) {
+    final t = ZTone(context);
+    final qty = _n(s?['quantity']);
+    final level = _levelOf(p, qty);
+    final color = switch (level) { _Level.out => t.bad, _Level.low => t.warn, _ => t.ok };
+    return ZCard(
+      accentEdge: color,
+      radius: 16,
+      padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text('${p['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+            Text('${Z.fmt(_n(p['salePrice']))} ${Tr.t('د.ع')}', style: TextStyle(color: t.muted, fontSize: 11.5, fontFeatures: Z.tabular)),
+          ]),
+        ),
+        Text(_qty(qty), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color, fontFeatures: Z.tabular)),
+        IconButton(tooltip: Tr.t('استلام'), icon: Icon(Icons.move_to_inbox_rounded, size: 20, color: t.accent), onPressed: () => _receive(p)),
+        IconButton(tooltip: Tr.t('جرد'), icon: Icon(Icons.fact_check_outlined, size: 20, color: t.accent), onPressed: () => _count(p, qty)),
+      ]),
+    );
+  }
+
+  Widget _unitSection() {
+    final t = ZTone(context);
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _unitHits,
+      builder: (c, s) {
+        final rows = s.data ?? const [];
+        if (rows.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+          child: ZCard(
+            radius: 16,
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(Tr.p('وحدات مطابقة ({0})', [rows.length]), style: TextStyle(color: t.muted, fontWeight: FontWeight.w700, fontSize: 12.5)),
+              const SizedBox(height: 6),
+              for (final u in rows.take(8))
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(children: [
+                    Expanded(child: Text('${u['serial']}', textDirection: TextDirection.ltr, style: const TextStyle(fontWeight: FontWeight.w700, fontFeatures: Z.tabular))),
+                    if ('${u['mac'] ?? ''}'.isNotEmpty) Text('${u['mac']}', textDirection: TextDirection.ltr, style: TextStyle(color: t.muted, fontSize: 12)),
+                    const SizedBox(width: 8),
+                    ZPill('${u['status']}', color: t.info),
+                  ]),
+                ),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) => _Load<_ProductsData>(
         future: _data,
         onRetry: _reload,
         builder: (c, data) {
           final (all, stock) = data;
-          final products = all.where((p) {
-            if (_level == _Level.all) return true;
-            return _levelOf(p, _n(stock['${p['id']}']?['quantity'])) == _level;
-          }).toList();
+          final products = _apply(all, stock);
+          final compact = _f.compact;
           return CustomScrollView(
             slivers: [
               SliverPadding(
@@ -584,32 +726,26 @@ class _ProductsTabState extends State<ProductsTab> {
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
                 sliver: SliverToBoxAdapter(
-                  child: Column(children: [
-                    Row(children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _q,
-                          decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: Tr.t('بحث بالاسم أو الباركود')),
-                          onSubmitted: (_) => _reload(),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      ZButton(Tr.t('صنف'), icon: Icons.add_rounded, onPressed: _newProduct),
-                    ]),
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Wrap(spacing: 8, runSpacing: 8, children: [
-                        ZFilter(label: Tr.t('الكل'), selected: _level == _Level.all, count: all.length, onTap: () => setState(() => _level = _Level.all)),
-                        ZFilter(label: Tr.t('منخفض'), selected: _level == _Level.low, onTap: () => setState(() => _level = _Level.low)),
-                        ZFilter(label: Tr.t('نافد'), selected: _level == _Level.out, onTap: () => setState(() => _level = _Level.out)),
-                      ]),
-                    ),
-                  ]),
+                  child: ZFilterBar(
+                    model: _f,
+                    hint: Tr.t('بحث بالاسم أو الباركود أو السيريال أو MAC'),
+                    quickFacet: 'level',
+                    facets: _facets(all, stock),
+                    resultCount: () => _apply(all, stock).length,
+                    sorts: [
+                      ZSortOpt('name', Tr.t('الاسم')),
+                      ZSortOpt('qtyAsc', Tr.t('الكمية: الأقل أولاً')),
+                      ZSortOpt('qtyDesc', Tr.t('الكمية: الأكثر أولاً')),
+                      ZSortOpt('priceDesc', Tr.t('السعر: الأعلى أولاً')),
+                      ZSortOpt('priceAsc', Tr.t('السعر: الأقل أولاً')),
+                    ],
+                    trailing: ZButton(Tr.t('صنف'), icon: Icons.add_rounded, onPressed: _newProduct),
+                  ),
                 ),
               ),
+              if (_unitHits != null) SliverToBoxAdapter(child: _unitSection()),
               if (products.isEmpty)
-                SliverFillRemaining(hasScrollBody: false, child: ZEmpty(icon: Icons.inventory_2_outlined, text: Tr.t('لا أصناف')))
+                SliverFillRemaining(hasScrollBody: false, child: ZEmpty(icon: Icons.inventory_2_outlined, text: Tr.t('لا أصناف'), hint: _f.active > 0 ? Tr.t('لا نتائج مطابقة للفلاتر الحالية') : null))
               else
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
@@ -617,9 +753,9 @@ class _ProductsTabState extends State<ProductsTab> {
                     final cols = Z.columns(box.crossAxisExtent);
                     return SliverGrid(
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: cols, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: 168),
+                          crossAxisCount: compact ? (cols > 1 ? cols : 1) : cols, mainAxisSpacing: compact ? 8 : 12, crossAxisSpacing: 12, mainAxisExtent: compact ? 64 : 168),
                       delegate: SliverChildBuilderDelegate(
-                        (c, i) => _card(products[i], stock['${products[i]['id']}']),
+                        (c, i) => compact ? _row(products[i], stock['${products[i]['id']}']) : _card(products[i], stock['${products[i]['id']}']),
                         childCount: products.length,
                       ),
                     );
@@ -642,12 +778,61 @@ class InvoicesTab extends StatefulWidget {
 
 class _InvoicesTabState extends State<InvoicesTab> {
   late Future<List<Map<String, dynamic>>> _data;
+  final _f = ZFilterModel(defaultSort: 'newest');
   bool get _sale => widget.kind == 'sale';
 
   @override
   void initState() {
     super.initState();
     _data = widget.inv.invoices(kind: widget.kind);
+    _f.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _f.dispose();
+    super.dispose();
+  }
+
+  DateTime? _when(Object? v) => DateTime.tryParse('$v')?.toLocal();
+
+  List<Map<String, dynamic>> _apply(List<Map<String, dynamic>> all) {
+    final q = _f.query.trim().toLowerCase();
+    final st = _f.facet('status');
+    final per = _f.facet('period');
+    final now = DateTime.now();
+    final from = switch (per) {
+      'today' => DateTime(now.year, now.month, now.day),
+      'week' => now.subtract(const Duration(days: 7)),
+      'month' => DateTime(now.year, now.month, 1),
+      _ => null,
+    };
+    final list = all.where((i) {
+      final due = _micro(i['dueMicro']);
+      if (st == 'open' && due <= 0) return false;
+      if (st == 'paid' && due > 0) return false;
+      if (from != null) {
+        final d = _when(i['createdAt']);
+        if (d == null || d.isBefore(from)) return false;
+      }
+      if (q.isNotEmpty && !'${i['number'] ?? i['id']}'.toLowerCase().contains(q) && !'${i['partyName'] ?? i['note'] ?? ''}'.toLowerCase().contains(q)) {
+        return false;
+      }
+      return true;
+    }).toList();
+    int cmpD(Map<String, dynamic> a, Map<String, dynamic> b) =>
+        (_when(a['createdAt']) ?? DateTime(0)).compareTo(_when(b['createdAt']) ?? DateTime(0));
+    switch (_f.sort) {
+      case 'oldest':
+        list.sort(cmpD);
+      case 'totalDesc':
+        list.sort((a, b) => _micro(b['totalMicro']).compareTo(_micro(a['totalMicro'])));
+      case 'dueDesc':
+        list.sort((a, b) => _micro(b['dueMicro']).compareTo(_micro(a['dueMicro'])));
+      default:
+        list.sort((a, b) => cmpD(b, a));
+    }
+    return list;
   }
 
   void _reload() => setState(() => _data = widget.inv.invoices(kind: widget.kind));
@@ -664,9 +849,10 @@ class _InvoicesTabState extends State<InvoicesTab> {
     return _Load<List<Map<String, dynamic>>>(
       future: _data,
       onRetry: _reload,
-      builder: (c, list) {
+      builder: (c, all) {
+        final list = _apply(all);
         var total = 0.0, due = 0.0;
-        for (final i in list) {
+        for (final i in all) {
           total += _micro(i['totalMicro']);
           due += _micro(i['dueMicro']);
         }
@@ -688,10 +874,30 @@ class _InvoicesTabState extends State<InvoicesTab> {
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
             sliver: SliverToBoxAdapter(
-              child: Row(children: [
-                Expanded(child: ZSection(Tr.t('الفواتير'))),
-                ZButton(_sale ? Tr.t('فاتورة بيع') : Tr.t('فاتورة شراء'), icon: Icons.add_rounded, onPressed: _create),
-              ]),
+              child: ZFilterBar(
+                model: _f,
+                hint: Tr.t('بحث برقم الفاتورة'),
+                quickFacet: 'status',
+                facets: [
+                  ZFacet('status', Tr.t('الحالة'), [
+                    ZOpt('open', Tr.t('آجل'), count: all.where((i) => _micro(i['dueMicro']) > 0).length),
+                    ZOpt('paid', Tr.t('مسدّدة'), count: all.where((i) => _micro(i['dueMicro']) <= 0).length),
+                  ]),
+                  ZFacet('period', Tr.t('الفترة'), [
+                    ZOpt('today', Tr.t('اليوم')),
+                    ZOpt('week', Tr.t('آخر 7 أيام')),
+                    ZOpt('month', Tr.t('هذا الشهر')),
+                  ]),
+                ],
+                sorts: [
+                  ZSortOpt('newest', Tr.t('الأحدث')),
+                  ZSortOpt('oldest', Tr.t('الأقدم')),
+                  ZSortOpt('totalDesc', Tr.t('الأعلى مبلغاً')),
+                  ZSortOpt('dueDesc', Tr.t('الأعلى متبقياً')),
+                ],
+                resultCount: () => _apply(all).length,
+                trailing: ZButton(_sale ? Tr.t('فاتورة بيع') : Tr.t('فاتورة شراء'), icon: Icons.add_rounded, onPressed: _create),
+              ),
             ),
           ),
           if (list.isEmpty)
@@ -1004,6 +1210,14 @@ class InvoiceDetailScreen extends StatefulWidget {
 
 class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
   late Future<Map<String, dynamic>> _data;
+  Map<String, dynamic>? _loaded;
+
+  /// معاينة/طباعة الفاتورة: قراءة فقط، لا حركة مالية ولا مخزنية.
+  void _print() {
+    final d = _loaded;
+    if (d == null) return;
+    PrintPreviewScreen.open(context, PrintDocs.invoice(d));
+  }
 
   Future<Map<String, dynamic>> _fetch() =>
       widget.inv.space.read('/api/v1/inventory/invoices/${Uri.encodeComponent(widget.id)}');
@@ -1054,6 +1268,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
             child: Column(children: [
               ZHeader(
                 title: Tr.t('تفاصيل الفاتورة'),
+                actions: [IconButton(tooltip: Tr.t('طباعة'), icon: const Icon(Icons.print_outlined), onPressed: _print)],
                 leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.maybePop(context)),
               ),
               Expanded(
@@ -1063,6 +1278,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                     future: _data,
                     onRetry: _reload,
                     builder: (c, d) {
+                      _loaded = d;
                       final inv = Map<String, dynamic>.from(d['invoice'] as Map);
                       final items = [for (final i in (d['items'] as List? ?? const [])) if (i is Map) Map<String, dynamic>.from(i)];
                       final total = _micro(inv['totalMicro']);
@@ -1135,12 +1351,35 @@ class WarrantyTab extends StatefulWidget {
 
 class _WarrantyTabState extends State<WarrantyTab> {
   late Future<List<Map<String, dynamic>>> _data;
-  bool _onlyOpen = false;
+  final _f = ZFilterModel(defaultSort: 'status');
 
   @override
   void initState() {
     super.initState();
     _data = widget.inv.warrantyClaims();
+    _f.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _f.dispose();
+    super.dispose();
+  }
+
+  List<Map<String, dynamic>> _apply(List<Map<String, dynamic>> all) {
+    final q = _f.query.trim().toLowerCase();
+    final st = _f.facet('status');
+    final list = all.where((m) {
+      if (st != null && '${m['status']}' != st) return false;
+      if (q.isNotEmpty && !'${m['unitId']}'.toLowerCase().contains(q) && !'${m['note'] ?? ''}'.toLowerCase().contains(q)) return false;
+      return true;
+    }).toList();
+    if (_f.sort == 'status') {
+      list.sort((a, b) => (a['status'] == 'open' ? 0 : 1).compareTo(b['status'] == 'open' ? 0 : 1));
+    } else {
+      list.sort((a, b) => '${a['unitId']}'.compareTo('${b['unitId']}'));
+    }
+    return list;
   }
 
   void _reload() => setState(() => _data = widget.inv.warrantyClaims());
@@ -1216,7 +1455,11 @@ class _WarrantyTabState extends State<WarrantyTab> {
       onRetry: _reload,
       builder: (c, all) {
         final open = all.where((m) => m['status'] == 'open').length;
-        final list = _onlyOpen ? all.where((m) => m['status'] == 'open').toList() : all;
+        final list = _apply(all);
+        final statuses = <String, int>{};
+        for (final m in all) {
+          statuses['${m['status']}'] = (statuses['${m['status']}'] ?? 0) + 1;
+        }
         return CustomScrollView(slivers: [
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -1235,12 +1478,21 @@ class _WarrantyTabState extends State<WarrantyTab> {
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             sliver: SliverToBoxAdapter(
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Wrap(spacing: 8, children: [
-                  ZFilter(label: Tr.t('الكل'), selected: !_onlyOpen, count: all.length, onTap: () => setState(() => _onlyOpen = false)),
-                  ZFilter(label: Tr.t('مفتوحة'), selected: _onlyOpen, count: open, onTap: () => setState(() => _onlyOpen = true)),
-                ]),
+              child: ZFilterBar(
+                model: _f,
+                hint: Tr.t('بحث بالسيريال أو الملاحظة'),
+                quickFacet: 'status',
+                facets: [
+                  // الحالات الموجودة فعلاً في البيانات فقط.
+                  ZFacet('status', Tr.t('الحالة'), [
+                    for (final e in statuses.entries) ZOpt(e.key, _status(t, e.key).$1, count: e.value),
+                  ]),
+                ],
+                sorts: [
+                  ZSortOpt('status', Tr.t('المفتوحة أولاً')),
+                  ZSortOpt('serial', Tr.t('السيريال')),
+                ],
+                resultCount: () => _apply(all).length,
               ),
             ),
           ),
