@@ -1,4 +1,4 @@
-// عملية فرعية يشغّلها `recovery_kill_test`: تنفّذ `RestoreService.recover()`
+// عملية فرعية يشغّلها `tool/recovery_kill_test.dart`: تنفّذ `RestoreService.recover()`
 // الحقيقي وتُنهي نفسها قسرياً (TerminateProcess) عند الخطوة المطلوبة.
 // ليست ضمن مجلد test: لا معنى لتشغيلها وحدها.
 import 'dart:io';

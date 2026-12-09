@@ -65,6 +65,8 @@ if [ $FAIL -eq 0 ]; then
     if [ $rc -eq 0 ]; then echo "PASS  tests_integration" | tee -a "$SUMMARY"
     else echo "FAIL  tests_integration (critical, rc=$rc)" | tee -a "$SUMMARY"; FAIL=1; fi
   fi
+  # قتل العملية أثناء الاسترداد (R08): حرج، ويُشغَّل وحده لأنه يطلق flutter test فرعياً.
+  stage tests_recovery_kill 1 flutter test tool/recovery_kill_test.dart --reporter expanded --file-reporter "json:$REPORT_DIR/tests_recovery_kill.json"
   # اختبارات حساسة لسرعة البيئة: تُشغَّل وتُسجَّل، لكنها غير حرجة (لا توقف النشر بسبب مشغّل بطيء)
   # --concurrency=1: ملفات perf تُشغَّل واحداً بعد الآخر؛ بالتوازي يتقاسم المحرك والخادم التجريبي المعالج مع اختبارات أخرى فتتغير السرعة المقيسة.
   stage tests_perf 0 flutter test --tags perf --concurrency=1 --reporter expanded --file-reporter "json:$REPORT_DIR/tests_perf.json"
