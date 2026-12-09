@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'core/i18n.dart';
 import 'core/theme.dart';
 import 'screens/auth_gate.dart';
 import 'services/app_state.dart';
@@ -64,10 +65,10 @@ class _StaleBanner extends StatelessWidget {
     final at = AppState.i.centralFetchedAt?.add(const Duration(hours: 3));
     final when = at == null
         ? ''
-        : ' — آخر تحديث ${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')} '
+        : ' — ${Tr.t('آخر تحديث')} ${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')} '
             '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: Tr.isEnglish ? TextDirection.ltr : TextDirection.rtl,
       child: Material(
         color: const Color(0xFFB45309),
         child: SafeArea(
@@ -75,7 +76,7 @@ class _StaleBanner extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Text(
-              'السيرفر غير متاح: البيانات غير محدثة والعمليات المالية موقوفة$when',
+              '${Tr.t('السيرفر غير متاح: البيانات غير محدثة والعمليات المالية موقوفة')}$when',
               textAlign: TextAlign.center,
               style: const TextStyle(
                   color: Colors.white,
@@ -96,6 +97,8 @@ class WakeelApp extends StatelessWidget {
         listenable: AppState.i,
         builder: (context, _) {
           final isDark = AppState.i.settings['themeMode'] == 'dark';
+          // التبديل مباشر: اللغة من تفضيلات الجهاز، والاتجاه يتبع اللغة.
+          Tr.lang = AppState.i.settings['language'] == 'en' ? 'en' : 'ar';
           return MaterialApp(
             title: 'إدارة المشتركين',
             debugShowCheckedModeBanner: false,
@@ -103,8 +106,8 @@ class WakeelApp extends StatelessWidget {
             darkTheme: AppTheme.darkFor(AppState.i.settings['themeName'],
                 AppState.i.settings['themeAccent']),
             themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-            locale: const Locale('ar'),
-            supportedLocales: const [Locale('ar')],
+            locale: Locale(Tr.lang),
+            supportedLocales: const [Locale('ar'), Locale('en')],
             localizationsDelegates: const [
               GlobalMaterialLocalizations.delegate,
               GlobalWidgetsLocalizations.delegate,

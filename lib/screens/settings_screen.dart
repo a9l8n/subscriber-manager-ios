@@ -5,6 +5,7 @@ import '../core/app_version.dart';
 import 'milano/whatsapp_center_screen.dart' show adoptOfficialTemplates, restorePreviousTemplates;
 import '../services/messaging/operation_delivery.dart';
 import '../widgets/smart_amount_field.dart';
+import '../core/i18n.dart';
 import '../core/theme.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -826,6 +827,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   settings['themeMode'] == 'dark',
                   onChanged: (enabled) =>
                       _toggle('themeMode', enabled ? 'dark' : 'light'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  child: Row(children: [
+                    Expanded(
+                        child: Text(Tr.t('اللغة'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w800))),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'ar', label: Text('العربية')),
+                        ButtonSegment(value: 'en', label: Text('English')),
+                      ],
+                      selected: {settings['language'] == 'en' ? 'en' : 'ar'},
+                      onSelectionChanged: (v) => _toggle('language', v.first),
+                    ),
+                  ]),
                 ),
                 _switchTile(
                   'رقم على أيقونة التطبيق',

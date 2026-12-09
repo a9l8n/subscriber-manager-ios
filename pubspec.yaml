@@ -67,3 +67,7 @@ flutter:
 
 
 
+
+dependency_overrides:
+  share_plus:
+    path: third_party/share_plus

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../core/i18n.dart';
 import '../core/semantic_colors.dart';
 import '../services/app_state.dart';
 import '../services/central/admin_api.dart';
@@ -42,7 +43,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
     try {
       return Platform.localHostname;
     } catch (_) {
-      return 'جهاز';
+      return Tr.t('جهاز');
     }
   }
 
@@ -103,7 +104,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
   String _text(Object e) {
     if (e is CentralApiException) return e.message;
     if (e is CentralApiConfigException) return e.message;
-    if (e is CentralApiUnreachable) return 'تعذّر الوصول إلى السيرفر.';
+    if (e is CentralApiUnreachable) return Tr.t('تعذّر الوصول إلى السيرفر.');
     if (e is StateError) return e.message;
     return '$e';
   }
@@ -121,13 +122,13 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
     });
     try {
       final urls = _parsedUrls();
-      if (urls.isEmpty) throw StateError('أدخل عنوان السيرفر');
+      if (urls.isEmpty) throw StateError(Tr.t('أدخل عنوان السيرفر'));
       final info = await _boot.connect(
         urls,
         pairingCode: _byCode ? _code.text.trim() : null,
         username: _byCode ? null : _user.text.trim(),
         password: _byCode ? null : _pass.text,
-        deviceName: _device.text.trim().isEmpty ? 'جهاز' : _device.text.trim(),
+        deviceName: _device.text.trim().isEmpty ? Tr.t('جهاز') : _device.text.trim(),
         platform: Platform.operatingSystem,
       );
       await AppState.i.attachCentral(_boot.ops,
@@ -146,16 +147,16 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('فصل الجهاز'),
-        content: const Text(
-            'سيُفصل هذا الجهاز عن السيرفر المركزي ولن تظهر بيانات حتى تعيد الاقتران. المتابعة؟'),
+        title: Text(Tr.t('فصل الجهاز')),
+        content: Text(
+            Tr.t('سيُفصل هذا الجهاز عن السيرفر المركزي ولن تظهر بيانات حتى تعيد الاقتران. المتابعة؟')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(c, false),
-              child: const Text('إلغاء')),
+              child: Text(Tr.t('إلغاء'))),
           FilledButton(
               onPressed: () => Navigator.pop(c, true),
-              child: const Text('فصل')),
+              child: Text(Tr.t('فصل'))),
         ],
       ),
     );
@@ -186,21 +187,21 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
     final phrase = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('نسخة احتياطية مشفّرة'),
+        title: Text(Tr.t('نسخة احتياطية مشفّرة')),
         content: TextField(
           controller: controller,
           obscureText: true,
           textDirection: TextDirection.ltr,
-          decoration: const InputDecoration(
-              labelText: 'عبارة التشفير (12 حرفاً فأكثر)',
-              helperText: 'لا تُحفظ في أي مكان؛ بدونها لا تُستعاد النسخة'),
+          decoration: InputDecoration(
+              labelText: Tr.t('عبارة التشفير (12 حرفاً فأكثر)'),
+              helperText: Tr.t('لا تُحفظ في أي مكان؛ بدونها لا تُستعاد النسخة')),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+              onPressed: () => Navigator.pop(c), child: Text(Tr.t('إلغاء'))),
           FilledButton(
               onPressed: () => Navigator.pop(c, controller.text),
-              child: const Text('إنشاء')),
+              child: Text(Tr.t('إنشاء'))),
         ],
       ),
     );
@@ -224,7 +225,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
       final ok = r['valid'] == true;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(ok ? 'النسخة سليمة' : 'النسخة غير مطابقة للبصمة')));
+            content: Text(ok ? Tr.t('النسخة سليمة') : Tr.t('النسخة غير مطابقة للبصمة'))));
       }
     } catch (e) {
       if (mounted) setState(() => _error = _text(e));
@@ -243,7 +244,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('السيرفر المركزي'), centerTitle: true),
+        appBar: AppBar(title: Text(Tr.t('السيرفر المركزي')), centerTitle: true),
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [
@@ -261,22 +262,22 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
       );
 
   List<Widget> _form(BuildContext context) => [
-        const Text('اربط هذا الجهاز بالسيرفر المركزي',
+        Text(Tr.t('اربط هذا الجهاز بالسيرفر المركزي'),
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
         const SizedBox(height: 14),
         TextField(
           controller: _urls,
           keyboardType: TextInputType.url,
           textDirection: TextDirection.ltr,
-          decoration: const InputDecoration(
-              labelText: 'عنوان السيرفر',
-              helperText: 'الشبكة المحلية أولاً ثم Tailscale، مفصولة بفاصلة'),
+          decoration: InputDecoration(
+              labelText: Tr.t('عنوان السيرفر'),
+              helperText: Tr.t('الشبكة المحلية أولاً ثم Tailscale، مفصولة بفاصلة')),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: 12),
         SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: true, label: Text('رمز اقتران')),
-            ButtonSegment(value: false, label: Text('دخول الوكيل')),
+          segments: [
+            ButtonSegment(value: true, label: Text(Tr.t('رمز اقتران'))),
+            ButtonSegment(value: false, label: Text(Tr.t('دخول الوكيل'))),
           ],
           selected: {_byCode},
           onSelectionChanged: (v) => setState(() => _byCode = v.first),
@@ -286,13 +287,13 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
           TextField(
             controller: _code,
             textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(labelText: 'رمز الاقتران'),
+            decoration: InputDecoration(labelText: Tr.t('رمز الاقتران')),
           )
         else ...[
           TextField(
             controller: _user,
             textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(labelText: 'اسم المستخدم'),
+            decoration: InputDecoration(labelText: Tr.t('اسم المستخدم')),
           ),
           const SizedBox(height: 8),
           TextField(
@@ -300,7 +301,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
             obscureText: _hide,
             textDirection: TextDirection.ltr,
             decoration: InputDecoration(
-              labelText: 'كلمة المرور',
+              labelText: Tr.t('كلمة المرور'),
               suffixIcon: IconButton(
                 icon: Icon(_hide ? Icons.visibility_off : Icons.visibility),
                 onPressed: () => setState(() => _hide = !_hide),
@@ -311,7 +312,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
         const SizedBox(height: 8),
         TextField(
           controller: _device,
-          decoration: const InputDecoration(labelText: 'اسم هذا الجهاز'),
+          decoration: InputDecoration(labelText: Tr.t('اسم هذا الجهاز')),
         ),
         const SizedBox(height: 16),
         FilledButton.icon(
@@ -322,7 +323,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
                   width: 18,
                   child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.link_rounded),
-          label: const Text('اتصال'),
+          label: Text(Tr.t('اتصال')),
         ),
       ];
 
@@ -332,7 +333,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
       Icon(Icons.check_circle_rounded,
           size: 64, color: SemanticColors.of(context).ok),
       const SizedBox(height: 8),
-      const Text('الجهاز مربوط بالسيرفر',
+      Text(Tr.t('الجهاز مربوط بالسيرفر'),
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
       const SizedBox(height: 14),
@@ -340,25 +341,25 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
         child: Column(children: [
           ListTile(
             leading: const Icon(Icons.devices_rounded),
-            title: const Text('هذا الجهاز'),
+            title: Text(Tr.t('هذا الجهاز')),
             subtitle: Text(info.deviceName),
           ),
           ListTile(
             leading: const Icon(Icons.badge_outlined),
-            title: const Text('الدور'),
+            title: Text(Tr.t('الدور')),
             subtitle: Text(info.role),
           ),
           ListTile(
             leading: const Icon(Icons.people_outline_rounded),
-            title: const Text('عدد المشتركين'),
+            title: Text(Tr.t('عدد المشتركين')),
             subtitle: Text('${AppState.i.subs.length}'),
           ),
           if (_status != null)
             ListTile(
               leading: const Icon(Icons.dns_outlined),
-              title: const Text('حالة السيرفر'),
+              title: Text(Tr.t('حالة السيرفر')),
               subtitle: Text('${_status!['role'] ?? ''} · '
-                  '${_status!['state'] ?? 'يعمل'}'),
+                  '${_status!['state'] ?? Tr.t('يعمل')}'),
             ),
         ]),
       ),
@@ -376,11 +377,11 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
                 if (mounted) setState(() => _busy = false);
               },
         icon: const Icon(Icons.sync_rounded),
-        label: const Text('تحديث الآن'),
+        label: Text(Tr.t('تحديث الآن')),
       ),
       if (info.can('server.admin')) ...[
         const SizedBox(height: 20),
-        const Text('الأجهزة',
+        Text(Tr.t('الأجهزة'),
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
         const SizedBox(height: 6),
         for (final d in _devices)
@@ -389,12 +390,12 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
               leading: const Icon(Icons.smartphone_rounded),
               title: Text('${d['name'] ?? ''}'),
               subtitle: Text('${d['role'] ?? ''}'
-                  '${d['revokedAt'] != null ? ' · ملغى' : ''}'),
+                  '${d['revokedAt'] != null ? ' · ${Tr.t('ملغى')}' : ''}'),
               trailing: d['revokedAt'] != null || d['id'] == info.deviceId
                   ? null
                   : IconButton(
                       icon: const Icon(Icons.block_rounded),
-                      tooltip: 'إلغاء الجهاز',
+                      tooltip: Tr.t('إلغاء الجهاز'),
                       onPressed: () => _revoke('${d['id']}'),
                     ),
             ),
@@ -402,7 +403,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
         OutlinedButton.icon(
           onPressed: _newPairingCode,
           icon: const Icon(Icons.add_link_rounded),
-          label: const Text('رمز اقتران لجهاز جديد'),
+          label: Text(Tr.t('رمز اقتران لجهاز جديد')),
         ),
         if (_newCode != null)
           Padding(
@@ -418,7 +419,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
       ],
       if (info.can('backup.run')) ...[
         const SizedBox(height: 20),
-        const Text('النسخ الاحتياطي',
+        Text(Tr.t('النسخ الاحتياطي'),
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
         const SizedBox(height: 6),
         for (final b in _backups.take(8))
@@ -431,7 +432,7 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
               subtitle: Text('${b['createdAt'] ?? b['at'] ?? ''}'),
               trailing: IconButton(
                 icon: const Icon(Icons.verified_outlined),
-                tooltip: 'تحقق',
+                tooltip: Tr.t('تحقق'),
                 onPressed: () => _verify('${b['backupId'] ?? b['id']}'),
               ),
             ),
@@ -439,14 +440,14 @@ class _CentralConnectScreenState extends State<CentralConnectScreen> {
         OutlinedButton.icon(
           onPressed: _busy ? null : _backupNow,
           icon: const Icon(Icons.backup_outlined),
-          label: const Text('نسخة احتياطية الآن'),
+          label: Text(Tr.t('نسخة احتياطية الآن')),
         ),
       ],
       const SizedBox(height: 20),
       OutlinedButton.icon(
         onPressed: _disconnect,
         icon: const Icon(Icons.link_off_rounded),
-        label: const Text('فصل هذا الجهاز'),
+        label: Text(Tr.t('فصل هذا الجهاز')),
       ),
     ];
   }

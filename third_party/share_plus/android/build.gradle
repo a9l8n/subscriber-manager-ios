@@ -1,0 +1,37 @@
+group 'dev.fluttercommunity.plus.share'
+version '1.0-SNAPSHOT'
+
+// نسخة محلية معدّلة من share_plus 10.1.4: AGP 9 يضم Kotlin ولا يقبل تطبيق
+// kotlin-android داخل الإضافة. لا تغيير في الشيفرة، تعديل ملف البناء فقط.
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: 'com.android.library'
+
+android {
+    compileSdk 36
+
+    namespace 'dev.fluttercommunity.plus.share'
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        minSdk 21
+    }
+
+    lintOptions {
+        disable 'InvalidPackage'
+    }
+
+    dependencies {
+        implementation 'androidx.core:core-ktx:1.13.1'
+        implementation 'androidx.annotation:annotation:1.8.2'
+    }
+}

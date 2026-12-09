@@ -944,10 +944,9 @@ packages:
   share_plus:
     dependency: "direct main"
     description:
-      name: share_plus
-      sha256: fce43200aa03ea87b91ce4c3ac79f0cecd52e2a7a56c7a4185023c271fbfa6da
-      url: "https://pub.dev"
-    source: hosted
+      path: "third_party/share_plus"
+      relative: true
+    source: path
     version: "10.1.4"
   share_plus_platform_interface:
     dependency: transitive
