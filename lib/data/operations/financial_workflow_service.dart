@@ -718,7 +718,11 @@ class FinancialWorkflowService {
   }
 
   /// إقفال دورة مالية: سجل تاريخي غير قابل للتعديل، مع مدينيها ولقطة عملياتها.
-  Future<OperationOutcome> recordClosedPeriod(ClosedPeriodInput input) {
+  ///
+  /// [expectedRevision]: إصدار البيانات المالية الذي حُسب منه الملخص؛ تغيّره قبل
+  /// الكتابة يرفض الإقفال.
+  Future<OperationOutcome> recordClosedPeriod(ClosedPeriodInput input,
+      {String? expectedRevision}) {
     if (input.id.trim().isEmpty || input.opId.trim().isEmpty) {
       throw ArgumentError('معرّف الدورة والعمليات مطلوبان');
     }
@@ -738,6 +742,12 @@ class FinancialWorkflowService {
         subjectId: input.id,
       ),
       (session) async {
+        if (expectedRevision != null) {
+          final current = await FinancialRevision.of(session.operation.raw);
+          if (current != expectedRevision) {
+            throw StaleAllocationSnapshotException(expectedRevision, current);
+          }
+        }
         final existing = await session.operation.query('closed_periods',
             where: 'id = ? OR op_id = ?',
             whereArgs: [input.id, input.opId],

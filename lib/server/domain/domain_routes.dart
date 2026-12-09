@@ -6,6 +6,7 @@ import '../wa_dispatcher.dart';
 import '../wa_gateway.dart';
 import 'audit_correction_routes.dart';
 import 'backup_routes.dart';
+import 'cycle_routes.dart';
 import 'dispatch_routes.dart';
 import 'domain_support.dart';
 import 'external_activation_routes.dart';
@@ -39,6 +40,7 @@ List<ApiRoute> centralDomainRoutes(
   return [
     ...subscriberRoutes(services),
     ...financeRoutes(services),
+    ...cycleRoutes(services),
     ...externalActivationRoutes(services),
     ...auditCorrectionRoutes(services),
     ...messagingRoutes(services),
