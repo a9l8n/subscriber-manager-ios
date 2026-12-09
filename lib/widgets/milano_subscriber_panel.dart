@@ -176,7 +176,7 @@ class _MilanoSubscriberPanelState extends State<MilanoSubscriberPanel> {
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 4),
-                Text('التاريخ: ${MilanoUi.time(m.now())} (ينحفظ تلقائياً)',
+                Text(Tr.p('التاريخ: {0} (ينحفظ تلقائياً)', [MilanoUi.time(m.now())]),
                     style: TextStyle(color: Theme.of(c).colorScheme.onSurfaceVariant)),
                 const SizedBox(height: 10),
                 TextField(

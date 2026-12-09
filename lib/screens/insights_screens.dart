@@ -89,7 +89,7 @@ class _FatMapScreenState extends State<FatMapScreen> {
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 30),
             children: [
               if (s.fatLoading) ...[
-                Text('دا يحمّل بيانات الفات: ${s.fatDone}/${s.fatTotal}',
+                Text(Tr.p('دا يحمّل بيانات الفات: {0}/{1}', [s.fatDone, s.fatTotal]),
                     textAlign: TextAlign.center),
                 const SizedBox(height: 6),
                 LinearProgressIndicator(
@@ -162,7 +162,7 @@ class _FatMapScreenState extends State<FatMapScreen> {
         Text(zone.isEmpty ? 'زون غير معروف' : 'زون $zone',
             style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
         const Spacer(),
-        Text('$on متصل · $off منقطع',
+        Text(Tr.p('{0} متصل · {1} منقطع', [on, off]),
             style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
       ]),
     );
@@ -307,7 +307,7 @@ class _ReportScreenState extends State<ReportScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                     child: Row(children: [
-                      Text('المحسوبون · $month',
+                      Text(Tr.p('المحسوبون · {0}', [month]),
                           style: const TextStyle(
                               fontSize: 17, fontWeight: FontWeight.w800)),
                       const Spacer(),
@@ -471,11 +471,11 @@ class _ReportScreenState extends State<ReportScreen> {
           const SizedBox(height: 6),
           Row(children: [
             Expanded(
-              child: Text('المتوقع: ${_money(expected)}\n($n مشترك)',
+              child: Text(Tr.p('المتوقع: {0}\n({1} مشترك)', [_money(expected), n]),
                   style: TextStyle(color: Theme.of(context).colorScheme.onPrimary.withOpacity(.75), fontSize: 12)),
             ),
             Expanded(
-              child: Text('المستلم: ${got <= 0 ? '—' : _money(got)}',
+              child: Text(Tr.p('المستلم: {0}', [got <= 0 ? '—' : _money(got)]),
                   textAlign: TextAlign.left,
                   style: TextStyle(
                       color: Theme.of(context).colorScheme.onPrimary,
@@ -494,7 +494,7 @@ class _ReportScreenState extends State<ReportScreen> {
               ),
               onPressed: () => _showCounted(month),
               icon: const Icon(Icons.list_alt_rounded, size: 18),
-              label: Text('شنو المحسوب؟ ($n مشترك)'),
+              label: Text(Tr.p('شنو المحسوب؟ ({0} مشترك)', [n])),
             ),
           ),
         ]),
@@ -519,7 +519,7 @@ class _ReportScreenState extends State<ReportScreen> {
                   fontSize: 15,
                   fontWeight: FontWeight.w800)),
           const Spacer(),
-          Text('${_money(rate)} لكل مفعّل',
+          Text(Tr.p('{0} لكل مفعّل', [_money(rate)]),
               style: TextStyle(color: Theme.of(context).colorScheme.onPrimary.withOpacity(.75), fontSize: 12)),
         ]),
         if (needPrev)
@@ -559,7 +559,7 @@ class _ReportScreenState extends State<ReportScreen> {
             padding: const EdgeInsets.only(top: 6),
             child: Row(children: [
               Expanded(
-                child: Text('${e['rebateMonth']} · ${_money(_amt(e['amount']))} د.ع',
+                child: Text(Tr.p('{0} · {1} د.ع', [e['rebateMonth'], _money(_amt(e['amount']))]),
                     style: TextStyle(color: Theme.of(context).colorScheme.onPrimary.withOpacity(.75), fontSize: 12)),
               ),
               InkWell(
@@ -668,7 +668,7 @@ class _ReportScreenState extends State<ReportScreen> {
                           style: TextStyle(
                               fontSize: 17, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 8),
-                      Text('المشتركون: ${s.total}'),
+                      Text(Tr.p('المشتركون: {0}', [s.total])),
                       Text(
                           'المتصلون: ${s.connected} · غير المتصلين: ${s.disconnected}'),
                       Text(

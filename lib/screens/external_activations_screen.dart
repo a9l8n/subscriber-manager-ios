@@ -118,7 +118,7 @@ class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
                       color: orange.withOpacity(.15),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Text('فرق $diff يوم',
+                    child: Text(Tr.p('فرق {0} يوم', [diff]),
                         style: const TextStyle(
                             color: orange, fontWeight: FontWeight.w800)),
                   ),
@@ -134,8 +134,8 @@ class _ExternalActivationsScreenState extends State<ExternalActivationsScreen> {
                   const Icon(Icons.cell_tower_rounded, color: orange),
                 ]),
                 const SizedBox(height: 8),
-                Text('الهاتف: ${sub.phone.isEmpty ? '—' : sub.phone}'),
-                Text('الباقة: ${sub.planType}'),
+                Text(Tr.p('الهاتف: {0}', [sub.phone.isEmpty ? '—' : sub.phone])),
+                Text(Tr.p('الباقة: {0}', [sub.planType])),
                 const SizedBox(height: 10),
                 Row(children: [
                   dateBox('التاريخ الحالي (السيرفر)', now),

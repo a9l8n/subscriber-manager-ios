@@ -621,7 +621,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('ما نجح إرسال $step ($e)')));
+            .showSnackBar(SnackBar(content: Text(Tr.p('ما نجح إرسال {0} ({1})', [step, e]))));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -744,7 +744,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         row('موعد الزيارة', _date(t['scheduleDate'])),
         row('الإغلاق', _date(t['closedAt'])),
         const Divider(height: 28),
-        Text('التعليقات (${_comments.length})',
+        Text(Tr.p('التعليقات ({0})', [_comments.length]),
             style: const TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         if (_comments.isEmpty)

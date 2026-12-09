@@ -229,7 +229,7 @@ class _SmartAmountFieldState extends State<SmartAmountField> {
                 spacing: 8,
                 children: [
                   if (amount != null)
-                    Text('${_format(amount)} د.ع',
+                    Text(Tr.p('{0} د.ع', [_format(amount)]),
                         textDirection: TextDirection.ltr),
                   TextButton(
                     onPressed: !widget.enabled || _controller.error != null

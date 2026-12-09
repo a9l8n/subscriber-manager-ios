@@ -215,7 +215,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Flexible(
-            child: Text('الدخل · آخر $days يوم',
+            child: Text(Tr.p('الدخل · آخر {0} يوم', [days]),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
@@ -864,7 +864,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: tc),
                   const SizedBox(width: 3),
                   Flexible(
-                    child: Text('${pct.abs()}% عن الدورة الماضية',
+                    child: Text(Tr.p('{0}% عن الدورة الماضية', [pct.abs()]),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1078,7 +1078,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(width: 8),
                 Text(Tr.t('مشترك'), style: TextStyle(color: cs.onSurfaceVariant)),
                 const Spacer(),
-                Text('${(frac * 100).round()}% متصل هسه',
+                Text(Tr.p('{0}% متصل هسه', [(frac * 100).round()]),
                     style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -1408,7 +1408,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 fontSize: 11, color: cs.onSurfaceVariant)),
                       ]),
                 ),
-                Text('${_money(amount)} د.ع',
+                Text(Tr.p('{0} د.ع', [_money(amount)]),
                     style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w900,

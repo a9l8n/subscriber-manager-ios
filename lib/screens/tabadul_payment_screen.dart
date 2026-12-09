@@ -269,7 +269,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                 },
               ),
               if (_diag.isNotEmpty)
-                Text('فحص الصفحة: $_diag',
+                Text(Tr.p('فحص الصفحة: {0}', [_diag]),
                     style: TextStyle(fontSize: 11, color: Theme.of(ctx).colorScheme.onSurfaceVariant)),
             ]),
           ),
@@ -512,7 +512,7 @@ class _TabadulPaymentScreenState extends State<TabadulPaymentScreen> {
                     const Icon(Icons.credit_card_rounded, size: 20),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text('البطاقة •••• ${_card!.last4} جاهزة',
+                      child: Text(Tr.p('البطاقة •••• {0} جاهزة', [_card!.last4]),
                           textDirection: TextDirection.rtl,
                           style: const TextStyle(fontWeight: FontWeight.w700)),
                     ),

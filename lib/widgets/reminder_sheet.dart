@@ -176,7 +176,7 @@ class _ReminderBodyState extends State<_ReminderBody> {
               const Icon(Icons.notifications_active_outlined, size: 20),
               const SizedBox(width: 8),
               Expanded(
-                  child: Text('دز تذكير — ${widget.sub.name}',
+                  child: Text(Tr.p('دز تذكير — {0}', [widget.sub.name]),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(

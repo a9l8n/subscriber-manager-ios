@@ -136,8 +136,9 @@ Future<bool> _run(BuildContext c, Future<void> Function() op, {String? ok}) asyn
 }
 
 class _Load<T> extends StatelessWidget {
-  const _Load({required this.future, required this.builder});
+  const _Load({required this.future, required this.builder, this.onRetry});
   final Future<T> future;
+  final VoidCallback? onRetry;
   final Widget Function(BuildContext, T) builder;
   @override
   Widget build(BuildContext context) => FutureBuilder<T>(
@@ -147,7 +148,12 @@ class _Load<T> extends StatelessWidget {
             return const Center(child: CircularProgressIndicator(strokeWidth: 3));
           }
           if (s.hasError) {
-            return ZEmpty(icon: Icons.error_outline_rounded, text: _err(s.error!));
+            return ZEmpty(
+              icon: Icons.cloud_off_rounded,
+              text: _err(s.error!),
+              hint: Tr.t('تعذّر تحميل البيانات. الكتابة متوقفة حتى تتحدث البيانات.'),
+              action: onRetry == null ? null : ZButton(Tr.t('إعادة المحاولة'), icon: Icons.refresh_rounded, compact: true, onPressed: onRetry),
+            );
           }
           return builder(c, s.data as T);
         },
@@ -562,6 +568,7 @@ class _ProductsTabState extends State<ProductsTab> {
   @override
   Widget build(BuildContext context) => _Load<_ProductsData>(
         future: _data,
+        onRetry: _reload,
         builder: (c, data) {
           final (all, stock) = data;
           final products = all.where((p) {
@@ -656,6 +663,7 @@ class _InvoicesTabState extends State<InvoicesTab> {
     final t = ZTone(context);
     return _Load<List<Map<String, dynamic>>>(
       future: _data,
+      onRetry: _reload,
       builder: (c, list) {
         var total = 0.0, due = 0.0;
         for (final i in list) {
@@ -1053,6 +1061,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                   data: zForm(context),
                   child: _Load<Map<String, dynamic>>(
                     future: _data,
+                    onRetry: _reload,
                     builder: (c, d) {
                       final inv = Map<String, dynamic>.from(d['invoice'] as Map);
                       final items = [for (final i in (d['items'] as List? ?? const [])) if (i is Map) Map<String, dynamic>.from(i)];
@@ -1204,6 +1213,7 @@ class _WarrantyTabState extends State<WarrantyTab> {
     final t = ZTone(context);
     return _Load<List<Map<String, dynamic>>>(
       future: _data,
+      onRetry: _reload,
       builder: (c, all) {
         final open = all.where((m) => m['status'] == 'open').length;
         final list = _onlyOpen ? all.where((m) => m['status'] == 'open').toList() : all;

@@ -108,7 +108,7 @@ class OpticalRadar extends StatelessWidget {
     if (!hasFooter) return radar;
     final footer = <Widget>[
       if (a.stale)
-        Text('تحتاج تحديث · آخر قراءة ${OpticalSignal.ago(readingAt!)}',
+        Text(Tr.p('تحتاج تحديث · آخر قراءة {0}', [OpticalSignal.ago(readingAt!)]),
             key: const ValueKey('radar-stale'),
             textAlign: TextAlign.center,
             style: const TextStyle(
@@ -126,7 +126,7 @@ class OpticalRadar extends StatelessWidget {
                     ? const Color(0xFFE9A200)
                     : cs.onSurfaceVariant)),
       if (a.preliminary)
-        Text('تقييم مبدئي: فئة الجهاز (${spec.cls}) غير مؤكدة',
+        Text(Tr.p('تقييم مبدئي: فئة الجهاز ({0}) غير مؤكدة', [spec.cls]),
             key: const ValueKey('radar-prelim'),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),

@@ -77,14 +77,14 @@ class ReceivedScreen extends StatelessWidget {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('قبضت من ${list.length} مشترك',
+                      Text(Tr.p('قبضت من {0} مشترك', [list.length]),
                           style: const TextStyle(
                               fontSize: 18, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 4),
                       FinanceTap(
                         title: Tr.t('مقبوضات الدورة'),
                         kinds: finIncomeKinds,
-                        child: Text('المجموع ${fmt.format(total)} د.ع',
+                        child: Text(Tr.p('المجموع {0} د.ع', [fmt.format(total)]),
                             style: TextStyle(color: cs.onSurfaceVariant)),
                       ),
                       const SizedBox(height: 4),
@@ -132,7 +132,7 @@ class ReceivedScreen extends StatelessWidget {
                                     fontSize: 12, color: cs.onSurfaceVariant)),
                           ]),
                     ),
-                    Text('${fmt.format(e.total)} د.ع',
+                    Text(Tr.p('{0} د.ع', [fmt.format(e.total)]),
                         style: const TextStyle(fontWeight: FontWeight.w900)),
                   ]),
                 )),

@@ -144,7 +144,7 @@ Future<void> _showPlanDialog(BuildContext context, {_Plan? plan}) async {
               ] else ...[
                 InputDecorator(
                   decoration: const InputDecoration(),
-                  child: Text('${plan.subs} مشترك'),
+                  child: Text(Tr.p('{0} مشترك', [plan.subs])),
                 ),
                 const SizedBox(height: 10),
               ],
@@ -202,7 +202,7 @@ Future<void> _deletePlan(BuildContext context, _Plan plan) async {
       textDirection: TextDirection.rtl,
       child: AlertDialog(
         title: Text(Tr.t('حذف الاشتراك')),
-        content: Text('حذف «${plan.name}» وأسعاره من هذه القائمة؟'),
+        content: Text(Tr.p('حذف «{0}» وأسعاره من هذه القائمة؟', [plan.name])),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dctx, false),
@@ -397,7 +397,7 @@ class PanelPlansScreen extends StatelessWidget {
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Row(children: [
-                          Text('الاشتراك ${i + 1}',
+                          Text(Tr.p('الاشتراك {0}', [i + 1]),
                               style: TextStyle(
                                   color: Theme.of(context).colorScheme.primary,
                                   fontWeight: FontWeight.w900,
@@ -438,7 +438,7 @@ class PanelPlansScreen extends StatelessWidget {
                                     style: const TextStyle(
                                         fontSize: 18,
                                         fontWeight: FontWeight.w900)),
-                                Text('${plans[i].subs} مشترك',
+                                Text(Tr.p('{0} مشترك', [plans[i].subs]),
                                     style: const TextStyle(
                                         color: Colors.black54)),
                               ]),

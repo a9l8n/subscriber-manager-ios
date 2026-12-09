@@ -175,7 +175,7 @@ class _FinanceAuditScreenState extends State<FinanceAuditScreen> {
               Card(
                 color: const Color(0xFFFFF4E0),
                 child: ListTile(
-                  title: Text('${noDate.length} عملية قبض بلا تاريخ صالح'),
+                  title: Text(Tr.p('{0} عملية قبض بلا تاريخ صالح', [noDate.length])),
                   subtitle: Text(
                       'مجموعها ${_nf.format(noDate.fold<double>(0, (a, r) => a + r.amount))} د.ع، لا تدخل أي شهر.'),
                 ),

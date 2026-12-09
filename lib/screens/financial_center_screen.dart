@@ -48,7 +48,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('ما نجح: $e')));
+            .showSnackBar(SnackBar(content: Text(Tr.p('ما نجح: {0}', [e]))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -178,7 +178,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
                 if (rows.length > 100)
                   Padding(
                     padding: const EdgeInsets.all(8),
-                    child: Text('عُرض أول 100 صف. التصدير يشمل الكل (${rows.length}).'),
+                    child: Text(Tr.p('عُرض أول 100 صف. التصدير يشمل الكل ({0}).', [rows.length])),
                   ),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 8, children: [
@@ -316,7 +316,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${name.isEmpty ? e['id'] : name} — ${_fmt(amount)} د.ع',
+          Text(Tr.p('{0} — {1} د.ع', [name.isEmpty ? e['id'] : name, _fmt(amount)]),
               style: const TextStyle(fontWeight: FontWeight.w600)),
           Text(label),
           Text('${e['chargeNote'] ?? ''}', style: const TextStyle(fontSize: 12)),
@@ -362,7 +362,7 @@ class _FinancialCenterScreenState extends State<FinancialCenterScreen> {
       child: ListTile(
         dense: true,
         title: Text(r.name.isEmpty ? r.id : r.name),
-        subtitle: Text('${r.reason}\nقبل: $b  ←  بعد: ${_fmt(r.after)}'),
+        subtitle: Text(Tr.p('{0}\nقبل: {1}  ←  بعد: {2}', [r.reason, b, _fmt(r.after)])),
         isThreeLine: true,
         trailing: r.changed
             ? Icon(Icons.change_circle_outlined, color: SemanticColors.of(context).warn)

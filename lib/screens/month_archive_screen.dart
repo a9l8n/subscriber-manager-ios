@@ -51,25 +51,25 @@ Future<void> showCloseMonthDialog(BuildContext context) async {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('بداية الدورة: $startText',
+              Text(Tr.p('بداية الدورة: {0}', [startText]),
                   style: const TextStyle(fontWeight: FontWeight.w800)),
-              Text('وقت الإقفال: ${DateFormat('yyyy/MM/dd  h:mm a', 'en').format(now)}'),
+              Text(Tr.p('وقت الإقفال: {0}', [DateFormat('yyyy/MM/dd  h:mm a', 'en').format(now)])),
               const Divider(),
-              Text('التفعيلات: ${summary['activations']}'),
-              Text('إجمالي التفعيلات: ${_m(_n(summary['activationsAmount']))}'),
-              Text('مقبوض الدورة: ${_m(_n(summary['collected']))}'),
+              Text(Tr.p('التفعيلات: {0}', [summary['activations']])),
+              Text(Tr.p('إجمالي التفعيلات: {0}', [_m(_n(summary['activationsAmount']))])),
+              Text(Tr.p('مقبوض الدورة: {0}', [_m(_n(summary['collected']))])),
               if (summary.containsKey('currentDebtCollected'))
-                Text('تحصيل ديون الدورة: ${_m(_n(summary['currentDebtCollected']))}'),
+                Text(Tr.p('تحصيل ديون الدورة: {0}', [_m(_n(summary['currentDebtCollected']))])),
               if (_n(summary['archivedDebtCollected']) > 0)
-                Text('تحصيل من الأرشيف: ${_m(_n(summary['archivedDebtCollected']))}'),
+                Text(Tr.p('تحصيل من الأرشيف: {0}', [_m(_n(summary['archivedDebtCollected']))])),
               if (_n(summary['priorDebtCollected']) > 0)
-                Text('تحصيل دين سابق: ${_m(_n(summary['priorDebtCollected']))}'),
-              Text('مصاريف التشغيل: ${_m(_n(summary['expenses']))}'),
-              Text('تعبئة البوابة: ${_m(_n(summary['portalFunding']))}'),
-              Text('تكلفة الاستهلاك المسجّلة: ${_m(_n(summary['activationCosts']))}'),
-              Text('صافي التدفق النقدي: ${_m(_n(summary['netCashFlow']))}',
+                Text(Tr.p('تحصيل دين سابق: {0}', [_m(_n(summary['priorDebtCollected']))])),
+              Text(Tr.p('مصاريف التشغيل: {0}', [_m(_n(summary['expenses']))])),
+              Text(Tr.p('تعبئة البوابة: {0}', [_m(_n(summary['portalFunding']))])),
+              Text(Tr.p('تكلفة الاستهلاك المسجّلة: {0}', [_m(_n(summary['activationCosts']))])),
+              Text(Tr.p('صافي التدفق النقدي: {0}', [_m(_n(summary['netCashFlow']))]),
                   style: const TextStyle(fontWeight: FontWeight.w800)),
-              Text('الديون الحالية: ${debtors.length} مدين (${_m(debtTotal)})'),
+              Text(Tr.p('الديون الحالية: {0} مدين ({1})', [debtors.length, _m(debtTotal)])),
               const SizedBox(height: 6),
               const Text(
                   'الإقفال لا يغيّر أي دين ولا يحذف أي عملية. تنتهي هذه الدورة وتبدأ الجديدة من هذه اللحظة، وما تكدر ترجع عنه.',
@@ -239,7 +239,7 @@ class _MonthDetail extends StatelessWidget {
         final later = AppState.i.archivePayments(key);
         final laterTotal = later.fold<double>(0, (a, t) => a + t.amount);
         return Scaffold(
-          appBar: AppBar(title: Text('شهر ${p['month']}')),
+          appBar: AppBar(title: Text(Tr.p('شهر {0}', [p['month']]))),
           body: ListView(
             padding: const EdgeInsets.all(14),
             children: [
@@ -249,30 +249,30 @@ class _MonthDetail extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('التفعيلات: ${p['activations']}'),
-                      Text('إجمالي التفعيلات: ${_m(_n(p['activationsAmount']))}'),
-                      Text('المقبوض: ${_m(_n(p['collected']))}'),
+                      Text(Tr.p('التفعيلات: {0}', [p['activations']])),
+                      Text(Tr.p('إجمالي التفعيلات: {0}', [_m(_n(p['activationsAmount']))])),
+                      Text(Tr.p('المقبوض: {0}', [_m(_n(p['collected']))])),
                       if (p.containsKey('currentDebtCollected'))
-                Text('تحصيل ديون الدورة: ${_m(_n(p['currentDebtCollected']))}'),
+                Text(Tr.p('تحصيل ديون الدورة: {0}', [_m(_n(p['currentDebtCollected']))])),
               if (_n(p['archivedDebtCollected']) > 0)
-                Text('تحصيل من الأرشيف: ${_m(_n(p['archivedDebtCollected']))}'),
+                Text(Tr.p('تحصيل من الأرشيف: {0}', [_m(_n(p['archivedDebtCollected']))])),
               if (_n(p['priorDebtCollected']) > 0)
-                        Text('تحصيل دين سابق: ${_m(_n(p['priorDebtCollected']))}'),
-                      Text('المصاريف: ${_m(expenses)}'),
+                        Text(Tr.p('تحصيل دين سابق: {0}', [_m(_n(p['priorDebtCollected']))])),
+                      Text(Tr.p('المصاريف: {0}', [_m(expenses)])),
                       if (p.containsKey('portalFunding'))
-                        Text('تعبئة البوابة: ${_m(_n(p['portalFunding']))}'),
+                        Text(Tr.p('تعبئة البوابة: {0}', [_m(_n(p['portalFunding']))])),
                       if (p.containsKey('activationCosts'))
-                        Text('تكلفة الاستهلاك المسجّلة: ${_m(activationCosts)}'),
+                        Text(Tr.p('تكلفة الاستهلاك المسجّلة: {0}', [_m(activationCosts)])),
                       const Divider(),
-                      Text('المستحق للمالك: ${_m(due)}'),
-                      Text('المدفوع للمالك: ${_m(paid)}'),
-                      Text('المتبقي للمالك: ${_m(due - paid)}',
+                      Text(Tr.p('المستحق للمالك: {0}', [_m(due)])),
+                      Text(Tr.p('المدفوع للمالك: {0}', [_m(paid)])),
+                      Text(Tr.p('المتبقي للمالك: {0}', [_m(due - paid)]),
                           style: const TextStyle(fontWeight: FontWeight.w800)),
                       const Divider(),
-                      Text('ربحك الصافي التقريبي: ${_m(net)}',
+                      Text(Tr.p('ربحك الصافي التقريبي: {0}', [_m(net)]),
                           style: const TextStyle(fontWeight: FontWeight.w800)),
                       if ('${p['note'] ?? ''}'.isNotEmpty)
-                        Text('ملاحظة: ${p['note']}'),
+                        Text(Tr.p('ملاحظة: {0}', [p['note']])),
                     ],
                   ),
                 ),
@@ -347,10 +347,10 @@ class _MonthDetail extends StatelessWidget {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
-          title: Text('تسديد دين ${d['name']}'),
+          title: Text(Tr.p('تسديد دين {0}', [d['name']])),
           scrollable: true,
           content: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('المتبقي: ${_m(allowed)}'),
+            Text(Tr.p('المتبقي: {0}', [_m(allowed)])),
             SmartAmountField(
               controller: ctrl,
               enabled: !busy,

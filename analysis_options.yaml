@@ -1,4 +1,4 @@
 # تحليل افتراضي لـ Flutter: يفشل البناء على أي error أو warning (انظر tool/ci_quality_gate.sh).
 # الملاحظات (info) تُسجَّل في التقرير ولا تُفشل البناء كي لا تُفرض قواعد أسلوب جديدة بهذه المرحلة.
 # لا استثناءات: lib/main_windows.dart وtest/integration يُحلَّلان بعد إضافة sqflite_common_ffi مؤقتاً داخل الـ gate.
-analyzer: {}
+analyzer: {exclude: [build/**, android/**, ios/**]}

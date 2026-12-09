@@ -706,7 +706,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final result = await showDialogThroughTransition<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('نص رسالة $title'),
+        title: Text(Tr.p('نص رسالة {0}', [title])),
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
@@ -810,7 +810,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ListTile(
                   leading: const Icon(Icons.savings_outlined),
                   title: Text(Tr.t('راجع الشركة عن كل مشترك مفعّل')),
-                  subtitle: Text('${NumberFormat('#,##0', 'en').format(AppState.i.rebatePerActivation)} د.ع'),
+                  subtitle: Text(Tr.p('{0} د.ع', [NumberFormat('#,##0', 'en').format(AppState.i.rebatePerActivation)])),
                   trailing: const Icon(Icons.edit_outlined),
                   onTap: () async {
                     final controller = SmartAmountController(dinars: AppState.i.rebatePerActivation);
@@ -1462,7 +1462,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _sec('معلومات التطبيق', Icons.info_outline_rounded, [
                 ListTile(
                   title: Text(Tr.t('إدارة المشتركين')),
-                  subtitle: Text('الإصدار $appVersion'),
+                  subtitle: Text(Tr.p('الإصدار {0}', [appVersion])),
                   leading: Icon(Icons.wifi_tethering_rounded),
                 ),
                 ListTile(

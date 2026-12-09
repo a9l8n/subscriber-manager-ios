@@ -1098,7 +1098,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                             fontWeight: FontWeight.w800)),
                     SizedBox(height: 4),
                     if (c != null)
-                      Text('موثوقية القياس: ${c.label} (${c.score}%)',
+                      Text(Tr.p('موثوقية القياس: {0} ({1}%)', [c.label, c.score]),
                           style: TextStyle(color: _muted, fontSize: 12)),
                     if (d.planRatio != null)
                       Text(
@@ -1157,7 +1157,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
                     style: TextStyle(color: _ink, fontSize: 12.5)),
                 if (f.fix.isNotEmpty) ...[
                   SizedBox(height: 4),
-                  Text('الحل: ${f.fix}',
+                  Text(Tr.p('الحل: {0}', [f.fix]),
                       textAlign: TextAlign.right,
                       style: TextStyle(color: _muted, fontSize: 12)),
                 ],
@@ -1833,7 +1833,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen>
               child: TextButton.icon(
                 onPressed: _editOnuIp,
                 icon: Icon(Icons.edit_rounded, size: 14),
-                label: Text('العنوان: $_onuIp',
+                label: Text(Tr.p('العنوان: {0}', [_onuIp]),
                     textDirection: TextDirection.ltr,
                     style: TextStyle(fontSize: 12)),
               ),

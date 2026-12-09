@@ -201,7 +201,7 @@ class _EmergencyBar extends StatelessWidget {
           Icon(Icons.front_hand_rounded, color: bad),
           const SizedBox(width: 8),
           Expanded(
-            child: Text('الإيقاف الطارئ مفعّل ${MilanoUi.ago(m.store.emergencyAt, m.now())} — ماكو أي إرسال',
+            child: Text(Tr.p('الإيقاف الطارئ مفعّل {0} — ماكو أي إرسال', [MilanoUi.ago(m.store.emergencyAt, m.now())]),
                 style: TextStyle(color: bad, fontWeight: FontWeight.w800)),
           ),
           FilledButton(onPressed: () => _toggle(context), child: Text(Tr.t('رفع الإيقاف'))),
@@ -623,9 +623,9 @@ class _QueueTabState extends State<_QueueTab> with AutomaticKeepAliveClientMixin
             icon: const Icon(Icons.refresh),
             label: Text(Tr.t('فحص القواعد وتحديث الطابور')),
           ),
-          Text('مؤهلون ${m.eligibleSubscribers} · مستبعدون ${m.excludedSubscribers} · للمراجعة ${m.review.where((c) => c.needsReview || c.manualOnly).length}'),
+          Text(Tr.p('مؤهلون {0} · مستبعدون {1} · للمراجعة {2}', [m.eligibleSubscribers, m.excludedSubscribers, m.review.where((c) => c.needsReview || c.manualOnly).length])),
           if (next != null)
-            Text('القادمة · ${next.name} · ${MilanoCatalog.label(next.eventType)} · ${Baghdad.local(next.at!).toIso8601String().substring(0, 16).replaceFirst('T', ' ')} بغداد'),
+            Text(Tr.p('القادمة · {0} · {1} · {2} بغداد', [next.name, MilanoCatalog.label(next.eventType), Baghdad.local(next.at!).toIso8601String().substring(0, 16).replaceFirst('T', ' ')])),
         ]),
       ),
       Padding(
@@ -826,7 +826,7 @@ class QueueTile extends StatelessWidget {
               decoration: BoxDecoration(
                   color: sc.warn.withOpacity(.08), borderRadius: BorderRadius.circular(10)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('ليش متوقفة: ${hold.title}',
+                Text(Tr.p('ليش متوقفة: {0}', [hold.title]),
                     style: TextStyle(fontWeight: FontWeight.w700, color: sc.warn)),
                 Text(hold.why, style: const TextStyle(fontSize: 12.5)),
                 if (hold.fix != HoldFix.none)
@@ -842,7 +842,7 @@ class QueueTile extends StatelessWidget {
           if (q.error != null && q.error!.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('السبب: ${q.error}', style: TextStyle(color: sc.bad, fontSize: 12.5)),
+              child: Text(Tr.p('السبب: {0}', [q.error]), style: TextStyle(color: sc.bad, fontSize: 12.5)),
             ),
           Wrap(spacing: 4, alignment: WrapAlignment.end, children: [
             if (local != null) ...[
@@ -927,7 +927,7 @@ class _SkipTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         leading: Icon(Icons.block_rounded, color: sc.warn),
-        title: Text('مستبعدة: ${h.title} ($count)'),
+        title: Text(Tr.p('مستبعدة: {0} ({1})', [h.title, count])),
         subtitle: Text(h.why),
         trailing: h.fix == HoldFix.none
             ? null
@@ -1048,7 +1048,7 @@ class _RulesTab extends StatelessWidget {
                   final v = await _pick(context, st.quietStart);
                   if (v != null) m.setQuietHours(enabled: st.quietEnabled, start: v);
                 },
-                child: Text('من ${_hm(st.quietStart)}'),
+                child: Text(Tr.p('من {0}', [_hm(st.quietStart)])),
               ),
             ),
             const SizedBox(width: 8),
@@ -1058,7 +1058,7 @@ class _RulesTab extends StatelessWidget {
                   final v = await _pick(context, st.quietEnd);
                   if (v != null) m.setQuietHours(enabled: st.quietEnabled, end: v);
                 },
-                child: Text('إلى ${_hm(st.quietEnd)}'),
+                child: Text(Tr.p('إلى {0}', [_hm(st.quietEnd)])),
               ),
             ),
           ]),
@@ -1561,7 +1561,7 @@ class _ServersTab extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text('خلّي «${s.name}» الرئيسي؟'),
+        title: Text(Tr.p('خلّي «{0}» الرئيسي؟', [s.name])),
         content: const Text(
             'سيرفر واحد بس يرسل. راح نوقف إرسال الرئيسي الحالي أولاً؛ الرسائل اللي وصلته تبقى عنده موقوفة '
             'وما تنعاد للجديد، والرسائل اللي بالصندوق تروح للجديد بس. ما يصير إرسال مزدوج.'),
@@ -1857,7 +1857,7 @@ class _ServerEditorState extends State<_ServerEditor> {
                   final ok = await showDialog<bool>(
                     context: context,
                     builder: (c) => AlertDialog(
-                      title: Text('حذف «${s.name}»؟'),
+                      title: Text(Tr.p('حذف «{0}»؟', [s.name])),
                       content: Text(s.role == 'primary'
                           ? 'هذا الرئيسي: الإرسال عبر السيرفر يتوقف لحد ما تختار رئيسي ثاني. ما ينحذف أي شي ثاني.'
                           : 'ينحذف السيرفر ومفتاحه من الآيفون بس.'),

@@ -69,7 +69,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('ما نجحت العملية: $e')));
+            .showSnackBar(SnackBar(content: Text(Tr.p('ما نجحت العملية: {0}', [e]))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -218,7 +218,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: const Color(0xFFDDDFE5))),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                Text('رقم الوصل: $_receiptNo',
+                Text(Tr.p('رقم الوصل: {0}', [_receiptNo]),
                     style: const TextStyle(fontWeight: FontWeight.w700)),
                 Text(DateFormat('yyyy/MM/dd · h:mm a', 'en').format(_now),
                     style: const TextStyle(fontSize: 11)),

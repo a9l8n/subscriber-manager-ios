@@ -267,22 +267,22 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
               child: Wrap(spacing: 14, runSpacing: 2, children: [
-                Text('${rows.length} حركة',
+                Text(Tr.p('{0} حركة', [rows.length]),
                     style: TextStyle(color: cs.onSurfaceVariant)),
                 if (inOps > 0)
-                  Text('$inPayers مشترك سدّد · $inOps عملية قبض',
+                  Text(Tr.p('{0} مشترك سدّد · {1} عملية قبض', [inPayers, inOps]),
                       style: TextStyle(color: cs.onSurfaceVariant)),
-                Text('مقبوض: ${_nf.format(inSum)} د.ع',
+                Text(Tr.p('مقبوض: {0} د.ع', [_nf.format(inSum)]),
                     style: const TextStyle(
                         fontWeight: FontWeight.w800, color: Color(0xFF1F9D61))),
                 if (outSum > 0)
-                  Text('مصروف: ${_nf.format(outSum)} د.ع',
+                  Text(Tr.p('مصروف: {0} د.ع', [_nf.format(outSum)]),
                       style: const TextStyle(
                           fontWeight: FontWeight.w800, color: Color(0xFFD64545))),
                 if (funding > 0)
-                  Text('تعبئة: ${_nf.format(funding)} د.ع'),
+                  Text(Tr.p('تعبئة: {0} د.ع', [_nf.format(funding)])),
                 if (activationCosts > 0)
-                  Text('استهلاك: ${_nf.format(activationCosts)} د.ع'),
+                  Text(Tr.p('استهلاك: {0} د.ع', [_nf.format(activationCosts)])),
               ]),
             ),
             const Divider(height: 1),
@@ -327,7 +327,7 @@ class _FinanceDetailScreenState extends State<FinanceDetailScreen> {
       subtitle: Text(
           '${lateIds.contains(t.uid) ? '⚠ وصلت بعد الإقفال — تحتاج مراجعة · ' : ''}${finKindLabel(t.kind)} · $when · ${t.source == FinSource.portal ? 'سجل البوابة' : 'محلي'}${t.note.isEmpty ? '' : '\n${t.note}'}',
           maxLines: 3),
-      trailing: Text('${_nf.format(t.amount)} د.ع',
+      trailing: Text(Tr.p('{0} د.ع', [_nf.format(t.amount)]),
           style: TextStyle(fontWeight: FontWeight.w800, color: color)),
     );
   }

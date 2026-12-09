@@ -377,7 +377,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                           trailing: const Icon(Icons.chevron_left),
                           onTap: () => _openDestination(item.title, item.open)),
                     if (subs.isNotEmpty) ...[
-                      Text('المشتركون (${subs.length})',
+                      Text(Tr.p('المشتركون ({0})', [subs.length]),
                           style: const TextStyle(
                               fontWeight: FontWeight.w800, fontSize: 15)),
                       const SizedBox(height: 6),
@@ -394,14 +394,14 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Text('${s.daysLeft} يوم',
+                                Text(Tr.p('{0} يوم', [s.daysLeft]),
                                     style: TextStyle(
                                         fontWeight: FontWeight.w800,
                                         color: s.status == SubStatus.expired
                                             ? SemanticColors.of(context).bad
                                             : cs.primary)),
                                 if (s.debt > 0)
-                                  Text('دين ${money.format(s.debt)}',
+                                  Text(Tr.p('دين {0}', [money.format(s.debt)]),
                                       style: TextStyle(
                                           fontSize: 12,
                                           color:
@@ -418,7 +418,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                     ],
                     if (txs.isNotEmpty) ...[
                       const SizedBox(height: 14),
-                      Text('الحركات (${txs.length})',
+                      Text(Tr.p('الحركات ({0})', [txs.length]),
                           style: const TextStyle(
                               fontWeight: FontWeight.w800, fontSize: 15)),
                       const SizedBox(height: 6),

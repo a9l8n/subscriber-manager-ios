@@ -72,7 +72,7 @@ class _ConsentBulkScreenState extends State<ConsentBulkScreen> {
       _busy = false;
       _sel.clear();
     });
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('انحفظ لـ $n مشترك')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Tr.p('انحفظ لـ {0} مشترك', [n]))));
   }
 
   @override
@@ -143,7 +143,7 @@ class _ConsentBulkScreenState extends State<ConsentBulkScreen> {
                             _sel.removeAll(items.map((f) => f.id));
                           }
                         }),
-                title: Text('تحديد الكل (${items.length}) — المحدد: ${_sel.length}'),
+                title: Text(Tr.p('تحديد الكل ({0}) — المحدد: {1}', [items.length, _sel.length])),
                 controlAffinity: ListTileControlAffinity.leading,
               ),
               const Divider(height: 1),

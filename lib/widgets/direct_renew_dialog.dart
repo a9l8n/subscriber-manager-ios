@@ -329,14 +329,14 @@ class _DirectRenewDialogState extends State<_DirectRenewDialog> {
                   color: cs.surfaceContainerHighest.withOpacity(.5),
                   borderRadius: BorderRadius.circular(16)),
               child: Column(children: [
-                Text('سعر $verb (من اللوحة)',
+                Text(Tr.p('سعر {0} (من اللوحة)', [verb]),
                     style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
                 const SizedBox(height: 2),
                 Text(_m(q.price),
                     style: const TextStyle(
                         fontSize: 26, fontWeight: FontWeight.w800)),
                 if (q.total != q.price)
-                  Text('المبلغ المخصوم ${_m(q.total)}',
+                  Text(Tr.p('المبلغ المخصوم {0}', [_m(q.total)]),
                       style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
               ]),
             ),

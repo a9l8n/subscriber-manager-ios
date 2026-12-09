@@ -7,14 +7,15 @@ import 'package:wakeel_app/core/i18n.dart';
 /// نص عربي جديد بلا مقابل.
 void main() {
   test('كل Tr.t له ترجمة إنجليزية', () {
-    final re = RegExp(r"Tr\.t\('((?:[^'\\]|\\.)*)'\)");
+    // Tr.t('نص') وTr.p('قالب {0}', [..]): كلاهما يحتاج مقابلاً إنجليزياً.
+    final re = RegExp(r"Tr\.[tp]\('((?:[^'\\]|\\.)*)'[,)]");
     final missing = <String>{};
     for (final f in Directory('lib')
         .listSync(recursive: true)
         .whereType<File>()
         .where((f) => f.path.endsWith('.dart'))) {
       for (final m in re.allMatches(f.readAsStringSync())) {
-        final key = m.group(1)!.replaceAll(r"\'", "'");
+        final key = m.group(1)!.replaceAll(r"\'", "'").replaceAll(r'\n', '\n');
         if (!Tr.hasEnglish(key)) missing.add('${f.path}: $key');
       }
     }

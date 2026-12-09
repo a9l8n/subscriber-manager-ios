@@ -142,7 +142,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                               update(() => day = picked);
                           },
                           child:
-                              Text('تاريخ البداية ${BaghdadTime.dayKey(day)}')),
+                              Text(Tr.p('تاريخ البداية {0}', [BaghdadTime.dayKey(day)]))),
                       TextButton(
                           onPressed: () async {
                             final picked = await showTimePicker(
@@ -150,7 +150,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                             if (picked != null && ctx.mounted)
                               update(() => time = picked);
                           },
-                          child: Text('${time.format(ctx)} · بغداد')),
+                          child: Text(Tr.p('{0} · بغداد', [time.format(ctx)]))),
                     ]),
                     for (final a in visibleBoxAccounts)
                       SmartAmountField(
@@ -225,7 +225,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                   title: Text(Tr.t('تسديد حساب المالك')),
                   scrollable: true,
                   content: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text('المستحق الحالي: ${_m(due)}'),
+                    Text(Tr.p('المستحق الحالي: {0}', [_m(due)])),
                     SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(Tr.t('تسديد كامل المبلغ')),
@@ -258,7 +258,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                                   update(() => date = picked);
                                 }
                               },
-                        child: Text('تاريخ التسديد: ${BaghdadTime.dayKey(date)}')),
+                        child: Text(Tr.p('تاريخ التسديد: {0}', [BaghdadTime.dayKey(date)]))),
                     TextField(
                         controller: note,
                         enabled: !saving,
@@ -412,7 +412,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                                   if (picked != null && ctx.mounted)
                                     update(() => time = picked);
                                 },
-                          child: Text('${time.format(ctx)} · بغداد')),
+                          child: Text(Tr.p('{0} · بغداد', [time.format(ctx)]))),
                       if (selectAccount)
                         Row(children: [
                           Expanded(
@@ -781,7 +781,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
         ),
       ]);
       final ownerSection = _section('ملخص حساب المالك الحالي', [
-        Text('وقت احتساب القيم الحالية: ${_time(DateTime.now().toUtc().toIso8601String())} · بغداد'),
+        Text(Tr.p('وقت احتساب القيم الحالية: {0} · بغداد', [_time(DateTime.now().toUtc().toIso8601String())])),
 
         _explained(
           'رأس المال الذي دفعه المالك',
@@ -887,7 +887,7 @@ class _OwnerLedgerScreenState extends State<OwnerLedgerScreen> {
                   _balanceCard(context, a, expected[a], last, fresh: fresh),
                 ExpansionTile(
                   key: const PageStorageKey('owner-matching-expansion'),
-                  title: Text('سجل المطابقات (${history.length})'),
+                  title: Text(Tr.p('سجل المطابقات ({0})', [history.length])),
                   children: [
                     for (final (i, row) in history.indexed)
                       ExpansionTile(

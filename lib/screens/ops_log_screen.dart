@@ -50,7 +50,7 @@ class _BackupWarningState extends State<BackupWarning> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('ما نجح النسخ: $e')));
+            .showSnackBar(SnackBar(content: Text(Tr.p('ما نجح النسخ: {0}', [e]))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

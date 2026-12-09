@@ -1,7 +1,6 @@
 import '../widgets/fx.dart';
 import 'semantic_colors.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 /// ثيمان مريحان للعين: «ورق دافئ» (فاتح) و«زمردي زجاجي» (داكن).
 /// بدون أسود حاد أو أبيض ساطع، وتباين معتدل.
@@ -250,8 +249,8 @@ class AppTheme {
         extensions: <ThemeExtension<dynamic>>[SemanticColors.from(scheme)]);
     if (schemeOnly) return withExt;
     return withExt.copyWith(
-      textTheme: GoogleFonts.cairoTextTheme(themed.textTheme),
-      primaryTextTheme: GoogleFonts.cairoTextTheme(themed.primaryTextTheme),
+      textTheme: themed.textTheme.apply(fontFamily: 'Cairo'),
+      primaryTextTheme: themed.primaryTextTheme.apply(fontFamily: 'Cairo'),
     );
   }
 }

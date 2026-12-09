@@ -169,7 +169,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     final chk = TemplateEngine.check(_text.text);
     return Scaffold(
       appBar: AppBar(
-        title: Text('قالب: ${k.label}'),
+        title: Text(Tr.p('قالب: {0}', [k.label])),
         actions: [
           IconButton(tooltip: Tr.t('نسخ'), icon: const Icon(Icons.copy_rounded), onPressed: _clone),
           if (_selected != 'default')
@@ -180,7 +180,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                 final ok = await showDialog<bool>(
                   context: context,
                   builder: (d) => AlertDialog(
-                    title: Text('حذف «${_nameOf(_selected)}»؟'),
+                    title: Text(Tr.p('حذف «{0}»؟', [_nameOf(_selected)])),
                     content: Text(Tr.t('تنحذف هذي النسخة بس. القالب الافتراضي وقوالبك القديمة تبقى.')),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(d, false), child: Text(Tr.t('لا'))),
@@ -256,7 +256,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
         ]),
         const SizedBox(height: 4),
         if (chk.unknownVars.isNotEmpty)
-          Text('متغيرات غير معروفة: ${chk.unknownVars.map((v) => '{$v}').join('، ')}',
+          Text(Tr.p('متغيرات غير معروفة: {0}', [chk.unknownVars.map((v) => '{$v}').join('، ')]),
               style: TextStyle(color: sc.bad, fontSize: 12.5)),
         for (final i in chk.issues)
           Text(i, style: TextStyle(color: sc.bad, fontSize: 12.5)),

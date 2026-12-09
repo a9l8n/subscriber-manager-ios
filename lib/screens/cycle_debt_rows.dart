@@ -51,7 +51,7 @@ void openPreviousCollections(BuildContext context, AppState app, FinSummary s) {
                     for (final c in s.previousCollections)
                       ListTile(
                         title: Text(c.tx.name.isEmpty ? 'مشترك' : c.tx.name),
-                        subtitle: Text('${financeDateTime(c.tx.wall)} · بغداد'),
+                        subtitle: Text(Tr.p('{0} · بغداد', [financeDateTime(c.tx.wall)])),
                         trailing: Text(_money(c.amount)),
                       ),
                     ListTile(

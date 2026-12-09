@@ -585,7 +585,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
         LinearProgressIndicator(
             value: state.fatTotal == 0 ? null : state.fatDone / state.fatTotal),
         const SizedBox(height: 4),
-        Text('دا يحمّل بيانات الـ FAT: ${state.fatDone}/${state.fatTotal}',
+        Text(Tr.p('دا يحمّل بيانات الـ FAT: {0}/{1}', [state.fatDone, state.fatTotal]),
             style: const TextStyle(fontSize: 12)),
       ],
       const SizedBox(height: 10),
@@ -1652,7 +1652,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                         },
                       ),
                     const SizedBox(height: 6),
-                    Text('أقل دين يُدخل المشترك: ${NumberFormat('#,###', 'en').format(rules.priorityMinDebt)} د.ع'),
+                    Text(Tr.p('أقل دين يُدخل المشترك: {0} د.ع', [NumberFormat('#,###', 'en').format(rules.priorityMinDebt)])),
                     Wrap(spacing: 8, children: [
                       for (final d in const [1.0, 25000.0, 50000.0, 100000.0])
                         ChoiceChip(
@@ -1663,7 +1663,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                         ),
                     ]),
                     const SizedBox(height: 10),
-                    Text('أيام الانتظار بين تذكيرين: ${rules.reminderGapDays}'),
+                    Text(Tr.p('أيام الانتظار بين تذكيرين: {0}', [rules.reminderGapDays])),
                     Slider(
                       min: 1,
                       max: 14,
@@ -1746,7 +1746,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
       builder: (c) => AlertDialog(
         title: Text(Tr.t('حفظ كمجموعة ذكية')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('الشرط: $q', style: const TextStyle(fontSize: 12.5)),
+          Text(Tr.p('الشرط: {0}', [q]), style: const TextStyle(fontSize: 12.5)),
           const SizedBox(height: 10),
           TextField(
               controller: ctl,
@@ -1780,7 +1780,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text('حذف المجموعة «${g.name}»؟'),
+        title: Text(Tr.p('حذف المجموعة «{0}»؟', [g.name])),
         content: Text(Tr.t('تُحذف المجموعة فقط، ولا يتأثر أي مشترك.')),
         actions: [
           TextButton(
@@ -1819,7 +1819,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           child: Row(children: [
             Expanded(
               child: Wrap(spacing: 6, runSpacing: 4, children: [
-                Text('محدد: ${_selected.length}',
+                Text(Tr.p('محدد: {0}', [_selected.length]),
                     style: const TextStyle(
                         fontSize: 13, fontWeight: FontWeight.w800)),
                 TextButton(
@@ -1832,7 +1832,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                             ..clear()
                             ..addAll([for (final r in needing) r.sub.id]);
                         }),
-                    child: Text('يحتاجون تذكيراً (${needing.length})',
+                    child: Text(Tr.p('يحتاجون تذكيراً ({0})', [needing.length]),
                         style: const TextStyle(fontSize: 12))),
               ]),
             ),
@@ -1887,7 +1887,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                   padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: Text('تذكير ${picked.length} مشترك',
+                    child: Text(Tr.p('تذكير {0} مشترك', [picked.length]),
                         style: const TextStyle(
                             fontSize: 17, fontWeight: FontWeight.w800)),
                   ),

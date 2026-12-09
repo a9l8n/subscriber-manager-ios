@@ -717,13 +717,13 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
           if (cur != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text('الوعد الحالي: ${DateFormat('yyyy/MM/dd', 'en').format(cur)}'),
+              child: Text(Tr.p('الوعد الحالي: {0}', [DateFormat('yyyy/MM/dd', 'en').format(cur)])),
             ),
           const SizedBox(height: 8),
           for (final d in const [3, 7, 10, 14])
             ListTile(
               leading: const Icon(Icons.event_available_outlined),
-              title: Text('بعد $d أيام'),
+              title: Text(Tr.p('بعد {0} أيام', [d])),
               onTap: () => Navigator.pop(ctx, d),
             ),
           if (cur != null)
@@ -1321,8 +1321,8 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
                 when debt > 0)
               ListTile(
                 dense: true,
-                title: Text('دين النواعم: ${_money(debt.toDouble())}'),
-                subtitle: Text('مجموع دين الاشتراك والنواعم: ${_money(sub.debt + debt)}'),
+                title: Text(Tr.p('دين النواعم: {0}', [_money(debt.toDouble())])),
+                subtitle: Text(Tr.p('مجموع دين الاشتراك والنواعم: {0}', [_money(sub.debt + debt)])),
               ),
             _gap(),
             // 4) دين | مبلغ التجديد | المدة
@@ -1556,7 +1556,7 @@ class _SubscriberDetailScreenState extends State<SubscriberDetailScreen> {
         : '';
     // نفس المحرك المالي الموحّد (المخزنان) الذي تقرأ منه الرئيسية والتقارير.
     FinanceDetailScreen.open(context,
-        title: 'سجل ${sub.name}',
+        title: Tr.p('سجل {0}', [sub.name]),
         period: FinPeriod.all,
         subjects: {
           if (sub.portalId.isNotEmpty) sub.portalId,

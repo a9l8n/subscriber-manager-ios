@@ -1103,7 +1103,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                                 color: Theme.of(context).colorScheme.primary,
                                 fontWeight: FontWeight.w800)),
                         if (!fundingOnly && funding > 0)
-                          Text('تعبئة البوابة ${_localMoney(funding)}'),
+                          Text(Tr.p('تعبئة البوابة {0}', [_localMoney(funding)])),
                       ])),
               const SizedBox(height: 12),
               GridView.count(
@@ -1122,7 +1122,7 @@ class _ExpenseLedgerScreenState extends State<ExpenseLedgerScreen> {
                         : 'الترتيب حسب التاريخ',
                     onPressed: () => setState(() => _sortByDate = !_sortByDate),
                     icon: const Icon(Icons.sort_rounded)),
-                Text('$_period | ${entries.length} عنصر',
+                Text(Tr.p('{0} | {1} عنصر', [_period, entries.length]),
                     style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurfaceVariant)),
                 const Spacer(),
@@ -1768,7 +1768,7 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
             padding: const EdgeInsets.all(8),
             child: Chip(
                 avatar: const Icon(Icons.analytics_outlined, size: 18),
-                label: Text('إجمالي العمليات: ${_entries.length}'))),
+                label: Text(Tr.p('إجمالي العمليات: {0}', [_entries.length])))),
         const Divider(height: 1),
         Expanded(
             child: _entries.isEmpty
@@ -1806,7 +1806,7 @@ class _OperationsLogScreenState extends State<OperationsLogScreen> {
                             title: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Text('${group.value.length} عملية',
+                                Text(Tr.p('{0} عملية', [group.value.length]),
                                     style: TextStyle(
                                         color: Theme.of(context).colorScheme.primary,
                                         fontWeight: FontWeight.w700)),
@@ -1943,7 +1943,7 @@ class _MonthsComparison extends StatelessWidget {
                                       borderRadius: BorderRadius.circular(4))),
                             ]),
                         const SizedBox(height: 6),
-                        Text('شهر ${r.label}',
+                        Text(Tr.p('شهر {0}', [r.label]),
                             style: TextStyle(
                                 fontSize: 11, color: cs.onSurfaceVariant)),
                       ],
@@ -2231,7 +2231,7 @@ class _ProfitStatsScreenState extends State<ProfitStatsScreen> {
                   Row(children: [
                     Chip(
                         avatar: const Icon(Icons.people, size: 17),
-                        label: Text('${subscriptions.length} مشترك')),
+                        label: Text(Tr.p('{0} مشترك', [subscriptions.length]))),
                     const Spacer(),
                     Text(name,
                         style: const TextStyle(
@@ -2464,7 +2464,7 @@ class _WhatsAppSectionScreenState extends State<WhatsAppSectionScreen> {
                     const Divider(),
                     Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                       Chip(
-                          label: Text('${_queue.length} بانتظار الحاسبة'),
+                          label: Text(Tr.p('{0} بانتظار الحاسبة', [_queue.length])),
                           backgroundColor: const Color(0xFFFFE8BC)),
                       const SizedBox(width: 8),
                       Chip(
@@ -2984,7 +2984,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
     final remaining = _whatsAppRemainingToday();
     if (eligible.length > remaining) {
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('المتبقي اليوم $remaining رسالة بس')));
+          SnackBar(content: Text(Tr.p('المتبقي اليوم {0} رسالة بس', [remaining]))));
       return;
     }
     final missingPhone = eligible
@@ -3146,7 +3146,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
         title: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(Tr.t('إشعار جماعي — واتساب'),
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-          Text('متبقي اليوم: ${_whatsAppRemainingToday()}',
+          Text(Tr.p('متبقي اليوم: {0}', [_whatsAppRemainingToday()]),
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
         ]),
         actions: [
@@ -3329,7 +3329,7 @@ class _WhatsAppComposeScreenState extends State<WhatsAppComposeScreen>
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
             child: Row(children: [
-              Text('${items.length} مشترك',
+              Text(Tr.p('{0} مشترك', [items.length]),
                   style: const TextStyle(
                       fontWeight: FontWeight.w800, fontSize: 15)),
               const Spacer(),
@@ -3574,9 +3574,9 @@ class _WhatsAppRecipientsScreenState extends State<WhatsAppRecipientsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
             child: Row(
               children: [
-                Text('${_items.length} مشترك'),
+                Text(Tr.p('{0} مشترك', [_items.length])),
                 const Spacer(),
-                Text('المحدد: ${_selected.length}',
+                Text(Tr.p('المحدد: {0}', [_selected.length]),
                     style: const TextStyle(
                         color: Color(0xFF38A876), fontWeight: FontWeight.bold)),
               ],
@@ -3766,7 +3766,7 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
       final remaining = nextAt.difference(DateTime.now()).inSeconds;
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('انتظر $remaining ثانية قبل فتح الرسالة التالية')));
+            content: Text(Tr.p('انتظر {0} ثانية قبل فتح الرسالة التالية', [remaining]))));
       return;
     }
     var phone = _whatsappNumber('${person['phone'] ?? ''}');
@@ -3851,7 +3851,7 @@ class _WhatsAppQueueScreenState extends State<WhatsAppQueueScreen> {
               children: _items.reversed
                   .map((item) => Card(
                       child: ListTile(
-                          title: Text('مجموعة من ${item['count'] ?? 0} مستلم',
+                          title: Text(Tr.p('مجموعة من {0} مستلم', [item['count'] ?? 0]),
                               textAlign: TextAlign.right),
                           subtitle: Text(
                               '${item['status'] ?? 'بانتظار الإرسال اليدوي'} · فاصل ${item['delayMinutes'] ?? 1} دقيقة',
@@ -4320,7 +4320,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('المشروع الوطني · $portal${checked(state.lastRefreshAt)}'),
+              Text(Tr.p('المشروع الوطني · {0}{1}', [portal, checked(state.lastRefreshAt)])),
               Text('MILANO Connect · $server${checked(gateway.statusAt)}'),
             ]),
           );
@@ -4349,7 +4349,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         }),
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
-          child: Text('الإصدار $appVersion', style: TextStyle(color: colors.onSurfaceVariant)),
+          child: Text(Tr.p('الإصدار {0}', [appVersion]), style: TextStyle(color: colors.onSurfaceVariant)),
         ),
       ],
     )));
@@ -4561,7 +4561,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('ما نجح تصدير إكسل: $error')),
+          SnackBar(content: Text(Tr.p('ما نجح تصدير إكسل: {0}', [error]))),
         );
       }
     }
@@ -4943,7 +4943,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
               _selected.removeAll(ids);
             }
           }),
-          title: Text('تحديد الكل الظاهر (${visible.length})',
+          title: Text(Tr.p('تحديد الكل الظاهر ({0})', [visible.length]),
               style: const TextStyle(fontWeight: FontWeight.w800)),
           controlAffinity: ListTileControlAffinity.leading,
         ),
@@ -4972,7 +4972,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
                           secondary: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Text('${_fmt.format(_localAmount(r['debt']))} د.ع',
+                              Text(Tr.p('{0} د.ع', [_fmt.format(_localAmount(r['debt']))]),
                                   style: TextStyle(
                                       color: SemanticColors.of(context).bad,
                                       fontWeight: FontWeight.w900)),
@@ -4995,10 +4995,10 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
             top: false,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
-                Text('المحددون: ${_selected.length}',
+                Text(Tr.p('المحددون: {0}', [_selected.length]),
                     style: const TextStyle(fontWeight: FontWeight.w800)),
                 const Spacer(),
-                Text('المجموع: ${_fmt.format(_total)} د.ع',
+                Text(Tr.p('المجموع: {0} د.ع', [_fmt.format(_total)]),
                     style: TextStyle(
                         color: SemanticColors.of(context).bad, fontWeight: FontWeight.w900)),
               ]),

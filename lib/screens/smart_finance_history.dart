@@ -247,7 +247,7 @@ class _WorkHistoryState extends State<_WorkHistory> {
                       onChanged: (value) => change(() => draft[column] = value),
                     )),
                     IconButton(
-                      tooltip: 'تقديم ${column.label}',
+                      tooltip: Tr.p('تقديم {0}', [column.label]),
                       onPressed: index == 0
                           ? null
                           : () => change(() {
@@ -257,7 +257,7 @@ class _WorkHistoryState extends State<_WorkHistory> {
                       icon: const Icon(Icons.arrow_upward, size: 17),
                     ),
                     IconButton(
-                      tooltip: 'تأخير ${column.label}',
+                      tooltip: Tr.p('تأخير {0}', [column.label]),
                       onPressed: index == order.length - 1
                           ? null
                           : () => change(() {
@@ -304,7 +304,7 @@ class _WorkHistoryState extends State<_WorkHistory> {
     return [
       _Amount(tx.amount, style: Theme.of(context).textTheme.headlineSmall),
       Text('${flow.label} · ${_movementSource(tx).label}'),
-      Text('${_date(tx.wall)} · بغداد'),
+      Text(Tr.p('{0} · بغداد', [_date(tx.wall)])),
       if (tx.name.isNotEmpty) Text(tx.name),
       if (tx.note.isNotEmpty) Text(tx.note),
       if (tx.category.isNotEmpty) Text(tx.category),
