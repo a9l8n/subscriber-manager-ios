@@ -2,8 +2,8 @@
 setlocal
 net session >nul 2>&1
 if %errorlevel% neq 0 (
-  powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs -WorkingDirectory '%~dp0'"
-  exit /b
+  powershell -NoProfile -Command "$p = Start-Process -FilePath '%~f0' -Verb RunAs -WorkingDirectory '%~dp0' -Wait -PassThru; exit $p.ExitCode"
+  exit /b %errorlevel%
 )
 set "STAGE=%TEMP%\mze_setup_%RANDOM%"
 mkdir "%STAGE%"
