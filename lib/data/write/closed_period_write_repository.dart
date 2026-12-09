@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../db/unit_of_work.dart';
 
 /// كتابة دورة/شهر مقفل: السجل تاريخي ولا يُعدَّل بعد الإدراج.
@@ -18,13 +20,15 @@ class ClosedPeriodWriteRepository {
     required String subscriberId,
     required double debt,
     String? name,
+    String phone = '',
   }) async {
     await txn.insert('closed_period_debtors', {
       'period_id': periodId,
       'subscriber_id': subscriberId,
       'debt': debt,
       'name': name,
-      'raw_json': null,
+      // الهاتف وقت الإقفال (للتذكير بالدين المؤرشف) بلا تغيير مخطط القاعدة.
+      'raw_json': phone.trim().isEmpty ? null : jsonEncode({'phone': phone.trim()}),
     });
   }
 

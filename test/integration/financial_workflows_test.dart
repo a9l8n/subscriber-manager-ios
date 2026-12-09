@@ -1080,7 +1080,7 @@ void main() {
       cycleFrom: DateTime.utc(2026, 1, 1),
       cycleTo: DateTime.utc(2026, 2, 1),
       summary: {'collected': 10000, 'expenses': 500, 'debtTotal': 15000},
-      debtors: [(id: 'S1', name: 'مشترك تجريبي 1', debt: 15000)],
+      debtors: [(id: 'S1', name: 'مشترك تجريبي 1', debt: 15000, phone: '07701234567')],
       uids: {'op-1', 'op-2'},
       ownerDue: 5000,
       ownerPaid: 4000,
@@ -1140,7 +1140,7 @@ void main() {
       },
       debtors: [
         for (final d in debtors)
-          (id: '${d['id']}', name: '${d['name'] ?? ''}', debt: _num(d['debt']))
+          (id: '${d['id']}', name: '${d['name'] ?? ''}', debt: _num(d['debt']), phone: '${d['phone'] ?? ''}')
       ],
       uids: uids,
       ownerDue: 5000,

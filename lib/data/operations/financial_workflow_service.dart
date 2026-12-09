@@ -35,7 +35,7 @@ class ClosedPeriodInput {
   final DateTime cycleFrom;
   final DateTime cycleTo;
   final Map<String, double> summary;
-  final List<({String id, String name, double debt})> debtors;
+  final List<({String id, String name, double debt, String phone})> debtors;
   final Set<String> uids;
   final double ownerDue;
   final double ownerPaid;
@@ -1018,6 +1018,7 @@ class FinancialWorkflowService {
             subscriberId: debtor.id,
             debt: debtor.debt,
             name: debtor.name,
+            phone: debtor.phone,
           );
         }
         for (final uid in input.uids) {

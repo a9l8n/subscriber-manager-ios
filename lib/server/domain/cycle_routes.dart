@@ -233,7 +233,7 @@ List<ApiRoute> cycleRoutes(DomainServices services) {
               summary: _cycleSummary(snapshot.engine, range),
               debtors: [
                 for (final d in read.debtors)
-                  (id: d.id, name: d.name, debt: d.debt)
+                  (id: d.id, name: d.name, debt: d.debt, phone: d.phone)
               ],
               uids: {for (final t in inCycle) t.uid},
               ownerDue: ownerDue,

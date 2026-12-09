@@ -296,6 +296,8 @@ class LegacyStateProjector {
             {
               'id': '${debtor['subscriber_id']}',
               if (debtor['name'] != null) 'name': debtor['name'],
+              if (_phoneOf(debtor['raw_json']) case final String phone)
+                'phone': phone,
               'debt': debtor['debt'],
             }
         ];
@@ -303,5 +305,16 @@ class LegacyStateProjector {
       out.add(merged);
     }
     return out;
+  }
+
+  static String? _phoneOf(Object? raw) {
+    if (raw is! String || raw.isEmpty) return null;
+    try {
+      final value = jsonDecode(raw);
+      final phone = value is Map ? '${value['phone'] ?? ''}'.trim() : '';
+      return phone.isEmpty ? null : phone;
+    } catch (_) {
+      return null;
+    }
   }
 }

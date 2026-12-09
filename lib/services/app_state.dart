@@ -756,8 +756,10 @@ class AppState extends ChangeNotifier {
     return result;
   }
 
+  /// قرار معتمد: دفتر السيرفر إضافي فقط (append-only) فلا حذف للحركات ولا
+  /// لبيانات المشترك منه؛ الإلغاء يتم بعكس/إلغاء موثّق في السيرفر.
   Never _notYetCentral(String what) => throw StateError(
-      '«$what» غير متاح في الوضع المركزي بعد. نُفِّذ ما يلزم من العمليات المالية عبر السيرفر.');
+      '«$what» غير متاح في الوضع المركزي: دفتر السيرفر لا تُحذف منه الحركات، والتصحيح يتم بإلغاء أو عكس موثّق.');
 
   Future<void> _saveDevicePrefs() async {
     final prefs = await SharedPreferences.getInstance();
@@ -6009,6 +6011,9 @@ eventKey: expires,
     required double ownerPaid,
     String note = '',
   }) async {
+    if (_central != null) {
+      throw StateError('إقفال الشهر القديم غير متاح: استعمل إقفال الدورة.');
+    }
     _validateOwnerSettlement(ownerDue, ownerPaid);
     final periods = _list(localState['closedPeriods']);
     if (periods.any((p) => p['id'] == 'month-$month')) {
